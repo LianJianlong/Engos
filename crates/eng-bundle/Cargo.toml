@@ -1,0 +1,21 @@
+[package]
+name = "eng-bundle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eng-core = { path = "../eng-core" }
+eng-tags = { path = "../eng-tags" }
+eng-props = { path = "../eng-props" }
+eng-bim = { path = "../eng-bim" }
+eng-costing = { path = "../eng-costing" }
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+zip.workspace = true
+sha2.workspace = true
+hex.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+thiserror.workspace = true

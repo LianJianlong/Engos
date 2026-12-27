@@ -1,0 +1,16 @@
+[package]
+name = "eng-qto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eng-core = { path = "../eng-core" }
+eng-tags = { path = "../eng-tags" }
+eng-props = { path = "../eng-props" }
+eng-bim = { path = "../eng-bim" }
+serde.workspace = true
+serde_json.workspace = true
+rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
+uuid.workspace = true

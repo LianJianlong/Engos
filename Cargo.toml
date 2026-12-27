@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/eng-core",
+    "crates/eng-tags",
+    "crates/eng-props",
+    "crates/eng-bim",
+    "crates/eng-qto",
+    "crates/eng-costing",
+    "crates/eng-constraints",
+    "crates/eng-sim",
+    "crates/eng-interop",
+    "crates/eng-ai",
+    "crates/eng-phase4",
+    "crates/eng-bundle",
+    "apps/desktop-app",
+]
+
+[workspace.package]
+version = "0.4.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rust_decimal = { version = "1.36", features = ["serde-with-str", "maths"] }
+rust_decimal_macros = "1.36"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+sha2 = "0.10"
+hex = "0.4"
+rusqlite = { version = "0.32", features = ["bundled"] }
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+eframe = { version = "0.29", default-features = true }
+egui = "0.29"

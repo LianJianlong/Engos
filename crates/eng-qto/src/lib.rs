@@ -1,0 +1,393 @@
+#![deny(clippy::float_arithmetic)]
+
+//! Exact Zero-Float Quantity Takeoff (QTO) Engine with NRM2 Measurement & Deduction Rules.
+//!
+//! Governance:
+//! - Strictly excludes `TagClassification::Draft` entities from official QTO & lists them
+//!   explicitly in `unclassified_draft_ids` so engineers can audit zero-omission compliance.
+//! - Computes every area, volume, mass, and deduction purely in `Decimal` with full formula trace.
+
+use eng_bim::{EngineeringEntity, EntityCategory};
+use eng_core::ExactMeasures;
+use eng_props::PropertyLibrary;
+use eng_tags::TagClassification;
+use rust_decimal::prelude::*;
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// NRM2 opening deduction threshold: openings < 0.50 m2 are NOT deducted.
+pub const NRM2_OPENING_DEDUCTION_THRESHOLD_M2: Decimal = dec!(0.50);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QtoLineItem {
+    pub line_id: String,
+    pub entity_id: Uuid,
+    pub entity_name: String,
+    pub pbs_code: String,
+    pub cbs_code: String,
+    pub nrm_section: String,
+    pub description: String,
+    pub property_id: String,
+    pub unit: String,
+    pub raw_quantity: Decimal,
+    pub wastage_pct: Decimal,
+    pub billable_quantity: Decimal,
+    pub mass_kg: Decimal,
+    pub formula_audit: String,
+    pub is_composite_subitem: bool,
+    pub subitem_rate_override: Option<Decimal>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QtoReport {
+    pub total_classified_entities: usize,
+    pub unclassified_draft_ids: Vec<Uuid>,
+    pub unclassified_draft_names: Vec<String>,
+    pub lines: Vec<QtoLineItem>,
+    pub total_concrete_m3: Decimal,
+    pub total_steel_kg: Decimal,
+    pub total_mass_kg: Decimal,
+}
+
+/// Computes exact zero-float analytical geometry measures for an entity.
+pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
+    let l = entity.dims.length.to_decimal_m();
+    let w = entity.dims.width.to_decimal_m();
+    let h = entity.dims.height.to_decimal_m();
+
+    if let Some(ref cyl) = entity.cylinder {
+        let vol = cyl.volume_m3();
+        let outer = cyl.outer_surface_area_m2();
+        return ExactMeasures {
+            length_m: cyl.length.to_decimal_m(),
+            width_m: cyl.outer_diameter.to_decimal_m(),
+            height_m: cyl.outer_diameter.to_decimal_m(),
+            gross_area_m2: outer,
+            net_area_m2: outer,
+            surface_area_m2: outer,
+            formwork_area_m2: Decimal::ZERO,
+            gross_volume_m3: vol,
+            net_volume_m3: vol,
+            opening_deduction_m2: Decimal::ZERO,
+            opening_count: 0,
+            count: Decimal::ONE,
+        };
+    }
+
+    let gross_vol = entity.dims.volume_m3();
+    let gross_area = match entity.category {
+        EntityCategory::BimWall | EntityCategory::BimCurtainWall => entity.dims.elevation_area_m2(),
+        EntityCategory::BimSlab | EntityCategory::SiteEarthworks => entity.dims.footprint_area_m2(),
+        EntityCategory::MepDuct => entity.dims.lateral_area_m2(),
+        _ => entity.dims.footprint_area_m2(),
+    };
+
+    // Apply NRM2 deduction rule: only deduct openings >= 0.50 m2
+    let mut deducted_area = Decimal::ZERO;
+    let mut deducted_vol = Decimal::ZERO;
+    for op in &entity.openings {
+        let a = op.area_m2();
+        if a >= NRM2_OPENING_DEDUCTION_THRESHOLD_M2 {
+            deducted_area += a;
+            deducted_vol += (a * w).round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero);
+        }
+    }
+
+    let net_area = (gross_area - deducted_area).max(Decimal::ZERO);
+    let net_vol = (gross_vol - deducted_vol).max(Decimal::ZERO);
+    let formwork = match entity.category {
+        EntityCategory::BimColumn => entity.dims.lateral_area_m2(),
+        EntityCategory::BimBeam => {
+            // Soffit + 2 sides: (W + 2*H)*L
+            ((w + Decimal::from(2) * h) * l)
+                .round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero)
+        }
+        EntityCategory::BimSlab => entity.dims.footprint_area_m2(),
+        EntityCategory::BimWall => (net_area * Decimal::from(2))
+            .round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero),
+        _ => Decimal::ZERO,
+    };
+
+    ExactMeasures {
+        length_m: l,
+        width_m: w,
+        height_m: h,
+        gross_area_m2: gross_area,
+        net_area_m2: net_area,
+        surface_area_m2: entity.dims.surface_area_m2(),
+        formwork_area_m2: formwork,
+        gross_volume_m3: gross_vol,
+        net_volume_m3: net_vol,
+        opening_deduction_m2: deducted_area,
+        opening_count: entity.openings.len() as u32,
+        count: Decimal::ONE,
+    }
+}
+
+/// Runs full QTO across all entities using NRM2 rules & composite recipes.
+pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> QtoReport {
+    let mut lines = Vec::new();
+    let mut unclassified_draft_ids = Vec::new();
+    let mut unclassified_draft_names = Vec::new();
+    let mut classified_count = 0usize;
+    let mut total_concrete_m3 = Decimal::ZERO;
+    let mut total_steel_kg = Decimal::ZERO;
+    let mut total_mass_kg = Decimal::ZERO;
+
+    for ent in entities {
+        let (pbs, cbs) = match &ent.classification {
+            TagClassification::Draft => {
+                unclassified_draft_ids.push(ent.id);
+                unclassified_draft_names.push(ent.name.clone());
+                continue;
+            }
+            TagClassification::Classified { pbs, cbs } => {
+                classified_count += 1;
+                (pbs, cbs)
+            }
+        };
+
+        let m = measure_entity_exact(ent);
+        let prop_id = ent
+            .property_id
+            .as_deref()
+            .unwrap_or("mat-steel-s355")
+            .to_string();
+        let profile = prop_lib.get(&prop_id);
+        let density = profile.map(|p| p.physical.density_kg_m3).unwrap_or(dec!(7850));
+        let wastage = profile.map(|p| p.cost.wastage_pct).unwrap_or(dec!(5.0));
+
+        // For hollow steel frames/skids, apply realistic section fill factor (0.18) if MepSkidFrame
+        let effective_vol = match ent.category {
+            EntityCategory::MepSkidFrame => (m.net_volume_m3 * dec!(0.18))
+                .round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero),
+            _ => m.net_volume_m3,
+        };
+        let mass_kg = (effective_vol * density)
+            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+        total_mass_kg += mass_kg;
+
+        let (raw_qty, formula) = match cbs.unit.as_str() {
+            "m3" => {
+                if ent.category == EntityCategory::BimColumn
+                    || ent.category == EntityCategory::BimSlab
+                    || ent.category == EntityCategory::BimBeam
+                {
+                    total_concrete_m3 += m.net_volume_m3;
+                }
+                (
+                    m.net_volume_m3,
+                    format!(
+                        "NetVol = {}m x {}m x {}m - ded({}m2) = {} m3",
+                        m.length_m, m.width_m, m.height_m, m.opening_deduction_m2, m.net_volume_m3
+                    ),
+                )
+            }
+            "m2" => (
+                m.net_area_m2,
+                format!(
+                    "NetArea = Gross({} m2) - Openings>=0.50m2({} m2) = {} m2",
+                    m.gross_area_m2, m.opening_deduction_m2, m.net_area_m2
+                ),
+            ),
+            "m" => (
+                m.length_m,
+                format!("CenterlineLen = {} m (OD={} m)", m.length_m, m.width_m),
+            ),
+            "kg" => {
+                total_steel_kg += mass_kg;
+                (
+                    mass_kg,
+                    format!(
+                        "Mass = EffVol({} m3) x Density({} kg/m3) = {} kg",
+                        effective_vol, density, mass_kg
+                    ),
+                )
+            }
+            _ => (Decimal::ONE, "Unit Count = 1 nr".to_string()),
+        };
+
+        let billable = (raw_qty * (Decimal::ONE + wastage / dec!(100)))
+            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+
+        lines.push(QtoLineItem {
+            line_id: format!("QTO-{}-MAIN", &ent.id.to_string()[..8]),
+            entity_id: ent.id,
+            entity_name: ent.name.clone(),
+            pbs_code: pbs.full_code(),
+            cbs_code: cbs.cbs_code.clone(),
+            nrm_section: cbs.nrm_work_section.clone(),
+            description: cbs.boq_description.clone(),
+            property_id: prop_id.clone(),
+            unit: cbs.unit.clone(),
+            raw_quantity: raw_qty.round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
+            wastage_pct: wastage,
+            billable_quantity: billable,
+            mass_kg,
+            formula_audit: formula,
+            is_composite_subitem: false,
+            subitem_rate_override: None,
+        });
+
+        // Expand Composite CBS Recipes (1 atomic CBS tag -> N deterministic NRM2 sub-lines!)
+        if let Some(ref recipe) = cbs.composite_recipe {
+            match recipe.as_str() {
+                "rc_column_composite" | "rc_slab_composite" => {
+                    // Sub-item 1: Formwork (m2)
+                    if m.formwork_area_m2 > Decimal::ZERO {
+                        let fw_bill = (m.formwork_area_m2 * dec!(1.05))
+                            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+                        lines.push(QtoLineItem {
+                            line_id: format!("QTO-{}-FW", &ent.id.to_string()[..8]),
+                            entity_id: ent.id,
+                            entity_name: format!("{} [Formwork]", ent.name),
+                            pbs_code: pbs.full_code(),
+                            cbs_code: format!("{}.FW", cbs.cbs_code),
+                            nrm_section: "NRM2-11.13.1".into(),
+                            description: format!("Sawn/plywood formwork to {}", ent.name),
+                            property_id: prop_id.clone(),
+                            unit: "m2".into(),
+                            raw_quantity: m.formwork_area_m2
+                                .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
+                            wastage_pct: dec!(5.0),
+                            billable_quantity: fw_bill,
+                            mass_kg: Decimal::ZERO,
+                            formula_audit: format!(
+                                "FormworkContactArea = {} m2 (+5% waste)",
+                                m.formwork_area_m2
+                            ),
+                            is_composite_subitem: true,
+                            subitem_rate_override: Some(dec!(48.50)),
+                        });
+                    }
+                    // Sub-item 2: B500B Reinforcement Steel (135 kg/m3)
+                    let rebar_ratio = dec!(135);
+                    let rebar_kg = (m.net_volume_m3 * rebar_ratio)
+                        .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+                    let rebar_bill = (rebar_kg * dec!(1.04))
+                        .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+                    total_steel_kg += rebar_kg;
+                    lines.push(QtoLineItem {
+                        line_id: format!("QTO-{}-RB", &ent.id.to_string()[..8]),
+                        entity_id: ent.id,
+                        entity_name: format!("{} [Rebar B500B]", ent.name),
+                        pbs_code: pbs.full_code(),
+                        cbs_code: format!("{}.RB", cbs.cbs_code),
+                        nrm_section: "NRM2-11.20.1".into(),
+                        description: format!("High-tensile B500B bar reinforcement to {}", ent.name),
+                        property_id: prop_id.clone(),
+                        unit: "kg".into(),
+                        raw_quantity: rebar_kg,
+                        wastage_pct: dec!(4.0),
+                        billable_quantity: rebar_bill,
+                        mass_kg: rebar_kg,
+                        formula_audit: format!(
+                            "Rebar = NetVol({} m3) x 135 kg/m3 = {} kg (+4% lap/waste)",
+                            m.net_volume_m3, rebar_kg
+                        ),
+                        is_composite_subitem: true,
+                        subitem_rate_override: Some(dec!(1.95)),
+                    });
+                }
+                "mep_pipe_insulated" => {
+                    // Sub-item: Thermal Insulation & Cladding Jacket (m2 outer area)
+                    let ins_bill = (m.surface_area_m2 * dec!(1.05))
+                        .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+                    lines.push(QtoLineItem {
+                        line_id: format!("QTO-{}-INS", &ent.id.to_string()[..8]),
+                        entity_id: ent.id,
+                        entity_name: format!("{} [Thermal Insulation]", ent.name),
+                        pbs_code: pbs.full_code(),
+                        cbs_code: format!("{}.INS", cbs.cbs_code),
+                        nrm_section: "NRM2-38.9.1".into(),
+                        description: format!("50mm elastomeric thermal insulation + Al cladding to {}", ent.name),
+                        property_id: prop_id.clone(),
+                        unit: "m2".into(),
+                        raw_quantity: m.surface_area_m2
+                            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
+                        wastage_pct: dec!(5.0),
+                        billable_quantity: ins_bill,
+                        mass_kg: Decimal::ZERO,
+                        formula_audit: format!(
+                            "OuterPipeArea = PI x OD x L = {} m2 (+5% waste)",
+                            m.surface_area_m2
+                        ),
+                        is_composite_subitem: true,
+                        subitem_rate_override: Some(dec!(62.00)),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    QtoReport {
+        total_classified_entities: classified_count,
+        unclassified_draft_ids,
+        unclassified_draft_names,
+        lines,
+        total_concrete_m3: total_concrete_m3
+            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
+        total_steel_kg: total_steel_kg
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
+        total_mass_kg: total_mass_kg
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eng_bim::{ParametricBindings, TimeConstraint};
+    use eng_core::{ExactDimension3D, ExactOpening, FixedLength, FixedPoint3D};
+    use eng_tags::{CbsTag, PbsTag, RibaStage};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn nrm2_deducts_only_openings_at_or_above_0_50_m2() {
+        let wall = EngineeringEntity {
+            id: Uuid::new_v4(),
+            name: "North Wall".into(),
+            assembly_group: "Building".into(),
+            storey: "L01".into(),
+            category: EntityCategory::BimWall,
+            origin: FixedPoint3D::ORIGIN,
+            dims: ExactDimension3D::from_mm(10_000, 200, 4_000), // 40 m2 gross
+            cylinder: None,
+            openings: vec![
+                ExactOpening {
+                    id: "op1".into(),
+                    label: "Small Louver (0.36 m2 - NOT deducted)".into(),
+                    width: FixedLength::from_mm(600),
+                    height: FixedLength::from_mm(600),
+                    offset_x: FixedLength::from_mm(1000),
+                    sill_height: FixedLength::from_mm(2000),
+                },
+                ExactOpening {
+                    id: "op2".into(),
+                    label: "Double Door (4.00 m2 - DEDUCTED)".into(),
+                    width: FixedLength::from_mm(2000),
+                    height: FixedLength::from_mm(2000),
+                    offset_x: FixedLength::from_mm(4000),
+                    sill_height: FixedLength::ZERO,
+                },
+            ],
+            param_bindings: ParametricBindings::default(),
+            classification: TagClassification::Classified {
+                pbs: PbsTag::new("EPC", RibaStage::S4TechnicalDesign, "L01", "Ss_25_10_30", "ARC", 1, "Wall").unwrap(),
+                cbs: CbsTag::new("rics-nrm-intl", "CBS-02.5.1", "NRM2-14.1.1", "Wall", "m2", None).unwrap(),
+            },
+            property_id: Some("mat-wall-pir".into()),
+            property_overrides: BTreeMap::new(),
+            time: TimeConstraint::default(),
+            locked_by: None,
+            color_hex: "#94a3b8".into(),
+        };
+        let m = measure_entity_exact(&wall);
+        assert_eq!(m.gross_area_m2, dec!(40));
+        assert_eq!(m.opening_deduction_m2, dec!(4)); // 0.36 m2 ignored!
+        assert_eq!(m.net_area_m2, dec!(36));
+    }
+}

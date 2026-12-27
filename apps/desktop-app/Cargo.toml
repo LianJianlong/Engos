@@ -1,0 +1,32 @@
+[package]
+name = "engcraft-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "engcraft-desktop"
+path = "src/main.rs"
+
+[dependencies]
+eng-core = { path = "../../crates/eng-core" }
+eng-tags = { path = "../../crates/eng-tags" }
+eng-props = { path = "../../crates/eng-props" }
+eng-bim = { path = "../../crates/eng-bim" }
+eng-qto = { path = "../../crates/eng-qto" }
+eng-costing = { path = "../../crates/eng-costing" }
+eng-constraints = { path = "../../crates/eng-constraints" }
+eng-sim = { path = "../../crates/eng-sim" }
+eng-interop = { path = "../../crates/eng-interop" }
+eng-ai = { path = "../../crates/eng-ai" }
+eng-phase4 = { path = "../../crates/eng-phase4" }
+eng-bundle = { path = "../../crates/eng-bundle" }
+
+eframe.workspace = true
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
+uuid.workspace = true
+chrono.workspace = true

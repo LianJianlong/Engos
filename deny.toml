@@ -1,0 +1,39 @@
+# EngCraft License & Supply-Chain Compliance Gate (cargo-deny)
+# Enforces strict permissive licensing in core Rust binaries.
+# GPL / LGPL / AGPL solvers (OpenFOAM, Elmer, IfcOpenShell) MUST remain isolated
+# in out-of-process cloud worker containers communicating via decks/queues.
+
+[advisories]
+version = 2
+yanked = "warn"
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CC0-1.0",
+    "OpenSSL",
+]
+exceptions = []
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+deny = [
+    # Explicitly block upstream brand/look crates to prevent LICENSE-BRAND violations
+    { name = "solidcraft-look", reason = "Brand artwork under LICENSE-BRAND; EngCraft uses independent assets." },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "warn"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

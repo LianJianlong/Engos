@@ -1,0 +1,339 @@
+#![deny(clippy::float_arithmetic)]
+
+//! Unified Model-First Engineering Entities:
+//! - MEP Modular / Prefabricated Equipment Skids (Primary Focus)
+//! - Conventional Building BIM (Columns, Beams, Slabs, Walls with Openings, Curtain Walls)
+//! - Lightweight Site & Earthworks (Exact Cut-and-Fill Elevation Grid)
+
+use eng_core::{
+    ExactBBox3D, ExactCylinder, ExactDimension3D, ExactOpening, ExactParamStore, FixedLength,
+    FixedPoint3D,
+};
+use eng_tags::TagClassification;
+use rust_decimal::prelude::*;
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum EntityCategory {
+    // MEP Modular / Prefab
+    MepSkidFrame,
+    MepPipe,
+    MepDuct,
+    MepCableTray,
+    MepEquipment,
+    // Building BIM
+    BimColumn,
+    BimBeam,
+    BimSlab,
+    BimWall,
+    BimCurtainWall,
+    // Lightweight Site & Earthworks
+    SiteEarthworks,
+    // Generic Parametric Sketch Extrusion
+    SketchExtrusion,
+}
+
+impl EntityCategory {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::MepSkidFrame => "MepSkidFrame",
+            Self::MepPipe => "MepPipe",
+            Self::MepDuct => "MepDuct",
+            Self::MepCableTray => "MepCableTray",
+            Self::MepEquipment => "MepEquipment",
+            Self::BimColumn => "BimColumn",
+            Self::BimBeam => "BimBeam",
+            Self::BimSlab => "BimSlab",
+            Self::BimWall => "BimWall",
+            Self::BimCurtainWall => "BimCurtainWall",
+            Self::SiteEarthworks => "SiteEarthworks",
+            Self::SketchExtrusion => "SketchExtrusion",
+        }
+    }
+
+    pub fn domain_group(&self) -> &'static str {
+        match self {
+            Self::MepSkidFrame
+            | Self::MepPipe
+            | Self::MepDuct
+            | Self::MepCableTray
+            | Self::MepEquipment => "MEP Modular",
+            Self::BimColumn
+            | Self::BimBeam
+            | Self::BimSlab
+            | Self::BimWall
+            | Self::BimCurtainWall => "Building BIM",
+            Self::SiteEarthworks => "Site Earthworks",
+            Self::SketchExtrusion => "Parametric CAD",
+        }
+    }
+}
+
+/// 4D Temporal Constraint attached directly to each engineering entity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeConstraint {
+    pub start_day: i32,
+    pub end_day: i32,
+    pub predecessors: Vec<Uuid>,
+    pub lag_days: i32,
+    pub is_temporary: bool,
+    pub phase_label: String,
+}
+
+impl Default for TimeConstraint {
+    fn default() -> Self {
+        Self {
+            start_day: 1,
+            end_day: 30,
+            predecessors: Vec::new(),
+            lag_days: 0,
+            is_temporary: false,
+            phase_label: "Construction".to_string(),
+        }
+    }
+}
+
+impl TimeConstraint {
+    pub fn duration_days(&self) -> i32 {
+        (self.end_day - self.start_day).max(1)
+    }
+
+    pub fn is_active_at(&self, day: i32) -> bool {
+        if self.is_temporary {
+            day >= self.start_day && day <= self.end_day
+        } else {
+            day >= self.start_day
+        }
+    }
+}
+
+/// Parametric dimension expressions referencing `ExactParamStore`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParametricBindings {
+    pub length_expr: Option<String>,
+    pub width_expr: Option<String>,
+    pub height_expr: Option<String>,
+    pub x_expr: Option<String>,
+    pub y_expr: Option<String>,
+    pub z_expr: Option<String>,
+}
+
+/// Core Model-First Engineering Entity (Zero-Float physical coordinates & dimensions).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineeringEntity {
+    pub id: Uuid,
+    pub name: String,
+    pub assembly_group: String, // e.g. "Building-Core", "Chiller-Skid-A", "Site"
+    pub storey: String,         // e.g. "L00", "L01", "ROOF", "SITE"
+    pub category: EntityCategory,
+    pub origin: FixedPoint3D,
+    pub dims: ExactDimension3D,
+    pub cylinder: Option<ExactCylinder>,
+    pub openings: Vec<ExactOpening>,
+    pub param_bindings: ParametricBindings,
+    /// Atomic Paired Tagging: Draft OR (PBS + CBS).
+    pub classification: TagClassification,
+    pub property_id: Option<String>,
+    pub property_overrides: BTreeMap<String, String>,
+    pub time: TimeConstraint,
+    /// Multi-user component soft-lock owner (user name/id).
+    pub locked_by: Option<String>,
+    /// Visual color hex for Web 3D viewport.
+    pub color_hex: String,
+}
+
+impl EngineeringEntity {
+    pub fn bbox(&self) -> ExactBBox3D {
+        ExactBBox3D::from_origin_and_dims(self.origin, self.dims).unwrap_or(ExactBBox3D {
+            min: self.origin,
+            max: self.origin,
+        })
+    }
+
+    /// Re-evaluates all bound parametric expressions in zero-float `Decimal` / `FixedLength`.
+    pub fn rebuild_from_params(&mut self, store: &ExactParamStore) {
+        if let Some(ref expr) = self.param_bindings.length_expr {
+            if let Ok(mm) = store.eval_expr(expr) {
+                if let Ok(len) = FixedLength::from_decimal_mm(mm) {
+                    if len.as_nm() > 0 {
+                        self.dims.length = len;
+                        if let Some(ref mut cyl) = self.cylinder {
+                            cyl.length = len;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(ref expr) = self.param_bindings.width_expr {
+            if let Ok(mm) = store.eval_expr(expr) {
+                if let Ok(len) = FixedLength::from_decimal_mm(mm) {
+                    if len.as_nm() > 0 {
+                        self.dims.width = len;
+                    }
+                }
+            }
+        }
+        if let Some(ref expr) = self.param_bindings.height_expr {
+            if let Ok(mm) = store.eval_expr(expr) {
+                if let Ok(len) = FixedLength::from_decimal_mm(mm) {
+                    if len.as_nm() > 0 {
+                        self.dims.height = len;
+                    }
+                }
+            }
+        }
+        if let Some(ref expr) = self.param_bindings.x_expr {
+            if let Ok(mm) = store.eval_expr(expr) {
+                if let Ok(v) = FixedLength::from_decimal_mm(mm) {
+                    self.origin.x = v;
+                }
+            }
+        }
+        if let Some(ref expr) = self.param_bindings.y_expr {
+            if let Ok(mm) = store.eval_expr(expr) {
+                if let Ok(v) = FixedLength::from_decimal_mm(mm) {
+                    self.origin.y = v;
+                }
+            }
+        }
+        if let Some(ref expr) = self.param_bindings.z_expr {
+            if let Ok(mm) = store.eval_expr(expr) {
+                if let Ok(v) = FixedLength::from_decimal_mm(mm) {
+                    self.origin.z = v;
+                }
+            }
+        }
+    }
+}
+
+/// Lightweight Site & Earthworks Elevation Grid (zero-float `FixedLength` elevations).
+/// Provides practical cut-and-fill volume computation without civil highway corridor bloat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteEarthworksGrid {
+    pub name: String,
+    pub cell_size: FixedLength,
+    pub rows: usize,
+    pub cols: usize,
+    /// Existing ground elevations (row-major, length = rows * cols).
+    pub existing_elevations: Vec<FixedLength>,
+    /// Target formation/pad elevation.
+    pub target_formation_elevation: FixedLength,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarthworksResult {
+    pub cut_volume_m3: Decimal,
+    pub fill_volume_m3: Decimal,
+    pub net_balance_m3: Decimal,
+    pub footprint_area_m2: Decimal,
+}
+
+impl SiteEarthworksGrid {
+    /// Exact zero-float cell-prism cut-and-fill computation.
+    pub fn compute_cut_fill(&self) -> EarthworksResult {
+        let cell_m = self.cell_size.to_decimal_m();
+        let cell_area = cell_m * cell_m;
+        let mut cut = Decimal::ZERO;
+        let mut fill = Decimal::ZERO;
+        for &z_ex in &self.existing_elevations {
+            let dz = z_ex.as_nm() - self.target_formation_elevation.as_nm();
+            let dz_m = FixedLength(dz).to_decimal_m();
+            if dz_m > Decimal::ZERO {
+                cut += cell_area * dz_m;
+            } else if dz_m < Decimal::ZERO {
+                fill += cell_area * dz_m.abs();
+            }
+        }
+        let footprint = cell_area * Decimal::from(self.existing_elevations.len() as u64);
+        let cut_r = cut.round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+        let fill_r = fill.round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+        EarthworksResult {
+            cut_volume_m3: cut_r,
+            fill_volume_m3: fill_r,
+            net_balance_m3: (cut_r - fill_r)
+                .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
+            footprint_area_m2: footprint
+                .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
+        }
+    }
+
+    pub fn sample_site() -> Self {
+        // 4x4 grid, 5m cells (400 m2 site pad) sloping from +600mm to -300mm vs 0mm formation
+        let elevs_mm = vec![
+            600, 450, 300, 150,
+            400, 250, 100, -50,
+            200,  50, -100, -200,
+             0, -150, -250, -300,
+        ];
+        Self {
+            name: "Modular Plant Pad Grading (Lightweight Earthworks)".into(),
+            cell_size: FixedLength::from_m(5),
+            rows: 4,
+            cols: 4,
+            existing_elevations: elevs_mm.into_iter().map(FixedLength::from_mm).collect(),
+            target_formation_elevation: FixedLength::from_mm(0),
+        }
+    }
+}
+
+/// DfMA Transport Envelope Check (Standard ISO 40ft High-Cube Container internal clear dimensions).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DfmaEnvelopeReport {
+    pub assembly_group: String,
+    pub envelope_length_mm: Decimal,
+    pub envelope_width_mm: Decimal,
+    pub envelope_height_mm: Decimal,
+    pub fits_40ft_hc_container: bool,
+    pub notes: String,
+}
+
+pub fn check_dfma_transport_envelope(
+    assembly_group: &str,
+    entities: &[EngineeringEntity],
+) -> DfmaEnvelopeReport {
+    let group_items: Vec<&EngineeringEntity> = entities
+        .iter()
+        .filter(|e| e.assembly_group == assembly_group)
+        .collect();
+    if group_items.is_empty() {
+        return DfmaEnvelopeReport {
+            assembly_group: assembly_group.to_string(),
+            envelope_length_mm: Decimal::ZERO,
+            envelope_width_mm: Decimal::ZERO,
+            envelope_height_mm: Decimal::ZERO,
+            fits_40ft_hc_container: true,
+            notes: "Empty assembly group".into(),
+        };
+    }
+    let mut combined = group_items[0].bbox();
+    for item in &group_items[1..] {
+        combined = combined.union(&item.bbox());
+    }
+    let lx = combined.size_x().to_decimal_mm();
+    let ly = combined.size_y().to_decimal_mm();
+    let lz = combined.size_z().to_decimal_mm();
+    // ISO 40ft HC internal clear limits: 12032 mm x 2352 mm x 2698 mm (or wide-load modular skid 3500mm)
+    let mut sorted = [lx, ly];
+    sorted.sort();
+    let fits = sorted[1] <= dec!(12032) && sorted[0] <= dec!(2352) && lz <= dec!(2698);
+    let notes = if fits {
+        "PASS: Fits inside standard ISO 40ft High-Cube container (12032 x 2352 x 2698 mm)".into()
+    } else {
+        format!(
+            "EXCEEDS ISO 40ft HC (12032x2352x2698 mm): actual {} x {} x {} mm — requires flatbed/abnormal load permit or split module",
+            lx, ly, lz
+        )
+    };
+    DfmaEnvelopeReport {
+        assembly_group: assembly_group.to_string(),
+        envelope_length_mm: lx,
+        envelope_width_mm: ly,
+        envelope_height_mm: lz,
+        fits_40ft_hc_container: fits,
+        notes,
+    }
+}

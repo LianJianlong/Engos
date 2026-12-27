@@ -1,0 +1,829 @@
+//! Custom Procedural Vector CAD Icon Painter (Authentic SOLIDWORKS 2025/2026 Industrial Palette).
+//! Zero external copyrighted artwork — 100% procedural vector shapes rendered crisply at any DPI.
+
+use egui::{Color32, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, Vec2};
+
+pub const ICON_BLUE: Color32 = Color32::from_rgb(24, 110, 205);
+pub const ICON_BLUE_LIGHT: Color32 = Color32::from_rgb(132, 189, 245);
+pub const ICON_BLUE_DARK: Color32 = Color32::from_rgb(18, 72, 138);
+pub const ICON_AMBER: Color32 = Color32::from_rgb(230, 175, 46);
+pub const ICON_AMBER_LIGHT: Color32 = Color32::from_rgb(252, 224, 130);
+pub const ICON_GREEN: Color32 = Color32::from_rgb(38, 156, 78);
+pub const ICON_RED: Color32 = Color32::from_rgb(212, 48, 48);
+pub const ICON_PURPLE: Color32 = Color32::from_rgb(126, 62, 196);
+pub const ICON_GREY: Color32 = Color32::from_rgb(90, 102, 118);
+pub const ICON_GREY_LIGHT: Color32 = Color32::from_rgb(206, 214, 224);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwIcon {
+    // Standard Toolbar
+    WelcomeHome,
+    NewDoc,
+    OpenFolder,
+    SaveDisk,
+    RebuildTrafficLight,
+    Print,
+    SearchGlass,
+    // Sketch CommandManager (SOLIDWORKS Sketch Tab)
+    SketchRect,
+    SmartDimension,
+    SketchLine,
+    SketchCircle,
+    SketchArc,
+    SketchPolygon,
+    SketchFillet,
+    SketchTrim,
+    SketchConvert,
+    SketchOffset,
+    SketchMirror,
+    SketchPattern,
+    SketchRelations,
+    SketchSlot,
+    SketchSpline,
+    SketchText,
+    // Features CommandManager (SOLIDWORKS Features Tab)
+    ExtrudeBoss,
+    RevolveBoss,
+    SweepBoss,
+    LoftBoss,
+    ExtrudeCut,
+    HoleWizard,
+    FeatureFillet,
+    FeatureChamfer,
+    FeatureRib,
+    FeatureDraft,
+    LinearPattern,
+    MirrorFeature,
+    ShellHollow,
+    RefPlane,
+    CurveHelix,
+    Equations,
+    // Drawing CommandManager (SOLIDWORKS Drawing & Annotation Tab)
+    DrawingSheet,
+    ProjectedView,
+    DetailCircleView,
+    NoteAnnotation,
+    BalloonCallout,
+    CenterlineMark,
+    GdtTolerance,
+    DatumFeature,
+    // Props / Governance
+    DualTags,
+    RuleBolt,
+    IndustryCatalog,
+    // Simulation CommandManager (SOLIDWORKS Simulation Tab)
+    SimFixture,
+    SimLoad,
+    SimMesh,
+    ProbeSensor,
+    FeaStress,
+    FeaThermal,
+    FeaChem,
+    FeaEmc,
+    // Assembly CommandManager (SOLIDWORKS Assembly Tab)
+    InsertComponent,
+    AssemblyMates,
+    ExplodedView,
+    ClearanceCheck,
+    // Motion / QTO / Costing / AI / Phase4
+    Motion4D,
+    MotorActuator,
+    SpringDamper,
+    KeyframeDiamond,
+    QtoMeasure,
+    MassScale,
+    CarbonLeaf,
+    CostingBoq,
+    CurrencyFx,
+    AiSparkCube,
+    DxfConvert,
+    ExportArrow,
+    ParetoChart,
+    VoDiff,
+    BenchmarkGauge,
+    ClearX,
+    CheckOk,
+    // Manager Pane Tabs & FeatureManager Tree
+    TabFeatureTree,
+    TabPropertyMgr,
+    TabConfigCbs,
+    TabDisplayMgr,
+    TreeAssembly,
+    TreeFolder,
+    TreePlane,
+    TreeOrigin,
+    TreePart,
+    TreeMaterial,
+    // Display Pane & Heads-Up View Toolbar
+    EyeVisible,
+    EyeHidden,
+    ZoomFit,
+    SectionCut,
+    ViewCubeIcon,
+    DisplayShaded,
+    DisplayWireframe,
+    QuadViews,
+    BeachBallAppearance,
+    SceneMonitor,
+    DesignLibraryBooks,
+    ViewPaletteIcon,
+}
+
+pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
+    let w = rect.width();
+    let h = rect.height();
+    let x = |fx: f32| rect.left() + w * fx;
+    let y = |fy: f32| rect.top() + h * fy;
+    let p = |fx: f32, fy: f32| Pos2::new(x(fx), y(fy));
+    let s1 = Stroke::new((w * 0.055).clamp(1.0, 1.5), ICON_GREY);
+    let sb = Stroke::new((w * 0.065).clamp(1.0, 1.7), ICON_BLUE_DARK);
+    let sblue = Stroke::new((w * 0.070).clamp(1.2, 1.8), ICON_BLUE);
+
+    match icon {
+        // ===== STANDARD TOOLBAR =====
+        SwIcon::WelcomeHome => {
+            let roof = vec![p(0.12, 0.50), p(0.50, 0.14), p(0.88, 0.50)];
+            painter.add(Shape::convex_polygon(roof, ICON_BLUE_LIGHT, sb));
+            painter.rect(Rect::from_min_max(p(0.24, 0.48), p(0.76, 0.88)), Rounding::ZERO, Color32::WHITE, sb);
+            painter.rect_filled(Rect::from_min_max(p(0.42, 0.62), p(0.58, 0.88)), Rounding::ZERO, ICON_AMBER);
+        }
+        SwIcon::NewDoc => {
+            painter.rect(Rect::from_min_max(p(0.20, 0.12), p(0.80, 0.88)), Rounding::ZERO, Color32::WHITE, s1);
+            painter.line_segment([p(0.60, 0.12), p(0.80, 0.30)], s1);
+            painter.line_segment([p(0.32, 0.44), p(0.68, 0.44)], Stroke::new(1.0_f32, ICON_BLUE));
+            painter.line_segment([p(0.32, 0.60), p(0.68, 0.60)], Stroke::new(1.0_f32, ICON_BLUE));
+        }
+        SwIcon::OpenFolder | SwIcon::TreeFolder => {
+            painter.rect(Rect::from_min_max(p(0.10, 0.22), p(0.46, 0.38)), Rounding::same(1.0), ICON_AMBER, Stroke::new(1.0_f32, Color32::from_rgb(168, 120, 20)));
+            painter.rect(Rect::from_min_max(p(0.10, 0.34), p(0.90, 0.82)), Rounding::same(1.0), ICON_AMBER_LIGHT, Stroke::new(1.0_f32, Color32::from_rgb(168, 120, 20)));
+        }
+        SwIcon::SaveDisk => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.14), p(0.86, 0.86)), Rounding::same(1.5), ICON_BLUE, sb);
+            painter.rect_filled(Rect::from_min_max(p(0.28, 0.16), p(0.68, 0.42)), Rounding::ZERO, Color32::WHITE);
+            painter.rect_filled(Rect::from_min_max(p(0.26, 0.54), p(0.74, 0.84)), Rounding::ZERO, Color32::from_rgb(240, 244, 250));
+        }
+        SwIcon::RebuildTrafficLight => {
+            painter.rect(Rect::from_min_max(p(0.26, 0.08), p(0.74, 0.92)), Rounding::same(2.5), Color32::from_rgb(65, 75, 88), Stroke::new(1.0_f32, Color32::from_rgb(35, 42, 50)));
+            let r = (w * 0.14).max(2.0);
+            painter.circle_filled(p(0.50, 0.25), r, ICON_RED);
+            painter.circle_filled(p(0.50, 0.50), r, ICON_AMBER);
+            painter.circle_filled(p(0.50, 0.75), r, ICON_GREEN);
+        }
+        SwIcon::Print => {
+            painter.rect(Rect::from_min_max(p(0.26, 0.14), p(0.74, 0.42)), Rounding::ZERO, Color32::WHITE, s1);
+            painter.rect(Rect::from_min_max(p(0.14, 0.38), p(0.86, 0.72)), Rounding::same(1.5), ICON_GREY_LIGHT, s1);
+            painter.rect(Rect::from_min_max(p(0.28, 0.62), p(0.72, 0.88)), Rounding::ZERO, Color32::WHITE, s1);
+        }
+        SwIcon::SearchGlass => {
+            painter.circle_stroke(p(0.44, 0.44), w * 0.26, Stroke::new(1.5_f32, ICON_BLUE));
+            painter.line_segment([p(0.64, 0.64), p(0.88, 0.88)], Stroke::new(1.8_f32, ICON_BLUE_DARK));
+        }
+
+        // ===== SKETCH COMMANDMANAGER =====
+        SwIcon::SketchRect => {
+            let r = Rect::from_min_max(p(0.16, 0.24), p(0.76, 0.82));
+            painter.rect(r, Rounding::ZERO, Color32::from_rgba_unmultiplied(132, 189, 245, 70), Stroke::new(1.4_f32, ICON_BLUE));
+            for pt in [p(0.16, 0.24), p(0.76, 0.24), p(0.76, 0.82), p(0.16, 0.82)] {
+                painter.circle_filled(pt, 2.0, ICON_BLUE_DARK);
+            }
+            painter.line_segment([p(0.52, 0.56), p(0.88, 0.18)], Stroke::new(2.2_f32, ICON_AMBER));
+        }
+        SwIcon::SmartDimension => {
+            painter.line_segment([p(0.18, 0.22), p(0.18, 0.82)], s1);
+            painter.line_segment([p(0.82, 0.22), p(0.82, 0.82)], s1);
+            painter.line_segment([p(0.18, 0.50), p(0.82, 0.50)], sblue);
+            painter.line_segment([p(0.18, 0.50), p(0.30, 0.40)], sblue);
+            painter.line_segment([p(0.18, 0.50), p(0.30, 0.60)], sblue);
+            painter.line_segment([p(0.82, 0.50), p(0.70, 0.40)], sblue);
+            painter.line_segment([p(0.82, 0.50), p(0.70, 0.60)], sblue);
+            painter.rect_filled(Rect::from_center_size(p(0.50, 0.30), Vec2::new(w * 0.32, h * 0.18)), Rounding::same(1.0), ICON_AMBER_LIGHT);
+        }
+        SwIcon::SketchLine => {
+            painter.line_segment([p(0.18, 0.78), p(0.82, 0.22)], sblue);
+            painter.circle_filled(p(0.18, 0.78), 2.5, ICON_BLUE_DARK);
+            painter.circle_filled(p(0.82, 0.22), 2.5, ICON_BLUE_DARK);
+        }
+        SwIcon::SketchCircle => {
+            painter.circle_stroke(p(0.50, 0.50), w * 0.34, sblue);
+            painter.circle_filled(p(0.50, 0.50), 2.2, ICON_BLUE_DARK);
+            painter.circle_filled(p(0.84, 0.50), 2.0, ICON_AMBER);
+        }
+        SwIcon::SketchArc => {
+            let pts: Vec<Pos2> = (0..=10)
+                .map(|i| {
+                    let ang = std::f32::consts::PI * (0.15 + 0.70 * (i as f32 / 10.0));
+                    p(0.50 + 0.34 * ang.cos(), 0.74 - 0.52 * ang.sin())
+                })
+                .collect();
+            painter.add(Shape::line(pts, sblue));
+            painter.circle_filled(p(0.80, 0.50), 2.2, ICON_BLUE_DARK);
+            painter.circle_filled(p(0.20, 0.50), 2.2, ICON_BLUE_DARK);
+            painter.circle_filled(p(0.50, 0.22), 2.2, ICON_AMBER);
+        }
+        SwIcon::SketchPolygon => {
+            let hex: Vec<Pos2> = (0..6)
+                .map(|i| {
+                    let a = (i as f32) * std::f32::consts::TAU / 6.0 - 0.5;
+                    p(0.50 + 0.35 * a.cos(), 0.50 + 0.35 * a.sin())
+                })
+                .collect();
+            painter.add(Shape::convex_polygon(hex, Color32::from_rgba_unmultiplied(132, 189, 245, 55), sblue));
+            painter.circle_filled(p(0.50, 0.50), 2.0, ICON_BLUE_DARK);
+        }
+        SwIcon::SketchFillet => {
+            painter.line_segment([p(0.16, 0.80), p(0.16, 0.44)], s1);
+            painter.line_segment([p(0.44, 0.16), p(0.84, 0.16)], s1);
+            let arc: Vec<Pos2> = (0..=8)
+                .map(|i| {
+                    let a = std::f32::consts::FRAC_PI_2 * (i as f32 / 8.0);
+                    p(0.44 - 0.28 * a.cos(), 0.44 - 0.28 * a.sin())
+                })
+                .collect();
+            painter.add(Shape::line(arc, Stroke::new(2.0_f32, ICON_RED)));
+        }
+        SwIcon::SketchTrim => {
+            painter.line_segment([p(0.14, 0.50), p(0.86, 0.50)], sblue);
+            painter.line_segment([p(0.50, 0.14), p(0.50, 0.50)], Stroke::new(1.4_f32, ICON_RED));
+            painter.line_segment([p(0.50, 0.50), p(0.50, 0.86)], s1);
+            painter.circle_stroke(p(0.74, 0.26), w * 0.10, Stroke::new(1.2_f32, ICON_GREY));
+            painter.line_segment([p(0.64, 0.36), p(0.40, 0.60)], Stroke::new(1.4_f32, ICON_GREY));
+        }
+        SwIcon::SketchConvert => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.34), p(0.62, 0.82)), Rounding::ZERO, ICON_GREY_LIGHT, s1);
+            painter.rect_stroke(Rect::from_min_max(p(0.36, 0.16), p(0.84, 0.64)), Rounding::ZERO, sblue);
+        }
+        SwIcon::SketchOffset => {
+            painter.rect_stroke(Rect::from_min_max(p(0.28, 0.28), p(0.72, 0.72)), Rounding::ZERO, s1);
+            painter.rect_stroke(Rect::from_min_max(p(0.14, 0.14), p(0.86, 0.86)), Rounding::ZERO, Stroke::new(1.5_f32, ICON_AMBER));
+        }
+        SwIcon::SketchMirror | SwIcon::MirrorFeature => {
+            painter.line_segment([p(0.50, 0.10), p(0.50, 0.90)], Stroke::new(1.2_f32, ICON_RED));
+            painter.rect(Rect::from_min_max(p(0.14, 0.28), p(0.40, 0.74)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.60, 0.28), p(0.86, 0.74)), Rounding::ZERO, ICON_AMBER_LIGHT, Stroke::new(1.1_f32, Color32::from_rgb(168, 120, 20)));
+        }
+        SwIcon::SketchPattern | SwIcon::LinearPattern => {
+            for (fx, fy, col) in [
+                (0.16, 0.16, ICON_BLUE_LIGHT),
+                (0.56, 0.16, ICON_AMBER_LIGHT),
+                (0.16, 0.56, ICON_AMBER_LIGHT),
+                (0.56, 0.56, ICON_AMBER_LIGHT),
+            ] {
+                painter.rect(Rect::from_min_max(p(fx, fy), p(fx + 0.28, fy + 0.28)), Rounding::ZERO, col, s1);
+            }
+        }
+        SwIcon::SketchRelations => {
+            painter.rect_filled(Rect::from_min_max(p(0.18, 0.22), p(0.54, 0.58)), Rounding::same(2.0), ICON_GREEN);
+            painter.line_segment([p(0.26, 0.40), p(0.46, 0.40)], Stroke::new(1.6_f32, Color32::WHITE));
+            painter.line_segment([p(0.48, 0.66), p(0.86, 0.66)], sblue);
+            painter.line_segment([p(0.66, 0.48), p(0.66, 0.84)], sblue);
+        }
+
+        // ===== FEATURES COMMANDMANAGER =====
+        SwIcon::ExtrudeBoss => {
+            let top = vec![p(0.16, 0.46), p(0.52, 0.32), p(0.86, 0.46), p(0.50, 0.60)];
+            let left = vec![p(0.16, 0.46), p(0.50, 0.60), p(0.50, 0.88), p(0.16, 0.74)];
+            let right = vec![p(0.50, 0.60), p(0.86, 0.46), p(0.86, 0.74), p(0.50, 0.88)];
+            painter.add(Shape::convex_polygon(top, ICON_AMBER_LIGHT, sb));
+            painter.add(Shape::convex_polygon(left, ICON_AMBER, sb));
+            painter.add(Shape::convex_polygon(right, ICON_BLUE_LIGHT, sb));
+            painter.line_segment([p(0.50, 0.42), p(0.50, 0.12)], Stroke::new(2.0_f32, ICON_BLUE));
+            painter.line_segment([p(0.50, 0.12), p(0.38, 0.24)], Stroke::new(1.8_f32, ICON_BLUE));
+            painter.line_segment([p(0.50, 0.12), p(0.62, 0.24)], Stroke::new(1.8_f32, ICON_BLUE));
+        }
+        SwIcon::RevolveBoss => {
+            painter.line_segment([p(0.50, 0.10), p(0.50, 0.90)], Stroke::new(1.2_f32, ICON_RED));
+            painter.rect(Rect::from_min_max(p(0.52, 0.24), p(0.84, 0.76)), Rounding::same(3.0), ICON_AMBER_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.18, 0.32), p(0.48, 0.68)), Rounding::same(2.0), ICON_BLUE_LIGHT, sb);
+        }
+        SwIcon::SweepBoss => {
+            let curve: Vec<Pos2> = vec![p(0.18, 0.82), p(0.28, 0.50), p(0.56, 0.44), p(0.82, 0.18)];
+            painter.add(Shape::line(curve.clone(), Stroke::new(5.5_f32, ICON_BLUE_LIGHT)));
+            painter.add(Shape::line(curve, Stroke::new(1.4_f32, ICON_BLUE_DARK)));
+            painter.circle(p(0.18, 0.82), 3.2, ICON_AMBER, sb);
+        }
+        SwIcon::LoftBoss => {
+            let poly = vec![p(0.22, 0.22), p(0.78, 0.22), p(0.88, 0.80), p(0.12, 0.80)];
+            painter.add(Shape::convex_polygon(poly, ICON_BLUE_LIGHT, sb));
+            painter.line_segment([p(0.18, 0.50), p(0.82, 0.50)], Stroke::new(1.1_f32, ICON_AMBER));
+        }
+        SwIcon::ExtrudeCut => {
+            let top = vec![p(0.16, 0.40), p(0.50, 0.24), p(0.84, 0.40), p(0.50, 0.56)];
+            let left = vec![p(0.16, 0.40), p(0.50, 0.56), p(0.50, 0.86), p(0.16, 0.70)];
+            let right = vec![p(0.50, 0.56), p(0.84, 0.40), p(0.84, 0.70), p(0.50, 0.86)];
+            painter.add(Shape::convex_polygon(top, ICON_GREY_LIGHT, s1));
+            painter.add(Shape::convex_polygon(left, ICON_BLUE_LIGHT, sb));
+            painter.add(Shape::convex_polygon(right, ICON_GREY_LIGHT, s1));
+            painter.rect_filled(Rect::from_center_size(p(0.50, 0.40), Vec2::new(w * 0.22, h * 0.14)), Rounding::ZERO, ICON_RED);
+            painter.line_segment([p(0.50, 0.10), p(0.50, 0.40)], Stroke::new(1.8_f32, ICON_RED));
+        }
+        SwIcon::HoleWizard => {
+            painter.rect(Rect::from_min_max(p(0.16, 0.46), p(0.84, 0.84)), Rounding::ZERO, ICON_GREY_LIGHT, s1);
+            painter.rect_filled(Rect::from_min_max(p(0.40, 0.46), p(0.60, 0.84)), Rounding::ZERO, Color32::WHITE);
+            let drill = vec![p(0.36, 0.12), p(0.64, 0.12), p(0.50, 0.54)];
+            painter.add(Shape::convex_polygon(drill, ICON_BLUE, sb));
+        }
+        SwIcon::FeatureFillet => {
+            painter.rect(Rect::from_min_max(p(0.16, 0.20), p(0.84, 0.84)), Rounding::same(6.0), ICON_BLUE_LIGHT, sb);
+            painter.line_segment([p(0.24, 0.22), p(0.76, 0.22)], Stroke::new(2.2_f32, ICON_AMBER));
+        }
+        SwIcon::FeatureChamfer => {
+            let poly = vec![p(0.36, 0.18), p(0.84, 0.18), p(0.84, 0.84), p(0.16, 0.84), p(0.16, 0.38)];
+            painter.add(Shape::convex_polygon(poly, ICON_BLUE_LIGHT, sb));
+            painter.line_segment([p(0.16, 0.38), p(0.36, 0.18)], Stroke::new(2.2_f32, ICON_AMBER));
+        }
+        SwIcon::ShellHollow => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.18), p(0.86, 0.84)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.26, 0.30), p(0.74, 0.72)), Rounding::ZERO, Color32::WHITE, sb);
+        }
+        SwIcon::RefPlane | SwIcon::TreePlane => {
+            let dia = vec![p(0.24, 0.22), p(0.86, 0.14), p(0.76, 0.78), p(0.14, 0.86)];
+            painter.add(Shape::convex_polygon(dia, Color32::from_rgba_unmultiplied(132, 189, 245, 140), Stroke::new(1.1_f32, ICON_BLUE)));
+        }
+        SwIcon::Equations => {
+            painter.rect(Rect::from_min_max(p(0.16, 0.16), p(0.84, 0.84)), Rounding::same(2.0), Color32::WHITE, s1);
+            painter.line_segment([p(0.70, 0.26), p(0.30, 0.26)], Stroke::new(1.8_f32, ICON_BLUE_DARK));
+            painter.line_segment([p(0.30, 0.26), p(0.56, 0.50)], Stroke::new(1.8_f32, ICON_BLUE_DARK));
+            painter.line_segment([p(0.56, 0.50), p(0.30, 0.74)], Stroke::new(1.8_f32, ICON_BLUE_DARK));
+            painter.line_segment([p(0.30, 0.74), p(0.70, 0.74)], Stroke::new(1.8_f32, ICON_BLUE_DARK));
+        }
+
+        // ===== DRAWING COMMANDMANAGER =====
+        SwIcon::DrawingSheet | SwIcon::ViewPaletteIcon => {
+            painter.rect(Rect::from_min_max(p(0.10, 0.14), p(0.90, 0.86)), Rounding::ZERO, Color32::WHITE, s1);
+            painter.rect(Rect::from_min_max(p(0.18, 0.22), p(0.48, 0.48)), Rounding::ZERO, ICON_BLUE_LIGHT, Stroke::new(1.0_f32, ICON_BLUE_DARK));
+            painter.rect(Rect::from_min_max(p(0.18, 0.54), p(0.48, 0.78)), Rounding::ZERO, ICON_GREY_LIGHT, Stroke::new(1.0_f32, ICON_GREY));
+            painter.rect(Rect::from_min_max(p(0.56, 0.22), p(0.82, 0.48)), Rounding::ZERO, ICON_AMBER_LIGHT, Stroke::new(1.0_f32, ICON_GREY));
+            painter.rect_stroke(Rect::from_min_max(p(0.56, 0.62), p(0.84, 0.80)), Rounding::ZERO, Stroke::new(1.0_f32, ICON_BLUE));
+        }
+        SwIcon::ProjectedView => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.28), p(0.46, 0.74)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.58, 0.28), p(0.86, 0.74)), Rounding::ZERO, ICON_AMBER_LIGHT, s1);
+            painter.line_segment([p(0.46, 0.50), p(0.58, 0.50)], Stroke::new(1.5_f32, ICON_GREEN));
+        }
+        SwIcon::DetailCircleView => {
+            painter.circle_stroke(p(0.42, 0.56), w * 0.26, sblue);
+            painter.circle(p(0.72, 0.28), w * 0.16, ICON_AMBER_LIGHT, sb);
+            painter.line_segment([p(0.56, 0.42), p(0.62, 0.36)], sblue);
+        }
+        SwIcon::NoteAnnotation => {
+            painter.rect(Rect::from_min_max(p(0.16, 0.16), p(0.84, 0.84)), Rounding::same(2.0), Color32::from_rgb(254, 249, 195), s1);
+            painter.text(p(0.50, 0.50), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(w * 0.55), ICON_BLUE_DARK);
+        }
+        SwIcon::BalloonCallout => {
+            painter.circle(p(0.62, 0.34), w * 0.24, Color32::WHITE, sb);
+            painter.text(p(0.62, 0.34), egui::Align2::CENTER_CENTER, "1", egui::FontId::proportional(w * 0.32), ICON_BLUE_DARK);
+            painter.line_segment([p(0.44, 0.50), p(0.16, 0.84)], sb);
+            painter.circle_filled(p(0.16, 0.84), 2.2, ICON_BLUE_DARK);
+        }
+        SwIcon::CenterlineMark => {
+            painter.line_segment([p(0.50, 0.14), p(0.50, 0.86)], Stroke::new(1.3_f32, ICON_RED));
+            painter.line_segment([p(0.14, 0.50), p(0.86, 0.50)], Stroke::new(1.3_f32, ICON_RED));
+            painter.circle_stroke(p(0.50, 0.50), w * 0.22, sblue);
+        }
+
+        // ===== PROPS / GOVERNANCE =====
+        SwIcon::DualTags => {
+            painter.rect(Rect::from_min_max(p(0.10, 0.18), p(0.62, 0.54)), Rounding::same(2.0), ICON_BLUE_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.38, 0.46), p(0.90, 0.82)), Rounding::same(2.0), ICON_AMBER_LIGHT, Stroke::new(1.2_f32, Color32::from_rgb(168, 120, 20)));
+            painter.line_segment([p(0.36, 0.54), p(0.62, 0.46)], Stroke::new(1.5_f32, ICON_GREEN));
+        }
+        SwIcon::RuleBolt => {
+            let bolt = vec![p(0.56, 0.10), p(0.24, 0.54), p(0.50, 0.54), p(0.42, 0.90), p(0.76, 0.44), p(0.50, 0.44)];
+            painter.add(Shape::line(bolt, Stroke::new(2.0_f32, ICON_AMBER)));
+            painter.circle_filled(p(0.50, 0.50), w * 0.14, ICON_BLUE);
+        }
+
+        // ===== SIMULATION COMMANDMANAGER =====
+        SwIcon::SimFixture => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.66), p(0.86, 0.84)), Rounding::ZERO, ICON_GREY_LIGHT, s1);
+            for fx in [0.30, 0.50, 0.70] {
+                painter.line_segment([p(fx, 0.24), p(fx, 0.64)], Stroke::new(1.8_f32, ICON_GREEN));
+                painter.line_segment([p(fx, 0.64), p(fx - 0.08, 0.52)], Stroke::new(1.5_f32, ICON_GREEN));
+                painter.line_segment([p(fx, 0.64), p(fx + 0.08, 0.52)], Stroke::new(1.5_f32, ICON_GREEN));
+            }
+        }
+        SwIcon::SimLoad => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.64), p(0.86, 0.84)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            for fx in [0.30, 0.50, 0.70] {
+                painter.line_segment([p(fx, 0.14), p(fx, 0.58)], Stroke::new(1.8_f32, ICON_PURPLE));
+                painter.line_segment([p(fx, 0.58), p(fx - 0.08, 0.46)], Stroke::new(1.5_f32, ICON_PURPLE));
+                painter.line_segment([p(fx, 0.58), p(fx + 0.08, 0.46)], Stroke::new(1.5_f32, ICON_PURPLE));
+            }
+        }
+        SwIcon::SimMesh => {
+            let r = Rect::from_min_max(p(0.16, 0.16), p(0.84, 0.84));
+            painter.rect(r, Rounding::ZERO, Color32::from_rgba_unmultiplied(132, 189, 245, 75), sb);
+            painter.line_segment([p(0.16, 0.50), p(0.84, 0.50)], sb);
+            painter.line_segment([p(0.50, 0.16), p(0.50, 0.84)], sb);
+            painter.line_segment([p(0.16, 0.16), p(0.84, 0.84)], Stroke::new(0.9_f32, ICON_BLUE));
+            painter.line_segment([p(0.50, 0.16), p(0.84, 0.50)], Stroke::new(0.9_f32, ICON_BLUE));
+            painter.line_segment([p(0.16, 0.50), p(0.50, 0.84)], Stroke::new(0.9_f32, ICON_BLUE));
+        }
+        SwIcon::FeaStress => {
+            let r = Rect::from_min_max(p(0.14, 0.18), p(0.86, 0.82));
+            painter.rect_filled(Rect::from_min_max(p(0.14, 0.18), p(0.38, 0.82)), Rounding::ZERO, ICON_BLUE);
+            painter.rect_filled(Rect::from_min_max(p(0.38, 0.18), p(0.62, 0.82)), Rounding::ZERO, ICON_GREEN);
+            painter.rect_filled(Rect::from_min_max(p(0.62, 0.18), p(0.86, 0.82)), Rounding::ZERO, ICON_RED);
+            painter.rect_stroke(r, Rounding::ZERO, s1);
+            painter.line_segment([p(0.14, 0.50), p(0.86, 0.50)], Stroke::new(0.8_f32, Color32::WHITE));
+        }
+        SwIcon::FeaThermal => {
+            painter.circle_filled(p(0.50, 0.72), w * 0.18, ICON_RED);
+            painter.rect(Rect::from_min_max(p(0.42, 0.14), p(0.58, 0.68)), Rounding::same(3.0), ICON_AMBER_LIGHT, Stroke::new(1.1_f32, ICON_RED));
+        }
+        SwIcon::FeaChem => {
+            let flask = vec![p(0.40, 0.16), p(0.60, 0.16), p(0.84, 0.84), p(0.16, 0.84)];
+            painter.add(Shape::convex_polygon(flask, Color32::from_rgb(167, 243, 208), Stroke::new(1.2_f32, ICON_GREEN)));
+        }
+        SwIcon::FeaEmc => {
+            painter.circle_stroke(p(0.50, 0.50), w * 0.36, Stroke::new(1.3_f32, ICON_BLUE));
+            painter.circle_stroke(p(0.50, 0.50), w * 0.20, Stroke::new(1.3_f32, ICON_AMBER));
+            painter.circle_filled(p(0.50, 0.50), w * 0.08, ICON_BLUE_DARK);
+        }
+
+        // ===== ASSEMBLY COMMANDMANAGER =====
+        SwIcon::InsertComponent => {
+            painter.rect(Rect::from_min_max(p(0.26, 0.34), p(0.84, 0.84)), Rounding::same(1.0), ICON_BLUE_LIGHT, sb);
+            painter.line_segment([p(0.24, 0.14), p(0.24, 0.42)], Stroke::new(2.0_f32, ICON_GREEN));
+            painter.line_segment([p(0.10, 0.28), p(0.38, 0.28)], Stroke::new(2.0_f32, ICON_GREEN));
+        }
+        SwIcon::AssemblyMates | SwIcon::TreeAssembly => {
+            painter.rect(Rect::from_min_max(p(0.12, 0.16), p(0.58, 0.58)), Rounding::same(1.0), ICON_AMBER_LIGHT, Stroke::new(1.1_f32, Color32::from_rgb(160, 110, 20)));
+            painter.rect(Rect::from_min_max(p(0.42, 0.42), p(0.88, 0.84)), Rounding::same(1.0), ICON_BLUE_LIGHT, sb);
+        }
+        SwIcon::ExplodedView => {
+            painter.rect(Rect::from_min_max(p(0.12, 0.12), p(0.42, 0.42)), Rounding::ZERO, ICON_AMBER_LIGHT, s1);
+            painter.rect(Rect::from_min_max(p(0.58, 0.58), p(0.88, 0.88)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.line_segment([p(0.42, 0.42), p(0.58, 0.58)], Stroke::new(1.4_f32, ICON_RED));
+        }
+        SwIcon::ClearanceCheck => {
+            painter.rect(Rect::from_min_max(p(0.12, 0.24), p(0.36, 0.78)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.64, 0.24), p(0.88, 0.78)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.line_segment([p(0.38, 0.50), p(0.62, 0.50)], Stroke::new(1.8_f32, ICON_GREEN));
+        }
+
+        // ===== MOTION / QTO / COSTING / AI / PHASE4 =====
+        SwIcon::Motion4D => {
+            painter.circle(p(0.50, 0.50), w * 0.36, Color32::WHITE, sb);
+            let tri = vec![p(0.42, 0.30), p(0.72, 0.50), p(0.42, 0.70)];
+            painter.add(Shape::convex_polygon(tri, ICON_GREEN, Stroke::new(1.0_f32, ICON_GREEN)));
+        }
+        SwIcon::QtoMeasure => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.34), p(0.86, 0.68)), Rounding::ZERO, ICON_AMBER_LIGHT, s1);
+            for t in [0.28, 0.42, 0.56, 0.70] {
+                painter.line_segment([p(t, 0.34), p(t, 0.52)], s1);
+            }
+        }
+        SwIcon::MassScale => {
+            painter.line_segment([p(0.50, 0.16), p(0.50, 0.84)], s1);
+            painter.line_segment([p(0.18, 0.34), p(0.82, 0.34)], sb);
+            painter.line_segment([p(0.30, 0.84), p(0.70, 0.84)], s1);
+            painter.circle_filled(p(0.24, 0.54), w * 0.11, ICON_AMBER);
+            painter.circle_filled(p(0.76, 0.54), w * 0.11, ICON_BLUE_LIGHT);
+        }
+        SwIcon::CarbonLeaf => {
+            let leaf = vec![p(0.20, 0.78), p(0.36, 0.26), p(0.82, 0.18), p(0.66, 0.72)];
+            painter.add(Shape::convex_polygon(leaf, Color32::from_rgb(134, 239, 172), Stroke::new(1.2_f32, ICON_GREEN)));
+            painter.line_segment([p(0.20, 0.78), p(0.72, 0.28)], Stroke::new(1.2_f32, ICON_GREEN));
+        }
+        SwIcon::CostingBoq => {
+            let g = Rect::from_min_max(p(0.14, 0.16), p(0.86, 0.84));
+            painter.rect(g, Rounding::ZERO, Color32::WHITE, s1);
+            painter.rect_filled(Rect::from_min_max(p(0.14, 0.16), p(0.86, 0.34)), Rounding::ZERO, ICON_BLUE_LIGHT);
+            painter.line_segment([p(0.14, 0.52), p(0.86, 0.52)], s1);
+            painter.line_segment([p(0.14, 0.68), p(0.86, 0.68)], s1);
+            painter.line_segment([p(0.52, 0.16), p(0.52, 0.84)], s1);
+        }
+        SwIcon::CurrencyFx => {
+            painter.circle(p(0.50, 0.50), w * 0.36, ICON_AMBER_LIGHT, Stroke::new(1.2_f32, Color32::from_rgb(168, 120, 20)));
+            painter.text(p(0.50, 0.50), egui::Align2::CENTER_CENTER, "$", egui::FontId::proportional(w * 0.48), Color32::from_rgb(120, 75, 10));
+        }
+        SwIcon::AiSparkCube => {
+            painter.rect(Rect::from_min_max(p(0.20, 0.28), p(0.76, 0.84)), Rounding::same(2.0), ICON_BLUE_LIGHT, sb);
+            painter.line_segment([p(0.74, 0.12), p(0.74, 0.36)], Stroke::new(1.6_f32, ICON_AMBER));
+            painter.line_segment([p(0.62, 0.24), p(0.86, 0.24)], Stroke::new(1.6_f32, ICON_AMBER));
+        }
+        SwIcon::DxfConvert => {
+            painter.rect(Rect::from_min_max(p(0.10, 0.36), p(0.44, 0.80)), Rounding::ZERO, Color32::WHITE, s1);
+            painter.rect(Rect::from_min_max(p(0.56, 0.20), p(0.90, 0.64)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.line_segment([p(0.38, 0.54), p(0.62, 0.42)], Stroke::new(1.8_f32, ICON_GREEN));
+        }
+        SwIcon::ExportArrow => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.28), p(0.68, 0.84)), Rounding::same(1.0), ICON_GREY_LIGHT, s1);
+            painter.line_segment([p(0.44, 0.54), p(0.86, 0.16)], Stroke::new(2.0_f32, ICON_BLUE));
+            painter.line_segment([p(0.66, 0.16), p(0.86, 0.16)], Stroke::new(1.8_f32, ICON_BLUE));
+            painter.line_segment([p(0.86, 0.16), p(0.86, 0.36)], Stroke::new(1.8_f32, ICON_BLUE));
+        }
+        SwIcon::ParetoChart => {
+            painter.line_segment([p(0.16, 0.82), p(0.86, 0.82)], s1);
+            painter.line_segment([p(0.16, 0.82), p(0.16, 0.16)], s1);
+            painter.line_segment([p(0.24, 0.28), p(0.46, 0.54)], Stroke::new(1.6_f32, ICON_GREEN));
+            painter.line_segment([p(0.46, 0.54), p(0.78, 0.72)], Stroke::new(1.6_f32, ICON_GREEN));
+            painter.circle_filled(p(0.46, 0.54), 2.5, ICON_RED);
+        }
+        SwIcon::VoDiff => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.20), p(0.54, 0.80)), Rounding::ZERO, Color32::WHITE, s1);
+            painter.rect(Rect::from_min_max(p(0.46, 0.20), p(0.86, 0.80)), Rounding::ZERO, ICON_AMBER_LIGHT, Stroke::new(1.1_f32, Color32::from_rgb(168, 120, 20)));
+        }
+        SwIcon::ClearX => {
+            painter.line_segment([p(0.22, 0.22), p(0.78, 0.78)], Stroke::new(2.0_f32, ICON_RED));
+            painter.line_segment([p(0.78, 0.22), p(0.22, 0.78)], Stroke::new(2.0_f32, ICON_RED));
+        }
+        SwIcon::CheckOk => {
+            painter.line_segment([p(0.18, 0.52), p(0.42, 0.78)], Stroke::new(2.2_f32, ICON_GREEN));
+            painter.line_segment([p(0.42, 0.78), p(0.84, 0.24)], Stroke::new(2.2_f32, ICON_GREEN));
+        }
+
+        // ===== MANAGER PANE TABS & TREE =====
+        SwIcon::TabFeatureTree => {
+            painter.line_segment([p(0.24, 0.18), p(0.24, 0.80)], s1);
+            for fy in [0.24, 0.50, 0.76] {
+                painter.line_segment([p(0.24, fy), p(0.44, fy)], s1);
+                painter.rect_filled(Rect::from_min_max(p(0.44, fy - 0.08), p(0.84, fy + 0.08)), Rounding::ZERO, ICON_BLUE);
+            }
+        }
+        SwIcon::TabPropertyMgr => {
+            painter.rect(Rect::from_min_max(p(0.18, 0.14), p(0.82, 0.86)), Rounding::same(1.0), Color32::WHITE, s1);
+            painter.rect_filled(Rect::from_min_max(p(0.26, 0.26), p(0.74, 0.42)), Rounding::ZERO, ICON_GREEN);
+            painter.line_segment([p(0.26, 0.56), p(0.74, 0.56)], sb);
+            painter.line_segment([p(0.26, 0.72), p(0.64, 0.72)], s1);
+        }
+        SwIcon::TabConfigCbs => {
+            painter.rect_filled(Rect::from_min_max(p(0.36, 0.14), p(0.64, 0.36)), Rounding::ZERO, ICON_AMBER);
+            painter.line_segment([p(0.50, 0.36), p(0.50, 0.54)], s1);
+            painter.line_segment([p(0.24, 0.54), p(0.76, 0.54)], s1);
+            painter.rect_filled(Rect::from_min_max(p(0.14, 0.62), p(0.38, 0.84)), Rounding::ZERO, ICON_BLUE);
+            painter.rect_filled(Rect::from_min_max(p(0.62, 0.62), p(0.86, 0.84)), Rounding::ZERO, ICON_GREEN);
+        }
+        SwIcon::TabDisplayMgr | SwIcon::BeachBallAppearance => {
+            let c = p(0.50, 0.50);
+            let r = w * 0.38;
+            painter.circle_filled(c, r, ICON_BLUE_LIGHT);
+            painter.add(Shape::convex_polygon(vec![c, p(0.50, 0.12), p(0.86, 0.46)], ICON_RED, Stroke::NONE));
+            painter.add(Shape::convex_polygon(vec![c, p(0.16, 0.66), p(0.50, 0.88)], ICON_AMBER, Stroke::NONE));
+            painter.circle_stroke(c, r, Stroke::new(1.0_f32, ICON_GREY));
+        }
+        SwIcon::TreeOrigin => {
+            let c = p(0.50, 0.50);
+            painter.line_segment([c, p(0.86, 0.50)], Stroke::new(1.3_f32, ICON_BLUE));
+            painter.line_segment([c, p(0.50, 0.14)], Stroke::new(1.3_f32, ICON_BLUE));
+            painter.line_segment([c, p(0.24, 0.78)], Stroke::new(1.3_f32, ICON_BLUE));
+            painter.circle_filled(c, 2.0, ICON_BLUE_DARK);
+        }
+        SwIcon::TreePart => {
+            let top = vec![p(0.18, 0.36), p(0.50, 0.20), p(0.82, 0.36), p(0.50, 0.52)];
+            let left = vec![p(0.18, 0.36), p(0.50, 0.52), p(0.50, 0.84), p(0.18, 0.68)];
+            let right = vec![p(0.50, 0.52), p(0.82, 0.36), p(0.82, 0.68), p(0.50, 0.84)];
+            painter.add(Shape::convex_polygon(top, ICON_BLUE_LIGHT, Stroke::new(0.8_f32, ICON_BLUE_DARK)));
+            painter.add(Shape::convex_polygon(left, ICON_AMBER_LIGHT, Stroke::new(0.8_f32, ICON_BLUE_DARK)));
+            painter.add(Shape::convex_polygon(right, ICON_BLUE, Stroke::new(0.8_f32, ICON_BLUE_DARK)));
+        }
+        SwIcon::TreeMaterial => {
+            painter.circle_filled(p(0.50, 0.50), w * 0.34, ICON_GREY_LIGHT);
+            painter.circle_stroke(p(0.50, 0.50), w * 0.34, s1);
+            painter.circle_filled(p(0.40, 0.38), w * 0.10, Color32::WHITE);
+        }
+
+        // ===== DISPLAY PANE & HEADS-UP TOOLBAR =====
+        SwIcon::EyeVisible => {
+            painter.add(Shape::convex_polygon(vec![p(0.12, 0.50), p(0.50, 0.22), p(0.88, 0.50), p(0.50, 0.78)], Color32::WHITE, Stroke::new(1.1_f32, ICON_BLUE)));
+            painter.circle_filled(p(0.50, 0.50), w * 0.16, ICON_BLUE);
+        }
+        SwIcon::EyeHidden => {
+            painter.add(Shape::convex_polygon(vec![p(0.12, 0.50), p(0.50, 0.24), p(0.88, 0.50), p(0.50, 0.76)], Color32::TRANSPARENT, Stroke::new(1.0_f32, ICON_GREY_LIGHT)));
+            painter.line_segment([p(0.18, 0.82), p(0.82, 0.18)], Stroke::new(1.2_f32, ICON_GREY));
+        }
+        SwIcon::ZoomFit => {
+            painter.rect_stroke(Rect::from_min_max(p(0.16, 0.16), p(0.70, 0.70)), Rounding::ZERO, sb);
+            painter.circle_stroke(p(0.56, 0.56), w * 0.20, Stroke::new(1.3_f32, ICON_BLUE_DARK));
+            painter.line_segment([p(0.70, 0.70), p(0.88, 0.88)], Stroke::new(1.8_f32, ICON_BLUE_DARK));
+        }
+        SwIcon::SectionCut => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.22), p(0.50, 0.82)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.50, 0.22), p(0.86, 0.82)), Rounding::ZERO, Color32::from_rgba_unmultiplied(234, 88, 12, 180), Stroke::new(1.1_f32, ICON_RED));
+            painter.line_segment([p(0.50, 0.10), p(0.50, 0.90)], Stroke::new(1.6_f32, ICON_RED));
+        }
+        SwIcon::ViewCubeIcon => {
+            painter.add(Shape::convex_polygon(vec![p(0.16, 0.36), p(0.50, 0.18), p(0.84, 0.36), p(0.50, 0.54)], Color32::WHITE, sb));
+            painter.add(Shape::convex_polygon(vec![p(0.16, 0.36), p(0.50, 0.54), p(0.50, 0.86), p(0.16, 0.68)], ICON_BLUE_LIGHT, sb));
+            painter.add(Shape::convex_polygon(vec![p(0.50, 0.54), p(0.84, 0.36), p(0.84, 0.68), p(0.50, 0.86)], ICON_GREY_LIGHT, sb));
+        }
+        SwIcon::DisplayShaded => {
+            painter.rect(Rect::from_min_max(p(0.18, 0.20), p(0.82, 0.82)), Rounding::ZERO, ICON_BLUE_LIGHT, Stroke::new(1.4_f32, Color32::from_rgb(30, 41, 59)));
+        }
+        SwIcon::DisplayWireframe => {
+            painter.rect_stroke(Rect::from_min_max(p(0.18, 0.20), p(0.82, 0.82)), Rounding::ZERO, Stroke::new(1.2_f32, ICON_BLUE_DARK));
+            painter.line_segment([p(0.18, 0.20), p(0.82, 0.82)], Stroke::new(0.8_f32, ICON_GREY));
+        }
+        SwIcon::QuadViews => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.14), p(0.48, 0.48)), Rounding::ZERO, ICON_BLUE_LIGHT, s1);
+            painter.rect(Rect::from_min_max(p(0.52, 0.14), p(0.86, 0.48)), Rounding::ZERO, ICON_AMBER_LIGHT, s1);
+            painter.rect(Rect::from_min_max(p(0.14, 0.52), p(0.48, 0.86)), Rounding::ZERO, ICON_GREY_LIGHT, s1);
+            painter.rect(Rect::from_min_max(p(0.52, 0.52), p(0.86, 0.86)), Rounding::ZERO, Color32::WHITE, s1);
+        }
+        SwIcon::SceneMonitor => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.16), p(0.86, 0.70)), Rounding::same(1.0), ICON_BLUE_LIGHT, s1);
+            painter.line_segment([p(0.50, 0.70), p(0.50, 0.84)], s1);
+            painter.line_segment([p(0.32, 0.84), p(0.68, 0.84)], s1);
+        }
+        SwIcon::DesignLibraryBooks => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.18), p(0.38, 0.84)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.40, 0.24), p(0.62, 0.84)), Rounding::ZERO, ICON_AMBER_LIGHT, s1);
+            painter.rect(Rect::from_min_max(p(0.64, 0.16), p(0.86, 0.84)), Rounding::ZERO, ICON_GREEN, s1);
+        }
+        SwIcon::SketchSlot => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.34), p(0.86, 0.66)), Rounding::same(w * 0.16), Color32::TRANSPARENT, sb);
+            painter.circle_filled(p(0.30, 0.50), w * 0.05, ICON_BLUE_DARK);
+            painter.circle_filled(p(0.70, 0.50), w * 0.05, ICON_BLUE_DARK);
+            painter.line_segment([p(0.30, 0.50), p(0.70, 0.50)], Stroke::new(0.8_f32, ICON_GREY));
+        }
+        SwIcon::SketchSpline => {
+            let pts = vec![p(0.14, 0.72), p(0.34, 0.24), p(0.64, 0.74), p(0.86, 0.28)];
+            painter.add(Shape::line(pts.clone(), sb));
+            for pt in pts {
+                painter.circle_filled(pt, w * 0.05, ICON_AMBER);
+            }
+        }
+        SwIcon::SketchText => {
+            painter.text(p(0.50, 0.44), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(w * 0.62), ICON_BLUE_DARK);
+            painter.line_segment([p(0.16, 0.82), p(0.84, 0.82)], sb);
+        }
+        SwIcon::FeatureRib => {
+            painter.rect(Rect::from_min_max(p(0.16, 0.68), p(0.84, 0.84)), Rounding::ZERO, ICON_GREY_LIGHT, s1);
+            painter.rect(Rect::from_min_max(p(0.16, 0.18), p(0.32, 0.68)), Rounding::ZERO, ICON_GREY_LIGHT, s1);
+            painter.add(Shape::convex_polygon(vec![p(0.32, 0.28), p(0.76, 0.68), p(0.32, 0.68)], ICON_AMBER_LIGHT, Stroke::new(1.2_f32, ICON_AMBER)));
+        }
+        SwIcon::FeatureDraft => {
+            painter.add(Shape::convex_polygon(vec![p(0.24, 0.20), p(0.76, 0.20), p(0.84, 0.80), p(0.16, 0.80)], ICON_AMBER_LIGHT, s1));
+            painter.line_segment([p(0.76, 0.20), p(0.84, 0.80)], Stroke::new(1.6_f32, ICON_BLUE));
+            painter.line_segment([p(0.76, 0.20), p(0.76, 0.80)], Stroke::new(0.8_f32, ICON_GREY));
+        }
+        SwIcon::CurveHelix => {
+            let pts = vec![p(0.22, 0.80), p(0.78, 0.68), p(0.22, 0.56), p(0.78, 0.44), p(0.22, 0.32), p(0.78, 0.20)];
+            painter.add(Shape::line(pts, sb));
+            painter.circle_filled(p(0.78, 0.20), w * 0.05, ICON_GREEN);
+        }
+        SwIcon::GdtTolerance => {
+            painter.rect(Rect::from_min_max(p(0.10, 0.32), p(0.90, 0.68)), Rounding::ZERO, Color32::WHITE, s1);
+            painter.line_segment([p(0.38, 0.32), p(0.38, 0.68)], s1);
+            painter.line_segment([p(0.68, 0.32), p(0.68, 0.68)], s1);
+            painter.circle_stroke(p(0.24, 0.50), w * 0.09, sb);
+            painter.text(p(0.53, 0.50), egui::Align2::CENTER_CENTER, "0.1", egui::FontId::proportional(w * 0.24), ICON_BLUE_DARK);
+            painter.text(p(0.79, 0.50), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(w * 0.28), ICON_BLUE_DARK);
+        }
+        SwIcon::DatumFeature => {
+            painter.rect(Rect::from_min_max(p(0.28, 0.14), p(0.72, 0.56)), Rounding::ZERO, Color32::WHITE, sb);
+            painter.text(p(0.50, 0.35), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(w * 0.36), ICON_BLUE_DARK);
+            painter.line_segment([p(0.50, 0.56), p(0.50, 0.78)], sb);
+            painter.add(Shape::convex_polygon(vec![p(0.34, 0.86), p(0.66, 0.86), p(0.50, 0.72)], ICON_BLUE_DARK, Stroke::NONE));
+        }
+        SwIcon::IndustryCatalog => {
+            painter.rect(Rect::from_min_max(p(0.14, 0.34), p(0.46, 0.84)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
+            painter.rect(Rect::from_min_max(p(0.50, 0.16), p(0.86, 0.84)), Rounding::ZERO, ICON_AMBER_LIGHT, s1);
+            painter.rect_filled(Rect::from_min_max(p(0.22, 0.44), p(0.38, 0.54)), Rounding::ZERO, Color32::WHITE);
+            painter.rect_filled(Rect::from_min_max(p(0.58, 0.28), p(0.78, 0.40)), Rounding::ZERO, Color32::WHITE);
+            painter.rect_filled(Rect::from_min_max(p(0.58, 0.50), p(0.78, 0.62)), Rounding::ZERO, Color32::WHITE);
+        }
+        SwIcon::ProbeSensor => {
+            painter.line_segment([p(0.20, 0.80), p(0.68, 0.32)], Stroke::new(2.0_f32, ICON_BLUE_DARK));
+            painter.circle(p(0.74, 0.26), w * 0.12, ICON_AMBER_LIGHT, Stroke::new(1.2_f32, ICON_AMBER));
+            painter.circle_filled(p(0.20, 0.80), w * 0.06, ICON_RED);
+        }
+        SwIcon::MotorActuator => {
+            painter.circle(p(0.50, 0.50), w * 0.30, ICON_BLUE_LIGHT, sb);
+            painter.circle(p(0.50, 0.50), w * 0.11, Color32::WHITE, sb);
+            painter.add(Shape::convex_polygon(vec![p(0.72, 0.22), p(0.88, 0.32), p(0.74, 0.40)], ICON_GREEN, Stroke::NONE));
+        }
+        SwIcon::SpringDamper => {
+            let pts = vec![
+                p(0.50, 0.12), p(0.50, 0.22), p(0.28, 0.32), p(0.72, 0.44),
+                p(0.28, 0.56), p(0.72, 0.68), p(0.50, 0.78), p(0.50, 0.88),
+            ];
+            painter.add(Shape::line(pts, Stroke::new(1.5_f32, ICON_BLUE_DARK)));
+        }
+        SwIcon::KeyframeDiamond => {
+            painter.add(Shape::convex_polygon(vec![p(0.50, 0.16), p(0.82, 0.50), p(0.50, 0.84), p(0.18, 0.50)], ICON_AMBER_LIGHT, Stroke::new(1.3_f32, ICON_AMBER)));
+            painter.circle_filled(p(0.50, 0.50), w * 0.08, ICON_BLUE);
+        }
+        SwIcon::BenchmarkGauge => {
+            painter.circle_stroke(p(0.50, 0.56), w * 0.32, sb);
+            painter.line_segment([p(0.50, 0.56), p(0.70, 0.34)], Stroke::new(1.6_f32, ICON_RED));
+            painter.circle_filled(p(0.50, 0.56), w * 0.07, ICON_BLUE_DARK);
+        }
+    }
+}
+
+/// Borderless flat SolidWorks CommandManager large icon button (icon top + text bottom, soft sky-blue hover).
+pub fn sw_ribbon_btn(ui: &mut Ui, icon: SwIcon, label: &str, active: bool) -> egui::Response {
+    let desired = Vec2::new(56.0, 52.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    let hovered = resp.hovered();
+    if active || hovered {
+        let fill = if active {
+            Color32::from_rgb(204, 228, 250)
+        } else {
+            Color32::from_rgb(225, 239, 252)
+        };
+        let stroke = Stroke::new(1.0_f32, Color32::from_rgb(122, 178, 232));
+        ui.painter().rect(rect, Rounding::same(2.0), fill, stroke);
+    }
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(rect.center().x, rect.top() + 17.0),
+        Vec2::new(23.0, 23.0),
+    );
+    paint_icon(ui.painter(), icon_rect, icon);
+    ui.painter().text(
+        Pos2::new(rect.center().x, rect.bottom() - 10.0),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(10.0),
+        Color32::from_rgb(32, 36, 42),
+    );
+    resp
+}
+
+/// Authentic SOLIDWORKS CommandManager Flyout Button (icon + text + crisp downward vector triangle ▼)
+/// that opens a popup dropdown submenu right below the ribbon button!
+pub fn sw_ribbon_flyout_btn(
+    ui: &mut Ui,
+    id_salt: &str,
+    icon: SwIcon,
+    label: &str,
+    active: bool,
+    force_open: bool,
+    add_contents: impl FnOnce(&mut Ui),
+) {
+    let popup_id = ui.make_persistent_id(id_salt);
+    if force_open {
+        ui.memory_mut(|m| m.open_popup(popup_id));
+    }
+    let is_open = ui.memory(|m| m.is_popup_open(popup_id));
+    let desired = Vec2::new(60.0, 52.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    if active || is_open || resp.hovered() {
+        let fill = if active || is_open {
+            Color32::from_rgb(204, 228, 250)
+        } else {
+            Color32::from_rgb(225, 239, 252)
+        };
+        let stroke = Stroke::new(1.0_f32, Color32::from_rgb(122, 178, 232));
+        ui.painter().rect(rect, Rounding::same(2.0), fill, stroke);
+    }
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(rect.center().x - 2.0, rect.top() + 17.0),
+        Vec2::new(23.0, 23.0),
+    );
+    paint_icon(ui.painter(), icon_rect, icon);
+    ui.painter().text(
+        Pos2::new(rect.center().x - 3.0, rect.bottom() - 10.0),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(10.0),
+        Color32::from_rgb(32, 36, 42),
+    );
+    // Crisp procedural SOLIDWORKS flyout chevron (▼) at bottom-right of button
+    let tx = rect.right() - 6.0;
+    let ty = rect.bottom() - 11.0;
+    ui.painter().add(Shape::convex_polygon(
+        vec![
+            Pos2::new(tx - 3.0, ty - 1.5),
+            Pos2::new(tx + 3.0, ty - 1.5),
+            Pos2::new(tx, ty + 2.5),
+        ],
+        Color32::from_rgb(70, 82, 98),
+        Stroke::NONE,
+    ));
+
+    if resp.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(popup_id));
+    }
+
+    egui::popup_below_widget(
+        ui,
+        popup_id,
+        &resp,
+        egui::PopupCloseBehavior::CloseOnClick,
+        |ui| {
+            ui.set_min_width(188.0);
+            add_contents(ui);
+        },
+    );
+}
+
+/// Compact borderless icon button for Standard Toolbar, Manager Pane Tabs, Heads-Up Bar, and Task Pane Rail.
+pub fn sw_icon_btn(ui: &mut Ui, icon: SwIcon, size: f32, active: bool, tip: &str) -> egui::Response {
+    let desired = Vec2::new(size + 8.0, size + 6.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    if active || resp.hovered() {
+        let fill = if active {
+            Color32::from_rgb(204, 228, 250)
+        } else {
+            Color32::from_rgb(225, 239, 252)
+        };
+        let stroke = Stroke::new(1.0_f32, Color32::from_rgb(122, 178, 232));
+        ui.painter().rect(rect, Rounding::same(2.0), fill, stroke);
+    }
+    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(size));
+    paint_icon(ui.painter(), icon_rect, icon);
+    resp.on_hover_text(tip)
+}

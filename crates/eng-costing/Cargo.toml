@@ -1,0 +1,19 @@
+[package]
+name = "eng-costing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eng-core = { path = "../eng-core" }
+eng-props = { path = "../eng-props" }
+eng-qto = { path = "../eng-qto" }
+serde.workspace = true
+serde_json.workspace = true
+rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+eng-bim = { path = "../eng-bim" }
+eng-tags = { path = "../eng-tags" }

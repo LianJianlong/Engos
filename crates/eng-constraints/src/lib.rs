@@ -1,0 +1,287 @@
+#![deny(clippy::float_arithmetic)]
+
+//! Parametric Spatial, 4D Temporal, and Custom Engineering Constraint Engine (Zero-Float).
+//!
+//! - Exact `i128` 3D AABB Interference / Clash Detection (zero false positives on touching faces)
+//! - 4D Temporal Predecessor & Schedule Validation + Automatic 5D Monthly Cash-Flow S-Curve
+//! - Custom Engineering Rule Assertions (Budget Cap, Carbon Cap, Clearance, DfMA Envelope)
+
+use eng_bim::{check_dfma_transport_envelope, DfmaEnvelopeReport, EngineeringEntity};
+use eng_costing::CostSummaryReport;
+use rust_decimal::prelude::*;
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClashPair {
+    pub entity_a_id: Uuid,
+    pub entity_a_name: String,
+    pub entity_b_id: Uuid,
+    pub entity_b_name: String,
+    pub overlap_volume_m3: Decimal,
+    pub overlap_x_mm: Decimal,
+    pub overlap_y_mm: Decimal,
+    pub overlap_z_mm: Decimal,
+    pub severity: String, // "HARD_CLASH" | "TEMPORAL_SAFE"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CashFlowPoint {
+    pub month_index: i32,
+    pub label: String,
+    pub period_cost: Decimal,
+    pub cumulative_cost: Decimal,
+    pub active_entity_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConstraintCheckResult {
+    pub id: String,
+    pub kind: String, // "SPATIAL" | "TEMPORAL_4D" | "COST_5D" | "CARBON_6D" | "DFMA" | "CUSTOM"
+    pub title: String,
+    pub passed: bool,
+    pub actual_value: String,
+    pub threshold: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomRuleSpec {
+    pub id: String,
+    pub title: String,
+    pub metric: String, // "grand_total_incl_tax" | "total_carbon_tco2e" | "max_duration_days" | "clash_count"
+    pub max_limit: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConstraintEvaluationReport {
+    pub clashes: Vec<ClashPair>,
+    pub dfma_reports: Vec<DfmaEnvelopeReport>,
+    pub cash_flow_s_curve: Vec<CashFlowPoint>,
+    pub total_schedule_days: i32,
+    pub checks: Vec<ConstraintCheckResult>,
+    pub all_passed: bool,
+}
+
+/// Exact `i128` 3D AABB interference check across all entities (respecting 4D time overlap!).
+pub fn detect_clashes(entities: &[EngineeringEntity]) -> Vec<ClashPair> {
+    let mut clashes = Vec::new();
+    for i in 0..entities.len() {
+        for j in (i + 1)..entities.len() {
+            let a = &entities[i];
+            let b = &entities[j];
+            let ba = a.bbox();
+            let bb = b.bbox();
+            if let Some(inter) = ba.intersection(&bb) {
+                // Check if both exist simultaneously in 4D time
+                let a_end = if a.time.is_temporary { a.time.end_day } else { i32::MAX };
+                let b_end = if b.time.is_temporary { b.time.end_day } else { i32::MAX };
+                let time_overlap = a.time.start_day <= b_end && b.time.start_day <= a_end;
+                clashes.push(ClashPair {
+                    entity_a_id: a.id,
+                    entity_a_name: a.name.clone(),
+                    entity_b_id: b.id,
+                    entity_b_name: b.name.clone(),
+                    overlap_volume_m3: inter.volume_m3(),
+                    overlap_x_mm: inter.size_x().to_decimal_mm(),
+                    overlap_y_mm: inter.size_y().to_decimal_mm(),
+                    overlap_z_mm: inter.size_z().to_decimal_mm(),
+                    severity: if time_overlap {
+                        "HARD_CLASH".into()
+                    } else {
+                        "TEMPORAL_SAFE".into()
+                    },
+                });
+            }
+        }
+    }
+    clashes
+}
+
+/// Computes 5D monthly cash-flow S-Curve directly from 4D entity windows + priced BOQ lines.
+pub fn compute_5d_cash_flow(
+    entities: &[EngineeringEntity],
+    cost: &CostSummaryReport,
+) -> (i32, Vec<CashFlowPoint>) {
+    let max_day = entities
+        .iter()
+        .map(|e| e.time.end_day)
+        .max()
+        .unwrap_or(30)
+        .max(30);
+    let total_months = ((max_day + 29) / 30).max(1);
+
+    // Map entity_id -> total direct BOQ cost
+    let mut entity_cost: HashMap<Uuid, Decimal> = HashMap::new();
+    for line in &cost.boq_lines {
+        *entity_cost.entry(line.entity_id).or_insert(Decimal::ZERO) += line.line_total;
+    }
+
+    // Spread indirects/fees/tax proportionally over total months
+    let fee_and_tax = cost.indirect_and_fees_total + cost.tax_total;
+    let monthly_indirect = (fee_and_tax / Decimal::from(total_months))
+        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+
+    let mut curve = Vec::new();
+    let mut cumulative = Decimal::ZERO;
+
+    for m in 1..=total_months {
+        let m_start = (m - 1) * 30 + 1;
+        let m_end = m * 30;
+        let mut period_direct = Decimal::ZERO;
+        let mut active_cnt = 0usize;
+
+        for ent in entities {
+            let s = ent.time.start_day;
+            let e = ent.time.end_day.max(s);
+            let overlap_start = s.max(m_start);
+            let overlap_end = e.min(m_end);
+            if overlap_start <= overlap_end {
+                active_cnt += 1;
+                let overlap_days = Decimal::from((overlap_end - overlap_start + 1) as i64);
+                let total_days = Decimal::from((e - s + 1) as i64);
+                if let Some(&ec) = entity_cost.get(&ent.id) {
+                    period_direct += (ec * overlap_days / total_days)
+                        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+                }
+            }
+        }
+
+        let period_cost = (period_direct + monthly_indirect)
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+        cumulative = (cumulative + period_cost)
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+
+        curve.push(CashFlowPoint {
+            month_index: m,
+            label: format!("M{:02} (D{}-D{})", m, m_start, m_end),
+            period_cost,
+            cumulative_cost: cumulative,
+            active_entity_count: active_cnt,
+        });
+    }
+
+    (max_day, curve)
+}
+
+/// Evaluates all spatial, 4D temporal, DfMA, and custom rules across the project.
+pub fn evaluate_constraints(
+    entities: &[EngineeringEntity],
+    cost: &CostSummaryReport,
+    custom_rules: &[CustomRuleSpec],
+) -> ConstraintEvaluationReport {
+    let clashes = detect_clashes(entities);
+    let hard_clashes = clashes.iter().filter(|c| c.severity == "HARD_CLASH").count();
+
+    let (total_schedule_days, cash_flow_s_curve) = compute_5d_cash_flow(entities, cost);
+
+    // Check unique MEP assembly groups for DfMA 40ft container envelope
+    let mut groups: BTreeMap<String, usize> = BTreeMap::new();
+    for e in entities {
+        if e.category.domain_group() == "MEP Modular" {
+            *groups.entry(e.assembly_group.clone()).or_insert(0) += 1;
+        }
+    }
+    let dfma_reports: Vec<DfmaEnvelopeReport> = groups
+        .keys()
+        .map(|g| check_dfma_transport_envelope(g, entities))
+        .collect();
+
+    let mut checks = Vec::new();
+
+    // 1. Spatial clash assertion
+    checks.push(ConstraintCheckResult {
+        id: "chk-spatial-clash".into(),
+        kind: "SPATIAL".into(),
+        title: "Exact i128 3D Hard-Clash Gate".into(),
+        passed: hard_clashes == 0,
+        actual_value: format!("{hard_clashes} hard clashes"),
+        threshold: "0 hard clashes".into(),
+        message: if hard_clashes == 0 {
+            "All entities clear in 3D & 4D space".into()
+        } else {
+            format!("Detected {hard_clashes} overlapping entities requiring coordination")
+        },
+    });
+
+    // 2. 4D predecessor sequence integrity check
+    let by_id: HashMap<Uuid, &EngineeringEntity> = entities.iter().map(|e| (e.id, e)).collect();
+    let mut pred_violations = 0usize;
+    for e in entities {
+        for pred_id in &e.time.predecessors {
+            if let Some(p) = by_id.get(pred_id) {
+                if e.time.start_day < p.time.end_day + e.time.lag_days {
+                    pred_violations += 1;
+                }
+            }
+        }
+    }
+    checks.push(ConstraintCheckResult {
+        id: "chk-4d-sequence".into(),
+        kind: "TEMPORAL_4D".into(),
+        title: "4D Predecessor & Lag Schedule Integrity".into(),
+        passed: pred_violations == 0,
+        actual_value: format!("{pred_violations} sequence violations ({total_schedule_days} days)"),
+        threshold: "0 violations".into(),
+        message: if pred_violations == 0 {
+            "All 4D construction/assembly dependencies satisfied".into()
+        } else {
+            format!("{pred_violations} tasks start before predecessor completion + lag")
+        },
+    });
+
+    // 3. DfMA envelope checks
+    for rep in &dfma_reports {
+        checks.push(ConstraintCheckResult {
+            id: format!("chk-dfma-{}", rep.assembly_group),
+            kind: "DFMA".into(),
+            title: format!("DfMA ISO 40ft HC Transport Check: {}", rep.assembly_group),
+            passed: rep.fits_40ft_hc_container,
+            actual_value: format!(
+                "{} x {} x {} mm",
+                rep.envelope_length_mm, rep.envelope_width_mm, rep.envelope_height_mm
+            ),
+            threshold: "<= 12032 x 2352 x 2698 mm".into(),
+            message: rep.notes.clone(),
+        });
+    }
+
+    // 4. Custom user-defined engineering assertions
+    for r in custom_rules {
+        let actual = match r.metric.as_str() {
+            "grand_total_incl_tax" => cost.grand_total_incl_tax,
+            "total_carbon_tco2e" => cost.total_embodied_carbon_tco2e,
+            "max_duration_days" => Decimal::from(total_schedule_days),
+            "clash_count" => Decimal::from(hard_clashes as u64),
+            _ => dec!(0),
+        };
+        let passed = actual <= r.max_limit;
+        checks.push(ConstraintCheckResult {
+            id: r.id.clone(),
+            kind: "CUSTOM".into(),
+            title: r.title.clone(),
+            passed,
+            actual_value: actual.to_string(),
+            threshold: format!("<= {}", r.max_limit),
+            message: if passed {
+                "Within custom engineering threshold".into()
+            } else {
+                format!("Exceeded limit by {}", (actual - r.max_limit).normalize())
+            },
+        });
+    }
+
+    let all_passed = checks.iter().all(|c| c.passed);
+
+    ConstraintEvaluationReport {
+        clashes,
+        dfma_reports,
+        cash_flow_s_curve,
+        total_schedule_days,
+        checks,
+        all_passed,
+    }
+}

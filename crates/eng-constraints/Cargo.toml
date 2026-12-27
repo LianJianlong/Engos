@@ -1,0 +1,15 @@
+[package]
+name = "eng-constraints"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eng-core = { path = "../eng-core" }
+eng-bim = { path = "../eng-bim" }
+eng-costing = { path = "../eng-costing" }
+serde.workspace = true
+serde_json.workspace = true
+rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
+uuid.workspace = true
