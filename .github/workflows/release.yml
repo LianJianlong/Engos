@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.4.0)'
+        description: 'Release tag (e.g. v0.5.0)'
         required: false
-        default: 'v0.4.0'
+        default: 'v0.5.0'
 
 permissions:
   contents: write
@@ -34,11 +34,11 @@ jobs:
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_name }}" -match '^v') { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
-          if (-not $ver) { $ver = "v0.4.0" }
+          if (-not $ver) { $ver = "v0.5.0" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           # 1. Portable standalone .exe
-          Copy-Item "target/release/engcraft-desktop.exe" "dist/EngCraft-OS-Desktop-$ver-windows-x64-portable.exe"
+          Copy-Item "target/release/engcraft-desktop.exe" "dist/Engos-$ver-windows-x64-portable.exe"
 
           # 2. Windows Setup Installer (.exe) via Inno Setup
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -47,12 +47,12 @@ jobs:
           }
           $iss = @"
           [Setup]
-          AppName=EngCraft OS Desktop
+          AppName=Engos
           AppVersion=$ver
-          DefaultDirName={autopf}\EngCraft OS Desktop
-          DefaultGroupName=EngCraft OS Desktop
+          DefaultDirName={autopf}\Engos
+          DefaultGroupName=Engos
           OutputDir=dist
-          OutputBaseFilename=EngCraft-OS-Desktop-$ver-windows-x64-setup
+          OutputBaseFilename=Engos-$ver-windows-x64-setup
           Compression=lzma2
           SolidCompression=yes
           ArchitecturesAllowed=x64compatible
@@ -68,11 +68,11 @@ jobs:
           Source: "ATTRIBUTION.md"; DestDir: "{app}"; Flags: ignoreversion
 
           [Icons]
-          Name: "{group}\EngCraft OS Desktop"; Filename: "{app}\engcraft-desktop.exe"; IconFilename: "{app}\engos_icon.ico"
-          Name: "{autodesktop}\EngCraft OS Desktop"; Filename: "{app}\engcraft-desktop.exe"; IconFilename: "{app}\engos_icon.ico"
+          Name: "{group}\Engos"; Filename: "{app}\engcraft-desktop.exe"; IconFilename: "{app}\engos_icon.ico"
+          Name: "{autodesktop}\Engos"; Filename: "{app}\engcraft-desktop.exe"; IconFilename: "{app}\engos_icon.ico"
 
           [Run]
-          Filename: "{app}\engcraft-desktop.exe"; Description: "Launch EngCraft OS Desktop"; Flags: nowait postinstall skipifsilent
+          Filename: "{app}\engcraft-desktop.exe"; Description: "Launch Engos"; Flags: nowait postinstall skipifsilent
           "@
           Set-Content -Path "installer.iss" -Value $iss -Encoding UTF8
           & $iscc "installer.iss"
@@ -103,10 +103,10 @@ jobs:
         run: |
           VER="${GITHUB_REF_NAME}"
           if [[ ! "$VER" =~ ^v ]]; then VER="${{ inputs.tag }}"; fi
-          if [[ -z "$VER" ]]; then VER="v0.4.0"; fi
+          if [[ -z "$VER" ]]; then VER="v0.5.0"; fi
           SHORT_VER="${VER#v}"
 
-          APP_NAME="EngCraft OS Desktop.app"
+          APP_NAME="Engos.app"
           STAGE="dist/dmg_stage"
           mkdir -p "$STAGE/$APP_NAME/Contents/MacOS" "$STAGE/$APP_NAME/Contents/Resources"
 
@@ -134,9 +134,9 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>CFBundleName</key>
-            <string>EngCraft OS Desktop</string>
+            <string>Engos</string>
             <key>CFBundleDisplayName</key>
-            <string>EngCraft OS Desktop</string>
+            <string>Engos</string>
             <key>CFBundleIdentifier</key>
             <string>com.engcraft.os.desktop</string>
             <key>CFBundleVersion</key>
@@ -158,8 +158,8 @@ jobs:
           codesign --force --deep --sign - "$STAGE/$APP_NAME"
           ln -s /Applications "$STAGE/Applications"
 
-          DMG_OUT="dist/EngCraft-OS-Desktop-${VER}-macos-arm64.dmg"
-          hdiutil create -volname "EngCraft OS Desktop" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT"
+          DMG_OUT="dist/Engos-${VER}-macos-arm64.dmg"
+          hdiutil create -volname "Engos" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT"
           ls -lh dist/*.dmg
 
       - name: Upload macOS Artifact
@@ -186,15 +186,15 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
-          name: EngCraft OS Desktop ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
+          name: Engos ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
           body: |
-            ## EngCraft OS Desktop 安装包下载
+            ## Engos 安装包下载
 
-            - **Windows 安装程序**：`EngCraft-OS-Desktop-*-windows-x64-setup.exe`（推荐，含开始菜单与桌面快捷方式）
-            - **Windows 绿色免安装版**：`EngCraft-OS-Desktop-*-windows-x64-portable.exe`（双击直接运行）
-            - **macOS 安装镜像**：`EngCraft-OS-Desktop-*-macos-arm64.dmg`（打开后拖入 Applications 即可；首次打开若提示未签名，请右键选择「打开」）
+            - **Windows 安装程序**：`Engos-*-windows-x64-setup.exe`（推荐，含开始菜单与桌面快捷方式）
+            - **Windows 绿色免安装版**：`Engos-*-windows-x64-portable.exe`（双击直接运行）
+            - **macOS 安装镜像**：`Engos-*-macos-arm64.dmg`（打开后拖入 Applications 即可；首次打开若提示未签名，请右键选择「打开」）
 
-            包含全部 12 步工程工作流（草图 / 特征 / A3 工程图 / 属性与 PBS+CBS / 仿真 / 装配 / 4D 动作与甘特 / 算量 / 算价 / AI / VO 变更 / 本地协同）。
+            包含全部 12 步工程工作流（草图 / 模型与 3D-BIM / A3 工程图 / 属性与 PBS+CBS / 仿真 / 装配 / 4D 动作与碰撞 / 算量 / 算价 / 审计 / VO 变更 / 本地协同）。
           files: release-assets/*
           draft: false
           prerelease: false
