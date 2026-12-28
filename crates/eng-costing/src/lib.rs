@@ -38,7 +38,7 @@ pub struct CostFeeItem {
     pub name: String,
     pub category: String, // "Indirects", "Overheads", "Testing", "Risk", "Provisional", "Profit", "Tax", "Custom"
     pub basis: FeeBasis,
-    pub value: Decimal,   // percentage (e.g. 12.0 = 12%) or fixed USD amount or USD/day
+    pub value: Decimal, // percentage (e.g. 12.0 = 12%) or fixed USD amount or USD/day
     pub enabled: bool,
 }
 
@@ -398,6 +398,8 @@ pub struct PricedBoqLine {
     pub description: String,
     pub unit: String,
     pub billable_quantity: Decimal,
+    #[serde(default)]
+    pub wastage_pct: Decimal,
     pub labor_unit_rate: Decimal,
     pub material_unit_rate: Decimal,
     pub plant_unit_rate: Decimal,
@@ -535,6 +537,7 @@ pub fn evaluate_costing(
             description: q.description.clone(),
             unit: q.unit.clone(),
             billable_quantity: q.billable_quantity,
+            wastage_pct: q.wastage_pct,
             labor_unit_rate: labor,
             material_unit_rate: mat,
             plant_unit_rate: plant,
@@ -578,7 +581,12 @@ pub fn evaluate_costing(
                 (
                     (day_rate * days)
                         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
-                    format!("{} {}/day x {} 4D days", day_rate, cur.code(), config.schedule_duration_days),
+                    format!(
+                        "{} {}/day x {} 4D days",
+                        day_rate,
+                        cur.code(),
+                        config.schedule_duration_days
+                    ),
                 )
             }
         };
@@ -602,8 +610,8 @@ pub fn evaluate_costing(
 
     let grand_excl = (direct_total + non_tax_fees)
         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
-    let grand_incl = (grand_excl + tax_total)
-        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+    let grand_incl =
+        (grand_excl + tax_total).round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
 
     // Deterministic P50/P80/P90 probabilistic risk confidence band (zero-float Decimal)
     let risk_band = RiskConfidenceBand {
@@ -643,42 +651,66 @@ pub fn evaluate_costing(
 
 /// Exports the full priced BOQ & cost roll-up as Excel-ready CSV (UTF-8 BOM).
 pub fn export_boq_csv(report: &CostSummaryReport) -> String {
-    let mut out = String::from("\u{FEFF}LineID,PBS_Code,CBS_Code,Standard_Section,Entity,Description,Unit,Billable_Qty,Labor_Rate,Material_Rate,Plant_Rate,Subcontract_Rate,Composite_Rate,Line_Total,Carbon_kgCO2e,NRM3_30yr_OPEX,Audit_Formula\n");
-    for l in &report.boq_lines {
-        out.push_str(&format!(
-            "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{},{},{},{},{},{},{},{},{},\"{}\"\n",
-            l.line_id,
-            l.pbs_code,
-            l.cbs_code,
-            l.standard_section,
-            l.entity_name.replace('"', "'"),
-            l.description.replace('"', "'"),
-            l.unit,
-            l.billable_quantity,
-            l.labor_unit_rate,
-            l.material_unit_rate,
-            l.plant_unit_rate,
-            l.subcontract_unit_rate,
-            l.composite_unit_rate,
-            l.line_total,
-            l.embodied_carbon_kgco2e,
-            l.nrm3_30yr_opex,
-            l.formula_audit.replace('"', "'"),
-        ));
+    export_boq_csv_with_notes(report, |_| Default::default())
+}
+
+pub fn export_boq_csv_with_notes(
+    report: &CostSummaryReport,
+    notes: impl Fn(Uuid) -> [String; 3],
+) -> String {
+    fn quote(v: &str) -> String {
+        let prefix = if v.trim_start().starts_with(['=', '+', '-', '@']) {
+            "'"
+        } else {
+            ""
+        };
+        format!("\"{prefix}{}\"", v.replace('"', "\"\""))
+    }
+    let mut out=String::from("\u{FEFF}LineID,PBS_Code,CBS_Code,Standard_Section,Entity,Description,Unit,Billable_Qty,Labor_Rate,Material_Rate,Plant_Rate,Subcontract_Rate,Composite_Rate,Line_Total,Carbon_kgCO2e,NRM3_30yr_OPEX,Audit_Formula,No,损耗率%,备品备件,标签,自定义\n");
+    for (i, l) in report.boq_lines.iter().enumerate() {
+        let mut row = vec![
+            quote(&l.line_id),
+            quote(&l.pbs_code),
+            quote(&l.cbs_code),
+            quote(&l.standard_section),
+            quote(&l.entity_name),
+            quote(&l.description),
+            quote(&l.unit),
+        ];
+        row.extend(
+            [
+                l.billable_quantity,
+                l.labor_unit_rate,
+                l.material_unit_rate,
+                l.plant_unit_rate,
+                l.subcontract_unit_rate,
+                l.composite_unit_rate,
+                l.line_total,
+                l.embodied_carbon_kgco2e,
+                l.nrm3_30yr_opex,
+            ]
+            .map(|v| v.to_string()),
+        );
+        row.push(quote(&l.formula_audit));
+        row.push((i + 1).to_string());
+        row.push(l.wastage_pct.to_string());
+        row.extend(notes(l.entity_id).map(|v| quote(&v)));
+        out.push_str(&row.join(","));
+        out.push('\n');
     }
     out.push_str(&format!(
-        "\n\"SUMMARY\",\"\",\"\",\"DIRECT BOQ TOTAL\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},\"\",\"\",\"\"\n",
+        "\n\"SUMMARY\",\"\",\"\",\"DIRECT BOQ TOTAL\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},\"\",\"\",\"\",,,,,\n",
         report.currency.code(),
         report.direct_cost_total
     ));
     for f in &report.fee_lines {
         out.push_str(&format!(
-            "\"FEE\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},\"\",\"\",\"\"\n",
+            "\"FEE\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},\"\",\"\",\"\",,,,,\n",
             f.code, f.category, f.name, f.category, f.basis_label, report.currency.code(), f.amount
         ));
     }
     out.push_str(&format!(
-        "\"GRAND_TOTAL\",\"\",\"\",\"TOTAL INCL TAX\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},{},{},\"P80={} / P90={}\"\n",
+        "\"GRAND_TOTAL\",\"\",\"\",\"TOTAL INCL TAX\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},{},{},\"P80={} / P90={}\",,,,,\n",
         report.currency.code(),
         report.grand_total_incl_tax,
         report.total_embodied_carbon_tco2e,
@@ -712,8 +744,25 @@ mod tests {
             openings: vec![],
             param_bindings: ParametricBindings::default(),
             classification: TagClassification::Classified {
-                pbs: PbsTag::new("EPC", RibaStage::S4TechnicalDesign, "L01", "Ss_20_10_75_15", "STR", 1, "Col").unwrap(),
-                cbs: CbsTag::new("rics-nrm-intl", "CBS-02.1.1", "NRM2-11.1.1", "RC Column", "m3", Some("rc_column_composite")).unwrap(),
+                pbs: PbsTag::new(
+                    "EPC",
+                    RibaStage::S4TechnicalDesign,
+                    "L01",
+                    "Ss_20_10_75_15",
+                    "STR",
+                    1,
+                    "Col",
+                )
+                .unwrap(),
+                cbs: CbsTag::new(
+                    "rics-nrm-intl",
+                    "CBS-02.1.1",
+                    "NRM2-11.1.1",
+                    "RC Column",
+                    "m3",
+                    Some("rc_column_composite"),
+                )
+                .unwrap(),
             },
             property_id: Some("mat-concrete-c35".into()),
             property_overrides: BTreeMap::new(),
@@ -725,8 +774,18 @@ mod tests {
         assert_eq!(qto.lines.len(), 3); // Concrete + Formwork + Rebar
 
         let fx = FxRates::default();
-        let intl = evaluate_costing(&qto, &lib, &CostingConfig::for_standard("rics-nrm-intl", Currency::SAR, 100), &fx);
-        let cn = evaluate_costing(&qto, &lib, &CostingConfig::for_standard("cn-gb50500", Currency::CNY, 100), &fx);
+        let intl = evaluate_costing(
+            &qto,
+            &lib,
+            &CostingConfig::for_standard("rics-nrm-intl", Currency::SAR, 100),
+            &fx,
+        );
+        let cn = evaluate_costing(
+            &qto,
+            &lib,
+            &CostingConfig::for_standard("cn-gb50500", Currency::CNY, 100),
+            &fx,
+        );
 
         assert!(intl.grand_total_incl_tax > Decimal::ZERO);
         assert!(cn.grand_total_incl_tax > Decimal::ZERO);

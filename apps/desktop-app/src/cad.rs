@@ -999,7 +999,7 @@ impl Cad {
         }
         Ok(())
     }
-    fn canvas(&mut self, ui: &mut Ui, entity: Option<&EngineeringEntity>) {
+    fn canvas(&mut self, ui: &mut Ui, entity: Option<&EngineeringEntity>, grid_enabled:bool, objects:bool) {
         let (r, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let paint = ui.painter_at(r);
         paint.rect_filled(r, 0., Color32::from_rgb(241, 246, 251));
@@ -1100,7 +1100,7 @@ impl Cad {
                 )
             })
             .unwrap_or_default();
-        let mut q = if self.snap > 0. {
+        let mut q = if grid_enabled && self.snap > 0. {
             p(
                 (raw.x / self.snap).round() * self.snap,
                 (raw.y / self.snap).round() * self.snap,
@@ -1111,7 +1111,7 @@ impl Cad {
         let mut nearest = None;
         let mut dist = 9. / z as f64;
         let mut handle = None;
-        let mut snap = 9. / z as f64;
+        let mut snap = if objects {9. / z as f64} else {0.};
         for (i, c) in self.drawing.curves.iter().enumerate() {
             let path = c.sample().unwrap_or_default();
             let col = if self.selected == Some(i) {
@@ -1819,7 +1819,6 @@ impl EngCraftDesktopApp {
             self.cad_feature(Op::Boss)
         }
         if sw_ribbon_btn(ui, SwIcon::DxfConvert, "DXF转3D", false).clicked() {
-            self.switch_module(ModuleId::Ai2d3d);
             self.task_tab = TaskTab::Dxf;
         }
     }
@@ -2175,7 +2174,7 @@ impl EngCraftDesktopApp {
             .entities
             .iter()
             .find(|e| Some(e.id) == self.selected_id);
-        self.cad.canvas(ui, e);
+        self.cad.canvas(ui, e,self.snap_grid,self.osnap_enabled);
         true
     }
     pub(super) fn cad_preview(&self) -> Option<&EngineeringEntity> {
@@ -2377,7 +2376,7 @@ mod canvas_tests {
             |ctx| {
                 egui::CentralPanel::default()
                     .frame(Frame::none())
-                    .show(ctx, |ui| c.canvas(ui, None));
+                    .show(ctx, |ui| c.canvas(ui, None,true,true));
             },
         );
     }

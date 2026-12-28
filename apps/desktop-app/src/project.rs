@@ -1,0 +1,326 @@
+use super::*;
+
+impl EngCraftDesktopApp {
+    pub(super) fn project_tree(&mut self, ui: &mut Ui) {
+        ui.strong(format!(
+            "{} · Rev {}",
+            self.doc.project_code, self.doc.revision
+        ));
+        for (title, range) in [
+            ("设计与定义", 0..4),
+            ("验证与施工", 4..7),
+            ("商务与交付", 7..12),
+        ] {
+            egui::CollapsingHeader::new(title)
+                .default_open(true)
+                .show(ui, |ui| {
+                    for i in range {
+                        let m = ModuleId::ALL[i];
+                        let status = match self.doc.workflow.steps[i] {
+                            eng_bundle::StepStatus::Done => "✓",
+                            eng_bundle::StepStatus::Skipped => "–",
+                            _ => "○",
+                        };
+                        if ui
+                            .selectable_label(
+                                self.active_module == m,
+                                format!("{status} {}", m.label()),
+                            )
+                            .clicked()
+                            && self.active_module != m
+                        {
+                            self.switch_module(m);
+                            self.task_tab = TaskTab::Tree;
+                        }
+                    }
+                });
+        }
+        let mut groups = std::collections::BTreeMap::new();
+        for e in &self.doc.entities {
+            groups
+                .entry(format!("{:?}", e.category))
+                .or_insert_with(Vec::new)
+                .push(e);
+        }
+        for (kind, items) in groups {
+            ui.collapsing(format!("{kind} ({})", items.len()), |ui| {
+                for e in items {
+                    ui.push_id(e.id, |ui| {
+                        if ui
+                            .selectable_label(self.selected_id == Some(e.id), &e.name)
+                            .clicked()
+                        {
+                            self.selected_id = Some(e.id);
+                            self.vp.fit_next = true;
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    pub(super) fn audit_panel(&mut self, ui: &mut Ui) {
+        ui.heading("10 工程审计");
+        ui.label("基于当前工程规则及包围盒检查，需人工复核。");
+        if ui.button("重新核算").clicked() {
+            self.refresh_document();
+        }
+        for c in &self.constraints.checks {
+            ui.colored_label(
+                if c.passed { SW_OK } else { Color32::DARK_RED },
+                format!("{} · {}", if c.passed { "通过" } else { "复核" }, c.title),
+            );
+            ui.label(format!("实测 {} / 阈值 {}", c.actual_value, c.threshold))
+                .on_hover_text(&c.message);
+        }
+        ui.separator();
+        let hard = self
+            .constraints
+            .clashes
+            .iter()
+            .filter(|c| c.severity == "HARD_CLASH")
+            .count();
+        if ui.button(format!("4D 硬碰撞 · {hard}")).clicked() {
+            self.switch_module(ModuleId::Motion4D);
+        }
+        if ui
+            .button(format!(
+                "未赋码 · {}",
+                self.qto.unclassified_draft_ids.len()
+            ))
+            .clicked()
+        {
+            self.switch_module(ModuleId::Props);
+        }
+        let total: Decimal = self.cost.boq_lines.iter().map(|l| l.line_total).sum();
+        ui.label(format!(
+            "BOQ 明细合计 {} {}\n与直接费差额 {}",
+            self.cost.currency_symbol,
+            total,
+            total - self.cost.direct_cost_total
+        ));
+        if ui.button("核对项目造价").clicked() {
+            self.switch_module(ModuleId::Costing);
+        }
+    }
+}
+
+pub(super) const NOTES: [&str; 3] = ["BOQ.备品备件", "BOQ.标签", "BOQ.自定义"];
+
+impl EngCraftDesktopApp {
+    pub(super) fn boq_notes(&mut self, ui: &mut Ui) {
+        ui.collapsing("清单附注（不参与计价）", |ui| {
+            let Some(e) = self
+                .doc
+                .entities
+                .iter_mut()
+                .find(|e| Some(e.id) == self.selected_id)
+            else {
+                ui.label("先在清单中选择构件");
+                return;
+            };
+            ui.strong(&e.name);
+            for key in NOTES {
+                ui.label(&key[4..]);
+                let mut value = e.property_overrides.get(key).cloned().unwrap_or_default();
+                if ui.text_edit_singleline(&mut value).changed() {
+                    if value.is_empty() {
+                        e.property_overrides.remove(key);
+                    } else {
+                        e.property_overrides.insert(key.into(), value);
+                    }
+                    self.doc.revision += 1;
+                    self.doc.updated_at = Utc::now();
+                }
+            }
+        });
+    }
+    pub(super) fn project_csv(&self) -> String {
+        eng_costing::export_boq_csv_with_notes(&self.cost, |id| {
+            let e = self.doc.entities.iter().find(|e| e.id == id);
+            NOTES.map(|key| {
+                e.and_then(|e| e.property_overrides.get(key))
+                    .cloned()
+                    .unwrap_or_default()
+            })
+        })
+    }
+}
+
+impl EngCraftDesktopApp {
+    pub(super) fn start_project(&mut self, cabin: bool) {
+        let mut doc = seed::build_seed_project();
+        doc.entities.clear();
+        doc.sketches.clear();
+        doc.params = Default::default();
+        doc.project_id = Uuid::new_v4().to_string();
+        doc.project_code = format!("ENG-{}", &doc.project_id[..8]);
+        doc.project_name = if cabin {
+            "钢框架木围护住宅"
+        } else {
+            "新建工程"
+        }
+        .into();
+        self.project_file = format!("{}.ecp", doc.project_code);
+        if cabin {
+            populate_cabin(&mut doc);
+            doc.workflow.current = 1;
+        }
+        self.sync.detach();
+        self.replace_document(doc);
+        self.welcome_open = false;
+        self.task_tab = TaskTab::Tree;
+        self.vp.reset_home();
+    }
+}
+
+fn populate_cabin(doc: &mut ProjectDocument) {
+    use EntityCategory::*;
+    let mut add = |name: &str,
+                   cat: EntityCategory,
+                   [x, y, z]: [i128; 3],
+                   [l, w, h]: [i128; 3],
+                   color: &str| {
+        let (group, prop, code, section) = match cat {
+            BimColumn | BimBeam => ("钢框架", Some("mat-steel-s355"), "Ss_20_10_75_85", "02"),
+            BimSlab => ("基础", Some("mat-concrete-c35"), "Ss_30_10_30_25", "01"),
+            BimWall => ("木围护", None, "Ss_25_10_30", "03"),
+            _ => ("室内陈设", None, "Pr_40_50_00", "04"),
+        };
+        let classification = if prop.is_some() {
+            TagClassification::Classified {
+                pbs: PbsTag::new(
+                    &doc.project_code,
+                    RibaStage::S4TechnicalDesign,
+                    "L01",
+                    code,
+                    "STR",
+                    doc.entities.len() as u32 + 1,
+                    name,
+                )
+                .unwrap(),
+                cbs: CbsTag::new(
+                    "rics-nrm-intl",
+                    &format!("CBS-{section}"),
+                    &format!("NRM2-{section}"),
+                    name,
+                    "m3",
+                    None,
+                )
+                .unwrap(),
+            }
+        } else {
+            TagClassification::Draft
+        };
+        doc.entities.push(EngineeringEntity {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            assembly_group: group.into(),
+            storey: "L01".into(),
+            category: cat,
+            origin: FixedPoint3D::from_mm(x, y, z),
+            dims: ExactDimension3D::from_mm(l, w, h),
+            cylinder: None,
+            openings: vec![],
+            param_bindings: Default::default(),
+            classification,
+            property_id: prop.map(str::to_owned),
+            property_overrides: Default::default(),
+            time: Default::default(),
+            locked_by: None,
+            color_hex: color.into(),
+        });
+    };
+    add("地坪", BimSlab, [0, 0, -200], [8000, 6000, 200], "#b8b2a5");
+    for x in [0, 3940, 7880] {
+        for y in [0, 5880] {
+            add(
+                &format!("钢柱 {x}/{y}"),
+                BimColumn,
+                [x, y, 0],
+                [120, 120, 2800],
+                "#42546a",
+            );
+        }
+        add(
+            "屋架横梁",
+            BimBeam,
+            [x, 0, 2800],
+            [120, 6000, 180],
+            "#42546a",
+        );
+    }
+    for y in [0, 5880] {
+        for x in [120, 4060] {
+            add("边梁", BimBeam, [x, y, 2800], [3820, 120, 180], "#42546a");
+        }
+    }
+    for x in [0, 7880] {
+        add("木侧墙", BimWall, [x, 120, 0], [120, 5760, 2800], "#b07b50");
+    }
+    for x in [120, 4060] {
+        add(
+            "木后墙",
+            BimWall,
+            [x, 5880, 0],
+            [3820, 120, 2800],
+            "#c39162",
+        );
+    }
+    for (x, z, l, h) in [
+        (120, 0, 1300, 2800),
+        (1420, 2100, 1000, 700),
+        (2420, 0, 1520, 2800),
+        (4060, 0, 3820, 900),
+        (4060, 2200, 3820, 600),
+        (4060, 900, 700, 1300),
+        (7180, 900, 700, 1300),
+    ] {
+        add("前立面木墙板", BimWall, [x, 0, z], [l, 120, h], "#d2a274");
+    }
+    add(
+        "可隐藏屋面",
+        BimWall,
+        [-150, -150, 2980],
+        [8300, 6300, 120],
+        "#916543",
+    );
+    for (name, pos, size, color) in [
+        ("沙发座", [500, 3100, 0], [2000, 850, 420], "#54837f"),
+        ("沙发靠背", [500, 3800, 420], [2000, 150, 500], "#40665f"),
+        ("茶几", [950, 2000, 0], [1100, 550, 360], "#ae8250"),
+        ("电视柜", [700, 250, 0], [1600, 370, 480], "#846042"),
+        ("电视", [780, 350, 480], [1400, 70, 790], "#1b2731"),
+        ("双人床", [5400, 3100, 0], [1800, 2100, 370], "#957053"),
+        ("床垫", [5400, 3100, 370], [1800, 2100, 210], "#e4ded5"),
+        ("冰箱", [300, 5100, 0], [720, 700, 1850], "#bbc7ce"),
+        ("厨房台面", [1020, 5200, 0], [2900, 600, 860], "#ded5c5"),
+        ("电磁炉", [1280, 5250, 860], [700, 500, 40], "#273239"),
+        ("洗衣机", [3970, 5200, 0], [600, 600, 850], "#bccbd8"),
+        ("餐桌", [4200, 1400, 0], [1300, 800, 760], "#b28e59"),
+        ("餐椅", [4450, 880, 0], [450, 450, 460], "#537e80"),
+    ] {
+        add(name, MepEquipment, pos, size, color);
+    }
+}
+
+#[test]
+fn cabin_round_trip_and_cost_notes() {
+    let mut app = EngCraftDesktopApp::initial();
+    app.start_project(true);
+    assert!(app.doc.entities.len() > 30);
+    assert!(!app.cost.boq_lines.is_empty());
+    let id = app.cost.boq_lines[0].entity_id;
+    app.doc
+        .entities
+        .iter_mut()
+        .find(|e| e.id == id)
+        .unwrap()
+        .property_overrides
+        .insert(NOTES[0].into(), "A,\"B\"".into());
+    let bytes = pack_ecp_bundle(&app.export_snapshot()).unwrap();
+    app.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
+    assert!(app.project_csv().contains("\"A,\"\"B\"\"\""));
+    app.start_project(false);
+    assert!(app.cost.boq_lines.is_empty());
+}

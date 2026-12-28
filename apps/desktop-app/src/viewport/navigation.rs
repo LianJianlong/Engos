@@ -104,7 +104,35 @@ fn pick(parts: &[Patch], p: Pos2) -> Option<Direction> {
 
 impl ViewportState {
     pub fn orient(&mut self, dir: Direction) {
-        (self.yaw, self.pitch) = angles(dir);
+        self.turn = Some(angles(dir));
+        if !self.smooth {
+            self.advance_turn(1.);
+        }
+        self.mode = ViewportMode::Single3D;
+        self.context_menu_entity = None;
+    }
+
+    pub(super) fn advance_turn(&mut self, dt: f32) -> bool {
+        let Some((yaw, pitch)) = self.turn else {
+            return false;
+        };
+        let delta = yaw - self.yaw;
+        let dy = delta.sin().atan2(delta.cos());
+        let dp = pitch - self.pitch;
+        let t = 1. - (-18. * dt).exp();
+        self.yaw += dy * t;
+        self.pitch += dp * t;
+        self.fit_next = true;
+        if !self.smooth || (dy.abs() + dp.abs()) * (1. - t) < 0.001 {
+            self.turn = None;
+            self.yaw = yaw;
+            self.pitch = pitch;
+        }
+        true
+    }
+
+    fn reverse(&mut self) {
+        self.turn = Some((self.yaw + std::f32::consts::PI, -self.pitch));
         self.mode = ViewportMode::Single3D;
         self.fit_next = true;
         self.context_menu_entity = None;
@@ -116,6 +144,7 @@ impl ViewportState {
     }
 
     pub(super) fn orbit(&mut self, delta: Vec2, pivot: [f32; 3]) {
+        self.turn = None;
         let before = self.project_offset(pivot);
         self.yaw += delta.x * 0.009;
         self.pitch = (self.pitch + delta.y * 0.009).clamp(-FRAC_PI_2, FRAC_PI_2);
@@ -252,8 +281,8 @@ pub(super) fn cube(ui: &mut Ui, area: Rect, vp: &mut ViewportState, pivot: [f32;
         ui.ctx().request_repaint();
     }
     if response.secondary_clicked() {
-        vp.yaw += std::f32::consts::PI;
-        vp.pitch = -vp.pitch;
+        vp.reverse();
+        ui.ctx().request_repaint();
         vp.fit_next = true;
         vp.mode = ViewportMode::Single3D;
     }
@@ -428,7 +457,14 @@ mod tests {
             v.on_plane(r.center() + anchor, r),
             Some(Pos2::new(6800., 8400.))
         );
+        let start = v.pitch;
         v.orient([0, -1, 0]);
+        assert!(v.advance_turn(0.016));
+        assert!(v.pitch.abs() < start.abs() && v.pitch.abs() > 0.);
+        for _ in 0..60 {
+            v.advance_turn(0.016);
+        }
+        assert!(v.turn.is_none());
         assert!(v.on_plane(r.center(), r).is_none());
     }
 }

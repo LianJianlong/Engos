@@ -3,6 +3,12 @@ use rust_decimal_macros::dec;
 
 impl EngCraftDesktopApp {
     pub(super) fn ai_run_prompt(&mut self) {
+        if let Some(raw)=self.ai_prompt.trim().strip_prefix("切换到"){
+            if let Some(m)=raw.trim().parse::<usize>().ok().and_then(|i|i.checked_sub(1)).and_then(|i|ModuleId::ALL.get(i)){
+                self.switch_module(*m);self.task_tab=TaskTab::Ai;
+            }else{self.notify("请输入模块编号 01 到 12",true);}
+            return;
+        }
         let seq = (self.doc.entities.len() + 1) as u32;
         let off = (seq as i128) * 1800;
         let plan = interpret_natural_language(&self.ai_prompt, &self.doc.project_code, seq, off);
@@ -11,7 +17,6 @@ impl EngCraftDesktopApp {
             self.selected_id = Some(first.id);
         }
         self.doc.entities.extend(plan.generated_entities);
-        self.doc.revision += 1;
         self.rollback_limit = self.doc.entities.len();
         self.recompute_all();
         self.notify(
@@ -31,7 +36,6 @@ impl EngCraftDesktopApp {
             self.selected_id = Some(item.entity.id);
             self.doc.entities.push(item.entity);
         }
-        self.doc.revision += 1;
         self.rollback_limit = self.doc.entities.len();
         self.recompute_all();
         self.notify(
@@ -62,6 +66,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn ai_panel(&mut self, ui: &mut Ui) {
+        ui.label("输入「切换到 07」等指令进入对应模块。");
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -110,7 +115,7 @@ impl EngCraftDesktopApp {
         });
 
         Self::group_box(ui, "3. 工程 MCP 工具目录 (AI Agent Ready)", |ui| {
-            let tools = list_mcp_tools();
+            let tools = eng_ai::list_mcp_tools();
             ui.label(
                 RichText::new(format!("已注册 {} 个确定性工程 MCP 工具:", tools.len()))
                     .strong()

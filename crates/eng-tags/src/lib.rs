@@ -175,10 +175,7 @@ pub enum TagClassification {
 
 impl TagClassification {
     /// Strict atomic constructor: succeeds ONLY when both are Some or both are None.
-    pub fn try_from_pair(
-        pbs: Option<PbsTag>,
-        cbs: Option<CbsTag>,
-    ) -> Result<Self, TagError> {
+    pub fn try_from_pair(pbs: Option<PbsTag>, cbs: Option<CbsTag>) -> Result<Self, TagError> {
         match (pbs, cbs) {
             (None, None) => Ok(Self::Draft),
             (Some(p), Some(c)) => Ok(Self::Classified { pbs: p, cbs: c }),
@@ -317,6 +314,36 @@ pub fn default_paired_templates() -> Vec<PairedTagTemplate> {
             boq_description: "Bulk excavation & engineered compacted fill to reduced formation level".into(),
             unit: "m3".into(),
             composite_recipe: None,
+        },
+        PairedTagTemplate {
+            id:"tpl-footing".into(),label:"建筑 · 独立基础".into(),discipline:"Engos 项目模板".into(),
+            uniclass_code:"Ss_20_05_15".into(),role:"STR".into(),
+            cbs_code:"CBS-LOCAL.05".into(),nrm_work_section:"LOCAL-05".into(),
+            boq_description:"建筑 · 独立基础".into(),unit:"m3".into(),composite_recipe:None,
+        },
+        PairedTagTemplate {
+            id:"tpl-beam".into(),label:"建筑 · 钢梁".into(),discipline:"Engos 项目模板".into(),
+            uniclass_code:"Ss_20_10_75".into(),role:"STR".into(),
+            cbs_code:"CBS-LOCAL.04".into(),nrm_work_section:"LOCAL-04".into(),
+            boq_description:"建筑 · 钢梁".into(),unit:"m3".into(),composite_recipe:None,
+        },
+        PairedTagTemplate {
+            id:"tpl-timber".into(),label:"建筑 · 木围护板".into(),discipline:"Engos 项目模板".into(),
+            uniclass_code:"Ss_25_10_30".into(),role:"ARC".into(),
+            cbs_code:"CBS-LOCAL.03".into(),nrm_work_section:"LOCAL-03".into(),
+            boq_description:"建筑 · 木围护板".into(),unit:"m3".into(),composite_recipe:None,
+        },
+        PairedTagTemplate {
+            id:"tpl-road".into(),label:"道路 · 基层".into(),discipline:"Engos 项目模板".into(),
+            uniclass_code:"Ss_30_14_90".into(),role:"CIV".into(),
+            cbs_code:"CBS-LOCAL.02".into(),nrm_work_section:"LOCAL-02".into(),
+            boq_description:"道路 · 基层".into(),unit:"m3".into(),composite_recipe:None,
+        },
+        PairedTagTemplate {
+            id:"tpl-bridge".into(),label:"桥梁 · 混凝土箱梁".into(),discipline:"Engos 项目模板".into(),
+            uniclass_code:"Ss_20_10_30".into(),role:"STR".into(),
+            cbs_code:"CBS-LOCAL.01".into(),nrm_work_section:"LOCAL-01".into(),
+            boq_description:"桥梁 · 混凝土箱梁".into(),unit:"m3".into(),composite_recipe:None,
         },
     ]
 }

@@ -17,6 +17,7 @@
 use crate::icons::{paint_icon, sw_icon_btn, SwIcon};
 use crate::theme::{SW_BLUE, SW_BORDER, SW_ERR};
 mod navigation;
+mod section;
 use egui::{
     Align2, Color32, FontId, Mesh, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, Vec2,
 };
@@ -77,6 +78,8 @@ pub struct GhostPreviewBox {
 }
 
 pub struct ViewportState {
+    pub smooth: bool,
+    turn: Option<(f32,f32)>,
     pub yaw: f32,
     pub pitch: f32,
     pub zoom: f32,
@@ -89,6 +92,7 @@ pub struct ViewportState {
     pub highlight_drafts: bool,
     pub section_view_enabled: bool,
     pub section_z_mm: f32,
+    pub section_axis:usize, pub section_angle:f32,
     pub exploded_view: bool,
     pub show_fea_mesh: bool,
     pub show_ref_planes: bool,
@@ -108,6 +112,7 @@ pub struct ViewportState {
 impl Default for ViewportState {
     fn default() -> Self {
         Self {
+            smooth:true,turn:None,
             yaw: -std::f32::consts::FRAC_PI_4,
             pitch: (1.0_f32/3.0_f32.sqrt()).asin(),
             zoom: 0.036,
@@ -119,7 +124,7 @@ impl Default for ViewportState {
             show_origin: true,
             highlight_drafts: true,
             section_view_enabled: false,
-            section_z_mm: 2800.0,
+            section_z_mm: 2800.0, section_axis:2,section_angle:0.,
             exploded_view: false,
             show_fea_mesh: false,
             show_ref_planes: false,
@@ -138,10 +143,17 @@ impl Default for ViewportState {
 }
 
 impl ViewportState {
+    pub fn section_settings(&mut self,ui:&mut Ui){
+        ui.horizontal(|ui|{
+            for (i,label) in ["YZ","XZ","XY"].iter().enumerate(){ui.selectable_value(&mut self.section_axis,i,*label);}
+        });
+        ui.add(egui::DragValue::new(&mut self.section_z_mm).speed(10.).prefix("深度 ").suffix(" mm"));
+        ui.add(egui::Slider::new(&mut self.section_angle,-90.0..=90.0).text("倾角 °"));
+        if self.section_axis!=2 || self.section_angle!=0. {ui.label("斜剖与竖剖按构件包围盒预览");}
+    }
     pub fn reset_home(&mut self) {
         self.orient([1,-1,1]);
-        self.zoom = 0.036;
-        self.pan = Vec2::new(0.0, 20.0);
+
     }
 }
 
@@ -213,7 +225,7 @@ fn render_3d_scene_in_rect(
     show_grid: bool,
     show_origin: bool,
     highlight_drafts: bool,
-    section_z_mm: Option<f32>,
+    section_z_mm: Option<section::Plane>,
     exploded_view: bool,
     show_fea_mesh: bool,
     show_ref_planes: bool,
@@ -345,12 +357,12 @@ fn render_3d_scene_in_rect(
                 (base_ox, base_oy, base_oz)
             };
 
-            if let Some(cut_z) = section_z_mm {
+            if let Some(cut_z) = section_z_mm.filter(|p|p.axis==2 && p.angle==0.).map(|p|p.depth) {
                 if oz >= cut_z {
                     return None;
                 }
                 if oz + lz > cut_z {
-                    lz = (cut_z - oz).max(40.0);
+                    lz = cut_z - oz;
                 }
             }
             let (_, depth) = project(ox + lx * 0.5, oy + ly * 0.5, oz + lz * 0.5);
@@ -367,7 +379,8 @@ fn render_3d_scene_in_rect(
         let is_sim_target = sim_result.map(|s| s.entity_id == e.id).unwrap_or(false);
         let is_transparent = transparent_ids.contains(&e.id);
         let is_sectioned = section_z_mm
-            .map(|cz| {
+            .map(|plane| {
+                let cz=plane.depth;
                 let full_z = oz + e.dims.height.as_nm() as f32 / 1e6;
                 full_z > cz
             })
@@ -403,12 +416,6 @@ fn render_3d_scene_in_rect(
             min_y = min_y.min(p.y);
             max_y = max_y.max(p.y);
         }
-        hitboxes.push((
-            e.id,
-            Rect::from_min_max(Pos2::new(min_x, min_y), Pos2::new(max_x, max_y)),
-            depth,
-        ));
-
         let base_col = if is_sim_target {
             if sim_result.map(|s| s.passed).unwrap_or(true) {
                 Color32::from_rgb(245, 158, 11)
@@ -432,6 +439,20 @@ fn render_3d_scene_in_rect(
         } else {
             245
         };
+
+        if let Some(plane)=section_z_mm.filter(|p|p.axis!=2 || p.angle!=0.) {
+            let vertices=[(0.,0.,0.),(1.,0.,0.),(1.,1.,0.),(0.,1.,0.),(0.,0.,1.),(1.,0.,1.),(1.,1.,1.),(0.,1.,1.)].map(|(x,y,z)|[ox+x*lx,oy+y*ly,oz+z*lz]);
+            let edge=Stroke::new(1.0_f32,if is_selected{SW_BLUE}else{crate::SW_TEXT});
+            if let Some((bounds,z))=plane.draw(vertices,project,painter,Color32::from_rgba_unmultiplied(base_col.r(),base_col.g(),base_col.b(),alpha),edge,display_style==DisplayStyle::Wireframe){
+                hitboxes.push((e.id,bounds,z));
+            }
+            continue;
+        }
+        hitboxes.push((
+            e.id,
+            Rect::from_min_max(Pos2::new(min_x, min_y), Pos2::new(max_x, max_y)),
+            depth,
+        ));
 
         if crate::cad::paint(e,painter,project,[ox,oy,oz],lz,
             Color32::from_rgba_unmultiplied(base_col.r(),base_col.g(),base_col.b(),if is_transparent {75} else {255}),
@@ -491,7 +512,7 @@ fn render_3d_scene_in_rect(
     }
 
     // Section Plane translucent indicator outline
-    if let Some(cz) = section_z_mm {
+    if let Some(cz) = section_z_mm.filter(|p|p.axis==2 && p.angle==0.).map(|p|p.depth) {
         let p0 = project(-1000.0, -1000.0, cz).0;
         let p1 = project(17000.0, -1000.0, cz).0;
         let p2 = project(17000.0, 11000.0, cz).0;
@@ -561,6 +582,7 @@ pub fn show_viewport(
     ghost_preview: Option<GhostPreviewBox>,
     property_manager_open: bool,
 ) -> ViewportAction {
+    if vp.advance_turn(ui.input(|i|i.stable_dt)) {ui.ctx().request_repaint();}
     let mut action = ViewportAction::None;
 
     let avail = ui.available_size();
@@ -674,7 +696,7 @@ pub fn show_viewport(
     }
 
     let section_z = if vp.section_view_enabled {
-        Some(vp.section_z_mm)
+        Some(section::Plane{axis:vp.section_axis,angle:vp.section_angle,depth:vp.section_z_mm})
     } else {
         None
     };
@@ -950,7 +972,7 @@ pub fn show_viewport(
             vp.section_view_enabled = !vp.section_view_enabled;
         }
         if vp.section_view_enabled {
-            ui.add(egui::DragValue::new(&mut vp.section_z_mm).range(400.0..=5000.0).speed(50.0).prefix("Z:").suffix("mm"));
+            ui.menu_button("剖切设置",|ui|vp.section_settings(ui));
         }
         // View Orientation popup menu (authentic SW icon + dropdown)
         ui.menu_button("视图▼", |ui| {

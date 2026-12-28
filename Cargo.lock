@@ -1076,7 +1076,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "eng-ai"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "eng-bim",
  "eng-core",
@@ -1091,7 +1091,7 @@ dependencies = [
 
 [[package]]
 name = "eng-bim"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "eng-core",
  "eng-tags",
@@ -1104,7 +1104,7 @@ dependencies = [
 
 [[package]]
 name = "eng-bundle"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "eng-bim",
@@ -1124,7 +1124,7 @@ dependencies = [
 
 [[package]]
 name = "eng-constraints"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "eng-bim",
  "eng-core",
@@ -1138,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "eng-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "rust_decimal",
@@ -1151,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "eng-costing"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "eng-bim",
  "eng-core",
@@ -1167,7 +1167,7 @@ dependencies = [
 
 [[package]]
 name = "eng-interop"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "eng-bim",
@@ -1181,7 +1181,7 @@ dependencies = [
 
 [[package]]
 name = "eng-phase4"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "eng-bim",
  "eng-core",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "eng-props"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "eng-core",
  "rust_decimal",
@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "eng-qto"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "eng-bim",
  "eng-core",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "eng-sim"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "eng-bim",
  "eng-core",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "eng-tags"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1248,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "engcraft-desktop"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "argon2",
  "chrono",

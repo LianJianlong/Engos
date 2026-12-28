@@ -3,15 +3,15 @@ use eng_bundle::StepStatus::{self, Done, Pending, Skipped};
 
 const STEPS: [(&str, &str); 12] = [
     ("草图", "绘制轮廓、标注尺寸并添加几何约束"),
-    ("特征", "选择闭合区域，预览并确认拉伸或切除"),
+    ("模型", "选择闭合区域，预览并确认拉伸或切除"),
     ("工程图", "核对三视图、标注和明细表"),
     ("属性", "为构件绑定 PBS / CBS 和材料"),
     ("仿真", "选中构件，设置算例并查看结果"),
     ("装配", "检查配合、碰撞及制造包络"),
-    ("4D", "安排施工时序并回放"),
+    ("4D 与碰撞", "安排施工时序并检查干涉"),
     ("算量", "复核分类、净体积和工程量清单"),
     ("算价", "选定标准、币种并核对费用"),
-    ("AI", "按需解析指令或导入 DXF"),
+    ("审计", "复核碰撞、合规规则与清单差额"),
     ("变更", "比较基准与当前修订，检查变更量"),
     ("协同", "拉取、签出、签入或留言"),
 ];
@@ -42,7 +42,7 @@ impl EngCraftDesktopApp {
                 "{}{} 含税",
                 self.cost.currency_symbol, self.cost.grand_total_incl_tax
             ),
-            ModuleId::Ai2d3d => format!("{} 个构件可参与处理", self.doc.entities.len()),
+            ModuleId::Audit => format!("{} 项规则待复核", self.constraints.checks.iter().filter(|c|!c.passed).count()),
             ModuleId::Phase4Vo => format!("Rev {} → {}", self.baseline_rev, self.doc.revision),
             ModuleId::SyncOperation => format!("工程 {}", self.doc.project_code),
         }
@@ -174,11 +174,11 @@ mod tests {
         app.switch_module(ModuleId::Costing);
         assert_eq!(app.doc.workflow.steps[1], Pending);
         app.mark_and_advance(Skipped);
-        assert_eq!(app.active_module, ModuleId::Ai2d3d);
+        assert_eq!(app.active_module, ModuleId::Audit);
         let (_, saved) = unpack_ecp_bundle(&pack_ecp_bundle(&app.doc).unwrap()).unwrap();
         let mut other = EngCraftDesktopApp::initial();
         other.replace_document(saved);
-        assert_eq!(other.active_module, ModuleId::Ai2d3d);
+        assert_eq!(other.active_module, ModuleId::Audit);
         assert_eq!(other.doc.workflow.steps[8], Skipped);
         other.switch_module(ModuleId::SyncOperation);
         other.mark_and_advance(Done);

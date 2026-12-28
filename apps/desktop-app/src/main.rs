@@ -9,6 +9,8 @@ mod props;
 mod qto_cost;
 mod sim;
 mod workflow;
+mod project;
+mod obj;
 mod icons;
 mod sync;
 mod seed;
@@ -18,7 +20,7 @@ mod viewport;
 use chrono::Utc;
 use eframe::egui;
 use egui::{Color32, Frame, Margin, RichText, Rounding, ScrollArea, Sense, Stroke, Ui, Vec2};
-use eng_ai::{interpret_natural_language, list_mcp_tools, reconstruct_3d_from_dxf};
+use eng_ai::{interpret_natural_language, reconstruct_3d_from_dxf};
 use eng_bim::{
     EarthworksResult, EngineeringEntity, EntityCategory, ParametricBindings, TimeConstraint,
 };
@@ -28,7 +30,7 @@ use eng_core::{
     Currency, ExactDimension3D, FixedLength, FixedPoint3D, FxRates, Sketch2D,
 };
 use eng_costing::{
-    available_standard_packs, evaluate_costing, export_boq_csv, CostFeeItem, CostSummaryReport,
+    available_standard_packs, evaluate_costing, CostFeeItem, CostSummaryReport,
     CostingConfig, FeeBasis,
 };
 use eng_interop::{
@@ -66,7 +68,7 @@ enum ModuleId {
     Motion4D,
     Qto,
     Costing,
-    Ai2d3d,
+    Audit,
     Phase4Vo,
     SyncOperation,
 }
@@ -82,7 +84,7 @@ impl ModuleId {
         Self::Motion4D,
         Self::Qto,
         Self::Costing,
-        Self::Ai2d3d,
+        Self::Audit,
         Self::Phase4Vo,
         Self::SyncOperation,
     ];
@@ -90,15 +92,15 @@ impl ModuleId {
     fn label(&self) -> &'static str {
         match self {
             Self::Sketch => "01 草图 (Sketch)",
-            Self::Features => "02 特征 / 3D-BIM",
+            Self::Features => "02 模型 / 3D-BIM",
             Self::Drawing2D => "03 工程图 (Drawing 2D)",
             Self::Props => "04 属性与PBS/CBS",
             Self::Simulation => "05 有限元仿真 (FEA)",
             Self::Assembly => "06 装配体 (Assembly)",
-            Self::Motion4D => "07 运动与4D模拟",
+            Self::Motion4D => "07 4D 模拟与碰撞",
             Self::Qto => "08 精准算量 (QTO)",
             Self::Costing => "09 多体系算价 (BOQ)",
-            Self::Ai2d3d => "10 AI & 2D图纸转3D",
+            Self::Audit => "10 审计与合规",
             Self::SyncOperation => "12 协同 SyncOperation",
             Self::Phase4Vo => "11 VO变更 / 帕累托",
         }
@@ -243,6 +245,7 @@ enum DrawerMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TaskTab {
+    Tree,
     None,
     Library,
     ViewPalette,
@@ -326,12 +329,13 @@ struct EngCraftDesktopApp {
     selected_tpl_idx: Option<usize>,
     sim_result: Option<SimulationResult>,
     ai_prompt: String,
-    ai_log: String,
     dxf_text: String,
     vo_report: Option<VariationOrderReport>,
     pareto_report: Option<ParetoOptimizationReport>,
     custom_fee_name: String,
     custom_fee_pct: String,
+    guide_open: bool,
+    project_file: String,
     export_dir: PathBuf,
     status_toast: Option<(String, bool)>,
     demo_flyout_id: Option<String>,
@@ -380,9 +384,12 @@ impl EngCraftDesktopApp {
         let spatial_stats =
             ExactSpatialIndex::build(&doc.entities, FixedLength::from_m(5)).compute_stats(&doc.entities);
 
-        let export_dir = std::env::current_dir()
+        let mut export_dir = std::env::current_dir()
             .unwrap_or_else(|_| PathBuf::from("."))
             .join("exports");
+        if export_dir==PathBuf::from("/exports"){
+            if let Some(home)=std::env::var_os("HOME"){export_dir=PathBuf::from(home).join("Engos").join("exports");}
+        }
 
         Self {
             doc,
@@ -442,12 +449,12 @@ impl EngCraftDesktopApp {
             selected_tpl_idx: Some(3),
             sim_result: None,
             ai_prompt: "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into(),
-            ai_log: String::new(),
             dxf_text: SAMPLE_DXF.into(),
             vo_report: None,
             pareto_report: None,
             custom_fee_name: "BIM/Digital Twin Handover Fee".into(),
             custom_fee_pct: "1.5".into(),
+            guide_open:false, project_file:"project_epc01.ecp".into(),
             export_dir,
             status_toast: None,
             demo_flyout_id: None,
@@ -475,7 +482,7 @@ impl EngCraftDesktopApp {
                 IndustrySector::SitePlanning => (ModuleId::Sketch, "Site_Grading_Zone_02", "12000", "8000", "600", "tpl-site-earthworks"),
                 IndustrySector::BuildingStructure => (ModuleId::Features, "RC_FloorSlab_L01", "6000", "4500", "300", "tpl-rc-slab"),
                 IndustrySector::Roadway => (ModuleId::Sketch, "Road_Subgrade_Fill_01", "16000", "7500", "450", "tpl-site-earthworks"),
-                IndustrySector::Bridge => (ModuleId::Features, "Bridge_BoxGirder_Span01", "14000", "3200", "1800", ""),
+                IndustrySector::Bridge => (ModuleId::Features, "Bridge_BoxGirder_Span01", "14000", "3200", "1800", "tpl-bridge"),
                 IndustrySector::Comprehensive => (ModuleId::Features, "EPC_Modular_Block_01", "4800", "2200", "2400", "tpl-steel-frame"),
                 IndustrySector::Manufacturing => (ModuleId::Assembly, "MEP_Chiller_Skid_02", "3600", "1800", "2200", "tpl-steel-frame"),
             };
@@ -567,10 +574,10 @@ impl EngCraftDesktopApp {
                 self.drawer_open = true;
                 self.drawer_mode = DrawerMode::Costing;
             }
-            ModuleId::Ai2d3d => {
+            ModuleId::Audit => {
                 self.left_pane_visible = true;
                 self.left_tab = LeftTab::PropertyMgr;
-                self.task_tab = TaskTab::Ai;
+                self.refresh_document();
             }
             ModuleId::SyncOperation => { self.task_tab = TaskTab::None; }
             ModuleId::Phase4Vo => {
@@ -700,7 +707,7 @@ impl EngCraftDesktopApp {
         if fmt=="dxf" && self.active_module==ModuleId::Drawing2D{self.export_sheet(false);return;}
         match fmt {
             "ecp" => match pack_ecp_bundle(&self.export_snapshot()) {
-                Ok(b) => self.save_export_file("project_epc01.ecp", &b),
+                Ok(b) => self.save_export_file(&self.project_file.clone(), &b),
                 Err(e) => self.notify(format!("打包 .ecp 失败: {e}"), true),
             },
             "ifc" => {
@@ -725,7 +732,7 @@ impl EngCraftDesktopApp {
                 self.save_export_file("dynamics_mujoco.xml", s.as_bytes());
             }
             "boq-csv" => {
-                let s = export_boq_csv(&self.cost);
+                let s = self.project_csv();
                 self.save_export_file("boq_costing.csv", s.as_bytes());
             }
             _ => {}
@@ -756,12 +763,16 @@ impl EngCraftDesktopApp {
     }
 
     fn load_local_ecp(&mut self) {
-        let path = self.export_dir.join("project_epc01.ecp");
+        self.open_project(self.project_file.clone());
+    }
+    fn open_project(&mut self,file:String){
+        let path = self.export_dir.join(&file);
         match std::fs::read(&path) {
             Ok(bytes) => match unpack_ecp_bundle(&bytes) {
                 Ok((manifest, loaded_doc)) => {
                     self.sync.detach();
                     self.replace_document(loaded_doc);
+                    self.project_file=file;
                     self.notify(
                         format!(
                             "已打开本地 .ecp 工程包 ({}, Rev {}, {} 构件)",
@@ -1228,12 +1239,42 @@ impl EngCraftDesktopApp {
                                 .show(ui, |ui| {
                                     ui.label(RichText::new("EC").strong().color(Color32::WHITE).size(11.0));
                                 });
-                            ui.label(RichText::new("EngCraft").strong().color(Color32::from_rgb(28, 34, 42)).size(12.0));
+                            ui.label(RichText::new("Engos").strong().color(Color32::from_rgb(28, 34, 42)).size(12.0));
 
                             // Classic SOLIDWORKS Menu Bar (File / Edit / View / Insert / Tools / Window / Help)
                             let en = self.ui_lang == UiLang::EnUs;
                             ui.menu_button(if en { "File" } else { "文件" }, |ui| {
                                 if ui.button(if en { "Welcome / New Project..." } else { "欢迎对话框 / 新建模式..." }).clicked() { self.welcome_open = true; ui.close_menu(); }
+                                ui.menu_button("另存为 / 切换工程文件",|ui|{
+                                    ui.label(self.export_dir.display().to_string());
+                                    let mut name=ui.data_mut(|d|d.get_temp::<String>(ui.id())).unwrap_or_default();
+                                    ui.text_edit_singleline(&mut name);
+                                    ui.data_mut(|d|d.insert_temp(ui.id(),name.clone()));
+                                    let base=name.trim().trim_end_matches(".ecp");
+                                    let valid=!base.is_empty() && base.chars().all(|c|c.is_alphanumeric() || "_- ".contains(c));
+                                    let file=format!("{base}.ecp");
+                                    if ui.add_enabled(valid,egui::Button::new("另存为新文件")).clicked(){
+                                        let result=(||->Result<(),String>{
+                                            use std::io::Write;
+                                            let bytes=pack_ecp_bundle(&self.export_snapshot()).map_err(|e|e.to_string())?;
+                                            std::fs::create_dir_all(&self.export_dir).map_err(|e|e.to_string())?;
+                                            std::fs::File::create_new(self.export_dir.join(&file)).and_then(|mut f|f.write_all(&bytes)).map_err(|e|e.to_string())
+                                        })();
+                                        match result {Ok(())=>{self.project_file=file.clone();self.notify("已另存为新工程文件",false);},Err(e)=>self.notify(e,true)}
+                                        ui.close_menu();
+                                    }
+                                    if ui.add_enabled(valid && self.export_dir.join(&file).is_file(),egui::Button::new("打开此文件")).clicked(){
+                                        self.open_project(file);ui.close_menu();
+                                    }
+                                });
+                                ui.menu_button("OBJ 交换（Blender 等）",|ui|self.obj_menu(ui));
+                                if ui.button("导入 DXF").clicked(){self.task_tab=TaskTab::Dxf;ui.close_menu();}
+                                if ui.button("导出打印用 A3 SVG").clicked(){self.export_sheet(true);ui.close_menu();}
+                                ui.menu_button("设置",|ui|{
+                                    ui.checkbox(&mut self.snap_grid,"栅格捕捉");
+                                    ui.checkbox(&mut self.osnap_enabled,"对象捕捉");
+                                    ui.checkbox(&mut self.vp.smooth,"平滑视角切换");
+                                });
                                 ui.separator();
                                 if ui.button(if en { "Save Project (.ecp)" } else { "保存工程包 (.ecp)" }).clicked() { self.export_format("ecp"); ui.close_menu(); }
                                 if ui.button(if en { "Open Local Project (.ecp)" } else { "打开本地工程包 (.ecp)" }).clicked() { self.load_local_ecp(); ui.close_menu(); }
@@ -1249,7 +1290,7 @@ impl EngCraftDesktopApp {
                                     self.export_format("ecp");
                                     let qto_csv = qto_cost::QtoCostState::export_qto_csv(&self.qto);
                                     self.save_export_file("qto_exact_report.csv", qto_csv.as_bytes());
-                                    let boq_csv = export_boq_csv(&self.cost);
+                                    let boq_csv = self.project_csv();
                                     self.save_export_file("boq_priced_export.csv", boq_csv.as_bytes());
                                     let gantt_csv = motion4d::Motion4DState::export_schedule_csv(&self.doc.entities);
                                     self.save_export_file("schedule_4d_gantt.csv", gantt_csv.as_bytes());
@@ -1261,9 +1302,15 @@ impl EngCraftDesktopApp {
                                 if ui.button(if en { "Rebuild Model (Ctrl+Q)" } else { "重建模型 (Ctrl+Q)" }).clicked() { self.recompute_all(); ui.close_menu(); }
                                 if ui.button(if en { "Properties & Equations (M)" } else { "编辑属性与方程式 (M)" }).clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; ui.close_menu(); }
                             });
-                            if ui.selectable_label(self.active_module == ModuleId::SyncOperation, if en { "Sync" } else { "协同" }).clicked() {
-                                self.switch_module(ModuleId::SyncOperation);
-                            }
+                            ui.menu_button("协同",|ui|{
+                                if ui.button("进入协同工作区").clicked(){self.switch_module(ModuleId::SyncOperation);ui.close_menu();}
+                                if ui.button("查看变更").clicked(){self.switch_module(ModuleId::Phase4Vo);ui.close_menu();}
+                            });
+                            ui.menu_button("帮助",|ui|{
+                                ui.label("F 聚焦 · F6 复位 · Shift + 中键旋转");
+                                if ui.button("打开操作指南").clicked(){self.guide_open=true;ui.close_menu();}
+                                if ui.button("项目导航树").clicked(){self.task_tab=TaskTab::Tree;ui.close_menu();}
+                            });
                             ui.menu_button(if en { "View" } else { "视图" }, |ui| {
                                 if ui.button("Home / 等轴测视图 (F6 / 双击中键)").clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.reset_home(); ui.close_menu(); }
                                 if ui.button("四视图分屏 (Quad Viewport)").clicked() { self.vp.mode = ViewportMode::QuadView3D; ui.close_menu(); }
@@ -1276,8 +1323,8 @@ impl EngCraftDesktopApp {
                             ui.menu_button("插入", |ui| {
                                 if ui.button("拉伸凸台 / 参数草图 (E/R)").clicked() { self.switch_module(ModuleId::Sketch); ui.close_menu(); }
                                 if ui.button("新建 2D 工程图视图").clicked() { self.switch_module(ModuleId::Drawing2D); ui.close_menu(); }
-                                if ui.button("AI 自然语言构件").clicked() { self.switch_module(ModuleId::Ai2d3d); ui.close_menu(); }
-                                if ui.button("从 2D DXF 重建 3D").clicked() { self.switch_module(ModuleId::Ai2d3d); self.task_tab = TaskTab::Dxf; ui.close_menu(); }
+                                if ui.button("AI 自然语言构件").clicked() { self.task_tab = TaskTab::Ai; ui.close_menu(); }
+                                if ui.button("从 2D DXF 重建 3D").clicked() { self.task_tab = TaskTab::Dxf; ui.close_menu(); }
                             });
                             ui.menu_button("工具", |ui| {
                                 if ui.button("强制重建 (Ctrl+Q)").clicked() { self.recompute_all(); self.notify("已执行强制重建", false); ui.close_menu(); }
@@ -1311,13 +1358,14 @@ impl EngCraftDesktopApp {
 
                             ui.separator();
                             ui.label(
-                                RichText::new(format!("{}.ecp [Rev {}]", self.doc.project_code, self.doc.revision))
+                                RichText::new(format!("{} [Rev {}]", self.project_file, self.doc.revision))
                                     .color(SW_MUTED)
                                     .size(11.0),
                             );
 
                             // Top-Right: Authentic SOLIDWORKS Search Commands Box + Zero-Float Precision Indicator
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button("AI 助手").clicked(){self.task_tab=TaskTab::Ai;}
                                 ui.label(
                                     RichText::new("i128 nm")
                                         .strong()
@@ -1355,7 +1403,7 @@ impl EngCraftDesktopApp {
                                     } else if q.contains("算量") || q.contains("qto") {
                                         self.switch_module(ModuleId::Qto);
                                     } else if q.contains("ai") || q.contains("dxf") {
-                                        self.switch_module(ModuleId::Ai2d3d);
+                                        self.task_tab = TaskTab::Ai;
                                     } else if q.contains("vo") || q.contains("帕累托") {
                                         self.switch_module(ModuleId::Phase4Vo);
                                     } else if q.contains("4d") || q.contains("运动") {
@@ -1658,54 +1706,12 @@ impl EngCraftDesktopApp {
                                                         self.notify("已完成零浮点 Decimal BOQ 全费用重算", false);
                                                     }
                                                 }
-                                                ModuleId::Ai2d3d => {
-                                                    // AI Natural Language & 2D-to-3D Reconstruction Toolbar (11 Tools)
-                                                    if sw_ribbon_btn(ui, SwIcon::AiSparkCube, "自然语言", self.task_tab == TaskTab::Ai).clicked() {
-                                                        self.task_tab = TaskTab::Ai;
+                                                ModuleId::Audit => {
+                                                    if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight,"重新审计",false).clicked(){self.refresh_document();}
+                                                    for (icon,label,m) in [(SwIcon::DualTags,"赋码核查",ModuleId::Props),(SwIcon::Motion4D,"碰撞复核",ModuleId::Motion4D),(SwIcon::RuleBolt,"费用核对",ModuleId::Costing)]{
+                                                        if sw_ribbon_btn(ui,icon,label,false).clicked(){self.switch_module(m);}
                                                     }
-                                                    if sw_ribbon_btn(ui, SwIcon::DxfConvert, "DXF转3D", self.task_tab == TaskTab::Dxf).clicked() {
-                                                        self.task_tab = TaskTab::Dxf;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchConvert, "图纸校准", self.task_tab == TaskTab::Dxf).clicked() {
-                                                        self.task_tab = TaskTab::Dxf;
-                                                        self.notify("2D 图纸比例校准: 自动识别柱网/墙线/轴号并映射 Exact-nm", false);
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::IndustryCatalog, "AI建剪力墙", false).clicked() {
-                                                        self.spawn_industry_preset("bim_shear_wall");
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ExtrudeBoss, "AI建泵撬", false).clicked() {
-                                                        self.spawn_industry_preset("mfg_pump_skid");
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SweepBoss, "AI建管线", false).clicked() {
-                                                        self.create_swept_pipe_feature();
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_ai_mcp", SwIcon::RuleBolt, "MCP工具链", false, is_demo("ai_mcp"), |ui| {
-                                                        ui.label(RichText::new("SolidCraft 兼容 MCP 建模工具").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        for t in list_mcp_tools() {
-                                                            if ui.button(format!("{} — {}", t.name, t.description)).clicked() {
-                                                                self.task_tab = TaskTab::Ai;
-                                                                self.notify(format!("已调用 MCP 工具: {}", t.name), false);
-                                                            }
-                                                        }
-                                                    });
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::DualTags, "AI双标签", false).clicked() {
-                                                        self.assign_selected_template();
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ProbeSensor, "合规审查", false).clicked() {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Assembly;
-                                                        self.notify("AI 合规审查: 已检测 PBS+CBS 双标签、NRM2 开洞与 40ft DfMA 包络", false);
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::ExportArrow, "SC脚本", false).clicked() {
-                                                        self.export_format("solidcraft");
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出IFC", false).clicked() {
-                                                        self.export_format("ifc");
-                                                    }
+                                                    if sw_ribbon_btn(ui,SwIcon::ExportArrow,"导出BOQ",false).clicked(){self.export_format("boq-csv");}
                                                 }
                                                 ModuleId::SyncOperation => self.sync_ribbon(ui),
                                                 ModuleId::Phase4Vo => {
@@ -1842,6 +1848,7 @@ impl eframe::App for EngCraftDesktopApp {
             ctx.request_repaint();
         }
 
+        egui::Window::new("Engos 操作指南").open(&mut self.guide_open).default_width(550.).vscroll(true).show(ctx,|ui|{ui.label(include_str!("../../../LOCAL.md"));});
         self.top_bar(ctx);
         if self.active_module == ModuleId::SyncOperation {
             self.sync_panel(ctx);
@@ -1952,7 +1959,7 @@ impl eframe::App for EngCraftDesktopApp {
                             self.polar_tracking = !self.polar_tracking;
                             self.notify(format!("极轴追踪: {}", if self.polar_tracking { "开" } else { "关" }), false);
                         }
-                        if adsk_toggle(ui, "对象捕捉", self.osnap_enabled, "对象捕捉 OSNAP: 端点/中点/圆心/交点 (F3)") {
+                        if adsk_toggle(ui, "对象捕捉", self.osnap_enabled, "对象捕捉 OSNAP: 草图控制点 (F3)") {
                             self.osnap_enabled = !self.osnap_enabled;
                             self.notify(format!("对象捕捉 (OSNAP): {}", if self.osnap_enabled { "开" } else { "关" }), false);
                         }
@@ -1960,7 +1967,7 @@ impl eframe::App for EngCraftDesktopApp {
                             self.ortho_mode = !self.ortho_mode;
                             self.notify(format!("正交模式 (ORTHO): {}", if self.ortho_mode { "开" } else { "关" }), false);
                         }
-                        if adsk_toggle(ui, "捕捉", self.snap_grid, "栅格捕捉模式 (SNAP / F9)") {
+                        if adsk_toggle(ui, "捕捉", self.snap_grid, "栅格捕捉模式 (Shift+F9)") {
                             self.snap_grid = !self.snap_grid;
                             self.notify(format!("栅格捕捉 (SNAP): {}", if self.snap_grid { "开" } else { "关" }), false);
                         }
@@ -2246,7 +2253,7 @@ impl eframe::App for EngCraftDesktopApp {
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Motion4D => self.motion4d_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Qto => self.qto_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Costing => self.cost_panel(ui),
-                            LeftTab::PropertyMgr if self.active_module == ModuleId::Ai2d3d => self.ai_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Audit => self.audit_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Phase4Vo => self.vo_panel(ui),
                             LeftTab::PropertyMgr => {
                                 // SolidWorks Green ✓ / Red × Header + Blue Message Guidance Banner
@@ -2533,7 +2540,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     ui.checkbox(&mut self.vp.show_grid, "显示工程网格");
                                     ui.checkbox(&mut self.vp.section_view_enabled, "启用 Z 向剖面视图 (Section View)");
                                     if self.vp.section_view_enabled {
-                                        ui.add(egui::Slider::new(&mut self.vp.section_z_mm, 400.0..=5000.0).text("剖切高度 mm"));
+                                        self.vp.section_settings(ui);
                                     }
                                     ui.separator();
                                     ui.label(
@@ -2580,6 +2587,7 @@ impl eframe::App for EngCraftDesktopApp {
                         self.welcome_open = !self.welcome_open;
                     }
                     for (tab, icon, tip) in [
+                        (TaskTab::Tree, SwIcon::OpenFolder, "项目导航树"),
                         (TaskTab::Library, SwIcon::DesignLibraryBooks, "设计库 / 多物理场属性库 (Design Library)"),
                         (TaskTab::ViewPalette, SwIcon::ViewPaletteIcon, "视图调色板 (View Palette — 工程图/四视图)"),
                         (TaskTab::Appearances, SwIcon::BeachBallAppearance, "外观、布景与背景亮度 (Appearances & Scenes)"),
@@ -2606,6 +2614,7 @@ impl eframe::App for EngCraftDesktopApp {
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let title = match self.task_tab {
+                                    TaskTab::Tree => "项目导航",
                                     TaskTab::Library => "设计库 (Design Library)",
                                     TaskTab::ViewPalette => "视图调色板 (View Palette)",
                                     TaskTab::Appearances => "外观与布景 (Appearances & Scenes)",
@@ -2706,30 +2715,12 @@ impl eframe::App for EngCraftDesktopApp {
                                 }
                             }
                             TaskTab::Ai => {
-                                Self::group_box(ui, "自然语言零浮点建模", |ui| {
-                                    ui.add(egui::TextEdit::multiline(&mut self.ai_prompt).desired_rows(3).desired_width(f32::INFINITY));
-                                    if ui.button("★ 生成 3D 构件 + 自动赋码 + 算价").clicked() {
-                                        let seq = (self.doc.entities.len() + 1) as u32;
-                                        let off = 1200 + ((self.doc.entities.len() as i128) % 5) * 2600;
-                                        let plan = interpret_natural_language(&self.ai_prompt, &self.doc.project_code, seq, off);
-                                        for e in &plan.generated_entities {
-                                            self.selected_id = Some(e.id);
-                                            self.doc.entities.push(e.clone());
-                                        }
-                                        self.ai_log = plan.explanation.clone();
-                                        self.recompute_all();
-                                        self.notify("AI 已生成零浮点参数化构件并自动绑定双标签", false);
-                                    }
-                                    if !self.ai_log.is_empty() {
-                                        ui.label(RichText::new(&self.ai_log).monospace().size(10.5).color(SW_BLUE));
+                                ui.menu_button("切换工作模块", |ui| {
+                                    for m in ModuleId::ALL {
+                                        if ui.button(m.label()).clicked(){ self.switch_module(m); self.task_tab=TaskTab::Ai; ui.close_menu(); }
                                     }
                                 });
-                                Self::group_box(ui, "已注册 MCP 工具接口", |ui| {
-                                    for t in list_mcp_tools() {
-                                        ui.label(RichText::new(format!("• {}", t.name)).monospace().size(10.5).strong());
-                                        ui.label(RichText::new(t.description).size(10.0).color(SW_MUTED));
-                                    }
-                                });
+                                self.ai_panel(ui);
                             }
                             TaskTab::Dxf => {
                                 Self::group_box(ui, "2D DXF 矢量解析 → 参数化 3D", |ui| {
@@ -2790,6 +2781,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     );
                                 });
                             }
+                            TaskTab::Tree => self.project_tree(ui),
                             TaskTab::None => {}
                         });
                     });
@@ -2866,12 +2858,10 @@ impl eframe::App for EngCraftDesktopApp {
                                         ui.label(RichText::new("BOQ 工程量清单明细").strong());
                                         ScrollArea::both().id_salt("boq_left_scroll").show(ui, |ui| {
                                             egui::Grid::new("boq_grid").striped(true).spacing([8.0, 3.0]).show(ui, |ui| {
-                                                ui.strong("构件");
-                                                ui.strong("CBS");
-                                                ui.strong("计费量");
-                                                ui.strong("合价");
+                                                for h in ["序号","构件","分部","PBS","CBS","描述","单位","数量","单价","合价","损耗率%","备品备件","标签","自定义"]{ui.strong(h);}
                                                 ui.end_row();
-                                                for l in &self.cost.boq_lines {
+                                                for (i,l) in self.cost.boq_lines.iter().enumerate() {
+                                                    ui.label((i+1).to_string());
                                                     let short_name: String = if l.entity_name.chars().count() > 26 {
                                                         format!("{}…", l.entity_name.chars().take(25).collect::<String>())
                                                     } else {
@@ -2883,9 +2873,10 @@ impl eframe::App for EngCraftDesktopApp {
                                                     {
                                                         self.selected_id = Some(l.entity_id);
                                                     }
-                                                    ui.label(RichText::new(&l.cbs_code).monospace().size(10.5).color(SW_MUTED));
-                                                    ui.label(RichText::new(format!("{} {}", l.billable_quantity, l.unit)).monospace().size(10.5));
-                                                    ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, l.line_total)).monospace().size(10.5).strong());
+                                                    for text in [&l.standard_section,&l.pbs_code,&l.cbs_code,&l.description,&l.unit]{ui.label(text);}
+                                                    for amount in [l.billable_quantity,l.composite_unit_rate,l.line_total,l.wastage_pct]{ui.label(amount.to_string());}
+                                                    let e=self.doc.entities.iter().find(|e|e.id==l.entity_id);
+                                                    for key in project::NOTES {ui.label(e.and_then(|e|e.property_overrides.get(key)).map(String::as_str).unwrap_or("—"));}
                                                     ui.end_row();
                                                 }
                                             });
@@ -3121,12 +3112,17 @@ impl eframe::App for EngCraftDesktopApp {
         // Official SOLIDWORKS 2026 Welcome Dialog Box (Part / Assembly / Drawing Quick Switcher)
         if self.welcome_open {
             let mut open = self.welcome_open;
-            egui::Window::new("欢迎使用 EngCraft OS — SOLIDWORKS 2026 工作流入口")
+            egui::Window::new("欢迎使用 Engos")
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .show(ctx, |ui| {
+                    ui.menu_button("新建空白工程 / 钢结构木屋示例",|ui|{
+                        ui.label("将替换当前工作区，请先保存未保存的修改。");
+                        if ui.button("确认新建空白工程").clicked(){self.start_project(false);ui.close_menu();}
+                        if ui.button("确认加载钢结构木屋").clicked(){self.start_project(true);ui.close_menu();}
+                    });
                     ui.label(RichText::new("选择文档与工程视图模式 (零浮点 i128 nm 内核):").strong());
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -3157,7 +3153,7 @@ impl eframe::App for EngCraftDesktopApp {
                             self.welcome_open = false;
                         }
                         if ui.button("AI 自然语言快速建模").clicked() {
-                            self.switch_module(ModuleId::Ai2d3d);
+                            self.task_tab = TaskTab::Ai;
                             self.welcome_open = false;
                         }
                     });
@@ -3242,7 +3238,7 @@ fn main() -> eframe::Result<()> {
         .find_map(|a| a.strip_prefix("--flyout="))
         .map(|s| s.to_string());
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("EngCraft OS Desktop · 工程设计与协同")
+        .with_title("Engos · 工程设计与协同")
         .with_inner_size([1440.0, 900.0])
         .with_min_inner_size([1024.0, 680.0]);
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/engos_icon_256.png")) {
@@ -3253,7 +3249,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "EngCraft OS Desktop",
+        "Engos",
         options,
         Box::new(move |cc| {
             let mut app = EngCraftDesktopApp::new(cc);

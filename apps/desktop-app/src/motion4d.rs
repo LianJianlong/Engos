@@ -261,6 +261,22 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn motion4d_panel(&mut self, ui: &mut Ui) {
+        ui.collapsing("施工时段硬碰撞",|ui|{
+            let mut count=0;
+            for c in self.constraints.clashes.iter().filter(|c|c.severity=="HARD_CLASH"){
+                count+=1;
+                ui.label(format!("重叠 {} m³",c.overlap_volume_m3));
+                for (id,name) in [(c.entity_a_id,&c.entity_a_name),(c.entity_b_id,&c.entity_b_name)]{
+                    if ui.selectable_label(self.selected_id==Some(id),name).clicked(){
+                        self.selected_id=Some(id);
+                        self.playing_4d=false;
+                        self.active_day=None;
+                        self.vp.fit_next=true;
+                    }
+                }
+            }
+            if count==0 {ui.label("未检测到硬碰撞");}
+        });
         self.motion4d_sync_selected();
         let max_day = self.constraints.total_schedule_days.max(30);
 

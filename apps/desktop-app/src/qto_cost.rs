@@ -170,6 +170,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn cost_panel(&mut self, ui: &mut Ui) {
+        self.boq_notes(ui);
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -314,7 +315,7 @@ impl EngCraftDesktopApp {
             });
             ui.separator();
             if ui.small_button("导出全费用 BOQ 清单 (boq_priced_export.csv)").clicked() {
-                let csv = export_boq_csv(&self.cost);
+                let csv = self.project_csv();
                 self.save_export_file("boq_priced_export.csv", csv.as_bytes());
             }
         });

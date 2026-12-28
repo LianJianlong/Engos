@@ -71,7 +71,7 @@ fn dropdowns_change_visible_tools_at_minimum_window_width() {
         "播放4D",
         "测量",
         "国际NRM",
-        "自然语言",
+        "重新审计",
         "锁定基准",
         "协同账号",
     ];
@@ -171,6 +171,12 @@ fn cube_and_sketch_clicks_take_priority_over_scene_selection() {
     frame(&mut app, vec![]);
     let top = Pos2::new(825., 107. - 138. * 0.202 * (2.0_f32 / 3.).sqrt());
     assert_eq!(click(&mut app, top), ViewportAction::None);
+    let start = app.vp.pitch;
+    frame(&mut app, vec![]);
+    assert!(app.vp.pitch > start && app.vp.pitch < std::f32::consts::FRAC_PI_2);
+    for _ in 0..60 {
+        frame(&mut app, vec![]);
+    }
     assert!((app.vp.pitch - std::f32::consts::FRAC_PI_2).abs() < 0.001);
     for line in [false, true] {
         if line {
