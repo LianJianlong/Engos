@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+mod ai_vo;
 mod assembly;
 mod cad;
 mod drawing;
@@ -543,10 +544,14 @@ impl EngCraftDesktopApp {
                 self.drawer_mode = DrawerMode::Costing;
             }
             ModuleId::Ai2d3d => {
+                self.left_pane_visible = true;
+                self.left_tab = LeftTab::PropertyMgr;
                 self.task_tab = TaskTab::Ai;
             }
             ModuleId::SyncOperation => { self.task_tab = TaskTab::None; }
             ModuleId::Phase4Vo => {
+                self.left_pane_visible = true;
+                self.left_tab = LeftTab::PropertyMgr;
                 self.task_tab = TaskTab::Pareto;
                 self.drawer_open = true;
                 self.drawer_mode = DrawerMode::Vo;
@@ -2170,6 +2175,8 @@ impl eframe::App for EngCraftDesktopApp {
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Motion4D => self.motion4d_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Qto => self.qto_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Costing => self.cost_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Ai2d3d => self.ai_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Phase4Vo => self.vo_panel(ui),
                             LeftTab::PropertyMgr => {
                                 // SolidWorks Green ✓ / Red × Header + Blue Message Guidance Banner
                                 Frame::none()
