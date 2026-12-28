@@ -1,0 +1,240 @@
+"""Engos optional geometry worker. All geometry passed to the desktop uses mm."""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+from OCP.gp import gp_Pnt, gp_Vec, gp_Ax2, gp_Dir
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRep import BRep_Tool
+from OCP.BRepGProp import BRepGProp
+from OCP.GProp import GProp_GProps
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID, TopAbs_REVERSED
+from OCP.STEPControl import STEPControl_Reader, STEPControl_Writer, STEPControl_AsIs
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.Interface import Interface_Static
+
+
+def walk(shape, kind):
+    it = TopExp_Explorer(shape, kind)
+    while it.More():
+        yield it.Current()
+        it.Next()
+
+
+def prism(rings, xyz, height):
+    x, y, z = xyz
+    result = None
+    for ring in rings:
+        wire = BRepBuilderAPI_MakePolygon()
+        for u, v in ring:
+            wire.Add(gp_Pnt(x + u, y + v, z))
+        wire.Close()
+        face = BRepBuilderAPI_MakeFace(wire.Wire()).Face()
+        solid = BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, height)).Shape()
+        result = solid if result is None else BRepAlgoAPI_Cut(result, solid).Shape()
+    return result
+
+
+def solids(item):
+    x, y, z = item["origin"]
+    l, w, h = item["size"]
+    if item.get("mesh"):
+        raise ValueError("Reference mesh cannot be converted to a parametric solid")
+    if item.get("layers"):
+        for lo, hi, polygons in item["layers"]:
+            for rings in polygons:
+                yield prism(rings, (x, y, z + lo), hi - lo)
+        return
+    if item.get("pipe"):
+        diameter, thickness, length = item["pipe"]
+        r = diameter / 2
+        axis = gp_Ax2(gp_Pnt(x, y + r, z + r), gp_Dir(1, 0, 0))
+        shape = BRepPrimAPI_MakeCylinder(axis, r, length).Shape()
+        if 0 < thickness < r:
+            shape = BRepAlgoAPI_Cut(shape, BRepPrimAPI_MakeCylinder(axis, r-thickness, length).Shape()).Shape()
+    else:
+        shape = BRepPrimAPI_MakeBox(gp_Pnt(x, y, z), l, w, h).Shape()
+        for dx, dz, width, height in item.get("openings", []):
+            tool = BRepPrimAPI_MakeBox(gp_Pnt(x+dx, y-1, z+dz), width, w+2, height).Shape()
+            shape = BRepAlgoAPI_Cut(shape, tool).Shape()
+    yield shape
+
+
+def triangulate(shape):
+    if not BRepCheck_Analyzer(shape).IsValid():
+        raise ValueError("Invalid BRep")
+    BRepMesh_IncrementalMesh(shape, 0.25, False, 0.25, False).Perform()
+    points, faces = [], []
+    for raw in walk(shape, TopAbs_FACE):
+        face = TopoDS.Face_s(raw)
+        loc = TopLoc_Location()
+        mesh = BRep_Tool.Triangulation_s(face, loc)
+        if mesh is None:
+            raise ValueError("Face tessellation failed")
+        start = len(points)-1
+        for i in range(1, mesh.NbNodes()+1):
+            points.append(mesh.Node(i).Transformed(loc.Transformation()).Coord())
+        for i in range(1, mesh.NbTriangles()+1):
+            tri = [start + k for k in mesh.Triangle(i).Get()]
+            if face.Orientation() == TopAbs_REVERSED:
+                tri.reverse()
+            faces.append(tri)
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props)
+    return dict(points=points, faces=faces, volume=abs(props.Mass())/1e9)
+
+
+def read_step(path):
+    reader = STEPControl_Reader()
+    if reader.ReadFile(str(path)) != IFSelect_RetDone or not reader.TransferRoots():
+        raise ValueError("STEP read failed")
+    return [dict(name=f"STEP {i}", **triangulate(s))
+            for i, s in enumerate(walk(reader.OneShape(), TopAbs_SOLID), 1)]
+
+
+def write_step(path, items):
+    writer = STEPControl_Writer()
+    Interface_Static.SetCVal_s("write.step.schema", "AP242DIS")
+    for item in items:
+        for shape in solids(item):
+            if not BRepCheck_Analyzer(shape).IsValid() or writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone:
+                raise ValueError("STEP transfer failed: " + item["name"])
+    if writer.Write(str(path)) != IFSelect_RetDone:
+        raise ValueError("STEP write failed")
+
+
+def read_ifc(path):
+    import ifcopenshell as ifc
+    import ifcopenshell.geom as geom
+    import ifcopenshell.util.element as element
+    f = ifc.open(str(path))
+    settings = geom.settings()
+    settings.set("use-world-coords", True)
+    items = []
+    for product in f.by_type("IfcElement"):
+        if not product.Representation or product.is_a("IfcOpeningElement"):
+            continue
+        shape = geom.create_shape(settings, product)
+        vertices, faces = shape.geometry.verts, shape.geometry.faces
+        if not faces:
+            continue
+        props = element.get_psets(product).get("Engos", {})
+        items.append(dict(name=product.Name or product.is_a(),
+                          points=[[v*1000 for v in vertices[i:i+3]] for i in range(0,len(vertices),3)],
+                          faces=[faces[i:i+3] for i in range(0,len(faces),3)],
+                          pbs=str(props.get("PBS","")), cbs=str(props.get("CBS",""))))
+    return items
+
+
+def write_ifc(path, items):
+    import ifcopenshell as ifc
+    from ifcopenshell.api import root, unit, context, geometry, aggregate, spatial, pset
+    f = ifc.file(schema="IFC4X3")
+    def create(kind, name):
+        return root.create_entity(f, ifc_class=kind, name=name)
+    project = create("IfcProject","Engos")
+    unit.assign_unit(f)
+    model = context.add_context(f,context_type="Model")
+    body = context.add_context(f,context_type="Model",context_identifier="Body",target_view="MODEL_VIEW",parent=model)
+    parent = project
+    for kind in ("IfcSite","IfcBuilding","IfcBuildingStorey"):
+        level = create(kind,kind)
+        aggregate.assign_object(f,products=[level],relating_object=parent)
+        parent = level
+    for item in items:
+        obj = create(item.get("kind","IfcBuildingElementProxy"),item["name"])
+        meshes = [item["mesh"]] if item.get("mesh") else [triangulate(s) for s in solids(item)]
+        rep = geometry.add_mesh_representation(f, context=body, unit_scale=1.0,
+                    vertices=[m["points"] for m in meshes],faces=[m["faces"] for m in meshes])
+        geometry.assign_representation(f,product=obj,representation=rep)
+        geometry.edit_object_placement(f,product=obj)
+        spatial.assign_container(f,products=[obj],relating_structure=level)
+        tags = pset.add_pset(f,product=obj,name="Engos")
+        pset.edit_pset(f,pset=tags,properties={"PBS":item.get("pbs",""),"CBS":item.get("cbs","")})
+    f.write(str(path))
+
+
+def read_dxf(path):
+    import ezdxf
+    from ezdxf import units
+    from ezdxf.path import make_path
+    doc = ezdxf.readfile(path)
+    factor = units.conversion_factor(doc.units or units.MM,units.MM)
+    items = []
+    groups = {}
+    for ent in doc.modelspace().query("LWPOLYLINE POLYLINE CIRCLE ELLIPSE SPLINE"):
+        curve = make_path(ent)
+        if not curve.is_closed:
+            continue
+        pts = [p*factor for p in curve.flattening(0.25/factor)]
+        if any(abs(p.z-pts[0].z)>1e-5 for p in pts):
+            raise ValueError("Only horizontal DXF profiles are supported")
+        layer=ent.dxf.layer
+        ring=[[p.x,p.y] for p in pts]
+        group,_,kind=layer.rpartition("_")
+        if group.startswith("ENGOS_") and kind in ("HOLE","OUTER"):
+            row=groups.setdefault(group,dict(name=group,holes=[],z=pts[0].z))
+            if kind=="HOLE":
+                row["holes"].append(ring)
+            elif "ring" in row:
+                raise ValueError("Duplicate DXF contour group")
+            else:
+                row["ring"]=ring
+        else:
+            items.append(dict(name=layer,ring=ring,z=pts[0].z))
+    for row in groups.values():
+        if "ring" not in row:
+            raise ValueError("Missing DXF outer contour")
+        items.append(row)
+    return items
+
+
+def write_dxf(path, items):
+    import ezdxf
+    doc = ezdxf.new("R2010")
+    doc.units = ezdxf.units.MM
+    space = doc.modelspace()
+    for i,item in enumerate(items):
+        x,y,z = item["origin"]
+        l,w,_ = item["size"]
+        if item.get("mesh"):
+            raise ValueError("Reference mesh has no editable DXF profile")
+        layers = item.get("layers") or [[0,0,[[[(0,0),(l,0),(l,w),(0,w)]]]]]
+        for k,(lo,_,polygons) in enumerate(layers):
+            for b,rings in enumerate(polygons):
+                for j,ring in enumerate(rings):
+                    name = f"ENGOS_{i}_{k}_{b}_{'HOLE' if j else 'OUTER'}"
+                    if name not in doc.layers:
+                        doc.layers.add(name)
+                    space.add_lwpolyline([(x+u,y+v) for u,v in ring], close=True,
+                                         dxfattribs={"elevation":z+lo,"layer":name})
+    doc.saveas(path)
+
+
+def run(mode, path, items):
+    if mode.startswith("read"):
+        result = {"read_step":read_step,"read_ifc":read_ifc,"read_dxf":read_dxf}[mode](path)
+        if not result or len(result)>1000 or sum(len(i.get("faces",[])) for i in result)>150000:
+            raise ValueError("Expected 1-1000 objects and at most 150000 triangles")
+        return result
+    if not items:
+        raise ValueError("Empty project")
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        target = Path(tmp)/path.name
+        {"write_step":write_step,"write_ifc":write_ifc,"write_dxf":write_dxf}[mode](target,items)
+        os.replace(target,path)
+    return []
+
+
+if __name__ == "__main__":
+    result = run(sys.argv[1],Path(sys.argv[2]),json.load(sys.stdin.buffer))
+    print("ENGOS_JSON="+json.dumps(result,allow_nan=False))

@@ -12,6 +12,9 @@ mod workflow;
 mod project;
 mod proposal;
 mod audit;
+mod exchange;
+mod recovery;
+mod library;
 mod obj;
 mod icons;
 mod sync;
@@ -331,6 +334,9 @@ struct EngCraftDesktopApp {
     selected_tpl_idx: Option<usize>,
     sim_result: Option<SimulationResult>,
     proposals: proposal::Proposals,
+    catalog:library::Catalog,
+    recovery:recovery::Recovery,
+    cad_job:Option<exchange::Job>, dxf_height:f64,
     ai_prompt: String,
     dxf_text: String,
     vo_report: Option<VariationOrderReport>,
@@ -452,6 +458,9 @@ impl EngCraftDesktopApp {
             selected_tpl_idx: Some(3),
             sim_result: None,
             proposals:Default::default(),
+            catalog:Default::default(),
+            recovery:Default::default(),
+            cad_job:None,dxf_height:3000.,
             ai_prompt: "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into(),
             dxf_text: SAMPLE_DXF.into(),
             vo_report: None,
@@ -701,7 +710,7 @@ impl EngCraftDesktopApp {
             return;
         }
         let path = self.export_dir.join(filename);
-        match std::fs::write(&path, bytes) {
+        match recovery::write_complete(&path, bytes) {
             Ok(()) => self.notify(format!("已成功导出至本地文件: {}", path.display()), false),
             Err(e) => self.notify(format!("写入文件失败: {e}"), true),
         }
@@ -1250,6 +1259,7 @@ impl EngCraftDesktopApp {
                             let en = self.ui_lang == UiLang::EnUs;
                             ui.menu_button(if en { "File" } else { "文件" }, |ui| {
                                 if ui.button(if en { "Welcome / New Project..." } else { "欢迎对话框 / 新建模式..." }).clicked() { self.welcome_open = true; ui.close_menu(); }
+                                ui.menu_button("自动备份与恢复",|ui|self.recovery_menu(ui));
                                 ui.menu_button("另存为 / 切换工程文件",|ui|{
                                     ui.label(self.export_dir.display().to_string());
                                     let mut name=ui.data_mut(|d|d.get_temp::<String>(ui.id())).unwrap_or_default();
@@ -1272,6 +1282,7 @@ impl EngCraftDesktopApp {
                                         self.open_project(file);ui.close_menu();
                                     }
                                 });
+                                ui.menu_button("高级 CAD 交换",|ui|self.exchange_menu(ui));
                                 ui.menu_button("OBJ 交换（Blender 等）",|ui|self.obj_menu(ui));
                                 if ui.button("导入 DXF").clicked(){self.task_tab=TaskTab::Dxf;ui.close_menu();}
                                 if ui.button("导出打印用 A3 SVG").clicked(){self.export_sheet(true);ui.close_menu();}
@@ -1284,8 +1295,8 @@ impl EngCraftDesktopApp {
                                 if ui.button(if en { "Save Project (.ecp)" } else { "保存工程包 (.ecp)" }).clicked() { self.export_format("ecp"); ui.close_menu(); }
                                 if ui.button(if en { "Open Local Project (.ecp)" } else { "打开本地工程包 (.ecp)" }).clicked() { self.load_local_ecp(); ui.close_menu(); }
                                 ui.separator();
-                                if ui.button(if en { "Export IFC 4.3 (.ifc)" } else { "导出 IFC 4.3 (.ifc)" }).clicked() { self.export_format("ifc"); ui.close_menu(); }
-                                if ui.button(if en { "Export STEP AP242 (.step)" } else { "导出 STEP AP242 (.step)" }).clicked() { self.export_format("step"); ui.close_menu(); }
+                                if ui.button(if en { "IFC properties only" } else { "导出 IFC 4.3 属性（无实体）" }).clicked() { self.export_format("ifc"); ui.close_menu(); }
+                                if ui.button(if en { "STEP product information only" } else { "导出 STEP 产品信息（无实体）" }).clicked() { self.export_format("step"); ui.close_menu(); }
                                 if ui.button(if en { "Export AutoCAD 2D (.dxf)" } else { "导出 AutoCAD 2D (.dxf)" }).clicked() { self.export_format("dxf"); ui.close_menu(); }
                                 if ui.button(if en { "Export SolidCraft Script (.sc.json)" } else { "导出 SolidCraft 脚本 (.sc.json)" }).clicked() { self.export_format("solidcraft"); ui.close_menu(); }
                                 if ui.button(if en { "Export MuJoCo (.xml)" } else { "导出 MuJoCo 动力学 (.xml)" }).clicked() { self.export_format("mjcf"); ui.close_menu(); }
@@ -1800,7 +1811,12 @@ impl EngCraftDesktopApp {
 
 impl eframe::App for EngCraftDesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Global SOLIDWORKS + Autodesk Drafting Keyboard Shortcuts
+        self.recovery_tick(ctx);
+        if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND,egui::Key::S)){self.export_format("ecp");}
+        if !ctx.wants_keyboard_input() && !cad::sketch_editing(self) && self.active_module!=ModuleId::Drawing2D {
+            if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,egui::Key::Z) || i.consume_key(egui::Modifiers::COMMAND,egui::Key::Y)){self.redo_proposal();}
+            else if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND,egui::Key::Z)){self.undo_proposal();}
+        }
         if !ctx.wants_keyboard_input() {
             if ctx.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::F9)) {
                 self.snap_grid = !self.snap_grid;
@@ -1856,6 +1872,7 @@ impl eframe::App for EngCraftDesktopApp {
         egui::Window::new("Engos 操作指南").open(&mut self.guide_open).default_width(550.).vscroll(true).show(ctx,|ui|{ui.label(include_str!("../../../LOCAL.md"));});
         self.top_bar(ctx);
         self.proposal_window(ctx);
+        self.poll_exchange(ctx);
         if self.active_module == ModuleId::SyncOperation {
             self.sync_panel(ctx);
         }
@@ -2693,8 +2710,11 @@ impl eframe::App for EngCraftDesktopApp {
                                 });
                             }
                             TaskTab::Library => {
+                                self.catalog_panel(ui);
+                                let search=self.catalog.query.trim().to_lowercase();
                                 let mut assign_pid = None;
                                 for (pid, p) in &self.doc.property_library.profiles {
+                                    if !format!("{} {} {}",pid,p.name,p.category).to_lowercase().contains(&search){continue;}
                                     Self::group_box(ui, &p.name, |ui| {
                                         ui.label(RichText::new(format!("物理: ρ={} · fy={}MPa", p.physical.density_kg_m3, p.physical.yield_strength_mpa)).monospace().size(10.0).color(SW_MUTED));
                                         ui.label(RichText::new(format!("化学: {} · 电磁 SE={}dB", p.chemical.iso12944_corrosion_class, p.electromagnetic.shielding_effectiveness_db)).monospace().size(10.0).color(SW_MUTED));

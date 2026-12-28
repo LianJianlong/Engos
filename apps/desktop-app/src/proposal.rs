@@ -8,7 +8,6 @@ struct Preview {
 }
 
 struct Undo {
-    revision: u32,
     selection: Option<Uuid>,
     added: Vec<EngineeringEntity>,
 }
@@ -16,7 +15,9 @@ struct Undo {
 #[derive(Default)]
 pub(super) struct Proposals {
     pending: Option<Preview>,
-    undo: Option<Undo>,
+    revision: u32,
+    undo: Vec<Undo>,
+    redo: Vec<Undo>,
 }
 
 fn hard(r: &ConstraintEvaluationReport) -> usize {
@@ -78,7 +79,7 @@ impl EngCraftDesktopApp {
         });
     }
 
-    fn accept_proposal(&mut self) {
+    pub(super) fn accept_proposal(&mut self) {
         let Some(p) = self.proposals.pending.take() else {
             return;
         };
@@ -86,6 +87,10 @@ impl EngCraftDesktopApp {
             self.notify("工程已变化，请重新预览", true);
             return;
         }
+        if self.proposals.revision != self.doc.revision {
+            self.proposals.undo.clear();
+        }
+        self.proposals.redo.clear();
         let selection = self.selected_id;
         self.selected_id = Some(p.items[0].id);
         self.doc.entities.extend_from_slice(&p.items);
@@ -95,18 +100,24 @@ impl EngCraftDesktopApp {
             format!("已添加 {} 个构件，可在编辑菜单撤销", p.items.len()),
             false,
         );
-        self.proposals.undo = Some(Undo {
-            revision: self.doc.revision,
+        self.proposals.revision = self.doc.revision;
+        if self.proposals.undo.len() >= 20 {
+            self.proposals.undo.remove(0);
+        }
+        self.proposals.undo.push(Undo {
             selection,
             added: p.items,
         });
     }
 
     pub(super) fn undo_proposal(&mut self) {
-        let Some(u) = self.proposals.undo.take() else {
+        if self.unconfirmed_feature() {
+            return;
+        }
+        let Some(u) = self.proposals.undo.pop() else {
             return;
         };
-        if u.revision != self.doc.revision || !self.doc.entities.ends_with(&u.added) {
+        if self.proposals.revision != self.doc.revision || !self.doc.entities.ends_with(&u.added) {
             self.notify("后续修改已使本次撤销失效", true);
             return;
         }
@@ -124,21 +135,46 @@ impl EngCraftDesktopApp {
         self.proposals.pending = None;
         self.recompute_all();
         self.vp.fit_next = true;
+        self.proposals.redo.push(u);
+        self.proposals.revision = self.doc.revision;
         self.notify("已撤销本批构件并重新核算", false);
     }
 
+    pub(super) fn redo_proposal(&mut self) {
+        if self.proposals.revision != self.doc.revision || self.unconfirmed_feature() {
+            return;
+        }
+        let Some(batch) = self.proposals.redo.pop() else {
+            return;
+        };
+        self.proposals.pending = None;
+        self.selected_id = Some(batch.added[0].id);
+        self.doc.entities.extend_from_slice(&batch.added);
+        self.proposals.undo.push(batch);
+        self.recompute_all();
+        self.proposals.revision = self.doc.revision;
+        self.vp.fit_next = true;
+        self.notify("已重做并重新核算", false);
+    }
     pub(super) fn proposal_controls(&mut self, ui: &mut Ui) {
-        let available = self
-            .proposals
-            .undo
-            .as_ref()
-            .is_some_and(|u| u.revision == self.doc.revision)
-            && !self.unconfirmed_feature();
+        let enabled = self.proposals.revision == self.doc.revision && !self.unconfirmed_feature();
         if ui
-            .add_enabled(available, egui::Button::new("撤销上次 AI / DXF 建模"))
+            .add_enabled(
+                enabled && !self.proposals.undo.is_empty(),
+                egui::Button::new("撤销批量建模"),
+            )
             .clicked()
         {
             self.undo_proposal();
+        }
+        if ui
+            .add_enabled(
+                enabled && !self.proposals.redo.is_empty(),
+                egui::Button::new("重做批量建模"),
+            )
+            .clicked()
+        {
+            self.redo_proposal();
         }
     }
 
@@ -237,7 +273,27 @@ mod tests {
         assert_eq!(a.doc.entities.len(), count);
         a.ai_run_prompt();
         a.start_project(false);
-        assert!(a.proposals.pending.is_none() && a.proposals.undo.is_none());
+        assert!(a.proposals.pending.is_none() && a.proposals.undo.is_empty());
+    }
+    #[test]
+    fn undo_redo_and_branch() {
+        let mut a = EngCraftDesktopApp::initial();
+        let initial = a.doc.entities.clone();
+        a.ai_run_prompt();
+        a.accept_proposal();
+        a.preview_dxf(SAMPLE_DXF);
+        a.accept_proposal();
+        let end = a.doc.entities.clone();
+        a.undo_proposal();
+        a.undo_proposal();
+        assert_eq!(a.doc.entities, initial);
+        a.redo_proposal();
+        a.redo_proposal();
+        assert_eq!(a.doc.entities, end);
+        a.undo_proposal();
+        a.ai_run_prompt();
+        a.accept_proposal();
+        assert!(a.proposals.redo.is_empty());
     }
     #[test]
     fn schedule_and_cash_flow() {

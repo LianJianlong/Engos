@@ -218,7 +218,7 @@ pub struct PairedTagTemplate {
 }
 
 pub fn default_paired_templates() -> Vec<PairedTagTemplate> {
-    vec![
+    let mut templates = vec![
         PairedTagTemplate {
             id: "tpl-rc-column".into(),
             label: "RC Structural Column (Frame)".into(),
@@ -345,7 +345,33 @@ pub fn default_paired_templates() -> Vec<PairedTagTemplate> {
             cbs_code:"CBS-LOCAL.01".into(),nrm_work_section:"LOCAL-01".into(),
             boq_description:"桥梁 · 混凝土箱梁".into(),unit:"m3".into(),composite_recipe:None,
         },
-    ]
+    ];
+    for (id, name, role, code, unit) in [
+        ("seat", "家具 · 座椅", "ARC", "Pr_40_50_00", "nr"),
+        ("table", "家具 · 桌台", "ARC", "Pr_40_50_00", "nr"),
+        ("storage", "家具 · 储物柜", "ARC", "Pr_40_50_00", "nr"),
+        ("appliance", "家电 · 厨房及洗衣", "MEP", "Pr_40_70_00", "nr"),
+        ("hvac", "设备 · 暖通机组", "MEP", "Ss_65_40_00", "nr"),
+        ("pump", "设备 · 水泵", "MEP", "Ss_55_70_00", "nr"),
+        ("masonry", "砌体 · 墙体", "ARC", "Ss_25_10_00", "m3"),
+        ("glass", "围护 · 玻璃", "ARC", "Ss_25_10_00", "m3"),
+        ("board", "内装 · 板材", "ARC", "Ss_25_20_00", "m3"),
+        ("insulation", "保温 · 填充", "ARC", "Ss_25_10_00", "m3"),
+    ] {
+        templates.push(PairedTagTemplate {
+            id: format!("tpl-{id}"),
+            label: name.into(),
+            discipline: "Engos 项目模板".into(),
+            uniclass_code: code.into(),
+            role: role.into(),
+            cbs_code: format!("CBS-LOCAL.{id}"),
+            nrm_work_section: format!("LOCAL-{id}"),
+            boq_description: name.into(),
+            unit: unit.into(),
+            composite_recipe: None,
+        });
+    }
+    templates
 }
 
 #[cfg(test)]

@@ -344,6 +344,9 @@ fn box_region(w: f64, h: f64) -> Region {
 }
 impl Body {
     fn load(e: &EngineeringEntity) -> Res<Self> {
+        if e.property_overrides.contains_key(exchange::MESH) {
+            return Err("参照网格无法编辑实体特征");
+        }
         if let Some(data) = e.property_overrides.get(KEY) {
             return serde_json::from_str(data).map_err(|_| "轮廓数据损坏");
         }
@@ -528,6 +531,9 @@ pub(super) fn paint(
     color: Color32,
     wire: bool,
 ) -> bool {
+    if let Some(data) = e.property_overrides.get(exchange::MESH) {
+        return exchange::paint(data, painter, project, base, limit, color, wire);
+    }
     if !e.property_overrides.contains_key(KEY) {
         return false;
     }
@@ -999,7 +1005,13 @@ impl Cad {
         }
         Ok(())
     }
-    fn canvas(&mut self, ui: &mut Ui, entity: Option<&EngineeringEntity>, grid_enabled:bool, objects:bool) {
+    fn canvas(
+        &mut self,
+        ui: &mut Ui,
+        entity: Option<&EngineeringEntity>,
+        grid_enabled: bool,
+        objects: bool,
+    ) {
         let (r, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let paint = ui.painter_at(r);
         paint.rect_filled(r, 0., Color32::from_rgb(241, 246, 251));
@@ -1111,7 +1123,7 @@ impl Cad {
         let mut nearest = None;
         let mut dist = 9. / z as f64;
         let mut handle = None;
-        let mut snap = if objects {9. / z as f64} else {0.};
+        let mut snap = if objects { 9. / z as f64 } else { 0. };
         for (i, c) in self.drawing.curves.iter().enumerate() {
             let path = c.sample().unwrap_or_default();
             let col = if self.selected == Some(i) {
@@ -2174,7 +2186,7 @@ impl EngCraftDesktopApp {
             .entities
             .iter()
             .find(|e| Some(e.id) == self.selected_id);
-        self.cad.canvas(ui, e,self.snap_grid,self.osnap_enabled);
+        self.cad.canvas(ui, e, self.snap_grid, self.osnap_enabled);
         true
     }
     pub(super) fn cad_preview(&self) -> Option<&EngineeringEntity> {
@@ -2376,7 +2388,7 @@ mod canvas_tests {
             |ctx| {
                 egui::CentralPanel::default()
                     .frame(Frame::none())
-                    .show(ctx, |ui| c.canvas(ui, None,true,true));
+                    .show(ctx, |ui| c.canvas(ui, None, true, true));
             },
         );
     }
@@ -2704,4 +2716,48 @@ pub(super) fn drawing_layers(
             .map(|l| (l.lo as f32, l.hi as f32, l.area))
             .collect(),
     )
+}
+
+pub(super) fn exchange_layers(e: &EngineeringEntity) -> Result<serde_json::Value, String> {
+    if !e.property_overrides.contains_key(KEY) {
+        return Ok(serde_json::Value::Null);
+    }
+    let body = Body::load(e)?;
+    let layers: Vec<_> = body
+        .0
+        .iter()
+        .map(|l| {
+            let polys: Vec<_> = l
+                .area
+                .0
+                .iter()
+                .map(|poly| {
+                    rings(poly)
+                        .map(|r| r.0.iter().map(|pt| [pt.x, pt.y]).collect::<Vec<_>>())
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            (l.lo, l.hi, polys)
+        })
+        .collect();
+    Ok(serde_json::json!(layers))
+}
+
+pub(super) fn load_dxf_profile(
+    e: &mut EngineeringEntity,
+    points: Vec<[f64; 2]>,
+    holes: Vec<Vec<[f64; 2]>>,
+    height: f64,
+) -> Result<(), String> {
+    let line =
+        |pts: Vec<[f64; 2]>| LineString::new(pts.into_iter().map(|[x, y]| p(x, y)).collect());
+    let poly = Polygon::new(line(points), holes.into_iter().map(line).collect());
+    if !poly.is_valid() || poly.unsigned_area() < 0.0001 {
+        return Err("DXF 轮廓自交或面积过小".into());
+    }
+    Body::solid(MultiPolygon(vec![poly]), height).store(e)?;
+    Ok(())
+}
+pub(super) fn sketch_editing(self_app: &EngCraftDesktopApp) -> bool {
+    self_app.cad.editing
 }

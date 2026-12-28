@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.6.0)'
+        description: 'Release tag (e.g. v0.7.0)'
         required: false
-        default: 'v0.6.0'
+        default: 'v0.7.0'
 
 permissions:
   contents: write
@@ -34,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_name }}" -match '^v') { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
-          if (-not $ver) { $ver = "v0.6.0" }
+          if (-not $ver) { $ver = "v0.7.0" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           # 1. Portable standalone .exe
@@ -103,7 +103,7 @@ jobs:
         run: |
           VER="${GITHUB_REF_NAME}"
           if [[ ! "$VER" =~ ^v ]]; then VER="${{ inputs.tag }}"; fi
-          if [[ -z "$VER" ]]; then VER="v0.6.0"; fi
+          if [[ -z "$VER" ]]; then VER="v0.7.0"; fi
           SHORT_VER="${VER#v}"
 
           APP_NAME="Engos.app"
@@ -190,7 +190,7 @@ jobs:
           body: |
             ## Engos 安装包下载
 
-            本版支持 AI 和 DXF 建模预览、单批撤销、工期联动计费、月度现金流核对及 HTML 审计报告。原工程默认沿用固定计费天数，联动选项位于 09 算价。
+            新增设计库、多级批量撤销与重做、自动备份与恢复，以及可选的 Open CASCADE、IFC 和 DXF 交换。高级 CAD 功能需要单独安装 Python 3.12 依赖，详见 [安装指南](https://github.com/LianJianlong/Engos/blob/v0.7.0/LOCAL.md)。
 
             - **Windows 安装程序**：`Engos-*-windows-x64-setup.exe`（推荐，含开始菜单与桌面快捷方式）
             - **Windows 绿色免安装版**：`Engos-*-windows-x64-portable.exe`（双击直接运行）

@@ -1,5 +1,29 @@
 # Engos 桌面版使用与验收
 
+## v0.7.0 设计库、恢复与 CAD 交换
+
+- 从右侧设计库搜索家具、家电、设备或材料。输入原点后点击型号，核对占位尺寸和碰撞再确认。占位体默认不计价。旧工程可选择「补充缺失的内置材料」，已有同名记录保持原值。新增材料为概算示例，零值可能代表未核定项，使用前请核实单价、单位和物性。新增 LOCAL 模板供项目自定义，不代表官方标准。
+- Ctrl+S 保存当前工程。连续确认的 AI、DXF、高级 CAD 和设计库批次可通过「编辑」撤销与重做，最多 20 批。非草图、非工程图模式下可用 Ctrl+Z 和 Ctrl+Shift+Z。macOS 使用 Command 替代 Ctrl。其他升版操作及切换工程会使批次历史失效。
+- 默认每两分钟检查变更，写入 exports/.engos-recovery，每个项目保留五份。通过「文件 → 自动备份与恢复」手动备份、关闭本次会话备份或将副本恢复为独立新工程。恢复前先保存当前工作区。备份包含工作草图，不包含待确认的建模预览。副本保存在本机，请注意共享电脑的访问权限。
+- 「文件 → 高级 CAD 交换」显示实际目录。将待导入文件命名为 import.step、import.ifc 或 import.dxf 后预览。每次导出更新同目录的 engos.step、engos.ifc 或 engos.dxf。基础导出菜单的 STEP 和 IFC 仅写产品或属性信息。
+- STEP 使用 Open CASCADE 导出实体，支持盒体、沿 X 的圆管、沿 Y 贯穿的墙洞、分层拉伸及内孔。分层体按层输出。读取 STEP 实体和 IFC 元素时保留参照三角网格，不恢复特征树。网格支持 IFC 导出，不支持直接转实体或导出 STEP、DXF。导入限制为 1000 个对象和 15 万个三角形。IFC 使用 IfcOpenShell 导出 IFC4X3 网格，Engos 属性集的 PBS/CBS 作为来源信息保留，导入后仍需复核赋码。碰撞使用包围盒。
+- DXF 读取水平闭合多段线、圆、闭合椭圆和闭合样条，按用户指定高度拉伸。曲线离散为折线。DXF 导出为水平轮廓，分层轮廓逐层输出。Engos 导出的内孔通过图层名关联，外部嵌套轮廓需人工复核。直线图层可使用原「导入 DXF」入口。
+
+### 可选 CAD 扩展安装
+
+基础程序无需 Python。高级交换需要独立的 Python 3.12 环境和网络下载。安装与操作系统架构一致的 Python 3.12 后，执行对应的两条命令。命令中不需要管理员权限。请仅处理可信的 CAD 文件。
+
+Windows x64（PowerShell）
+
+    py -3.12 -m venv "$HOME\.engos\cad"
+    & "$HOME\.engos\cad\Scripts\python.exe" -m pip install cadquery-ocp-novtk==7.9.3.1.1 ifcopenshell==0.8.5 ezdxf==1.4.3
+
+macOS Apple Silicon（终端）
+
+    python3.12 -m venv "$HOME/.engos/cad"
+    "$HOME/.engos/cad/bin/python" -m pip install cadquery-ocp-novtk==7.9.3.1.1 ifcopenshell==0.8.5 ezdxf==1.4.3
+
+
 ## v0.6.0 建模预览、工期与审计
 
 - 右上角 AI 助手支持本地指令「打开审计」「切换到 07」「项目概况」等。建模先显示构件、坐标、材料和预计的清单、质量、工期、碰撞及价格变化。核对尺寸和材料后点击「确认添加」。DXF 重建也使用相同的预览流程。
