@@ -1219,6 +1219,18 @@ impl EngCraftDesktopApp {
                                 if ui.button("导出 SolidCraft 脚本 (.sc.json)").clicked() { self.export_format("solidcraft"); ui.close_menu(); }
                                 if ui.button("导出 MuJoCo 动力学 (.xml)").clicked() { self.export_format("mjcf"); ui.close_menu(); }
                                 if ui.button("导出 BOQ 造价表 (.csv)").clicked() { self.export_format("boq-csv"); ui.close_menu(); }
+                                ui.separator();
+                                if ui.button("一键导出全套工程交付包 (ECP + QTO + BOQ + 4D)").clicked() {
+                                    self.export_format("ecp");
+                                    let qto_csv = qto_cost::QtoCostState::export_qto_csv(&self.qto);
+                                    self.save_export_file("qto_exact_report.csv", qto_csv.as_bytes());
+                                    let boq_csv = export_boq_csv(&self.cost);
+                                    self.save_export_file("boq_priced_export.csv", boq_csv.as_bytes());
+                                    let gantt_csv = motion4d::Motion4DState::export_schedule_csv(&self.doc.entities);
+                                    self.save_export_file("schedule_4d_gantt.csv", gantt_csv.as_bytes());
+                                    self.notify("已一键导出全套交付包至 exports/ (ECP + QTO + BOQ + 4D 甘特)", false);
+                                    ui.close_menu();
+                                }
                             });
                             ui.menu_button("编辑", |ui| {
                                 if ui.button("重建模型 (Ctrl+Q)").clicked() { self.recompute_all(); ui.close_menu(); }
@@ -1752,10 +1764,29 @@ impl EngCraftDesktopApp {
 
 impl eframe::App for EngCraftDesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Global SolidWorks Keyboard Shortcuts (F9 = Toggle Tree, Ctrl+Q = Rebuild, Ctrl+PgUp/PgDn = Cycle CommandManager)
+        // Global SOLIDWORKS + Autodesk Drafting Keyboard Shortcuts
         if !ctx.wants_keyboard_input() {
-            if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
+            if ctx.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::F9)) {
+                self.snap_grid = !self.snap_grid;
+                self.notify(format!("Shift+F9 栅格捕捉 (SNAP): {}", if self.snap_grid { "开" } else { "关" }), false);
+            } else if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
                 self.left_pane_visible = !self.left_pane_visible;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::F3)) {
+                self.osnap_enabled = !self.osnap_enabled;
+                self.notify(format!("F3 对象捕捉 (OSNAP): {}", if self.osnap_enabled { "开" } else { "关" }), false);
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::F7)) {
+                self.vp.show_grid = !self.vp.show_grid;
+                self.notify(format!("F7 绘图网格 (GRID): {}", if self.vp.show_grid { "显示" } else { "隐藏" }), false);
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::F8)) {
+                self.ortho_mode = !self.ortho_mode;
+                self.notify(format!("F8 正交模式 (ORTHO): {}", if self.ortho_mode { "开" } else { "关" }), false);
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::F10)) {
+                self.polar_tracking = !self.polar_tracking;
+                self.notify(format!("F10 极轴追踪 (POLAR): {}", if self.polar_tracking { "开" } else { "关" }), false);
             }
             if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Q)) {
                 self.recompute_all();
