@@ -696,6 +696,8 @@ pub(super) struct Cad {
     tool: Tool,
     points: Vec<P>,
     selected: Option<usize>,
+    pending_edit: Option<&'static str>,
+    axis_y: bool,
     drag: Option<(usize, usize)>,
     zoom: f32,
     pan: Vec2,
@@ -732,6 +734,8 @@ impl Default for Cad {
             tool: Pick,
             points: vec![],
             selected: None,
+            pending_edit: None,
+            axis_y: false,
             drag: None,
             zoom: 0.06,
             pan: Vec2::ZERO,
@@ -817,6 +821,7 @@ impl Cad {
         self.editing = true;
         self.op = Op::None;
         self.preview = None;
+        self.pending_edit = None;
         self.tool = t;
         self.points.clear();
         self.message.clear();
@@ -1335,6 +1340,10 @@ impl Cad {
                 Dim => {
                     self.selected = nearest;
                     if let Some(i) = nearest {
+                        if self.drawing.curves[i].kind == Text {
+                            self.message = "文字没有可标注尺寸".into();
+                            return;
+                        }
                         let mut d = self.drawing.clone();
                         d.curves[i].dim = true;
                         self.change(d)
@@ -1351,6 +1360,7 @@ impl Cad {
         }
         if !ui.ctx().wants_keyboard_input() {
             if resp.secondary_clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.pending_edit = None;
                 self.points.clear();
                 self.tool = Pick;
                 self.drag = None;
@@ -1364,7 +1374,10 @@ impl Cad {
                 self.fit = true;
             }
             if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) {
-                self.history(false);
+                self.history(ui.input(|i| i.modifiers.shift));
+            }
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) {
+                self.history(true);
             }
             for (key, t) in [
                 (egui::Key::L, Line),
@@ -1459,7 +1472,7 @@ impl Cad {
     fn modify(&mut self, what: &str) -> Res<()> {
         let i = self.selected.ok_or("请先在画布或列表中选择对象")?;
         let mut d = self.drawing.clone();
-        let c = d.curves[i].clone();
+        let c = d.curves.get(i).ok_or("请重新选择对象")?.clone();
         match what {
             "镜像实体" | "草图阵列" => {
                 let count = if what == "镜像实体" {
@@ -1473,9 +1486,17 @@ impl Cad {
                     copy.reference = None;
                     for v in &mut copy.pts {
                         if what == "镜像实体" {
-                            v.x = -v.x
+                            if self.axis_y {
+                                v.y = -v.y
+                            } else {
+                                v.x = -v.x
+                            }
                         } else {
-                            v.x += k as f64 * self.spacing
+                            if self.axis_y {
+                                v.y += k as f64 * self.spacing
+                            } else {
+                                v.x += k as f64 * self.spacing
+                            }
                         }
                     }
                     d.curves.push(copy);
@@ -1484,6 +1505,38 @@ impl Cad {
             "等距实体" | "草图圆角" | "草图倒角" => {
                 if c.rule == Rule::Fixed && what != "等距实体" {
                     return Err("请先解除固定约束");
+                }
+                if what == "等距实体" && matches!(c.kind, Line | Circle | Arc) {
+                    let mut copy = c.clone();
+                    copy.rule = Rule::Free;
+                    copy.reference = None;
+                    let delta = if self.reverse { -self.size } else { self.size };
+                    let a = c.pts[0];
+                    let b = c.pts[1];
+                    if c.kind == Line {
+                        let shift = rot(unit(b - a)) * delta;
+                        for v in &mut copy.pts {
+                            *v = *v + shift;
+                        }
+                    } else {
+                        let center = if c.kind == Circle {
+                            a
+                        } else {
+                            arc(a, b, c.pts[2])?.0
+                        };
+                        let first = if c.kind == Circle { 1 } else { 0 };
+                        if len(b - center) + delta <= 0.001 {
+                            return Err("向内距离必须小于半径");
+                        }
+                        for v in &mut copy.pts[first..] {
+                            *v = *v + unit(*v - center) * delta;
+                        }
+                    }
+                    d.curves.push(copy);
+                    return self.change(d);
+                }
+                if matches!(c.kind, Circle | Arc) {
+                    return Err("请选择带直边的闭合轮廓");
                 }
                 let area = region(&[c])?;
                 let result = if what == "等距实体" {
@@ -1508,6 +1561,50 @@ impl Cad {
     }
     fn properties(&mut self, ui: &mut Ui) {
         ui.heading("XY 草图");
+        if let Some(name) = self.pending_edit {
+            ui.strong(name);
+            ui.label(
+                self.selected
+                    .map_or("单击画布或下方列表选择对象".into(), |i| {
+                        format!("目标 · 对象 {}", i + 1)
+                    }),
+            );
+            match name {
+                "镜像实体" => {
+                    ui.checkbox(&mut self.axis_y, "关于 X 轴镜像（默认 Y 轴）");
+                }
+                "草图阵列" => {
+                    ui.checkbox(&mut self.axis_y, "沿 Y 方向（默认 X）");
+                    number(ui, "间距 mm", &mut self.spacing, 0.01);
+                    ui.add(egui::Slider::new(&mut self.count, 2..=32).text("总数"));
+                }
+                _ => {
+                    number(ui, "距离 / 半径 mm", &mut self.size, 0.01);
+                    if name == "等距实体" {
+                        ui.checkbox(&mut self.reverse, "反向 / 向内");
+                    }
+                }
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(self.selected.is_some(), egui::Button::new("✓ 应用"))
+                    .clicked()
+                {
+                    match self.modify(name) {
+                        Ok(()) => {
+                            self.pending_edit = None;
+                            self.message = format!("{name}已应用");
+                        }
+                        Err(e) => self.message = e.into(),
+                    }
+                }
+                if ui.button("取消").clicked() {
+                    self.pending_edit = None;
+                    self.message.clear();
+                }
+            });
+            ui.separator();
+        }
         ui.small("所有尺寸均为毫米 · 拖动数值或单击输入");
         ui.horizontal_wrapped(|ui| {
             if ui.button("撤销").clicked() {
@@ -1692,12 +1789,6 @@ impl Cad {
             }
         }
         ui.separator();
-        ui.collapsing("圆角、等距及阵列参数", |ui| {
-            number(ui, "圆角 / 等距", &mut self.size, 0.01);
-            ui.checkbox(&mut self.reverse, "向内等距");
-            number(ui, "阵列 X 间距", &mut self.spacing, 0.01);
-            ui.add(egui::Slider::new(&mut self.count, 2..=32).text("总数"));
-        });
         match self.profile() {
             Ok(area) => {
                 ui.colored_label(
@@ -1819,9 +1910,14 @@ impl EngCraftDesktopApp {
             (Text, SwIcon::SketchText, "文字"),
             (Trim, SwIcon::SketchTrim, "剪裁实体"),
         ] {
-            if sw_ribbon_btn(ui, icon, title, self.cad.editing && self.cad.tool == tool)
-                .on_hover_text(tool.hint())
-                .clicked()
+            if sw_ribbon_btn(
+                ui,
+                icon,
+                title,
+                self.cad.editing && self.cad.pending_edit.is_none() && self.cad.tool == tool,
+            )
+            .on_hover_text(tool.hint())
+            .clicked()
             {
                 self.cad_open(tool);
             }
@@ -1841,14 +1937,13 @@ impl EngCraftDesktopApp {
             (SwIcon::SketchMirror, "镜像实体"),
             (SwIcon::SketchPattern, "草图阵列"),
         ] {
-            if sw_ribbon_btn(ui, icon, name, false)
-                .on_hover_text("选择对象后应用，参数在左侧面板设置")
+            if sw_ribbon_btn(ui, icon, name, self.cad.pending_edit == Some(name))
+                .on_hover_text("点选草图对象，在左栏设置参数并确认")
                 .clicked()
             {
                 self.cad_open(Pick);
-                if let Err(msg) = self.cad.modify(name) {
-                    self.cad.message = msg.into()
-                }
+                self.cad.pending_edit = Some(name);
+                self.cad.axis_y = false;
             }
         }
         if sw_ribbon_btn(ui, SwIcon::SketchConvert, "转换实体", false)
@@ -1872,7 +1967,11 @@ impl EngCraftDesktopApp {
                             ));
                         }
                     }
-                    let _ = self.cad.change(d);
+                    if let Err(e) = self.cad.change(d) {
+                        self.cad.message = e.into();
+                    } else {
+                        self.cad.message = "已投影顶面轮廓".into();
+                    }
                     self.cad.fit = true;
                 } else {
                     self.cad.message = "当前目标不支持平面投影".into()
@@ -1882,7 +1981,7 @@ impl EngCraftDesktopApp {
             }
         }
         if sw_ribbon_btn(ui, SwIcon::CheckOk, "完成草图", false).clicked() {
-            self.switch_module(ModuleId::Features);
+            self.mark_and_advance(eng_bundle::StepStatus::Done);
         }
         if sw_ribbon_btn(ui, SwIcon::ExtrudeBoss, "拉伸预览", false).clicked() {
             self.cad_feature(Op::Boss)
@@ -2021,7 +2120,7 @@ impl EngCraftDesktopApp {
         if self.cad.editing {
             ui.horizontal_wrapped(|ui| {
                 if ui.button("完成草图").clicked() {
-                    self.switch_module(ModuleId::Features);
+                    self.mark_and_advance(eng_bundle::StepStatus::Done);
                 }
                 if ui.button("拉伸").clicked() {
                     self.cad_feature(Op::Boss);
@@ -2029,7 +2128,7 @@ impl EngCraftDesktopApp {
                 if ui.button("切除").clicked() {
                     self.cad_feature(Op::Cut);
                 }
-                if ui.button("取消").clicked() {
+                if ui.button("放弃本次草图").clicked() {
                     self.cad.selected = None;
                     self.cad.points.clear();
                     self.cad.drag = None;
@@ -2227,6 +2326,9 @@ impl EngCraftDesktopApp {
         if !self.cad.message.is_empty() {
             ui.colored_label(SW_ERR, &self.cad.message);
         }
+    }
+    pub(super) fn pending_sketch_edit(&self) -> bool {
+        self.cad.editing && self.cad.pending_edit.is_some()
     }
     pub(super) fn unconfirmed_feature(&self) -> bool {
         self.cad.op != Op::None
@@ -2844,5 +2946,134 @@ fn derived_snaps_match_geometry() {
         assert!(expected
             .iter()
             .all(|target| hits.iter().any(|pt| near(*pt, *target))));
+    }
+}
+
+#[cfg(test)]
+mod sketch_acceptance {
+    use super::*;
+    #[test]
+    fn all_22_sketch_ribbon_entries() {
+        let mut a = EngCraftDesktopApp::initial();
+        a.switch_module(ModuleId::Sketch);
+        let ctx = egui::Context::default();
+        install_solidworks_theme(&ctx);
+        let run = |app: &mut EngCraftDesktopApp, events: Vec<egui::Event>| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(2350., 900.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.top_bar(ctx),
+            )
+        };
+        let click = |app: &mut EngCraftDesktopApp, t: &str| {
+            run(app, vec![]);
+            let out = run(app, vec![]);
+            let pos = out
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(txt)
+                        if txt.galley.text() == t && shape.clip_rect.contains(txt.pos) =>
+                    {
+                        Some(txt.pos + txt.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {t}"));
+            run(app, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                run(
+                    app,
+                    vec![egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    }],
+                );
+            }
+        };
+        for (label, t) in [
+            ("草图绘制", Pick),
+            ("智能尺寸", Dim),
+            ("直线", Line),
+            ("矩形", Rect),
+            ("中心矩形", Center),
+            ("圆", Circle),
+            ("圆弧", Arc),
+            ("直槽口", Slot),
+            ("多边形", Poly),
+            ("样条曲线", Spline),
+            ("文字", Text),
+            ("剪裁实体", Trim),
+            ("几何关系", Pick),
+        ] {
+            click(&mut a, label);
+            assert!(a.cad.editing && a.cad.tool == t, "{label}");
+        }
+        for name in ["草图圆角", "草图倒角", "等距实体", "镜像实体", "草图阵列"]
+        {
+            a.cad.drawing.curves = vec![Curve::new(Rect, vec![p(20., 10.), p(220., 110.)])];
+            a.cad.selected = None;
+            click(&mut a, name);
+            assert_eq!(a.cad.pending_edit, Some(name));
+            a.cad.selected = Some(0);
+            a.cad.size = 5.;
+            a.cad.modify(name).unwrap();
+            assert!(a.cad.drawing.curves.len() > 1 || a.cad.drawing.curves[0].kind == Path);
+        }
+        a.cad.drawing.curves.clear();
+        a.selected_id = a
+            .doc
+            .entities
+            .iter()
+            .find(|e| Body::load(e).is_ok())
+            .map(|e| e.id);
+        click(&mut a, "转换实体");
+        assert!(!a.cad.drawing.curves.is_empty());
+        click(&mut a, "DXF转3D");
+        assert!(a.task_tab == TaskTab::Dxf);
+        click(&mut a, "完成草图");
+        assert_eq!(a.doc.workflow.steps[0], eng_bundle::StepStatus::Done);
+        assert!(a.active_module == ModuleId::Features);
+        a.switch_module(ModuleId::Sketch);
+        click(&mut a, "拉伸预览");
+        assert!(a.cad.op == Op::Boss);
+    }
+
+    #[test]
+    fn offsets_keep_analytic_geometry_and_reject_collapsed_circle() {
+        for (kind, pts) in [
+            (Line, vec![p(0., 0.), p(10., 0.)]),
+            (Circle, vec![p(0., 0.), p(10., 0.)]),
+            (Arc, vec![p(10., 0.), p(0., 10.), p(-10., 0.)]),
+        ] {
+            let mut c = Cad::default();
+            c.drawing.curves.push(Curve::new(kind, pts));
+            c.selected = Some(0);
+            c.size = 2.;
+            c.modify("等距实体").unwrap();
+            let copy = &c.drawing.curves[1];
+            assert_eq!(copy.kind, kind);
+            assert!(
+                (len(copy.pts[0] - c.drawing.curves[0].pts[0])
+                    - if kind == Circle { 0. } else { 2. })
+                .abs()
+                    < 1e-6
+            );
+            if kind == Circle {
+                assert_eq!(copy.measure(), 24.);
+                c.reverse = true;
+                c.size = 11.;
+                assert!(c.modify("等距实体").is_err());
+                assert_eq!(c.drawing.curves.len(), 2);
+            }
+        }
     }
 }

@@ -1,10 +1,16 @@
-# Engos v0.8.1
+# Engos v0.8.2
 
 Engos 是面向六大行业的独立工程桌面应用。本版从 [v0.7.0](https://github.com/LianJianlong/Engos/tree/v0.7.0) 延续原生 Rust 桌面、顶部菜单、模块工具栏和左侧属性面板。v0.8.0 的框架迁移已撤回，旧版本保留在历史标签中。
 
 [下载 Windows 程序](https://github.com/LianJianlong/Engos/releases/latest) · [使用和验收说明](LOCAL.md) · [第三方软件说明](ATTRIBUTION.md)
 
-v0.8.1 仅发布 Windows x64 安装版和便携版。macOS 用户可下载 [v0.7.0](https://github.com/LianJianlong/Engos/releases/tag/v0.7.0)。
+Windows 与 macOS 分别发布。若当前版本尚无 macOS 镜像，可下载 [v0.7.0](https://github.com/LianJianlong/Engos/releases/tag/v0.7.0)。
+
+## v0.8.2 草图和构件树
+
+进入第 1 步，左上角第一个图标打开构件树。点构件前的箭头展开几何、物理、材料、时间、价格和自定义。前五组读取模型及材料库，价格为综合单价。自定义支持同名更新和删除，保存 ECP 后可恢复。筛选框可按构件、组、楼层、材料和自定义字段查找。
+
+选择绘图工具切换到属性页。先选对象或先点圆角、倒角、等距、镜像、阵列均可。在左侧输入参数，点「应用」提交，Esc 取消。圆角和倒角适用于带直边的闭合轮廓；剪裁适用于未固定直线。直线、圆与三点弧等距保留解析类型。Ctrl+Z 撤销，Ctrl+Y 或 Ctrl+Shift+Z 重做。点「完成草图」确认第 1 步并进入模型；点「拉伸预览」仅进入预览。
 
 ## 工作流
 

@@ -47,8 +47,14 @@ impl EngCraftDesktopApp {
             ModuleId::SyncOperation => format!("工程 {}", self.doc.project_code),
         }
     }
-    fn mark_and_advance(&mut self, mark: StepStatus) {
+    pub(super) fn mark_and_advance(&mut self, mark: StepStatus) {
         let i = self.step_index();
+        if mark == Done && self.pending_sketch_edit() {
+            self.left_tab = LeftTab::PropertyMgr;
+            self.left_pane_visible = true;
+            self.notify("请先应用或取消草图编辑操作", true);
+            return;
+        }
         if mark == Done && self.unconfirmed_feature() {
             self.left_tab = LeftTab::PropertyMgr;
             self.left_pane_visible = true;

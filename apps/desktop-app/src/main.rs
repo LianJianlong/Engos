@@ -542,7 +542,7 @@ impl EngCraftDesktopApp {
             ModuleId::Sketch => {
                 self.start_cad_sketch();
                 self.left_pane_visible = true;
-                self.left_tab = LeftTab::PropertyMgr;
+                self.left_tab = LeftTab::FeaturePbs;
             }
             ModuleId::Features => {
                 self.left_pane_visible = true;
@@ -2130,7 +2130,11 @@ impl eframe::App for EngCraftDesktopApp {
                                     let entities_snap = self.doc.entities.clone();
                                     let total_cnt = entities_snap.len();
                                     for (idx, ent) in entities_snap.into_iter().enumerate() {
-                                        if !q.is_empty() && !ent.name.to_lowercase().contains(&q) {
+                                        if !q.is_empty() && !ent.name.to_lowercase().contains(&q)
+                                            && !ent.assembly_group.to_lowercase().contains(&q)
+                                            && !ent.storey.to_lowercase().contains(&q)
+                                            && !ent.property_id.as_ref().and_then(|id|self.doc.property_library.get(id)).is_some_and(|p|p.name.to_lowercase().contains(&q))
+                                            && !ent.property_overrides.iter().any(|(k,v)|k.starts_with("custom.") && (k.to_lowercase().contains(&q)||v.to_lowercase().contains(&q))) {
                                             continue;
                                         }
                                         let is_rolled_back = idx >= self.rollback_limit;
@@ -2163,84 +2167,88 @@ impl eframe::App for EngCraftDesktopApp {
                                             ),
                                         };
 
-                                        let row_resp = Frame::none()
-                                            .fill(row_bg)
-                                            .inner_margin(Margin::symmetric(2.0, 1.5))
-                                            .show(ui, |ui| {
-                                                ui.set_min_width(ui.available_width());
-                                                ui.horizontal(|ui| {
-                                                    ui.spacing_mut().item_spacing.x = 4.0;
-                                                    let (ir, _) = ui.allocate_exact_size(Vec2::splat(13.5), Sense::hover());
-                                                    paint_icon(ui.painter(), ir, SwIcon::TreePart);
+                                        let node_id = ui.make_persistent_id(("component", ent.id));
+                                        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), node_id, false)
+                                            .show_header(ui, |ui| {
+                                                let row_resp = Frame::none()
+                                                    .fill(row_bg)
+                                                    .inner_margin(Margin::symmetric(2.0, 1.5))
+                                                    .show(ui, |ui| {
+                                                        ui.set_min_width(ui.available_width());
+                                                        ui.horizontal(|ui| {
+                                                            ui.spacing_mut().item_spacing.x = 4.0;
+                                                            let (ir, _) = ui.allocate_exact_size(Vec2::splat(13.5), Sense::hover());
+                                                            paint_icon(ui.painter(), ir, SwIcon::TreePart);
 
-                                                    let name_col = if is_rolled_back || is_hidden {
-                                                        Color32::from_rgb(156, 163, 175)
-                                                    } else if is_draft {
-                                                        SW_ERR
-                                                    } else {
-                                                        SW_TEXT
-                                                    };
-                                                    let max_chars = if self.display_pane_open { 20 } else { 28 };
-                                                    let short_n: String = if ent.name.chars().count() > max_chars {
-                                                        format!("{}…", ent.name.chars().take(max_chars - 1).collect::<String>())
-                                                    } else {
-                                                        ent.name.clone()
-                                                    };
-                                                    ui.label(RichText::new(short_n).size(11.0).color(name_col));
+                                                            let name_col = if is_rolled_back || is_hidden {
+                                                                Color32::from_rgb(156, 163, 175)
+                                                            } else if is_draft {
+                                                                SW_ERR
+                                                            } else {
+                                                                SW_TEXT
+                                                            };
+                                                            let max_chars = if self.display_pane_open { 15 } else { 22 };
+                                                            let short_n: String = if ent.name.chars().count() > max_chars {
+                                                                format!("{}…", ent.name.chars().take(max_chars - 1).collect::<String>())
+                                                            } else {
+                                                                ent.name.clone()
+                                                            };
+                                                            ui.label(RichText::new(short_n).size(11.0).color(name_col));
 
-                                                    // Official SOLIDWORKS Display Pane flat columns (Eye + Color Swatch + Transparency)
-                                                    if self.display_pane_open {
-                                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                            ui.spacing_mut().item_spacing.x = 3.0;
-                                                            // Transparency micro toggle
-                                                            let (tr_r, tr_resp) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::click());
-                                                            let tr_fill = if is_transp {
-                                                                Color32::from_rgba_unmultiplied(132, 189, 245, 70)
-                                                            } else {
-                                                                Color32::from_rgb(190, 200, 212)
-                                                            };
-                                                            ui.painter().rect(
-                                                                tr_r.shrink(1.5),
-                                                                Rounding::ZERO,
-                                                                tr_fill,
-                                                                Stroke::new(0.8_f32, Color32::from_rgb(100, 112, 128)),
-                                                            );
-                                                            if tr_resp.on_hover_text("切换半透明").clicked() {
-                                                                if is_transp { self.transparent_ids.remove(&ent.id); } else { self.transparent_ids.insert(ent.id); }
-                                                            }
-                                                            // Appearance Color Swatch
-                                                            let clean = ent.color_hex.trim_start_matches('#');
-                                                            let sw_col = if clean.len() == 6 {
-                                                                let r = u8::from_str_radix(&clean[0..2], 16).unwrap_or(140);
-                                                                let g = u8::from_str_radix(&clean[2..4], 16).unwrap_or(150);
-                                                                let b = u8::from_str_radix(&clean[4..6], 16).unwrap_or(165);
-                                                                Color32::from_rgb(r, g, b)
-                                                            } else {
-                                                                Color32::from_rgb(140, 150, 165)
-                                                            };
-                                                            let (cr, _) = ui.allocate_exact_size(Vec2::splat(11.0), Sense::hover());
-                                                            ui.painter().rect(cr.shrink(1.5), Rounding::ZERO, sw_col, Stroke::new(0.7_f32, Color32::from_rgb(90, 98, 110)));
-                                                            // Hide/Show Eye Icon
-                                                            let (er, er_resp) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::click());
-                                                            paint_icon(ui.painter(), er, if is_hidden { SwIcon::EyeHidden } else { SwIcon::EyeVisible });
-                                                            if er_resp.on_hover_text("显示 / 隐藏实体").clicked() {
-                                                                if is_hidden { self.hidden_ids.remove(&ent.id); } else { self.hidden_ids.insert(ent.id); }
+                                                            // Official SOLIDWORKS Display Pane flat columns (Eye + Color Swatch + Transparency)
+                                                            if self.display_pane_open {
+                                                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                                                    // Transparency micro toggle
+                                                                    let (tr_r, tr_resp) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::click());
+                                                                    let tr_fill = if is_transp {
+                                                                        Color32::from_rgba_unmultiplied(132, 189, 245, 70)
+                                                                    } else {
+                                                                        Color32::from_rgb(190, 200, 212)
+                                                                    };
+                                                                    ui.painter().rect(
+                                                                        tr_r.shrink(1.5),
+                                                                        Rounding::ZERO,
+                                                                        tr_fill,
+                                                                        Stroke::new(0.8_f32, Color32::from_rgb(100, 112, 128)),
+                                                                    );
+                                                                    if tr_resp.on_hover_text("切换半透明").clicked() {
+                                                                        if is_transp { self.transparent_ids.remove(&ent.id); } else { self.transparent_ids.insert(ent.id); }
+                                                                    }
+                                                                    // Appearance Color Swatch
+                                                                    let clean = ent.color_hex.trim_start_matches('#');
+                                                                    let sw_col = if clean.len() == 6 {
+                                                                        let r = u8::from_str_radix(&clean[0..2], 16).unwrap_or(140);
+                                                                        let g = u8::from_str_radix(&clean[2..4], 16).unwrap_or(150);
+                                                                        let b = u8::from_str_radix(&clean[4..6], 16).unwrap_or(165);
+                                                                        Color32::from_rgb(r, g, b)
+                                                                    } else {
+                                                                        Color32::from_rgb(140, 150, 165)
+                                                                    };
+                                                                    let (cr, _) = ui.allocate_exact_size(Vec2::splat(11.0), Sense::hover());
+                                                                    ui.painter().rect(cr.shrink(1.5), Rounding::ZERO, sw_col, Stroke::new(0.7_f32, Color32::from_rgb(90, 98, 110)));
+                                                                    // Hide/Show Eye Icon
+                                                                    let (er, er_resp) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::click());
+                                                                    paint_icon(ui.painter(), er, if is_hidden { SwIcon::EyeHidden } else { SwIcon::EyeVisible });
+                                                                    if er_resp.on_hover_text("显示 / 隐藏实体").clicked() {
+                                                                        if is_hidden { self.hidden_ids.remove(&ent.id); } else { self.hidden_ids.insert(ent.id); }
+                                                                    }
+                                                                });
                                                             }
                                                         });
-                                                    }
-                                                });
-                                            })
-                                            .response
-                                            .interact(Sense::click())
-                                            .on_hover_text(tip);
+                                                    })
+                                                    .response
+                                                    .interact(Sense::click())
+                                                    .on_hover_text(tip);
 
-                                        if row_resp.clicked() {
-                                            self.selected_id = Some(ent.id);
-                                        }
-                                        if row_resp.double_clicked() {
-                                            self.selected_id = Some(ent.id);
-                                            self.left_tab = LeftTab::PropertyMgr;
-                                        }
+                                                if row_resp.clicked() {
+                                                    self.selected_id = Some(ent.id);
+                                                }
+                                                if row_resp.double_clicked() {
+                                                    self.selected_id = Some(ent.id);
+                                                    self.left_tab = LeftTab::PropertyMgr;
+                                                }
+                                            }).body(|ui| self.component_properties(ui, &ent));
                                     }
 
                                     // Compact Draft Governance Alert (if any)

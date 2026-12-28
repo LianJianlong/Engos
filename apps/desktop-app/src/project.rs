@@ -328,3 +328,261 @@ fn cabin_round_trip_and_cost_notes() {
     app.start_project(false);
     assert!(app.cost.boq_lines.is_empty());
 }
+
+const BRANCHES: [&str; 6] = ["几何", "物理", "材料", "时间", "价格", "自定义"];
+
+impl EngCraftDesktopApp {
+    fn set_component_field(
+        &mut self,
+        id: Uuid,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), &'static str> {
+        let key = key.trim();
+        if key.is_empty() || key.chars().count() > 48 {
+            return Err("属性名称应为 1 至 48 个字符");
+        }
+        let e = self
+            .doc
+            .entities
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or("构件已删除")?;
+        if e.locked_by.is_some() {
+            return Err("构件已锁定");
+        }
+        let field = format!("custom.{key}");
+        if let Some(value) = value {
+            let value = value.trim();
+            if value.is_empty() {
+                return Err("请填写属性值");
+            }
+            e.property_overrides.insert(field, value.to_owned());
+        } else {
+            e.property_overrides.remove(&field);
+        }
+        self.selected_id = Some(id);
+        self.doc.updated_at = Utc::now();
+        Ok(())
+    }
+
+    pub(super) fn component_properties(&mut self, ui: &mut Ui, e: &EngineeringEntity) {
+        ui.push_id(e.id, |ui| {
+            ui.spacing_mut().indent = 13.;
+            for title in BRANCHES {
+                let response =
+                    egui::CollapsingHeader::new(RichText::new(title).size(12.).color(SW_TEXT))
+                        .id_salt((e.id, title))
+                        .show(ui, |ui| {
+                            let profile = e
+                                .property_id
+                                .as_ref()
+                                .and_then(|pid| self.doc.property_library.get(pid));
+                            match title {
+                                "几何" => {
+                                    ui.label(format!("{} · {}", e.assembly_group, e.storey));
+                                    ui.label(format!(
+                                        "长 × 宽 × 高 (mm)\n{} × {} × {}",
+                                        e.dims.length.to_decimal_mm(),
+                                        e.dims.width.to_decimal_mm(),
+                                        e.dims.height.to_decimal_mm()
+                                    ));
+                                    ui.label(format!(
+                                        "原点 (mm)\n{}, {}, {}",
+                                        e.origin.x.to_decimal_mm(),
+                                        e.origin.y.to_decimal_mm(),
+                                        e.origin.z.to_decimal_mm()
+                                    ));
+                                    if let Some(v) = e.property_overrides.get("cad.volume_m3") {
+                                        ui.label(format!("体积 {v} m³"));
+                                    }
+                                }
+                                "时间" => {
+                                    ui.label(&e.time.phase_label);
+                                    ui.label(format!(
+                                        "第 {} 至 {} 天",
+                                        e.time.start_day, e.time.end_day
+                                    ));
+                                    ui.label(if e.time.is_temporary {
+                                        "临时构件"
+                                    } else {
+                                        "永久构件"
+                                    });
+                                }
+                                "自定义" => {
+                                    let id = ui.make_persistent_id("custom-draft");
+                                    let (mut key, mut val) = ui
+                                        .data_mut(|d| d.get_temp::<(String, String)>(id))
+                                        .unwrap_or_default();
+                                    let mut action = None;
+                                    for (name, value) in &e.property_overrides {
+                                        if let Some(k) = name.strip_prefix("custom.") {
+                                            ui.horizontal_wrapped(|ui| {
+                                                if ui
+                                                    .link(format!("{k} · {value}"))
+                                                    .on_hover_text("载入编辑")
+                                                    .clicked()
+                                                {
+                                                    key = k.into();
+                                                    val = value.clone();
+                                                }
+                                                if ui.small_button("删除").clicked() {
+                                                    action = Some((k.to_owned(), None));
+                                                }
+                                            });
+                                        }
+                                    }
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut key)
+                                            .hint_text("属性名称")
+                                            .desired_width(f32::INFINITY),
+                                    );
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut val)
+                                            .hint_text("属性值")
+                                            .desired_width(f32::INFINITY),
+                                    );
+                                    if ui.small_button("添加 / 更新同名属性").clicked() {
+                                        action = Some((key.clone(), Some(val.clone())));
+                                    }
+                                    if let Some((name, value)) = action {
+                                        match self.set_component_field(
+                                            e.id,
+                                            &name,
+                                            value.as_deref(),
+                                        ) {
+                                            Ok(()) => {
+                                                key.clear();
+                                                val.clear();
+                                                self.notify(
+                                                    "构件属性已更新，Ctrl+S 保存工程",
+                                                    false,
+                                                );
+                                            }
+                                            Err(err) => self.notify(err, true),
+                                        }
+                                    }
+                                    ui.data_mut(|d| d.insert_temp(id, (key, val)));
+                                }
+                                _ => {
+                                    if let Some(mat) = profile {
+                                        match title {
+                                            "物理" => {
+                                                ui.label(format!(
+                                                    "密度 {} kg/m³",
+                                                    mat.physical.density_kg_m3
+                                                ));
+                                                ui.label(format!(
+                                                    "弹性模量 {} MPa",
+                                                    mat.physical.youngs_modulus_mpa
+                                                ));
+                                            }
+                                            "材料" => {
+                                                ui.label(&mat.name);
+                                                ui.label(&mat.category);
+                                                ui.small(&mat.id);
+                                            }
+                                            _ => {
+                                                let c = &mat.cost;
+                                                ui.label(format!(
+                                                    "综合单价 {} {:?}/{}",
+                                                    c.composite_unit_rate(),
+                                                    c.currency,
+                                                    c.unit
+                                                ));
+                                                ui.label(format!(
+                                                    "材料 {} · 人工 {}",
+                                                    c.material_rate, c.labor_rate
+                                                ));
+                                                ui.label(format!(
+                                                    "机械 {} · 分包 {}",
+                                                    c.plant_rate, c.subcontract_rate
+                                                ));
+                                            }
+                                        }
+                                    } else {
+                                        ui.weak("尚未绑定材料");
+                                    }
+                                }
+                            }
+                        });
+                if response.header_response.clicked() {
+                    self.selected_id = Some(e.id);
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn component_custom_data_survives_ecp_without_overwriting_geometry() {
+    let mut a = EngCraftDesktopApp::initial();
+    let id = a.doc.entities[0].id;
+    assert!(a.set_component_field(id, " ", Some("a")).is_err());
+    a.set_component_field(id, "编号", Some("A-1")).unwrap();
+    a.set_component_field(id, "编号", Some("A-2")).unwrap();
+    let bytes = eng_bundle::pack_ecp_bundle(&a.export_snapshot()).unwrap();
+    let (_, doc) = eng_bundle::unpack_ecp_bundle(&bytes).unwrap();
+    assert_eq!(doc.entities[0].property_overrides["custom.编号"], "A-2");
+    assert!(!doc.entities[1]
+        .property_overrides
+        .contains_key("custom.编号"));
+    a.set_component_field(id, "编号", None).unwrap();
+    assert!(!a.doc.entities[0]
+        .property_overrides
+        .contains_key("custom.编号"));
+}
+
+#[test]
+fn tree_branches_expand_for_each_component() {
+    let mut a = EngCraftDesktopApp::initial();
+    let ctx = egui::Context::default();
+    let e = a.doc.entities[0].clone();
+    let mut frame = |events| {
+        ctx.run(
+            egui::RawInput {
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(276., 1200.),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| a.component_properties(ui, &e));
+            },
+        )
+    };
+    for label in BRANCHES {
+        for _ in 0..15 {
+            frame(vec![]);
+        }
+        let pos = frame(vec![])
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap();
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(vec![egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Default::default(),
+            }]);
+        }
+    }
+    for _ in 0..15 {
+        frame(vec![]);
+    }
+    let out = frame(vec![]);
+    assert!(out.shapes.iter().any(
+        |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("更新同名属性"))
+    ));
+    assert_eq!(a.selected_id, Some(e.id));
+}

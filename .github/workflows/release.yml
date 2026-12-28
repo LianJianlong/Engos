@@ -2,20 +2,23 @@ name: Release Desktop Installers (.exe & .dmg)
 
 on:
   push:
+    branches: [main]
+    paths: [Cargo.toml]
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.8.1)'
+        description: 'Release tag (e.g. v0.8.2)'
         required: false
-        default: 'v0.8.1'
+        default: 'v0.8.2'
 
 permissions:
   contents: write
 
 jobs:
   build-windows:
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Engos v0.8.2')
     name: Build Windows Installer (.exe)
     runs-on: windows-latest
     steps:
@@ -34,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_name }}" -match '^v') { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
-          if (-not $ver) { $ver = "v0.8.1" }
+          if (-not $ver) { $ver = "v0.8.2" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           # 1. Portable standalone .exe
@@ -85,6 +88,7 @@ jobs:
           path: dist/*.exe
 
   build-macos:
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Engos v0.8.2')
     name: Build macOS Disk Image (.dmg)
     runs-on: macos-latest
     steps:
@@ -103,7 +107,7 @@ jobs:
         run: |
           VER="${GITHUB_REF_NAME}"
           if [[ ! "$VER" =~ ^v ]]; then VER="${{ inputs.tag }}"; fi
-          if [[ -z "$VER" ]]; then VER="v0.8.1"; fi
+          if [[ -z "$VER" ]]; then VER="v0.8.2"; fi
           SHORT_VER="${VER#v}"
 
           APP_NAME="Engos.app"
@@ -170,12 +174,13 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [build-windows, build-macos]
+    needs: build-windows
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
+          name: windows-installers
           path: release-assets
           merge-multiple: true
 
@@ -186,18 +191,31 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           target_commitish: ${{ github.sha }}
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
-          name: Engos ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.8.2' }}
+          name: Engos ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.8.2' }}
           body: |
             ## Engos 安装包下载
 
-            恢复 v0.7.0 原生桌面和十二步工作流，增加草图特征点捕捉与 4D 关键帧定位。高级 CAD 功能需要单独安装 Python 3.12 依赖，详见 [安装指南](https://github.com/LianJianlong/Engos/blob/v0.8.1/LOCAL.md)。
+            第 1 步草图支持先选工具再选对象、参数确认、直线与圆弧等距。左侧构件树新增几何、物理、材料、时间、价格和自定义分支。高级 CAD 功能需要单独安装 Python 3.12 依赖，详见 [安装指南](https://github.com/LianJianlong/Engos/blob/v0.8.2/LOCAL.md)。
 
             - **Windows 安装程序**：`Engos-*-windows-x64-setup.exe`（推荐，含开始菜单与桌面快捷方式）
             - **Windows 绿色免安装版**：`Engos-*-windows-x64-portable.exe`（双击直接运行）
-            - **macOS 安装镜像**：`Engos-*-macos-arm64.dmg`（打开后拖入 Applications 即可；首次打开若提示未签名，请右键选择「打开」）
+            - **macOS 安装镜像（独立构建成功后追加）**：`Engos-*-macos-arm64.dmg`（打开后拖入 Applications 即可；首次打开若提示未签名，请右键选择「打开」）
 
             包含全部 12 步工程工作流（草图 / 模型与 3D-BIM / A3 工程图 / 属性与 PBS+CBS / 仿真 / 装配 / 4D 动作与碰撞 / 算量 / 算价 / 审计 / VO 变更 / 本地协同）。
           files: release-assets/*
           draft: false
           prerelease: false
+
+  attach-macos:
+    needs: [build-macos, publish-release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-installer
+      - name: Attach macOS installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.8.2' }}
+        run: gh release upload "$RELEASE_TAG" *.dmg --repo "$GITHUB_REPOSITORY" --clobber
