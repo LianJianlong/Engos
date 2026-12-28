@@ -167,6 +167,28 @@ impl IndustrySector {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UiLang {
+    ZhCn,
+    EnUs,
+}
+
+impl UiLang {
+    fn toggle(&mut self) {
+        *self = match self {
+            Self::ZhCn => Self::EnUs,
+            Self::EnUs => Self::ZhCn,
+        };
+    }
+
+    fn badge(&self) -> &'static str {
+        match self {
+            Self::ZhCn => "简中 / EN",
+            Self::EnUs => "EN / 简中",
+        }
+    }
+}
+
 /// Official SolidWorks Status Bar Unit System selector (all backed by Exact i128 nm).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnitSystem {
@@ -277,6 +299,7 @@ struct EngCraftDesktopApp {
     transparent_ids: HashSet<Uuid>,
     rollback_limit: usize, // SolidWorks FeatureManager blue Rollback Bar
     unit_system: UnitSystem,
+    ui_lang: UiLang,
     welcome_open: bool,
     task_pinned: bool,
     tree_filter: String,
@@ -396,6 +419,7 @@ impl EngCraftDesktopApp {
             transparent_ids: HashSet::new(),
             rollback_limit: entity_count,
             unit_system: UnitSystem::Mmgs,
+            ui_lang: UiLang::ZhCn,
             welcome_open: false,
             task_pinned: false,
             tree_filter: String::new(),
@@ -1207,20 +1231,21 @@ impl EngCraftDesktopApp {
                             ui.label(RichText::new("EngCraft").strong().color(Color32::from_rgb(28, 34, 42)).size(12.0));
 
                             // Classic SOLIDWORKS Menu Bar (File / Edit / View / Insert / Tools / Window / Help)
-                            ui.menu_button("文件", |ui| {
-                                if ui.button("欢迎对话框 / 新建模式...").clicked() { self.welcome_open = true; ui.close_menu(); }
+                            let en = self.ui_lang == UiLang::EnUs;
+                            ui.menu_button(if en { "File" } else { "文件" }, |ui| {
+                                if ui.button(if en { "Welcome / New Project..." } else { "欢迎对话框 / 新建模式..." }).clicked() { self.welcome_open = true; ui.close_menu(); }
                                 ui.separator();
-                                if ui.button("保存工程包 (.ecp)").clicked() { self.export_format("ecp"); ui.close_menu(); }
-                                if ui.button("打开本地工程包 (.ecp)").clicked() { self.load_local_ecp(); ui.close_menu(); }
+                                if ui.button(if en { "Save Project (.ecp)" } else { "保存工程包 (.ecp)" }).clicked() { self.export_format("ecp"); ui.close_menu(); }
+                                if ui.button(if en { "Open Local Project (.ecp)" } else { "打开本地工程包 (.ecp)" }).clicked() { self.load_local_ecp(); ui.close_menu(); }
                                 ui.separator();
-                                if ui.button("导出 IFC 4.3 (.ifc)").clicked() { self.export_format("ifc"); ui.close_menu(); }
-                                if ui.button("导出 STEP AP242 (.step)").clicked() { self.export_format("step"); ui.close_menu(); }
-                                if ui.button("导出 AutoCAD 2D (.dxf)").clicked() { self.export_format("dxf"); ui.close_menu(); }
-                                if ui.button("导出 SolidCraft 脚本 (.sc.json)").clicked() { self.export_format("solidcraft"); ui.close_menu(); }
-                                if ui.button("导出 MuJoCo 动力学 (.xml)").clicked() { self.export_format("mjcf"); ui.close_menu(); }
-                                if ui.button("导出 BOQ 造价表 (.csv)").clicked() { self.export_format("boq-csv"); ui.close_menu(); }
+                                if ui.button(if en { "Export IFC 4.3 (.ifc)" } else { "导出 IFC 4.3 (.ifc)" }).clicked() { self.export_format("ifc"); ui.close_menu(); }
+                                if ui.button(if en { "Export STEP AP242 (.step)" } else { "导出 STEP AP242 (.step)" }).clicked() { self.export_format("step"); ui.close_menu(); }
+                                if ui.button(if en { "Export AutoCAD 2D (.dxf)" } else { "导出 AutoCAD 2D (.dxf)" }).clicked() { self.export_format("dxf"); ui.close_menu(); }
+                                if ui.button(if en { "Export SolidCraft Script (.sc.json)" } else { "导出 SolidCraft 脚本 (.sc.json)" }).clicked() { self.export_format("solidcraft"); ui.close_menu(); }
+                                if ui.button(if en { "Export MuJoCo (.xml)" } else { "导出 MuJoCo 动力学 (.xml)" }).clicked() { self.export_format("mjcf"); ui.close_menu(); }
+                                if ui.button(if en { "Export BOQ (.csv)" } else { "导出 BOQ 造价表 (.csv)" }).clicked() { self.export_format("boq-csv"); ui.close_menu(); }
                                 ui.separator();
-                                if ui.button("一键导出全套工程交付包 (ECP + QTO + BOQ + 4D)").clicked() {
+                                if ui.button(if en { "Export Full Delivery Bundle (ECP+QTO+BOQ+4D)" } else { "一键导出全套工程交付包 (ECP + QTO + BOQ + 4D)" }).clicked() {
                                     self.export_format("ecp");
                                     let qto_csv = qto_cost::QtoCostState::export_qto_csv(&self.qto);
                                     self.save_export_file("qto_exact_report.csv", qto_csv.as_bytes());
@@ -1232,14 +1257,14 @@ impl EngCraftDesktopApp {
                                     ui.close_menu();
                                 }
                             });
-                            ui.menu_button("编辑", |ui| {
-                                if ui.button("重建模型 (Ctrl+Q)").clicked() { self.recompute_all(); ui.close_menu(); }
-                                if ui.button("编辑属性与方程式 (M)").clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; ui.close_menu(); }
+                            ui.menu_button(if en { "Edit" } else { "编辑" }, |ui| {
+                                if ui.button(if en { "Rebuild Model (Ctrl+Q)" } else { "重建模型 (Ctrl+Q)" }).clicked() { self.recompute_all(); ui.close_menu(); }
+                                if ui.button(if en { "Properties & Equations (M)" } else { "编辑属性与方程式 (M)" }).clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; ui.close_menu(); }
                             });
-                            if ui.selectable_label(self.active_module == ModuleId::SyncOperation, "协同").clicked() {
+                            if ui.selectable_label(self.active_module == ModuleId::SyncOperation, if en { "Sync" } else { "协同" }).clicked() {
                                 self.switch_module(ModuleId::SyncOperation);
                             }
-                            ui.menu_button("视图", |ui| {
+                            ui.menu_button(if en { "View" } else { "视图" }, |ui| {
                                 if ui.button("Home / 等轴测视图 (F6 / 双击中键)").clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.reset_home(); ui.close_menu(); }
                                 if ui.button("四视图分屏 (Quad Viewport)").clicked() { self.vp.mode = ViewportMode::QuadView3D; ui.close_menu(); }
                                 if ui.button("2D 工程图图纸视图 (Drawing Sheet)").clicked() { self.switch_module(ModuleId::Drawing2D); ui.close_menu(); }
@@ -1857,6 +1882,21 @@ impl eframe::App for EngCraftDesktopApp {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 3.0;
+                        // Language Switcher (Simplified Chinese / English)
+                        if ui
+                            .small_button(RichText::new(self.ui_lang.badge()).strong().color(SW_BLUE).size(10.0))
+                            .on_hover_text("切换界面语言：简体中文 / English")
+                            .clicked()
+                        {
+                            self.ui_lang.toggle();
+                            let msg = if self.ui_lang == UiLang::EnUs {
+                                "UI Language switched to English"
+                            } else {
+                                "界面语言已切换为简体中文"
+                            };
+                            self.notify(msg, false);
+                        }
+                        ui.separator();
                         // Official SOLIDWORKS Clickable Status Bar Unit System Selector
                         if ui
                             .small_button(RichText::new(self.unit_system.label()).strong().color(SW_BLUE).size(10.0))

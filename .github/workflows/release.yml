@@ -110,6 +110,11 @@ jobs:
           cp target/release/engcraft-desktop "$STAGE/$APP_NAME/Contents/MacOS/engcraft-desktop"
           chmod +x "$STAGE/$APP_NAME/Contents/MacOS/engcraft-desktop"
 
+          # Bundle a guaranteed ab_glyph-compatible Simplified Chinese + Latin font
+          curl -fSL "https://github.com/google/fonts/raw/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf" \
+            -o "$STAGE/$APP_NAME/Contents/Resources/cjk_font.ttf" || \
+            cp "/System/Library/Fonts/STHeiti Light.ttc" "$STAGE/$APP_NAME/Contents/Resources/cjk_font.ttc" || true
+
           cat > "$STAGE/$APP_NAME/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

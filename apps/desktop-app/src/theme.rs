@@ -18,18 +18,38 @@ pub const SW_MUTED: Color32 = Color32::from_rgb(102, 110, 122);
 
 pub fn install_solidworks_theme(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
-    let candidate_paths = [
+    let mut candidate_paths: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidate_paths.push(dir.join("cjk_font.ttf"));
+            candidate_paths.push(dir.join("../Resources/cjk_font.ttf"));
+            candidate_paths.push(dir.join("../Resources/cjk_font.ttc"));
+        }
+    }
+    for p in [
+        // macOS (ab_glyph-compatible TrueType CJK fonts first; PingFang.ttc can fail on modern macOS)
+        "/System/Library/Fonts/STHeiti Light.ttc",
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/Library/Fonts/Arial Unicode.ttf",
+        "/System/Library/Fonts/Supplemental/Songti.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
+        // Windows
+        "C:\\Windows\\Fonts\\msyh.ttc",
+        "C:\\Windows\\Fonts\\simhei.ttf",
+        "C:\\Windows\\Fonts\\simsun.ttc",
+        // Linux
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
         "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-        "C:\\Windows\\Fonts\\msyh.ttc",
-        "C:\\Windows\\Fonts\\simhei.ttf",
-        "/System/Library/Fonts/PingFang.ttc",
-    ];
+    ] {
+        candidate_paths.push(Path::new(p).to_path_buf());
+    }
     for path in candidate_paths {
-        if Path::new(path).exists() {
-            if let Ok(bytes) = std::fs::read(path) {
+        if path.exists() {
+            if let Ok(bytes) = std::fs::read(&path) {
                 fonts
                     .font_data
                     .insert("cjk_sans".to_owned(), FontData::from_owned(bytes));
