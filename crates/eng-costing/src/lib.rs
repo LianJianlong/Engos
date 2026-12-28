@@ -46,6 +46,8 @@ pub struct CostFeeItem {
 pub struct CostingConfig {
     pub standard_pack_id: String, // "rics-nrm-intl" | "cn-gb50500" | "us-csi-masterformat"
     pub display_currency: Currency,
+    #[serde(default)]
+    pub follow_schedule: bool,
     pub schedule_duration_days: i32,
     pub fee_items: Vec<CostFeeItem>,
 }
@@ -57,6 +59,19 @@ impl Default for CostingConfig {
 }
 
 impl CostingConfig {
+    pub fn switch_standard(&mut self, id: &str) {
+        let linked = self.follow_schedule;
+        *self = Self::for_standard(id, self.display_currency, self.schedule_duration_days);
+        self.follow_schedule = linked;
+    }
+    pub fn billing_days(&self, qto: &QtoReport) -> i32 {
+        if self.follow_schedule {
+            qto.schedule_days
+        } else {
+            self.schedule_duration_days.max(1)
+        }
+    }
+
     pub fn for_standard(pack_id: &str, currency: Currency, duration_days: i32) -> Self {
         let fee_items = match pack_id {
             "cn-gb50500" => vec![
@@ -260,6 +275,7 @@ impl CostingConfig {
         Self {
             standard_pack_id: pack_id.to_string(),
             display_currency: currency,
+            follow_schedule: false,
             schedule_duration_days: duration_days,
             fee_items,
         }
@@ -577,15 +593,15 @@ pub fn evaluate_costing(
             ),
             FeeBasis::PerScheduleDay => {
                 let day_rate = fx.convert(fee.value, Currency::USD, cur);
-                let days = Decimal::from(config.schedule_duration_days.max(1));
+                let days = Decimal::from(config.billing_days(qto));
                 (
                     (day_rate * days)
                         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
                     format!(
-                        "{} {}/day x {} 4D days",
+                        "{} {}/day x {} days",
                         day_rate,
                         cur.code(),
-                        config.schedule_duration_days
+                        config.billing_days(qto)
                     ),
                 )
             }

@@ -78,6 +78,8 @@ fn extract_dimensions_mm(prompt: &str) -> Vec<Decimal> {
                 i += 1;
             }
             let num_str: String = chars[start..i].iter().collect();
+            // Structural grades such as C40 and S355 are not dimensions.
+            if start>0 && matches!(chars[start-1], 'C'|'c'|'S'|'s') && (start==1 || !chars[start-2].is_ascii_alphabetic()) {continue;}
             // Peek unit immediately following (skip optional spaces)
             let mut u = i;
             while u < chars.len() && chars[u].is_whitespace() {
@@ -90,13 +92,13 @@ fn extract_dimensions_mm(prompt: &str) -> Vec<Decimal> {
                     vals.push(num);
                 } else if tail_low.starts_with('m') || tail.starts_with('米') {
                     // Convert meters -> mm exactly in Decimal!
-                    vals.push(num * dec!(1000));
+                    if let Some(mm)=num.checked_mul(dec!(1000)){vals.push(mm);}
                 } else if num >= dec!(100) {
                     // Likely already mm (e.g. 6000x3000x2600)
                     vals.push(num);
                 } else if num > Decimal::ZERO && num < dec!(100) {
                     // Likely meters (e.g. "12 x 6 x 4")
-                    vals.push(num * dec!(1000));
+                    if let Some(mm)=num.checked_mul(dec!(1000)){vals.push(mm);}
                 }
             }
         } else {
@@ -117,7 +119,7 @@ pub fn interpret_natural_language(
     let nums = extract_dimensions_mm(prompt);
 
     let (category, label, uniclass, role, cbs_code, nrm_sec, boq_desc, unit, recipe, prop_id, color, def_dims) =
-        if low.contains("pipe") || prompt.contains("管") {
+        if low.contains("pipe") || (prompt.contains("管") && !prompt.contains("风管")) {
             (
                 EntityCategory::MepPipe,
                 "AI Process Pipe Segment",
@@ -482,6 +484,13 @@ mod tests {
         assert_eq!(e.dims.width.to_decimal_mm(), dec!(6000));
         assert_eq!(e.dims.height.to_decimal_mm(), dec!(4000));
         assert!(e.classification.is_classified());
+    }
+
+    #[test]
+    fn duct_and_grade(){
+        let a=interpret_natural_language("风管 6000x800x500","EPC01",1,0);
+        assert_eq!(a.generated_entities[0].category,EntityCategory::MepDuct);
+        assert_eq!(extract_dimensions_mm("S355 钢材 6米 x 2米 x 2米"),vec![dec!(6000),dec!(2000),dec!(2000)]);
     }
 
     #[test]

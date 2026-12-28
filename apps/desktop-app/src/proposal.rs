@@ -1,0 +1,271 @@
+use super::*;
+
+struct Preview {
+    revision: u32,
+    title: String,
+    items: Vec<EngineeringEntity>,
+    impact: Vec<String>,
+}
+
+struct Undo {
+    revision: u32,
+    selection: Option<Uuid>,
+    added: Vec<EngineeringEntity>,
+}
+
+#[derive(Default)]
+pub(super) struct Proposals {
+    pending: Option<Preview>,
+    undo: Option<Undo>,
+}
+
+fn hard(r: &ConstraintEvaluationReport) -> usize {
+    r.clashes
+        .iter()
+        .filter(|c| c.severity == "HARD_CLASH")
+        .count()
+}
+
+impl EngCraftDesktopApp {
+    pub(super) fn cancel_preview(&mut self) {
+        self.proposals.pending = None;
+    }
+    pub(super) fn stage(&mut self, title: String, items: Vec<EngineeringEntity>) {
+        self.proposals.pending = None;
+        if items.is_empty() {
+            self.notify("未识别出可建模的对象，工程未修改", true);
+            return;
+        }
+        if self.unconfirmed_feature() {
+            self.notify("请先确认或取消当前特征", true);
+            return;
+        }
+        let mut model = self.doc.entities.clone();
+        model.extend_from_slice(&items);
+        let q = run_qto(&model, &self.doc.property_library);
+        let cost = evaluate_costing(
+            &q,
+            &self.doc.property_library,
+            &self.doc.costing_config,
+            &self.fx,
+        );
+        let checks = evaluate_constraints(&model, &cost, &self.custom_rules);
+        let impact = vec![
+            format!("清单行数  {} → {}", self.qto.lines.len(), q.lines.len()),
+            format!(
+                "总质量  {} → {} kg",
+                self.qto.total_mass_kg, q.total_mass_kg
+            ),
+            format!("工期  {} → {} 天", self.qto.schedule_days, q.schedule_days),
+            format!("硬碰撞  {} → {}", hard(&self.constraints), hard(&checks)),
+            format!(
+                "含税总价  {} {} → {}",
+                cost.currency.code(),
+                self.cost.grand_total_incl_tax,
+                cost.grand_total_incl_tax
+            ),
+            format!(
+                "含税变化  {} {}",
+                cost.currency.code(),
+                cost.grand_total_incl_tax - self.cost.grand_total_incl_tax
+            ),
+        ];
+        self.proposals.pending = Some(Preview {
+            revision: self.doc.revision,
+            title,
+            items,
+            impact,
+        });
+    }
+
+    fn accept_proposal(&mut self) {
+        let Some(p) = self.proposals.pending.take() else {
+            return;
+        };
+        if p.revision != self.doc.revision || self.unconfirmed_feature() {
+            self.notify("工程已变化，请重新预览", true);
+            return;
+        }
+        let selection = self.selected_id;
+        self.selected_id = Some(p.items[0].id);
+        self.doc.entities.extend_from_slice(&p.items);
+        self.recompute_all();
+        self.vp.fit_next = true;
+        self.notify(
+            format!("已添加 {} 个构件，可在编辑菜单撤销", p.items.len()),
+            false,
+        );
+        self.proposals.undo = Some(Undo {
+            revision: self.doc.revision,
+            selection,
+            added: p.items,
+        });
+    }
+
+    pub(super) fn undo_proposal(&mut self) {
+        let Some(u) = self.proposals.undo.take() else {
+            return;
+        };
+        if u.revision != self.doc.revision || !self.doc.entities.ends_with(&u.added) {
+            self.notify("后续修改已使本次撤销失效", true);
+            return;
+        }
+        self.doc
+            .entities
+            .truncate(self.doc.entities.len() - u.added.len());
+        self.selected_id = u.selection;
+        self.hidden_ids
+            .retain(|id| !u.added.iter().any(|e| e.id == *id));
+        self.transparent_ids
+            .retain(|id| !u.added.iter().any(|e| e.id == *id));
+        self.sim_result = None;
+        self.pareto_report = None;
+        self.vo_report = None;
+        self.proposals.pending = None;
+        self.recompute_all();
+        self.vp.fit_next = true;
+        self.notify("已撤销本批构件并重新核算", false);
+    }
+
+    pub(super) fn proposal_controls(&mut self, ui: &mut Ui) {
+        let available = self
+            .proposals
+            .undo
+            .as_ref()
+            .is_some_and(|u| u.revision == self.doc.revision)
+            && !self.unconfirmed_feature();
+        if ui
+            .add_enabled(available, egui::Button::new("撤销上次 AI / DXF 建模"))
+            .clicked()
+        {
+            self.undo_proposal();
+        }
+    }
+
+    pub(super) fn proposal_window(&mut self, ctx: &egui::Context) {
+        let Some(p) = &self.proposals.pending else {
+            return;
+        };
+        let (mut apply, mut open, mut cancel) = (false, true, false);
+        egui::Window::new("建模预览")
+            .open(&mut open)
+            .default_width(430.)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.strong(&p.title);
+                ui.label(format!("新增 {} 个构件 · 尺寸与坐标单位 mm", p.items.len()));
+                egui::ScrollArea::vertical()
+                    .max_height(155.)
+                    .show(ui, |ui| {
+                        for e in &p.items {
+                            ui.label(&e.name);
+                            let [l, w, h, x, y, z] = [
+                                e.dims.length,
+                                e.dims.width,
+                                e.dims.height,
+                                e.origin.x,
+                                e.origin.y,
+                                e.origin.z,
+                            ]
+                            .map(FixedLength::to_decimal_mm);
+                            ui.label(format!("{l} × {w} × {h}   原点 ({x}, {y}, {z})"));
+                            ui.small(e.property_id.as_deref().unwrap_or("未指定材料"));
+                        }
+                    });
+                ui.separator();
+                for line in &p.impact {
+                    ui.label(line);
+                }
+                let valid = p.revision == self.doc.revision && !self.unconfirmed_feature();
+                if !valid {
+                    ui.colored_label(Color32::DARK_RED, "工程已变化，请取消后重新预览");
+                }
+                ui.horizontal(|ui| {
+                    apply = ui
+                        .add_enabled(valid, egui::Button::new("确认添加"))
+                        .clicked();
+                    cancel = ui.button("取消").clicked();
+                });
+            });
+        if !open || cancel {
+            self.proposals.pending = None;
+        } else if apply {
+            self.accept_proposal();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preview_commit_undo() {
+        let mut a = EngCraftDesktopApp::initial();
+        let initial = (
+            a.doc.entities.clone(),
+            a.selected_id,
+            a.cost.grand_total_incl_tax,
+        );
+        let rev = a.doc.revision;
+        a.ai_run_prompt();
+        assert_eq!(a.doc.revision, rev);
+        assert_eq!(a.doc.entities, initial.0);
+        let proposed = a.proposals.pending.as_ref().unwrap().items.clone();
+        a.accept_proposal();
+        assert!(a.doc.entities.ends_with(&proposed));
+        assert_ne!(a.cost.grand_total_incl_tax, initial.2);
+        a.undo_proposal();
+        assert_eq!(
+            (a.doc.entities, a.selected_id, a.cost.grand_total_incl_tax),
+            initial
+        );
+    }
+    #[test]
+    fn stale_and_replaced_documents() {
+        let mut a = EngCraftDesktopApp::initial();
+        let n = a.doc.entities.len();
+        a.preview_dxf(SAMPLE_DXF);
+        a.recompute_all();
+        a.accept_proposal();
+        assert_eq!(a.doc.entities.len(), n);
+        a.preview_dxf(SAMPLE_DXF);
+        a.accept_proposal();
+        let count = a.doc.entities.len();
+        assert!(count > n);
+        a.recompute_all();
+        a.undo_proposal();
+        assert_eq!(a.doc.entities.len(), count);
+        a.ai_run_prompt();
+        a.start_project(false);
+        assert!(a.proposals.pending.is_none() && a.proposals.undo.is_none());
+    }
+    #[test]
+    fn schedule_and_cash_flow() {
+        let mut a = EngCraftDesktopApp::initial();
+        let fixed = a.cost.grand_total_incl_tax;
+        for e in &mut a.doc.entities {
+            e.time.start_day = 1;
+            e.time.end_day = 7;
+        }
+        a.recompute_all();
+        assert_eq!(a.cost.grand_total_incl_tax, fixed);
+        a.doc.costing_config.follow_schedule = true;
+        a.recompute_all();
+        assert_eq!(a.constraints.total_schedule_days, 7);
+        let short = a.cost.grand_total_incl_tax;
+        assert!(short < fixed);
+        a.doc.entities[0].time.end_day = 73;
+        a.recompute_all();
+        assert!(a.cost.grand_total_incl_tax > short);
+        let curve = &a.constraints.cash_flow_s_curve;
+        assert_eq!(curve.len(), 3);
+        assert_eq!(
+            curve.last().unwrap().cumulative_cost,
+            a.cost.grand_total_incl_tax
+        );
+        let bytes = pack_ecp_bundle(&a.export_snapshot()).unwrap();
+        let mut cfg = unpack_ecp_bundle(&bytes).unwrap().1.costing_config;
+        cfg.switch_standard("us-csi-masterformat");
+        assert!(cfg.follow_schedule);
+    }
+}

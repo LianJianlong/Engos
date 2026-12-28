@@ -61,6 +61,9 @@ impl EngCraftDesktopApp {
 
     pub(super) fn audit_panel(&mut self, ui: &mut Ui) {
         ui.heading("10 工程审计");
+        if ui.button("导出可打印报告（HTML）").clicked() {
+            self.export_audit();
+        }
         ui.label("基于当前工程规则及包围盒检查，需人工复核。");
         if ui.button("重新核算").clicked() {
             self.refresh_document();
@@ -151,6 +154,7 @@ impl EngCraftDesktopApp {
     pub(super) fn start_project(&mut self, cabin: bool) {
         let mut doc = seed::build_seed_project();
         doc.entities.clear();
+        doc.costing_config.follow_schedule = true;
         doc.sketches.clear();
         doc.params = Default::default();
         doc.project_id = Uuid::new_v4().to_string();

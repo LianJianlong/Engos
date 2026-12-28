@@ -77,8 +77,16 @@ pub fn detect_clashes(entities: &[EngineeringEntity]) -> Vec<ClashPair> {
             let bb = b.bbox();
             if let Some(inter) = ba.intersection(&bb) {
                 // Check if both exist simultaneously in 4D time
-                let a_end = if a.time.is_temporary { a.time.end_day } else { i32::MAX };
-                let b_end = if b.time.is_temporary { b.time.end_day } else { i32::MAX };
+                let a_end = if a.time.is_temporary {
+                    a.time.end_day
+                } else {
+                    i32::MAX
+                };
+                let b_end = if b.time.is_temporary {
+                    b.time.end_day
+                } else {
+                    i32::MAX
+                };
                 let time_overlap = a.time.start_day <= b_end && b.time.start_day <= a_end;
                 clashes.push(ClashPair {
                     entity_a_id: a.id,
@@ -106,13 +114,8 @@ pub fn compute_5d_cash_flow(
     entities: &[EngineeringEntity],
     cost: &CostSummaryReport,
 ) -> (i32, Vec<CashFlowPoint>) {
-    let max_day = entities
-        .iter()
-        .map(|e| e.time.end_day)
-        .max()
-        .unwrap_or(30)
-        .max(30);
-    let total_months = ((max_day + 29) / 30).max(1);
+    let max_day = eng_bim::schedule_days(entities);
+    let total_months = ((max_day.saturating_sub(1)) / 30 + 1).max(1);
 
     // Map entity_id -> total direct BOQ cost
     let mut entity_cost: HashMap<Uuid, Decimal> = HashMap::new();
@@ -122,34 +125,37 @@ pub fn compute_5d_cash_flow(
 
     // Spread indirects/fees/tax proportionally over total months
     let fee_and_tax = cost.indirect_and_fees_total + cost.tax_total;
-    let monthly_indirect = (fee_and_tax / Decimal::from(total_months))
-        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+    // Differences of rounded cumulative shares conserve each line's final cent.
+    let share = |amount: Decimal, elapsed: i32, duration: i32| {
+        (amount * Decimal::from(elapsed) / Decimal::from(duration))
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+    };
 
     let mut curve = Vec::new();
     let mut cumulative = Decimal::ZERO;
 
     for m in 1..=total_months {
         let m_start = (m - 1) * 30 + 1;
-        let m_end = m * 30;
+        let m_end = m.saturating_mul(30).min(max_day.max(1));
         let mut period_direct = Decimal::ZERO;
         let mut active_cnt = 0usize;
 
         for ent in entities {
-            let s = ent.time.start_day;
+            let s = ent.time.start_day.max(1);
             let e = ent.time.end_day.max(s);
             let overlap_start = s.max(m_start);
             let overlap_end = e.min(m_end);
             if overlap_start <= overlap_end {
                 active_cnt += 1;
-                let overlap_days = Decimal::from((overlap_end - overlap_start + 1) as i64);
-                let total_days = Decimal::from((e - s + 1) as i64);
                 if let Some(&ec) = entity_cost.get(&ent.id) {
-                    period_direct += (ec * overlap_days / total_days)
-                        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+                    period_direct += share(ec, overlap_end - s + 1, e - s + 1)
+                        - share(ec, overlap_start - s, e - s + 1);
                 }
             }
         }
 
+        let monthly_indirect =
+            share(fee_and_tax, m, total_months) - share(fee_and_tax, m - 1, total_months);
         let period_cost = (period_direct + monthly_indirect)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
         cumulative = (cumulative + period_cost)
@@ -174,7 +180,10 @@ pub fn evaluate_constraints(
     custom_rules: &[CustomRuleSpec],
 ) -> ConstraintEvaluationReport {
     let clashes = detect_clashes(entities);
-    let hard_clashes = clashes.iter().filter(|c| c.severity == "HARD_CLASH").count();
+    let hard_clashes = clashes
+        .iter()
+        .filter(|c| c.severity == "HARD_CLASH")
+        .count();
 
     let (total_schedule_days, cash_flow_s_curve) = compute_5d_cash_flow(entities, cost);
 

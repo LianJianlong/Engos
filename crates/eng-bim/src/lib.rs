@@ -264,10 +264,7 @@ impl SiteEarthworksGrid {
     pub fn sample_site() -> Self {
         // 4x4 grid, 5m cells (400 m2 site pad) sloping from +600mm to -300mm vs 0mm formation
         let elevs_mm = vec![
-            600, 450, 300, 150,
-            400, 250, 100, -50,
-            200,  50, -100, -200,
-             0, -150, -250, -300,
+            600, 450, 300, 150, 400, 250, 100, -50, 200, 50, -100, -200, 0, -150, -250, -300,
         ];
         Self {
             name: "Modular Plant Pad Grading (Lightweight Earthworks)".into(),
@@ -336,4 +333,13 @@ pub fn check_dfma_transport_envelope(
         fits_40ft_hc_container: fits,
         notes,
     }
+}
+
+/// Final scheduled day, measured from day one. Empty projects have no duration.
+pub fn schedule_days(entities: &[EngineeringEntity]) -> i32 {
+    entities
+        .iter()
+        .map(|e| e.time.end_day.max(e.time.start_day).max(1))
+        .max()
+        .unwrap_or(0)
 }

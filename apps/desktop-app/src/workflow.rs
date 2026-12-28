@@ -1,7 +1,7 @@
 use super::*;
 use eng_bundle::StepStatus::{self, Done, Pending, Skipped};
 
-const STEPS: [(&str, &str); 12] = [
+pub(super) const STEPS: [(&str, &str); 12] = [
     ("草图", "绘制轮廓、标注尺寸并添加几何约束"),
     ("模型", "选择闭合区域，预览并确认拉伸或切除"),
     ("工程图", "核对三视图、标注和明细表"),

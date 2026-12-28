@@ -10,6 +10,8 @@ mod qto_cost;
 mod sim;
 mod workflow;
 mod project;
+mod proposal;
+mod audit;
 mod obj;
 mod icons;
 mod sync;
@@ -31,7 +33,7 @@ use eng_core::{
 };
 use eng_costing::{
     available_standard_packs, evaluate_costing, CostFeeItem, CostSummaryReport,
-    CostingConfig, FeeBasis,
+    FeeBasis,
 };
 use eng_interop::{
     export_dxf_plan, export_ifc43, export_solidcraft_script, export_step_ap242,
@@ -328,6 +330,7 @@ struct EngCraftDesktopApp {
     sketch_h: String,
     selected_tpl_idx: Option<usize>,
     sim_result: Option<SimulationResult>,
+    proposals: proposal::Proposals,
     ai_prompt: String,
     dxf_text: String,
     vo_report: Option<VariationOrderReport>,
@@ -448,6 +451,7 @@ impl EngCraftDesktopApp {
             sketch_h: "2200".into(),
             selected_tpl_idx: Some(3),
             sim_result: None,
+            proposals:Default::default(),
             ai_prompt: "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into(),
             dxf_text: SAMPLE_DXF.into(),
             vo_report: None,
@@ -742,6 +746,7 @@ impl EngCraftDesktopApp {
     fn replace_document(&mut self, doc: ProjectDocument) {
         self.vp.end_rectangle();
         self.vp.fit_next = true;
+        self.proposals=Default::default();
         self.cad.restore(&doc);
         self.drawing.restore(&doc);
         self.doc = doc;
@@ -1299,6 +1304,7 @@ impl EngCraftDesktopApp {
                                 }
                             });
                             ui.menu_button(if en { "Edit" } else { "编辑" }, |ui| {
+                                self.proposal_controls(ui);
                                 if ui.button(if en { "Rebuild Model (Ctrl+Q)" } else { "重建模型 (Ctrl+Q)" }).clicked() { self.recompute_all(); ui.close_menu(); }
                                 if ui.button(if en { "Properties & Equations (M)" } else { "编辑属性与方程式 (M)" }).clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; ui.close_menu(); }
                             });
@@ -1647,9 +1653,7 @@ impl EngCraftDesktopApp {
                                                             _ => "北美CSI",
                                                         };
                                                         if sw_ribbon_btn(ui, SwIcon::CostingBoq, lbl, active).clicked() {
-                                                            let cur = self.doc.costing_config.display_currency;
-                                                            let dur = self.doc.costing_config.schedule_duration_days;
-                                                            self.doc.costing_config = CostingConfig::for_standard(&pack.id, cur, dur);
+                                                            self.doc.costing_config.switch_standard(&pack.id);
                                                             self.recompute_all();
                                                             self.notify(format!("已热切换造价体系: {}", pack.name), false);
                                                         }
@@ -1708,6 +1712,7 @@ impl EngCraftDesktopApp {
                                                 }
                                                 ModuleId::Audit => {
                                                     if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight,"重新审计",false).clicked(){self.refresh_document();}
+                                                    if sw_ribbon_btn(ui,SwIcon::Print,"审计报告",false).clicked(){self.export_audit();}
                                                     for (icon,label,m) in [(SwIcon::DualTags,"赋码核查",ModuleId::Props),(SwIcon::Motion4D,"碰撞复核",ModuleId::Motion4D),(SwIcon::RuleBolt,"费用核对",ModuleId::Costing)]{
                                                         if sw_ribbon_btn(ui,icon,label,false).clicked(){self.switch_module(m);}
                                                     }
@@ -1836,7 +1841,7 @@ impl eframe::App for EngCraftDesktopApp {
             let now = ctx.input(|i| i.time);
             if now - self.last_tick >= 0.25 {
                 self.last_tick = now;
-                let max_d = self.constraints.total_schedule_days.max(30);
+                let max_d = self.constraints.total_schedule_days.max(1);
                 let next = self.active_day.unwrap_or(0) + 5;
                 if next > max_d {
                     self.playing_4d = false;
@@ -1850,6 +1855,7 @@ impl eframe::App for EngCraftDesktopApp {
 
         egui::Window::new("Engos 操作指南").open(&mut self.guide_open).default_width(550.).vscroll(true).show(ctx,|ui|{ui.label(include_str!("../../../LOCAL.md"));});
         self.top_bar(ctx);
+        self.proposal_window(ctx);
         if self.active_module == ModuleId::SyncOperation {
             self.sync_panel(ctx);
         }
@@ -2460,9 +2466,7 @@ impl eframe::App for EngCraftDesktopApp {
                                             }
                                         });
                                     if let Some(pid) = next_pack {
-                                        let cur = self.doc.costing_config.display_currency;
-                                        let dur = self.doc.costing_config.schedule_duration_days;
-                                        self.doc.costing_config = CostingConfig::for_standard(&pid, cur, dur);
+                                        self.doc.costing_config.switch_standard(&pid);
                                         self.recompute_all();
                                         self.notify(format!("已切换造价体系包: {pid}"), false);
                                     }
@@ -2717,7 +2721,7 @@ impl eframe::App for EngCraftDesktopApp {
                             TaskTab::Ai => {
                                 ui.menu_button("切换工作模块", |ui| {
                                     for m in ModuleId::ALL {
-                                        if ui.button(m.label()).clicked(){ self.switch_module(m); self.task_tab=TaskTab::Ai; ui.close_menu(); }
+                                        if ui.button(m.label()).clicked(){ self.assistant_switch(m); ui.close_menu(); }
                                     }
                                 });
                                 self.ai_panel(ui);
@@ -2725,17 +2729,8 @@ impl eframe::App for EngCraftDesktopApp {
                             TaskTab::Dxf => {
                                 Self::group_box(ui, "2D DXF 矢量解析 → 参数化 3D", |ui| {
                                     ui.add(egui::TextEdit::multiline(&mut self.dxf_text).font(egui::TextStyle::Monospace).desired_rows(12).desired_width(f32::INFINITY));
-                                    if ui.button("2D→3D 解析 DXF 并重建 3D").clicked() {
-                                        let seq = (self.doc.entities.len() + 1) as u32;
-                                        let rep = reconstruct_3d_from_dxf(&self.dxf_text, &self.doc.project_code, dec!(3600), seq);
-                                        let n = rep.reconstructed.len();
-                                        for item in rep.reconstructed {
-                                            self.selected_id = Some(item.entity.id);
-                                            self.doc.entities.push(item.entity);
-                                        }
-                                        self.recompute_all();
-                                        self.notify(format!("DXF 解析完成：重建 {n} 个零浮点参数化 3D 构件"), false);
-                                    }
+                                    if ui.button("预览 DXF 重建").clicked(){self.preview_dxf(&self.dxf_text.clone());}
+                                    self.proposal_controls(ui);
                                 });
                             }
                             TaskTab::Pareto => {
@@ -2938,7 +2933,7 @@ impl eframe::App for EngCraftDesktopApp {
                         DrawerMode::Motion4D => {
                             ScrollArea::both().id_salt("m4d_scroll").show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    let max_d = self.constraints.total_schedule_days.max(30);
+                                    let max_d = self.constraints.total_schedule_days.max(1);
                                     let mut day = self.active_day.unwrap_or(max_d);
                                     if ui.add(egui::Slider::new(&mut day, 0..=max_d).text("4D 施工进度 (天)")).changed() {
                                         self.active_day = Some(day);

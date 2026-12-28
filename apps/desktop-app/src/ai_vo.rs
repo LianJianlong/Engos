@@ -2,48 +2,104 @@ use super::*;
 use rust_decimal_macros::dec;
 
 impl EngCraftDesktopApp {
+    pub(super) fn assistant_switch(&mut self, m: ModuleId) {
+        if self.unconfirmed_feature() {
+            self.notify("请先确认或取消当前特征", true);
+            return;
+        }
+        if self.active_module != m {
+            self.switch_module(m);
+        }
+        self.task_tab = TaskTab::Ai;
+    }
+
     pub(super) fn ai_run_prompt(&mut self) {
-        if let Some(raw)=self.ai_prompt.trim().strip_prefix("切换到"){
-            if let Some(m)=raw.trim().parse::<usize>().ok().and_then(|i|i.checked_sub(1)).and_then(|i|ModuleId::ALL.get(i)){
-                self.switch_module(*m);self.task_tab=TaskTab::Ai;
-            }else{self.notify("请输入模块编号 01 到 12",true);}
+        self.cancel_preview();
+        let prompt = self.ai_prompt.trim();
+        if let Some(raw) = prompt
+            .strip_prefix("切换到")
+            .or_else(|| prompt.strip_prefix("打开"))
+        {
+            let name = raw.trim();
+            let index = name
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+                .or_else(|| workflow::STEPS.iter().position(|(label, _)| *label == name))
+                .or_else(|| match name {
+                    "4D" | "碰撞" => Some(6),
+                    "造价" | "BOQ" => Some(8),
+                    _ => None,
+                });
+            if let Some(m) = index.and_then(|i| ModuleId::ALL.get(i)) {
+                self.assistant_switch(*m);
+            } else {
+                self.notify("请输入模块名称或编号 01 到 12", true);
+            }
+            return;
+        }
+        if prompt == "项目概况" || prompt == "检查造价" || prompt == "检查碰撞" {
+            self.refresh_document();
+            self.notify(
+                format!(
+                    "工期 {} 天 · 清单 {} 行 · 含税 {} {} · 硬碰撞 {} 对 · 未赋码 {} 件",
+                    self.qto.schedule_days,
+                    self.qto.lines.len(),
+                    self.cost.currency.code(),
+                    self.cost.grand_total_incl_tax,
+                    self.constraints
+                        .clashes
+                        .iter()
+                        .filter(|c| c.severity == "HARD_CLASH")
+                        .count(),
+                    self.qto.unclassified_draft_ids.len()
+                ),
+                false,
+            );
+            return;
+        }
+        let text = self.ai_prompt.trim().to_lowercase();
+        if ![
+            "墙",
+            "管",
+            "柱",
+            "基础",
+            "楼板",
+            "撬",
+            "配电",
+            "电磁",
+            "pipe",
+            "duct",
+            "hvac",
+            "switchgear",
+            "emc",
+            "wall",
+            "column",
+            "slab",
+            "skid",
+        ]
+        .iter()
+        .any(|key| text.contains(key))
+        {
+            self.notify("未识别建模类型，请指定墙、柱、楼板、管道、配电或撬块", true);
             return;
         }
         let seq = (self.doc.entities.len() + 1) as u32;
-        let off = (seq as i128) * 1800;
-        let plan = interpret_natural_language(&self.ai_prompt, &self.doc.project_code, seq, off);
-        let count = plan.generated_entities.len();
-        if let Some(first) = plan.generated_entities.first() {
-            self.selected_id = Some(first.id);
-        }
-        self.doc.entities.extend(plan.generated_entities);
-        self.rollback_limit = self.doc.entities.len();
-        self.recompute_all();
-        self.notify(
-            format!(
-                "AI 已解析指令并生成 {count} 个参数化 3D 构件 (Rev {})",
-                self.doc.revision
-            ),
-            false,
+        let plan = interpret_natural_language(
+            &self.ai_prompt,
+            &self.doc.project_code,
+            seq,
+            seq as i128 * 1800,
         );
+        self.stage(self.ai_prompt.clone(), plan.generated_entities);
     }
 
-    pub(super) fn ai_reconstruct_sample_dxf(&mut self) {
+    pub(super) fn preview_dxf(&mut self, text: &str) {
         let seq = (self.doc.entities.len() + 1) as u32;
-        let res = reconstruct_3d_from_dxf(SAMPLE_DXF, &self.doc.project_code, dec!(3600), seq);
-        let count = res.reconstructed.len();
-        for item in res.reconstructed {
-            self.selected_id = Some(item.entity.id);
-            self.doc.entities.push(item.entity);
-        }
-        self.rollback_limit = self.doc.entities.len();
-        self.recompute_all();
-        self.notify(
-            format!(
-                "DXF 2D→3D 智能重建完成: 新增 {count} 个三维构件 (Rev {})",
-                self.doc.revision
-            ),
-            false,
+        let res = reconstruct_3d_from_dxf(text, &self.doc.project_code, dec!(3600), seq);
+        self.stage(
+            "DXF 图层重建".into(),
+            res.reconstructed.into_iter().map(|r| r.entity).collect(),
         );
     }
 
@@ -66,7 +122,8 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn ai_panel(&mut self, ui: &mut Ui) {
-        ui.label("输入「切换到 07」等指令进入对应模块。");
+        self.proposal_controls(ui);
+        ui.label("可输入「打开审计」「切换到 07」「项目概况」。");
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -74,7 +131,7 @@ impl EngCraftDesktopApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("▶ 执行 AI 指令").strong().color(SW_OK))
+                        .button(RichText::new("解析指令").strong().color(SW_OK))
                         .clicked()
                     {
                         self.ai_run_prompt();
@@ -94,10 +151,10 @@ impl EngCraftDesktopApp {
                 if ui.small_button("水泵撬块").clicked() {
                     self.ai_prompt = "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();
                 }
-                if ui.small_button("C40剪力墙").clicked() {
-                    self.ai_prompt = "建一道 8米 x 0.3米 x 4.2米 的 C40 钢筋混凝土剪力墙".into();
+                if ui.small_button("保温外墙").clicked() {
+                    self.ai_prompt = "建一道 8米 x 0.3米 x 4.2米 的 PIR 保温外墙".into();
                 }
-                if ui.small_button("▶ 生成构件").clicked() {
+                if ui.small_button("预览构件").clicked() {
                     self.ai_run_prompt();
                 }
             });
@@ -109,8 +166,8 @@ impl EngCraftDesktopApp {
                     .size(10.0)
                     .color(SW_MUTED),
             );
-            if ui.button("导入示例 DXF 并重建 3D").clicked() {
-                self.ai_reconstruct_sample_dxf();
+            if ui.button("预览示例 DXF").clicked() {
+                self.preview_dxf(SAMPLE_DXF);
             }
         });
 
@@ -166,7 +223,10 @@ impl EngCraftDesktopApp {
                 if ui.small_button("锁定当前为基准").clicked() {
                     self.baseline_rev = self.doc.revision;
                     self.baseline_entities = self.doc.entities.clone();
-                    self.notify(format!("已锁定 Rev {} 为 VO 变更基准", self.baseline_rev), false);
+                    self.notify(
+                        format!("已锁定 Rev {} 为 VO 变更基准", self.baseline_rev),
+                        false,
+                    );
                 }
                 if ui.small_button("升版 Rev+1").clicked() {
                     self.doc.revision += 1;
@@ -234,6 +294,23 @@ impl EngCraftDesktopApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assistant_navigation_and_queries_are_non_modeling() {
+        let mut a = EngCraftDesktopApp::initial();
+        let n = a.doc.entities.len();
+        for (i, (name, _)) in workflow::STEPS.iter().enumerate() {
+            a.ai_prompt = format!("打开{name}");
+            a.ai_run_prompt();
+            assert_eq!(a.active_module, ModuleId::ALL[i]);
+        }
+        for prompt in ["项目概况", "打开造价", "检查碰撞", "切换到 99", ""] {
+            a.ai_prompt = prompt.into();
+            a.ai_run_prompt();
+        }
+        assert_eq!(a.active_module, ModuleId::Costing);
+        assert_eq!(a.doc.entities.len(), n);
+    }
 
     #[test]
     fn ai_and_vo_engines_work_end_to_end() {

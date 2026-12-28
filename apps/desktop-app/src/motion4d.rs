@@ -150,7 +150,7 @@ impl EngCraftDesktopApp {
             self.drawer_mode = DrawerMode::Motion4D;
         }
         if sw_ribbon_btn(ui, SwIcon::RuleBolt, "步进+10天", false).clicked() {
-            let max_d = self.constraints.total_schedule_days.max(30);
+            let max_d = self.constraints.total_schedule_days.max(1);
             let next = (self.active_day.unwrap_or(0) + 10).min(max_d);
             self.active_day = Some(next);
             self.drawer_open = true;
@@ -278,7 +278,7 @@ impl EngCraftDesktopApp {
             if count==0 {ui.label("未检测到硬碰撞");}
         });
         self.motion4d_sync_selected();
-        let max_day = self.constraints.total_schedule_days.max(30);
+        let max_day = self.constraints.total_schedule_days.max(1);
 
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
@@ -356,7 +356,7 @@ impl EngCraftDesktopApp {
                     let p = ui.painter();
                     p.rect_filled(rect, 2.0, Color32::from_rgb(236, 240, 246));
                     let f0 = ((*s_day - 1).max(0) as f32 / max_day as f32).clamp(0.0, 1.0);
-                    let f1 = (*e_day as f32 / max_day as f32).clamp(f0 + 0.03, 1.0);
+                    let f1 = (*e_day as f32 / max_day as f32).clamp((f0 + 0.03).min(1.0), 1.0);
                     let x0 = rect.left() + f0 * rect.width();
                     let x1 = rect.left() + f1 * rect.width();
                     let bar_col = if *is_temp {
@@ -446,8 +446,9 @@ impl EngCraftDesktopApp {
                                 ent.time.phase_label = self.motion4d_state.draft_phase.clone();
                                 ent.time.is_temporary = self.motion4d_state.draft_is_temp;
                             }
+                            let before=self.cost.grand_total_incl_tax;
                             self.recompute_all();
-                            self.notify(format!("已更新构件工期: Day {s} → Day {e}"), false);
+                            self.notify(format!("工期 D{s}–D{e} · 计费 {} 天 · 含税变动 {} {}",self.doc.costing_config.billing_days(&self.qto),self.cost.currency.code(),self.cost.grand_total_incl_tax-before),false);
                         }
                     }
                     Err(err) => self.notify(err, true),

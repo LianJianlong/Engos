@@ -1,0 +1,114 @@
+use super::*;
+use std::fmt::Write;
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+impl EngCraftDesktopApp {
+    fn audit_html(&self) -> String {
+        let mut html = String::from(
+            r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Engos 工程审计</title>
+<style>body{font:15px/1.6 system-ui,sans-serif;color:#142c41;max-width:980px;margin:32px auto;padding:0 16px}
+h1,h2{line-height:1.3}h2{font-size:18px;border-bottom:2px solid #14695e;margin-top:30px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:6px;border-bottom:1px solid #ccd6dd;text-align:left;overflow-wrap:anywhere}th{background:#edf4f6}
+tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d6574}@page{size:A4;margin:16mm}@media print{body{margin:0;padding:0;font-size:11px}}</style>
+<body><small>ENGOS　/　10　工程审计</small>"#,
+        );
+        let doc = &self.doc;
+        let c = &self.cost;
+        let rule = &self.constraints;
+        let currency = c.currency.code();
+        let sum: Decimal = c.boq_lines.iter().map(|l| l.line_total).sum();
+        let cash: Decimal = rule.cash_flow_s_curve.iter().map(|p| p.period_cost).sum();
+        writeln!(
+            html,
+            "<h1>{}</h1><p>{} · Rev {} · {} UTC</p>",
+            escape(&doc.project_name),
+            escape(&doc.project_code),
+            doc.revision,
+            Utc::now().format("%F %R")
+        )
+        .unwrap();
+        writeln!(html,"<p>构件 {} 件　清单 {} 行　排期 {} 天　计费 {} 天　{}计费</p><h2>含税总价　{} {}</h2><p>直接费 {}　间接及附加费 {}　税额 {}</p><p>清单合计与直接费差额 {}　现金流与含税总价差额 {}</p>",doc.entities.len(),c.boq_lines.len(),self.qto.schedule_days,doc.costing_config.billing_days(&self.qto),if doc.costing_config.follow_schedule{"按排期"}else{"固定天数"},currency,c.grand_total_incl_tax,c.direct_cost_total,c.indirect_and_fees_total,c.tax_total,sum-c.direct_cost_total,cash-c.grand_total_incl_tax).unwrap();
+        html.push_str("<h2>规则检查</h2><table><thead><tr><th>结果<th>规则<th>实际值<th>阈值<th>说明</thead><tbody>");
+        for r in &rule.checks {
+            writeln!(
+                html,
+                "<tr><td>{}<td>{}<td>{}<td>{}<td>{}</tr>",
+                if r.passed {
+                    "通过"
+                } else {
+                    "<b class=warn>复核</b>"
+                },
+                escape(&r.title),
+                escape(&r.actual_value),
+                escape(&r.threshold),
+                escape(&r.message)
+            )
+            .unwrap();
+        }
+        html.push_str("</tbody></table><h2>施工时段硬碰撞</h2>");
+        let mut pairs = rule
+            .clashes
+            .iter()
+            .filter(|p| p.severity == "HARD_CLASH")
+            .peekable();
+        if pairs.peek().is_none() {
+            html.push_str("<p>未发现硬碰撞</p>");
+        }
+        for p in pairs {
+            writeln!(
+                html,
+                "<p>{} × {}　重叠 {} m³</p>",
+                escape(&p.entity_a_name),
+                escape(&p.entity_b_name),
+                p.overlap_volume_m3
+            )
+            .unwrap();
+        }
+        writeln!(
+            html,
+            "<h2>未赋码构件（{}）</h2><ul>",
+            self.qto.unclassified_draft_names.len()
+        )
+        .unwrap();
+        for n in &self.qto.unclassified_draft_names {
+            writeln!(html, "<li>{}</li>", escape(n)).unwrap();
+        }
+        html.push_str("</ul><h2>现金流</h2><table><thead><tr><th>周期<th>活跃构件<th>当期金额<th>累计金额</thead><tbody>");
+        for m in &rule.cash_flow_s_curve {
+            writeln!(
+                html,
+                "<tr><td>{}<td>{}<td>{}<td>{}</tr>",
+                escape(&m.label),
+                m.active_entity_count,
+                m.period_cost,
+                m.cumulative_cost
+            )
+            .unwrap();
+        }
+        html.push_str("</tbody></table><p>碰撞检查依据构件包围盒和施工时段。未赋码构件未计价。本报告用于内部复核，不能替代专业审查。</p></body></html>");
+        html
+    }
+    pub(super) fn export_audit(&mut self) {
+        self.refresh_document();
+        self.save_export_file(
+            &format!("audit_rev_{}.html", self.doc.revision),
+            self.audit_html().as_bytes(),
+        );
+    }
+}
+
+#[test]
+fn report_escapes_project_data() {
+    let mut a = EngCraftDesktopApp::initial();
+    a.doc.project_name = "<script>A&B</script>".into();
+    let html = a.audit_html();
+    assert!(html.contains("&lt;script&gt;A&amp;B&lt;/script&gt;"));
+    assert!(!html.contains("<script>"));
+    assert!(html.contains(&a.cost.grand_total_incl_tax.to_string()));
+}

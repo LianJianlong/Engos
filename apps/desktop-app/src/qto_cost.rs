@@ -170,6 +170,13 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn cost_panel(&mut self, ui: &mut Ui) {
+        let cfg=&mut self.doc.costing_config;
+        let mut changed=ui.checkbox(&mut cfg.follow_schedule,"按 4D 工期计算每日费用").changed();
+        if !cfg.follow_schedule {
+            changed |= ui.add(egui::DragValue::new(&mut cfg.schedule_duration_days).range(1..=36500).prefix("固定计费天数 ")).changed();
+        }
+        ui.label(format!("排期 {} 天 · 计费 {} 天",self.qto.schedule_days,cfg.billing_days(&self.qto)));
+        if changed {self.recompute_all();}
         self.boq_notes(ui);
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
@@ -204,9 +211,7 @@ impl EngCraftDesktopApp {
                     }
                 });
             if let Some(pid) = next_pack {
-                let cur = self.doc.costing_config.display_currency;
-                let dur = self.doc.costing_config.schedule_duration_days;
-                self.doc.costing_config = CostingConfig::for_standard(&pid, cur, dur);
+                self.doc.costing_config.switch_standard(&pid);
                 self.recompute_all();
                 self.notify(format!("已切换造价标准体系: {pid}"), false);
             }

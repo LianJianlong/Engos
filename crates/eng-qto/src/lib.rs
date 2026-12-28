@@ -42,6 +42,8 @@ pub struct QtoLineItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QtoReport {
+    #[serde(default)]
+    pub schedule_days: i32,
     pub total_classified_entities: usize,
     pub unclassified_draft_ids: Vec<Uuid>,
     pub unclassified_draft_names: Vec<String>,
@@ -77,9 +79,14 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
     }
 
     // Profile bodies carry integrated layer measurements in SI units.
-    let profile = |k: &str| entity.property_overrides.get(k)
-        .and_then(|v| v.parse::<Decimal>().ok()).filter(|v|*v>=Decimal::ZERO);
-    let gross_vol = profile("cad.volume_m3").unwrap_or_else(||entity.dims.volume_m3());
+    let profile = |k: &str| {
+        entity
+            .property_overrides
+            .get(k)
+            .and_then(|v| v.parse::<Decimal>().ok())
+            .filter(|v| *v >= Decimal::ZERO)
+    };
+    let gross_vol = profile("cad.volume_m3").unwrap_or_else(|| entity.dims.volume_m3());
     let gross_area = match entity.category {
         EntityCategory::BimWall | EntityCategory::BimCurtainWall => entity.dims.elevation_area_m2(),
         EntityCategory::BimSlab | EntityCategory::SiteEarthworks => entity.dims.footprint_area_m2(),
@@ -88,8 +95,9 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
     };
 
     let gross_area = match entity.category {
-        EntityCategory::SketchExtrusion | EntityCategory::BimSlab =>
-            profile("cad.area_m2").unwrap_or(gross_area),
+        EntityCategory::SketchExtrusion | EntityCategory::BimSlab => {
+            profile("cad.area_m2").unwrap_or(gross_area)
+        }
         _ => gross_area,
     };
     // Apply NRM2 deduction rule: only deduct openings >= 0.50 m2
@@ -99,7 +107,8 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
         let a = op.area_m2();
         if a >= NRM2_OPENING_DEDUCTION_THRESHOLD_M2 {
             deducted_area += a;
-            deducted_vol += (a * w).round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero);
+            deducted_vol +=
+                (a * w).round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero);
         }
     }
 
@@ -124,7 +133,7 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
         height_m: h,
         gross_area_m2: gross_area,
         net_area_m2: net_area,
-        surface_area_m2: profile("cad.surface_m2").unwrap_or_else(||entity.dims.surface_area_m2()),
+        surface_area_m2: profile("cad.surface_m2").unwrap_or_else(|| entity.dims.surface_area_m2()),
         formwork_area_m2: formwork,
         gross_volume_m3: gross_vol,
         net_volume_m3: net_vol,
@@ -164,7 +173,9 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             .unwrap_or("mat-steel-s355")
             .to_string();
         let profile = prop_lib.get(&prop_id);
-        let density = profile.map(|p| p.physical.density_kg_m3).unwrap_or(dec!(7850));
+        let density = profile
+            .map(|p| p.physical.density_kg_m3)
+            .unwrap_or(dec!(7850));
         let wastage = profile.map(|p| p.cost.wastage_pct).unwrap_or(dec!(5.0));
 
         // For hollow steel frames/skids, apply realistic section fill factor (0.18) if MepSkidFrame
@@ -257,7 +268,8 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
                             description: format!("Sawn/plywood formwork to {}", ent.name),
                             property_id: prop_id.clone(),
                             unit: "m2".into(),
-                            raw_quantity: m.formwork_area_m2
+                            raw_quantity: m
+                                .formwork_area_m2
                                 .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
                             wastage_pct: dec!(5.0),
                             billable_quantity: fw_bill,
@@ -284,7 +296,10 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
                         pbs_code: pbs.full_code(),
                         cbs_code: format!("{}.RB", cbs.cbs_code),
                         nrm_section: "NRM2-11.20.1".into(),
-                        description: format!("High-tensile B500B bar reinforcement to {}", ent.name),
+                        description: format!(
+                            "High-tensile B500B bar reinforcement to {}",
+                            ent.name
+                        ),
                         property_id: prop_id.clone(),
                         unit: "kg".into(),
                         raw_quantity: rebar_kg,
@@ -310,10 +325,14 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
                         pbs_code: pbs.full_code(),
                         cbs_code: format!("{}.INS", cbs.cbs_code),
                         nrm_section: "NRM2-38.9.1".into(),
-                        description: format!("50mm elastomeric thermal insulation + Al cladding to {}", ent.name),
+                        description: format!(
+                            "50mm elastomeric thermal insulation + Al cladding to {}",
+                            ent.name
+                        ),
                         property_id: prop_id.clone(),
                         unit: "m2".into(),
-                        raw_quantity: m.surface_area_m2
+                        raw_quantity: m
+                            .surface_area_m2
                             .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
                         wastage_pct: dec!(5.0),
                         billable_quantity: ins_bill,
@@ -332,6 +351,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
     }
 
     QtoReport {
+        schedule_days: eng_bim::schedule_days(entities),
         total_classified_entities: classified_count,
         unclassified_draft_ids,
         unclassified_draft_names,
@@ -384,8 +404,25 @@ mod tests {
             ],
             param_bindings: ParametricBindings::default(),
             classification: TagClassification::Classified {
-                pbs: PbsTag::new("EPC", RibaStage::S4TechnicalDesign, "L01", "Ss_25_10_30", "ARC", 1, "Wall").unwrap(),
-                cbs: CbsTag::new("rics-nrm-intl", "CBS-02.5.1", "NRM2-14.1.1", "Wall", "m2", None).unwrap(),
+                pbs: PbsTag::new(
+                    "EPC",
+                    RibaStage::S4TechnicalDesign,
+                    "L01",
+                    "Ss_25_10_30",
+                    "ARC",
+                    1,
+                    "Wall",
+                )
+                .unwrap(),
+                cbs: CbsTag::new(
+                    "rics-nrm-intl",
+                    "CBS-02.5.1",
+                    "NRM2-14.1.1",
+                    "Wall",
+                    "m2",
+                    None,
+                )
+                .unwrap(),
             },
             property_id: Some("mat-wall-pir".into()),
             property_overrides: BTreeMap::new(),
