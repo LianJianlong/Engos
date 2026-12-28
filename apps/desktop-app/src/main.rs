@@ -3,6 +3,7 @@
 mod assembly;
 mod cad;
 mod drawing;
+mod motion4d;
 mod props;
 mod sim;
 mod workflow;
@@ -244,6 +245,7 @@ struct EngCraftDesktopApp {
     props_state: props::PropsState,
     sim_state: sim::SimState,
     assembly_state: assembly::AssemblyState,
+    motion4d_state: motion4d::Motion4DState,
     doc: ProjectDocument,
     baseline_rev: u32,
     baseline_entities: Vec<EngineeringEntity>,
@@ -375,6 +377,7 @@ impl EngCraftDesktopApp {
             props_state: props::PropsState::default(),
             sim_state: sim::SimState::default(),
             assembly_state: assembly::AssemblyState::default(),
+            motion4d_state: motion4d::Motion4DState::default(),
             active_industry: IndustrySector::Comprehensive,
             active_module: ModuleId::Features,
             active_command: ActiveCommand::None,
@@ -519,6 +522,8 @@ impl EngCraftDesktopApp {
                 self.drawer_mode = DrawerMode::Assembly;
             }
             ModuleId::Motion4D => {
+                self.left_pane_visible = true;
+                self.left_tab = LeftTab::PropertyMgr;
                 self.drawer_open = true;
                 self.drawer_mode = DrawerMode::Motion4D;
             }
@@ -1474,69 +1479,7 @@ impl EngCraftDesktopApp {
                                                 ModuleId::Props => self.props_ribbon(ui),
                                                 ModuleId::Simulation => self.sim_ribbon(ui),
                                                 ModuleId::Assembly => self.assembly_ribbon(ui),
-                                                ModuleId::Motion4D => {
-                                                    // Authentic SOLIDWORKS Motion Study + 4D/5D Construction Simulation Toolbar (13 Tools)
-                                                    let play_lbl = if self.playing_4d { "暂停4D" } else { "播放4D" };
-                                                    if sw_ribbon_btn(ui, SwIcon::Motion4D, play_lbl, self.playing_4d).clicked() {
-                                                        if self.active_day.is_none()
-                                                            || self.active_day.unwrap_or(0) >= self.constraints.total_schedule_days
-                                                        {
-                                                            self.active_day = Some(1);
-                                                        }
-                                                        self.playing_4d = !self.playing_4d;
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Motion4D;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::RuleBolt, "步进+10天", false).clicked() {
-                                                        let max_d = self.constraints.total_schedule_days.max(30);
-                                                        let next = (self.active_day.unwrap_or(0) + 10).min(max_d);
-                                                        self.active_day = Some(next);
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Motion4D;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "全周期", false).clicked() {
-                                                        self.playing_4d = false;
-                                                        self.active_day = None;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::KeyframeDiamond, "关键帧", false).clicked() {
-                                                        let d = self.active_day.unwrap_or(30);
-                                                        self.active_day = Some(d);
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Motion4D;
-                                                        self.notify(format!("运动算例关键帧: 已记录 Day {d} 施工节点快照"), false);
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::MotorActuator, "马达驱动", false).clicked() {
-                                                        self.notify("SOLIDWORKS Motion 马达: 已为吊装门架配置 0.5 m/s 线性提升驱动", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SpringDamper, "弹簧阻尼", false).clicked() {
-                                                        self.notify("减振弹簧阻尼: 已为水泵撬块底座配置 k=120 kN/m 隔振器", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SimLoad, "重力场", false).clicked() {
-                                                        self.notify("动力学环境: 重力 g=-9.81 m/s² 已写入 MuJoCo MJCF 场景", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::AssemblyMates, "3D接触", false).clicked() {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Assembly;
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::ParetoChart, "5D S曲线", self.drawer_open && self.drawer_mode == DrawerMode::Motion4D).clicked() {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Motion4D;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "关键路径", false).clicked() {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Motion4D;
-                                                        self.notify(format!("CPM 关键路径总工期: {} 天 (含临时吊装设施自动拆除)", self.constraints.total_schedule_days), false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ExplodedView, "吊装拆解", self.vp.exploded_view).clicked() {
-                                                        self.vp.exploded_view = !self.vp.exploded_view;
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出MuJoCo", false).clicked() {
-                                                        self.export_format("mjcf");
-                                                    }
-                                                }
+                                                ModuleId::Motion4D => self.motion4d_ribbon(ui),
                                                 ModuleId::Qto => {
                                                     // Authentic SOLIDWORKS Evaluate + Zero-Float NRM2 QTO Toolbar (13 Tools)
                                                     sw_ribbon_flyout_btn(ui, "fly_qto_meas", SwIcon::QtoMeasure, "测量", false, is_demo("qto_meas"), |ui| {
@@ -2219,6 +2162,7 @@ impl eframe::App for EngCraftDesktopApp {
                             LeftTab::PropertyMgr if self.cad_active() => self.cad_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Simulation => self.sim_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Assembly => self.assembly_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Motion4D => self.motion4d_panel(ui),
                             LeftTab::PropertyMgr => {
                                 // SolidWorks Green ✓ / Red × Header + Blue Message Guidance Banner
                                 Frame::none()
@@ -3201,6 +3145,7 @@ fn main() -> eframe::Result<()> {
     let start_extrude = args.iter().any(|a| a == "--extrude");
     let start_sim = args.iter().any(|a| a == "--sim");
     let start_assembly = args.iter().any(|a| a == "--assembly");
+    let start_4d = args.iter().any(|a| a == "--4d");
     let start_boq = args.iter().any(|a| a == "--boq");
     let start_ref_planes = args.iter().any(|a| a == "--ref-planes");
     let start_industry = args
@@ -3234,7 +3179,7 @@ fn main() -> eframe::Result<()> {
                 };
                 app.switch_industry(sector);
             }
-            if !start_drawing && !start_props && !start_quad && !start_extrude && !start_sim && !start_assembly && !start_boq && !start_ref_planes && !start_section && start_flyout.is_none() {
+            if !start_drawing && !start_props && !start_quad && !start_extrude && !start_sim && !start_assembly && !start_4d && !start_boq && !start_ref_planes && !start_section && start_flyout.is_none() {
                 app.switch_module(ModuleId::Sketch);
             }
             if start_drawing {
@@ -3256,6 +3201,9 @@ fn main() -> eframe::Result<()> {
                 app.switch_module(ModuleId::Assembly);
                 app.vp.exploded_view = true;
                 app.drawer_open = false;
+            } else if start_4d {
+                app.switch_module(ModuleId::Motion4D);
+                app.active_day = Some(45);
             }
             if start_ref_planes {
                 app.vp.show_ref_planes = true;

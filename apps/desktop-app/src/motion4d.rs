@@ -1,0 +1,519 @@
+use super::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum ActuatorKind {
+    #[default]
+    LiftHoist,
+    LinearSlide,
+    RotarySpin,
+    Oscillate,
+}
+
+impl ActuatorKind {
+    pub(super) const ALL: [ActuatorKind; 4] = [
+        ActuatorKind::LiftHoist,
+        ActuatorKind::LinearSlide,
+        ActuatorKind::RotarySpin,
+        ActuatorKind::Oscillate,
+    ];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            ActuatorKind::LiftHoist => "垂直吊装提升 (Lift/Hoist)",
+            ActuatorKind::LinearSlide => "直线导轨往复 (Linear)",
+            ActuatorKind::RotarySpin => "旋转马达驱动 (Rotary)",
+            ActuatorKind::Oscillate => "摆动/开合机构 (Oscillate)",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub(super) struct MotionActuator {
+    pub(super) entity_name: String,
+    pub(super) kind: ActuatorKind,
+    pub(super) speed_spec: String,
+    pub(super) stroke_spec: String,
+    pub(super) enabled: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Motion4DState {
+    pub(super) actuators: Vec<MotionActuator>,
+    pub(super) draft_kind: ActuatorKind,
+    pub(super) draft_speed: String,
+    pub(super) draft_stroke: String,
+    pub(super) gravity_enabled: bool,
+    pub(super) spring_k_kn_m: String,
+    pub(super) loaded_entity_id: Option<Uuid>,
+    pub(super) draft_start_day: String,
+    pub(super) draft_end_day: String,
+    pub(super) draft_phase: String,
+    pub(super) draft_is_temp: bool,
+    pub(super) keyframes: Vec<(i32, String)>,
+}
+
+impl Default for Motion4DState {
+    fn default() -> Self {
+        Self {
+            actuators: vec![MotionActuator {
+                entity_name: "Temp Lifting Gantry".into(),
+                kind: ActuatorKind::LiftHoist,
+                speed_spec: "0.5 m/s".into(),
+                stroke_spec: "4500 mm".into(),
+                enabled: true,
+            }],
+            draft_kind: ActuatorKind::LiftHoist,
+            draft_speed: "0.5 m/s".into(),
+            draft_stroke: "3000 mm".into(),
+            gravity_enabled: true,
+            spring_k_kn_m: "120".into(),
+            loaded_entity_id: None,
+            draft_start_day: "1".into(),
+            draft_end_day: "30".into(),
+            draft_phase: "Phase 1".into(),
+            draft_is_temp: false,
+            keyframes: vec![(1, "场地平整开工".into()), (30, "主体结构封顶".into())],
+        }
+    }
+}
+
+impl Motion4DState {
+    pub(super) fn parse_schedule(
+        start_raw: &str,
+        end_raw: &str,
+    ) -> Result<(i32, i32), String> {
+        let s: i32 = start_raw
+            .trim()
+            .parse()
+            .map_err(|_| format!("开工日必须为整数: '{start_raw}'"))?;
+        let e: i32 = end_raw
+            .trim()
+            .parse()
+            .map_err(|_| format!("完工日必须为整数: '{end_raw}'"))?;
+        if s < 1 || e < s {
+            return Err("工期必须满足 1 <= 开工日 <= 完工日".into());
+        }
+        Ok((s, e))
+    }
+
+    pub(super) fn export_schedule_csv(entities: &[EngineeringEntity]) -> String {
+        let mut out = String::from("PBS,Entity,Phase,StartDay,EndDay,DurationDays,Temporary\n");
+        for e in entities {
+            let pbs = e
+                .classification
+                .pbs()
+                .map(|p| p.full_code())
+                .unwrap_or_else(|| "DRAFT".into());
+            let dur = (e.time.end_day - e.time.start_day + 1).max(1);
+            out.push_str(&format!(
+                "\"{}\",\"{}\",\"{}\",{},{},{},{}\n",
+                pbs,
+                e.name.replace('"', "'"),
+                e.time.phase_label.replace('"', "'"),
+                e.time.start_day,
+                e.time.end_day,
+                dur,
+                e.time.is_temporary
+            ));
+        }
+        out
+    }
+}
+
+impl EngCraftDesktopApp {
+    pub(super) fn motion4d_sync_selected(&mut self) {
+        if self.selected_id != self.motion4d_state.loaded_entity_id {
+            self.motion4d_state.loaded_entity_id = self.selected_id;
+            if let Some(ent) = self
+                .selected_id
+                .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
+            {
+                self.motion4d_state.draft_start_day = ent.time.start_day.to_string();
+                self.motion4d_state.draft_end_day = ent.time.end_day.to_string();
+                self.motion4d_state.draft_phase = ent.time.phase_label.clone();
+                self.motion4d_state.draft_is_temp = ent.time.is_temporary;
+            }
+        }
+    }
+
+    pub(super) fn motion4d_ribbon(&mut self, ui: &mut Ui) {
+        let play_lbl = if self.playing_4d { "暂停4D" } else { "播放4D" };
+        if sw_ribbon_btn(ui, SwIcon::Motion4D, play_lbl, self.playing_4d).clicked() {
+            if self.active_day.is_none()
+                || self.active_day.unwrap_or(0) >= self.constraints.total_schedule_days
+            {
+                self.active_day = Some(1);
+            }
+            self.playing_4d = !self.playing_4d;
+            self.drawer_open = true;
+            self.drawer_mode = DrawerMode::Motion4D;
+        }
+        if sw_ribbon_btn(ui, SwIcon::RuleBolt, "步进+10天", false).clicked() {
+            let max_d = self.constraints.total_schedule_days.max(30);
+            let next = (self.active_day.unwrap_or(0) + 10).min(max_d);
+            self.active_day = Some(next);
+            self.drawer_open = true;
+            self.drawer_mode = DrawerMode::Motion4D;
+        }
+        if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "全周期", self.active_day.is_none()).clicked()
+        {
+            self.playing_4d = false;
+            self.active_day = None;
+        }
+        if sw_ribbon_btn(ui, SwIcon::KeyframeDiamond, "关键帧", false).clicked() {
+            let d = self.active_day.unwrap_or(30);
+            self.active_day = Some(d);
+            let note = format!("Day {d} 施工与动作节点");
+            self.motion4d_state.keyframes.push((d, note));
+            self.left_pane_visible = true;
+            self.left_tab = LeftTab::PropertyMgr;
+            self.notify(format!("运动算例关键帧: 已记录 Day {d} 节点快照"), false);
+        }
+        ui.separator();
+        if sw_ribbon_btn(ui, SwIcon::MotorActuator, "马达驱动", false).clicked() {
+            let target = self
+                .selected_id
+                .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
+                .map(|e| e.name.clone())
+                .unwrap_or_else(|| "Selected Equipment".into());
+            self.motion4d_state.actuators.push(MotionActuator {
+                entity_name: target.clone(),
+                kind: self.motion4d_state.draft_kind,
+                speed_spec: self.motion4d_state.draft_speed.clone(),
+                stroke_spec: self.motion4d_state.draft_stroke.clone(),
+                enabled: true,
+            });
+            self.left_pane_visible = true;
+            self.left_tab = LeftTab::PropertyMgr;
+            self.notify(
+                format!(
+                    "已为 [{target}] 添加设备动作驱动 ({})",
+                    self.motion4d_state.draft_kind.label()
+                ),
+                false,
+            );
+        }
+        if sw_ribbon_btn(ui, SwIcon::SpringDamper, "弹簧阻尼", false).clicked() {
+            self.notify(
+                format!(
+                    "减振弹簧阻尼: 已为设备底座配置 k={} kN/m 隔振器",
+                    self.motion4d_state.spring_k_kn_m
+                ),
+                false,
+            );
+        }
+        if sw_ribbon_btn(
+            ui,
+            SwIcon::SimLoad,
+            "重力场",
+            self.motion4d_state.gravity_enabled,
+        )
+        .clicked()
+        {
+            self.motion4d_state.gravity_enabled = !self.motion4d_state.gravity_enabled;
+            self.notify(
+                format!(
+                    "动力学重力场 (g=-9.81 m/s²): {}",
+                    if self.motion4d_state.gravity_enabled { "已启用" } else { "已关闭" }
+                ),
+                false,
+            );
+        }
+        if sw_ribbon_btn(ui, SwIcon::AssemblyMates, "3D接触", false).clicked() {
+            self.drawer_open = true;
+            self.drawer_mode = DrawerMode::Assembly;
+        }
+        ui.separator();
+        if sw_ribbon_btn(
+            ui,
+            SwIcon::ParetoChart,
+            "5D S曲线",
+            self.drawer_open && self.drawer_mode == DrawerMode::Motion4D,
+        )
+        .clicked()
+        {
+            self.drawer_open = true;
+            self.drawer_mode = DrawerMode::Motion4D;
+        }
+        if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "关键路径", false).clicked() {
+            self.drawer_open = true;
+            self.drawer_mode = DrawerMode::Motion4D;
+            self.notify(
+                format!(
+                    "CPM 关键路径总工期: {} 天 (含临时设施自动拆除)",
+                    self.constraints.total_schedule_days
+                ),
+                false,
+            );
+        }
+        if sw_ribbon_btn(ui, SwIcon::ExplodedView, "吊装拆解", self.vp.exploded_view).clicked() {
+            self.vp.exploded_view = !self.vp.exploded_view;
+        }
+        ui.separator();
+        if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出计划", false).clicked() {
+            let csv = Motion4DState::export_schedule_csv(&self.doc.entities);
+            self.save_export_file("schedule_4d_gantt.csv", csv.as_bytes());
+        }
+        if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出MuJoCo", false).clicked() {
+            self.export_format("mjcf");
+        }
+    }
+
+    pub(super) fn motion4d_panel(&mut self, ui: &mut Ui) {
+        self.motion4d_sync_selected();
+        let max_day = self.constraints.total_schedule_days.max(30);
+
+        Frame::none()
+            .fill(Color32::from_rgb(233, 240, 250))
+            .inner_margin(Margin::symmetric(6.0, 4.0))
+            .rounding(Rounding::same(3.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(
+                            RichText::new(if self.playing_4d { "‖ 暂停" } else { "▶ 播放" })
+                                .strong()
+                                .color(SW_OK),
+                        )
+                        .clicked()
+                    {
+                        if self.active_day.is_none()
+                            || self.active_day.unwrap_or(0) >= max_day
+                        {
+                            self.active_day = Some(1);
+                        }
+                        self.playing_4d = !self.playing_4d;
+                    }
+                    if ui.button("全周期").clicked() {
+                        self.playing_4d = false;
+                        self.active_day = None;
+                    }
+                    ui.label(RichText::new("4D 动作与进度").strong().size(11.5));
+                });
+            });
+        ui.add_space(4.0);
+
+        // 1. Timeline Scrubber & Mini Gantt Chart
+        Self::group_box(ui, "1. 时间轴与甘特图 (Gantt Playback)", |ui| {
+            let mut cur = self.active_day.unwrap_or(max_day);
+            let resp = ui.add(
+                egui::Slider::new(&mut cur, 1..=max_day)
+                    .prefix("Day ")
+                    .text(format!("/ {max_day} 天")),
+            );
+            if resp.changed() {
+                self.active_day = Some(cur);
+            }
+
+            // Compact visual Gantt bars for project entities
+            let mut clicked_id: Option<Uuid> = None;
+            let bar_w = (ui.available_width() - 95.0).max(80.0);
+            let entities_snap: Vec<(Uuid, String, i32, i32, bool)> = self
+                .doc
+                .entities
+                .iter()
+                .take(8)
+                .map(|e| {
+                    (
+                        e.id,
+                        e.name.clone(),
+                        e.time.start_day,
+                        e.time.end_day,
+                        e.time.is_temporary,
+                    )
+                })
+                .collect();
+
+            for (eid, name, s_day, e_day, is_temp) in &entities_snap {
+                ui.horizontal(|ui| {
+                    let short: String = name.chars().take(10).collect();
+                    let selected = self.selected_id == Some(*eid);
+                    if ui
+                        .selectable_label(selected, RichText::new(short).size(9.5))
+                        .clicked()
+                    {
+                        clicked_id = Some(*eid);
+                    }
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::new(bar_w, 12.0), Sense::hover());
+                    let p = ui.painter();
+                    p.rect_filled(rect, 2.0, Color32::from_rgb(236, 240, 246));
+                    let f0 = ((*s_day - 1).max(0) as f32 / max_day as f32).clamp(0.0, 1.0);
+                    let f1 = (*e_day as f32 / max_day as f32).clamp(f0 + 0.03, 1.0);
+                    let x0 = rect.left() + f0 * rect.width();
+                    let x1 = rect.left() + f1 * rect.width();
+                    let bar_col = if *is_temp {
+                        Color32::from_rgb(234, 138, 36)
+                    } else if cur >= *e_day {
+                        SW_OK
+                    } else if cur >= *s_day {
+                        SW_BLUE
+                    } else {
+                        Color32::from_rgb(165, 176, 190)
+                    };
+                    p.rect_filled(
+                        egui::Rect::from_min_max(
+                            egui::pos2(x0, rect.top() + 1.5),
+                            egui::pos2(x1, rect.bottom() - 1.5),
+                        ),
+                        2.0,
+                        bar_col,
+                    );
+                    let play_x = rect.left() + (cur as f32 / max_day as f32).clamp(0.0, 1.0) * rect.width();
+                    p.line_segment(
+                        [egui::pos2(play_x, rect.top()), egui::pos2(play_x, rect.bottom())],
+                        Stroke::new(1.2_f32, SW_ERR),
+                    );
+                });
+            }
+            if let Some(id) = clicked_id {
+                self.selected_id = Some(id);
+                self.motion4d_sync_selected();
+            }
+            ui.horizontal(|ui| {
+                if ui.small_button("导出甘特计划 CSV").clicked() {
+                    let csv = Motion4DState::export_schedule_csv(&self.doc.entities);
+                    self.save_export_file("schedule_4d_gantt.csv", csv.as_bytes());
+                }
+                if ui.small_button("一键顺排工期").clicked() {
+                    for (idx, ent) in self.doc.entities.iter_mut().enumerate() {
+                        let s = (idx as i32) * 8 + 1;
+                        ent.time.start_day = s;
+                        ent.time.end_day = s + 14;
+                    }
+                    self.motion4d_state.loaded_entity_id = None;
+                    self.recompute_all();
+                    self.notify("已按构件顺序自动重排 4D 工期并刷新 5D 现金流", false);
+                }
+            });
+        });
+
+        // 2. Construction Sequence Editor for Selected Entity
+        Self::group_box(ui, "2. 施工时序编排 (选中构件)", |ui| {
+            let sel_name = self
+                .selected_id
+                .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
+                .map(|e| e.name.clone())
+                .unwrap_or_else(|| "未选中构件".into());
+            ui.label(RichText::new(format!("构件: {sel_name}")).strong().size(10.5));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("开工 Day:").size(10.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.motion4d_state.draft_start_day)
+                        .desired_width(45.0),
+                );
+                ui.label(RichText::new("完工 Day:").size(10.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.motion4d_state.draft_end_day)
+                        .desired_width(45.0),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("阶段标签:").size(10.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.motion4d_state.draft_phase)
+                        .desired_width(135.0),
+                );
+            });
+            ui.checkbox(&mut self.motion4d_state.draft_is_temp, "临时设施（完工日自动拆除）");
+            if ui.small_button("✓ 应用工期并重算 5D").clicked() {
+                match Motion4DState::parse_schedule(
+                    &self.motion4d_state.draft_start_day,
+                    &self.motion4d_state.draft_end_day,
+                ) {
+                    Ok((s, e)) => {
+                        if let Some(id) = self.selected_id {
+                            if let Some(ent) = self.doc.entities.iter_mut().find(|x| x.id == id) {
+                                ent.time.start_day = s;
+                                ent.time.end_day = e;
+                                ent.time.phase_label = self.motion4d_state.draft_phase.clone();
+                                ent.time.is_temporary = self.motion4d_state.draft_is_temp;
+                            }
+                            self.recompute_all();
+                            self.notify(format!("已更新构件工期: Day {s} → Day {e}"), false);
+                        }
+                    }
+                    Err(err) => self.notify(err, true),
+                }
+            }
+        });
+
+        // 3. Manufacturing Equipment Motion Actuators
+        Self::group_box(ui, "3. 制造业设备动作模拟 (Motion)", |ui| {
+            egui::ComboBox::from_id_salt("m4d_act_kind_cb")
+                .width(235.0)
+                .selected_text(self.motion4d_state.draft_kind.label())
+                .show_ui(ui, |ui| {
+                    for k in ActuatorKind::ALL {
+                        ui.selectable_value(&mut self.motion4d_state.draft_kind, k, k.label());
+                    }
+                });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("速度:").size(10.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.motion4d_state.draft_speed)
+                        .desired_width(68.0),
+                );
+                ui.label(RichText::new("行程:").size(10.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.motion4d_state.draft_stroke)
+                        .desired_width(68.0),
+                );
+            });
+            if ui.small_button("+ 为选中设备添加动作驱动").clicked() {
+                let target = self
+                    .selected_id
+                    .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
+                    .map(|e| e.name.clone())
+                    .unwrap_or_else(|| "Equipment".into());
+                self.motion4d_state.actuators.push(MotionActuator {
+                    entity_name: target.clone(),
+                    kind: self.motion4d_state.draft_kind,
+                    speed_spec: self.motion4d_state.draft_speed.clone(),
+                    stroke_spec: self.motion4d_state.draft_stroke.clone(),
+                    enabled: true,
+                });
+                self.notify(format!("已添加设备动作驱动: {target}"), false);
+            }
+            let mut rem: Option<usize> = None;
+            for (idx, act) in self.motion4d_state.actuators.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut act.enabled, "");
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {} ({})",
+                            act.entity_name.chars().take(12).collect::<String>(),
+                            act.speed_spec,
+                            act.stroke_spec
+                        ))
+                        .size(9.5),
+                    );
+                    if ui.small_button("×").clicked() {
+                        rem = Some(idx);
+                    }
+                });
+            }
+            if let Some(i) = rem {
+                self.motion4d_state.actuators.remove(i);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn motion4d_schedule_validation_and_csv_export() {
+        assert_eq!(Motion4DState::parse_schedule("5", "20"), Ok((5, 20)));
+        assert!(Motion4DState::parse_schedule("25", "10").is_err());
+        assert!(Motion4DState::parse_schedule("0", "10").is_err());
+
+        let doc = seed::build_seed_project();
+        let csv = Motion4DState::export_schedule_csv(&doc.entities);
+        assert!(csv.starts_with("PBS,Entity,Phase,StartDay,EndDay,DurationDays,Temporary\n"));
+        assert!(csv.lines().count() > 5);
+    }
+}
