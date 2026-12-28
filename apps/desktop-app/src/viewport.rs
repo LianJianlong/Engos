@@ -16,6 +16,7 @@
 
 use crate::icons::{paint_icon, sw_icon_btn, SwIcon};
 use crate::theme::{SW_BLUE, SW_BORDER, SW_ERR, SW_MUTED, SW_OK};
+mod navigation;
 use egui::{
     Align2, Color32, FontId, Mesh, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, Vec2,
 };
@@ -49,6 +50,9 @@ pub enum SceneBackground {
 pub enum ViewportAction {
     None,
     SelectEntity(Uuid),
+    SketchBounds([i64;4]),
+    SketchLine([i64;4]),
+    StartLine,
     ConfirmActiveCommand,
     CancelActiveCommand,
     EditEntityProperties(Uuid),
@@ -96,13 +100,17 @@ pub struct ViewportState {
     /// Autodesk Left-Drag selection box: (start_pos, current_pos)
     pub marquee: Option<(Pos2, Pos2)>,
     pub last_middle_click_time: f64,
+    pub fit_next: bool,
+    pub rectangle_centered: Option<bool>,
+    pub line: bool,
+    pub first_corner: Option<Pos2>,
 }
 
 impl Default for ViewportState {
     fn default() -> Self {
         Self {
-            yaw: -0.70,
-            pitch: 0.46,
+            yaw: -std::f32::consts::FRAC_PI_4,
+            pitch: (1.0_f32/3.0_f32.sqrt()).asin(),
             zoom: 0.036,
             pan: Vec2::new(0.0, 20.0),
             display_style: DisplayStyle::ShadedWithEdges,
@@ -123,14 +131,17 @@ impl Default for ViewportState {
             context_menu_entity: None,
             marquee: None,
             last_middle_click_time: -10.0,
+            fit_next: true,
+            rectangle_centered: None,
+            line:false,
+            first_corner: None,
         }
     }
 }
 
 impl ViewportState {
     pub fn reset_home(&mut self) {
-        self.yaw = -0.70;
-        self.pitch = 0.46;
+        self.orient([1,-1,1]);
         self.zoom = 0.036;
         self.pan = Vec2::new(0.0, 20.0);
     }
@@ -310,12 +321,12 @@ fn render_3d_scene_in_rect(
         })
         .enumerate()
         .filter_map(|(i, e)| {
-            let base_ox = (e.origin.x.as_nm() / 1_000_000) as f32;
-            let base_oy = (e.origin.y.as_nm() / 1_000_000) as f32;
-            let base_oz = (e.origin.z.as_nm() / 1_000_000) as f32;
-            let lx = (e.dims.length.as_nm() / 1_000_000) as f32;
-            let ly = (e.dims.width.as_nm() / 1_000_000) as f32;
-            let mut lz = (e.dims.height.as_nm() / 1_000_000) as f32;
+            let base_ox = e.origin.x.as_nm() as f32 / 1e6;
+            let base_oy = e.origin.y.as_nm() as f32 / 1e6;
+            let base_oz = e.origin.z.as_nm() as f32 / 1e6;
+            let lx = e.dims.length.as_nm() as f32 / 1e6;
+            let ly = e.dims.width.as_nm() as f32 / 1e6;
+            let mut lz = e.dims.height.as_nm() as f32 / 1e6;
 
             let (ox, oy, oz) = if exploded_view {
                 let cx_e = base_ox + lx * 0.5 - 8000.0;
@@ -359,7 +370,7 @@ fn render_3d_scene_in_rect(
         let is_transparent = transparent_ids.contains(&e.id);
         let is_sectioned = section_z_mm
             .map(|cz| {
-                let full_z = oz + (e.dims.height.as_nm() / 1_000_000) as f32;
+                let full_z = oz + e.dims.height.as_nm() as f32 / 1e6;
                 full_z > cz
             })
             .unwrap_or(false);
@@ -424,6 +435,9 @@ fn render_3d_scene_in_rect(
             245
         };
 
+        if crate::cad::paint(e,painter,project,[ox,oy,oz],lz,
+            Color32::from_rgba_unmultiplied(base_col.r(),base_col.g(),base_col.b(),if is_transparent {75} else {255}),
+            display_style == DisplayStyle::Wireframe) {continue;}
         let mut faces: [([usize; 4], f32, f32, bool); 6] = [
             ([0, 1, 2, 3], 0.74, 0.0, false),
             ([4, 5, 6, 7], 1.15, 0.0, true),
@@ -595,12 +609,12 @@ fn render_2d_drawing_sheet(
         let sc = scale_x.min(scale_y).max(0.005);
 
         for (idx, e) in visible.iter().enumerate() {
-            let ox = (e.origin.x.as_nm() / 1_000_000) as f32;
-            let oy = (e.origin.y.as_nm() / 1_000_000) as f32;
-            let oz = (e.origin.z.as_nm() / 1_000_000) as f32;
-            let lx = (e.dims.length.as_nm() / 1_000_000) as f32;
-            let ly = (e.dims.width.as_nm() / 1_000_000) as f32;
-            let lz = (e.dims.height.as_nm() / 1_000_000) as f32;
+            let ox = e.origin.x.as_nm() as f32 / 1e6;
+            let oy = e.origin.y.as_nm() as f32 / 1e6;
+            let oz = e.origin.z.as_nm() as f32 / 1e6;
+            let lx = e.dims.length.as_nm() as f32 / 1e6;
+            let ly = e.dims.width.as_nm() as f32 / 1e6;
+            let lz = e.dims.height.as_nm() as f32 / 1e6;
 
             let (u0, v0, du, dv) = match mode {
                 0 => (ox, oy, lx, ly),
@@ -732,6 +746,7 @@ pub fn show_viewport(
     ui: &mut Ui,
     vp: &mut ViewportState,
     project_code: &str,
+    sketches: &[eng_core::Sketch2D],
     entities: &[EngineeringEntity],
     hidden_ids: &HashSet<Uuid>,
     transparent_ids: &HashSet<Uuid>,
@@ -752,20 +767,34 @@ pub fn show_viewport(
     );
     let painter = ui.painter_at(rect);
 
+    let pivot = selected_id.and_then(|id| entities.iter().find(|e| e.id == id && !hidden_ids.contains(&id)))
+        .map(|e| [
+            (e.origin.x.as_nm() as f32 + e.dims.length.as_nm() as f32 * 0.5)/1e6-8000.,
+            (e.origin.y.as_nm() as f32 + e.dims.width.as_nm() as f32 * 0.5)/1e6-5000.,
+            (e.origin.z.as_nm() as f32 + e.dims.height.as_nm() as f32 * 0.5)/1e6-1800.,
+        ]).unwrap_or_default();
+    let mut focus = false;
     // ==================== AUTODESK SPATIAL KEYBOARD SHORTCUTS ====================
     let pointer_pos = ui.input(|i| i.pointer.hover_pos());
     let f4_held = ui.input(|i| i.key_down(egui::Key::F4));
     let f2_held = ui.input(|i| i.key_down(egui::Key::F2));
 
     if !ui.ctx().wants_keyboard_input() {
+        if response.hovered() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && active_command_label.is_some() && vp.rectangle_centered.is_none() {
+            action = ViewportAction::ConfirmActiveCommand;
+        }
+        focus = ui.input(|i| !i.modifiers.command && i.key_pressed(egui::Key::F));
         if ui.input(|i| i.key_pressed(egui::Key::F6)) {
             vp.reset_home();
         }
         if ui.input(|i| i.key_pressed(egui::Key::E)) {
             action = ViewportAction::StartExtrudeCommand;
         }
-        if ui.input(|i| i.key_pressed(egui::Key::L)) {
+        if ui.input(|i| i.key_pressed(egui::Key::R) && !i.modifiers.command) {
             action = ViewportAction::StartSketchCommand;
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::L) && !i.modifiers.command) {
+            action = ViewportAction::StartLine;
         }
         if ui.input(|i| i.key_pressed(egui::Key::I)) {
             action = ViewportAction::InspectQto;
@@ -799,16 +828,18 @@ pub fn show_viewport(
             ((pos.y - rect.top()) * 16.0) as i64,
         );
         let scroll = ui.input(|i| i.raw_scroll_delta.y);
-        if scroll.abs() > 0.1 {
-            let factor = if scroll > 0.0 { 1.10 } else { 0.91 };
-            vp.zoom = (vp.zoom * factor).clamp(0.012, 0.14);
+        if scroll.abs() > 0.1 && vp.mode != ViewportMode::Drawing2D {
+            let factor = (scroll * 0.0025).clamp(-0.7,0.7).exp();
+            if vp.mode == ViewportMode::Single3D { vp.zoom_at(pos-rect.center(),factor); }
+            else { vp.zoom = (vp.zoom*factor).clamp(0.0001,5.); }
         }
     }
 
-    if response.middle_clicked() {
+    if response.middle_clicked() && vp.mode != ViewportMode::Drawing2D {
         let now = ui.input(|i| i.time);
         if now - vp.last_middle_click_time < 0.35 {
-            vp.reset_home();
+            vp.fit_next=true;
+            vp.mode=ViewportMode::Single3D;
         }
         vp.last_middle_click_time = now;
     }
@@ -819,26 +850,23 @@ pub fn show_viewport(
         let delta = response.drag_delta();
         if response.dragged_by(egui::PointerButton::Middle) {
             if shift {
-                vp.yaw += delta.x * 0.008;
-                vp.pitch = (vp.pitch + delta.y * 0.008).clamp(0.06, 1.48);
+                vp.orbit(delta,pivot);
             } else {
                 vp.pan += delta;
             }
         } else if response.dragged_by(egui::PointerButton::Primary) {
             if f4_held || alt {
-                vp.yaw += delta.x * 0.008;
-                vp.pitch = (vp.pitch + delta.y * 0.008).clamp(0.06, 1.48);
+                vp.orbit(delta,pivot);
             } else if f2_held {
                 vp.pan += delta;
-            } else if let Some(cur_pos) = response.interact_pointer_pos() {
+            } else if let Some(cur_pos) = response.interact_pointer_pos().filter(|_|vp.rectangle_centered.is_none()) {
                 match vp.marquee {
                     Some((start, _)) => vp.marquee = Some((start, cur_pos)),
                     None => vp.marquee = Some((cur_pos - delta, cur_pos)),
                 }
             }
         } else if response.dragged_by(egui::PointerButton::Secondary) && shift {
-            vp.yaw += delta.x * 0.008;
-            vp.pitch = (vp.pitch + delta.y * 0.008).clamp(0.06, 1.48);
+            vp.orbit(delta,pivot);
         }
     }
 
@@ -873,10 +901,10 @@ pub fn show_viewport(
             let mx = rect.center().x;
             let my = rect.center().y + 14.0;
             let quads = [
-                (Rect::from_min_max(Pos2::new(rect.left(), rect.top() + 36.0), Pos2::new(mx, my)), "俯视图 (Top)", 0.0_f32, 1.46_f32),
+                (Rect::from_min_max(Pos2::new(rect.left(), rect.top() + 36.0), Pos2::new(mx, my)), "俯视图 (Top)", 0.0_f32, std::f32::consts::FRAC_PI_2),
                 (Rect::from_min_max(Pos2::new(mx, rect.top() + 36.0), Pos2::new(rect.right(), my)), "等轴测 (Isometric)", vp.yaw, vp.pitch),
-                (Rect::from_min_max(Pos2::new(rect.left(), my), Pos2::new(mx, rect.bottom())), "前视图 (Front)", 0.0_f32, 0.08_f32),
-                (Rect::from_min_max(Pos2::new(mx, my), Pos2::new(rect.right(), rect.bottom())), "右视图 (Right)", std::f32::consts::FRAC_PI_2, 0.08_f32),
+                (Rect::from_min_max(Pos2::new(rect.left(), my), Pos2::new(mx, rect.bottom())), "前视图 (Front)", 0.0_f32, 0.0_f32),
+                (Rect::from_min_max(Pos2::new(mx, my), Pos2::new(rect.right(), rect.bottom())), "右视图 (Right)", -std::f32::consts::FRAC_PI_2, 0.0_f32),
             ];
             for (qrect, qtitle, qy, qp) in quads {
                 let qp_clip = painter.with_clip_rect(qrect);
@@ -944,6 +972,23 @@ pub fn show_viewport(
         }
     }
 
+    if vp.mode == ViewportMode::Single3D {
+        for sketch in sketches.iter().filter(|s| !s.closed && s.plane=="XY") {
+            for pair in sketch.points.windows(2) {
+                let project = |p:&eng_core::sketch::SketchPoint2D| rect.center()+vp.pan+vp.project_offset([
+                    p.x.as_nm() as f32/1e6-8000.,p.y.as_nm() as f32/1e6-5000.,
+                    sketch.elevation.as_nm() as f32/1e6-1800.]);
+                painter.line_segment([project(&pair[0]),project(&pair[1])],Stroke::new(2.0_f32,SW_BLUE));
+            }
+        }
+    }
+    if vp.mode==ViewportMode::Single3D && (vp.fit_next || focus) {
+        let bounds=hitboxes.iter().filter(|(id,_,_)| !focus || selected_id.is_none() || Some(*id)==selected_id)
+            .fold(Rect::NOTHING,|acc,(_,r,_)|acc.union(*r));
+        vp.fit(rect,bounds);
+        ui.ctx().request_repaint();
+    }
+
     // Autodesk Window (Blue L->R) vs Crossing (Green R->L) Selection Box
     if let Some((start, end)) = vp.marquee {
         let sel_rect = Rect::from_two_pos(start, end);
@@ -1007,7 +1052,7 @@ pub fn show_viewport(
             );
         }
 
-        let hint = "Autodesk 3D: 中键平移 | Shift+中键旋转 | 双击中键/F6全图 | 左键框选";
+        let hint = "中键平移 · Shift+中键旋转 · F 聚焦 · 双击中键全图 · F6 等轴测";
         let hint_g = painter.layout_no_wrap(hint.to_string(), FontId::proportional(9.5), Color32::from_rgb(90, 102, 118));
         painter.galley(
             Pos2::new(rect.right() - hint_g.size().x - 10.0, rect.bottom() - 18.0),
@@ -1122,9 +1167,9 @@ pub fn show_viewport(
         // View Orientation popup menu (authentic SW icon + dropdown)
         ui.menu_button("视图▼", |ui| {
             if ui.button("等轴测 (Isometric / F6)").clicked() { vp.mode = ViewportMode::Single3D; vp.reset_home(); ui.close_menu(); }
-            if ui.button("俯视图 (Top)").clicked() { vp.mode = ViewportMode::Single3D; vp.yaw = 0.0; vp.pitch = 1.46; ui.close_menu(); }
-            if ui.button("前视图 (Front)").clicked() { vp.mode = ViewportMode::Single3D; vp.yaw = 0.0; vp.pitch = 0.08; ui.close_menu(); }
-            if ui.button("右视图 (Right)").clicked() { vp.mode = ViewportMode::Single3D; vp.yaw = std::f32::consts::FRAC_PI_2; vp.pitch = 0.08; ui.close_menu(); }
+            if ui.button("俯视图 (Top)").clicked() { vp.orient([0,0,1]); ui.close_menu(); }
+            if ui.button("前视图 (Front)").clicked() { vp.orient([0,-1,0]); ui.close_menu(); }
+            if ui.button("右视图 (Right)").clicked() { vp.orient([1,0,0]); ui.close_menu(); }
         });
         if sw_icon_btn(ui, SwIcon::QuadViews, 16.0, vp.mode == ViewportMode::QuadView3D, "四视图分屏 (Quad Viewports)").clicked() {
             vp.mode = if vp.mode == ViewportMode::QuadView3D {
@@ -1173,11 +1218,11 @@ pub fn show_viewport(
         }
     });
 
-    // 7. Top-Right: Autodesk ViewCube (when idle) OR SolidWorks Confirmation Corner ✓/× (when command active)
+    let cube_rect=navigation::cube(ui,rect,vp,pivot);
     let top_right_rect = if let Some(cmd_lbl) = active_command_label {
         let cc_pos = vp
             .confirm_corner_override
-            .unwrap_or_else(|| Pos2::new(rect.right() - 118.0, rect.top() + 8.0));
+            .unwrap_or_else(|| Pos2::new(rect.right() - 118.0, if cube_rect.is_positive(){cube_rect.bottom()+4.}else{rect.top()+8.}));
         let r = Rect::from_min_size(cc_pos, Vec2::new(110.0, 46.0));
         painter.rect(
             r,
@@ -1196,46 +1241,6 @@ pub fn show_viewport(
                 if sw_icon_btn(ui, SwIcon::ClearX, 15.0, false, "取消 (Esc)").clicked() {
                     vp.confirm_corner_override = None;
                     action = ViewportAction::CancelActiveCommand;
-                }
-            });
-        });
-        r
-    } else if vp.mode != ViewportMode::Drawing2D {
-        // Sleek Autodesk ViewCube mini widget
-        let r = Rect::from_min_size(
-            Pos2::new(rect.right() - 88.0, rect.top() + 8.0),
-            Vec2::new(80.0, 52.0),
-        );
-        painter.rect(
-            r,
-            Rounding::same(3.0),
-            Color32::from_rgba_unmultiplied(245, 247, 250, 215),
-            Stroke::new(0.9_f32, SW_BORDER),
-        );
-        let mut vc_ui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(3.0)));
-        vc_ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
-            ui.horizontal(|ui| {
-                if ui.small_button("ISO").on_hover_text("Autodesk Home (F6)").clicked() {
-                    vp.mode = ViewportMode::Single3D;
-                    vp.reset_home();
-                }
-                if ui.small_button("TOP").clicked() {
-                    vp.mode = ViewportMode::Single3D;
-                    vp.yaw = 0.0;
-                    vp.pitch = 1.46;
-                }
-            });
-            ui.horizontal(|ui| {
-                if ui.small_button("FRONT").clicked() {
-                    vp.mode = ViewportMode::Single3D;
-                    vp.yaw = 0.0;
-                    vp.pitch = 0.08;
-                }
-                if ui.small_button("R").on_hover_text("Right View").clicked() {
-                    vp.mode = ViewportMode::Single3D;
-                    vp.yaw = std::f32::consts::FRAC_PI_2;
-                    vp.pitch = 0.08;
                 }
             });
         });
@@ -1281,20 +1286,29 @@ pub fn show_viewport(
         });
     }
 
+    if vp.rectangle_centered.is_some() && vp.mode==ViewportMode::Single3D {
+        if let Some(p) = response.hover_pos().filter(|p| !cube_rect.contains(*p) && !hud_rect.contains(*p) && !top_right_rect.contains(*p)) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            let line=vp.line;
+            if let Some(bounds)=vp.rectangle_input(p,rect,response.clicked(),&painter) {
+                return if line {ViewportAction::SketchLine(bounds)} else {ViewportAction::SketchBounds(bounds)};
+            }
+        }
+    }
     // Left-click pick & Right-click context menu
     if vp.mode != ViewportMode::Drawing2D && response.clicked() {
         if let Some(click_pos) = response.interact_pointer_pos() {
-            if !hud_rect.contains(click_pos) && !top_right_rect.contains(click_pos) {
+            if !hud_rect.contains(click_pos) && !top_right_rect.contains(click_pos) && !cube_rect.contains(click_pos) && vp.rectangle_centered.is_none() {
                 vp.context_menu_entity = None;
                 hitboxes.sort_by(|a, b| a.2.total_cmp(&b.2));
                 if let Some((id, _, _)) = hitboxes.iter().find(|(_, r, _)| r.contains(click_pos)) {
-                    action = ViewportAction::SelectEntity(*id);
+                    action = if response.double_clicked(){ViewportAction::EditEntityProperties(*id)}else{ViewportAction::SelectEntity(*id)};
                 }
             }
         }
     }
     if vp.mode != ViewportMode::Drawing2D && response.secondary_clicked() {
-        if let Some(click_pos) = response.interact_pointer_pos() {
+        if let Some(click_pos) = response.interact_pointer_pos().filter(|p|!cube_rect.contains(*p)) {
             hitboxes.sort_by(|a, b| a.2.total_cmp(&b.2));
             if let Some((id, _, _)) = hitboxes.iter().find(|(_, r, _)| r.contains(click_pos)) {
                 vp.context_menu_entity = Some((*id, click_pos));

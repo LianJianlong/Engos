@@ -151,7 +151,7 @@ pub fn export_dxf_plan(entities: &[EngineeringEntity], sketches: &[Sketch2D]) ->
         ));
     }
     for sk in sketches {
-        for i in 0..sk.points.len() {
+        for i in 0..if sk.closed { sk.points.len() } else { sk.points.len().saturating_sub(1) } {
             let p1 = sk.points[i];
             let p2 = sk.points[(i + 1) % sk.points.len()];
             dxf.push_str(&format!(

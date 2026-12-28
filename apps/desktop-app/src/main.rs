@@ -1,4 +1,9 @@
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
+mod cad;
+mod workflow;
 mod icons;
+mod sync;
 mod seed;
 mod theme;
 mod viewport;
@@ -56,10 +61,11 @@ enum ModuleId {
     Costing,
     Ai2d3d,
     Phase4Vo,
+    SyncOperation,
 }
 
 impl ModuleId {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Sketch,
         Self::Features,
         Self::Drawing2D,
@@ -71,6 +77,7 @@ impl ModuleId {
         Self::Costing,
         Self::Ai2d3d,
         Self::Phase4Vo,
+        Self::SyncOperation,
     ];
 
     fn label(&self) -> &'static str {
@@ -85,6 +92,7 @@ impl ModuleId {
             Self::Qto => "08 精准算量 (QTO)",
             Self::Costing => "09 多体系算价 (BOQ)",
             Self::Ai2d3d => "10 AI & 2D图纸转3D",
+            Self::SyncOperation => "12 协同 SyncOperation",
             Self::Phase4Vo => "11 VO变更 / 帕累托",
         }
     }
@@ -97,7 +105,7 @@ impl ModuleId {
 }
 
 /// Top-level Engineering Industry Sector selector requested by user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum IndustrySector {
     Comprehensive,
     SitePlanning,
@@ -125,6 +133,18 @@ impl IndustrySector {
             Self::Bridge => "桥梁工程 (Bridge)",
             Self::Comprehensive => "综合工程 (All)",
             Self::Manufacturing => "制造业 (Mfg/MEP)",
+        }
+    }
+
+    fn recommended_modules(self) -> [ModuleId; 4] {
+        use ModuleId::*;
+        match self {
+            Self::SitePlanning => [Sketch, Props, Qto, Costing],
+            Self::BuildingStructure => [Features, Props, Drawing2D, Qto],
+            Self::Roadway => [Sketch, Features, Motion4D, Costing],
+            Self::Bridge => [Features, Simulation, Assembly, Drawing2D],
+            Self::Manufacturing => [Assembly, Features, Simulation, Drawing2D],
+            Self::Comprehensive => [Features, Qto, Costing, Phase4Vo],
         }
     }
 
@@ -205,7 +225,17 @@ enum TaskTab {
 
 const SAMPLE_DXF: &str = "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALL_EAST_ANNEX\n10\n16200\n20\n1000\n30\n0\n11\n16200\n21\n7000\n31\n0\n0\nLINE\n8\nWALL_EAST_ANNEX\n10\n16200\n20\n7000\n30\n0\n11\n16450\n21\n7000\n31\n0\n0\nTEXT\n8\nWALL_EAST_ANNEX\n10\n16200\n20\n1000\n40\n250\n1\nAnnex East Wall H=4200mm\n0\nLINE\n8\nSKID_PUMP_UNIT\n10\n17200\n20\n2000\n30\n0\n11\n20800\n21\n2000\n31\n0\n0\nLINE\n8\nSKID_PUMP_UNIT\n10\n20800\n20\n2000\n30\n0\n11\n20800\n21\n4200\n31\n0\n0\nTEXT\n8\nSKID_PUMP_UNIT\n10\n17200\n20\n2000\n40\n250\n1\nBooster Pump Skid H=2400mm\n0\nENDSEC\n0\nEOF\n";
 
+struct IndustryDraft {
+    module: ModuleId,
+    fields: [String; 6],
+    template: Option<usize>,
+}
+
 struct EngCraftDesktopApp {
+    industry_drafts: BTreeMap<IndustrySector, IndustryDraft>,
+    reset_ribbon: bool,
+    sync: sync::Sync,
+    cad: cad::Cad,
     doc: ProjectDocument,
     baseline_rev: u32,
     baseline_entities: Vec<EngineeringEntity>,
@@ -252,7 +282,7 @@ struct EngCraftDesktopApp {
     sketch_w: String,
     sketch_d: String,
     sketch_h: String,
-    selected_tpl_idx: usize,
+    selected_tpl_idx: Option<usize>,
     sim_result: Option<SimulationResult>,
     ai_prompt: String,
     ai_log: String,
@@ -269,6 +299,10 @@ struct EngCraftDesktopApp {
 impl EngCraftDesktopApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_solidworks_theme(&cc.egui_ctx);
+        Self::initial()
+    }
+
+    fn initial() -> Self {
 
         let doc = seed::build_seed_project();
         let entity_count = doc.entities.len();
@@ -319,6 +353,10 @@ impl EngCraftDesktopApp {
             constraints,
             earthworks_res,
             spatial_stats,
+            industry_drafts: BTreeMap::new(),
+            reset_ribbon: true,
+            sync: sync::Sync::default(),
+            cad: cad::Cad::default(),
             active_industry: IndustrySector::Comprehensive,
             active_module: ModuleId::Features,
             active_command: ActiveCommand::None,
@@ -348,7 +386,7 @@ impl EngCraftDesktopApp {
             sketch_w: "4800".into(),
             sketch_d: "2200".into(),
             sketch_h: "2200".into(),
-            selected_tpl_idx: 3,
+            selected_tpl_idx: Some(3),
             sim_result: None,
             ai_prompt: "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into(),
             ai_log: String::new(),
@@ -368,63 +406,63 @@ impl EngCraftDesktopApp {
     }
 
     fn switch_industry(&mut self, ind: IndustrySector) {
-        self.active_industry = ind;
-        match ind {
-            IndustrySector::SitePlanning => {
-                self.sketch_name = "Site_Grading_Zone_02".into();
-                self.sketch_w = "12000".into();
-                self.sketch_d = "8000".into();
-                self.sketch_h = "600".into();
-                self.selected_tpl_idx = 0;
-            }
-            IndustrySector::BuildingStructure => {
-                self.sketch_name = "RC_ShearWall_L01".into();
-                self.sketch_w = "6000".into();
-                self.sketch_d = "300".into();
-                self.sketch_h = "4500".into();
-                self.selected_tpl_idx = 1;
-            }
-            IndustrySector::Roadway => {
-                self.sketch_name = "Road_Carriageway_Seg01".into();
-                self.sketch_w = "16000".into();
-                self.sketch_d = "7500".into();
-                self.sketch_h = "450".into();
-                self.selected_tpl_idx = 0;
-            }
-            IndustrySector::Bridge => {
-                self.sketch_name = "Bridge_BoxGirder_Span01".into();
-                self.sketch_w = "14000".into();
-                self.sketch_d = "4200".into();
-                self.sketch_h = "1800".into();
-                self.selected_tpl_idx = 1;
-            }
-            IndustrySector::Comprehensive => {
-                self.sketch_name = "EPC_Modular_Block_01".into();
-                self.sketch_w = "4800".into();
-                self.sketch_d = "2200".into();
-                self.sketch_h = "2400".into();
-                self.selected_tpl_idx = 3;
-            }
-            IndustrySector::Manufacturing => {
-                self.sketch_name = "MEP_Chiller_Skid_02".into();
-                self.sketch_w = "3600".into();
-                self.sketch_d = "1800".into();
-                self.sketch_h = "2200".into();
-                self.selected_tpl_idx = 3;
-            }
+        if ind == self.active_industry {
+            return;
         }
+        self.industry_drafts.insert(self.active_industry, IndustryDraft {
+            module: self.active_module,
+            fields: [self.sketch_name.clone(), self.sketch_x.clone(), self.sketch_y.clone(),
+                     self.sketch_w.clone(), self.sketch_d.clone(), self.sketch_h.clone()],
+            template: self.selected_tpl_idx,
+        });
+        self.active_industry = ind;
+        let draft = self.industry_drafts.remove(&ind).unwrap_or_else(|| {
+            // Only preselect a template. Editing the project requires explicit confirmation.
+            let (module, name, w, d, h, template_id) = match ind {
+                IndustrySector::SitePlanning => (ModuleId::Sketch, "Site_Grading_Zone_02", "12000", "8000", "600", "tpl-site-earthworks"),
+                IndustrySector::BuildingStructure => (ModuleId::Features, "RC_FloorSlab_L01", "6000", "4500", "300", "tpl-rc-slab"),
+                IndustrySector::Roadway => (ModuleId::Sketch, "Road_Subgrade_Fill_01", "16000", "7500", "450", "tpl-site-earthworks"),
+                IndustrySector::Bridge => (ModuleId::Features, "Bridge_BoxGirder_Span01", "14000", "3200", "1800", ""),
+                IndustrySector::Comprehensive => (ModuleId::Features, "EPC_Modular_Block_01", "4800", "2200", "2400", "tpl-steel-frame"),
+                IndustrySector::Manufacturing => (ModuleId::Assembly, "MEP_Chiller_Skid_02", "3600", "1800", "2200", "tpl-steel-frame"),
+            };
+            let template = default_paired_templates().iter()
+                .position(|t| t.id == template_id);
+            IndustryDraft {
+                module, template,
+                fields: [name, "4200", "3200", w, d, h].map(String::from),
+            }
+        });
+        [self.sketch_name, self.sketch_x, self.sketch_y, self.sketch_w, self.sketch_d, self.sketch_h] = draft.fields;
+        self.selected_tpl_idx = draft.template;
+        self.switch_module(draft.module);
         let (tool_lbl, _, desc) = ind.special_tool_label();
         self.notify(format!("已切换行业: {} — 专用工具 [{}] ({})", ind.label(), tool_lbl, desc), false);
     }
 
     fn switch_module(&mut self, m: ModuleId) {
+        self.vp.end_rectangle();
+        self.cad_leave();
         self.active_module = m;
+        self.doc.workflow.current = ModuleId::ALL.iter().position(|v|*v==m).unwrap();
+        self.doc.workflow.industry = IndustrySector::ALL.iter().position(|v|*v==self.active_industry);
+        self.reset_ribbon = true;
+        self.active_command = ActiveCommand::None;
+        self.drawer_open = false;
+        self.left_tab = LeftTab::FeaturePbs;
+        if !self.task_pinned {
+            self.task_tab = TaskTab::None;
+        }
+        if m != ModuleId::Motion4D {
+            self.playing_4d = false;
+            self.active_day = None;
+        }
         if m != ModuleId::Drawing2D && self.vp.mode == ViewportMode::Drawing2D {
             self.vp.mode = ViewportMode::Single3D;
         }
         match m {
             ModuleId::Sketch => {
-                self.active_command = ActiveCommand::ExtrudeBoss;
+                self.start_cad_sketch();
                 self.left_pane_visible = true;
                 self.left_tab = LeftTab::PropertyMgr;
             }
@@ -465,6 +503,7 @@ impl EngCraftDesktopApp {
             ModuleId::Ai2d3d => {
                 self.task_tab = TaskTab::Ai;
             }
+            ModuleId::SyncOperation => { self.task_tab = TaskTab::None; }
             ModuleId::Phase4Vo => {
                 self.task_tab = TaskTab::Pareto;
                 self.drawer_open = true;
@@ -476,6 +515,10 @@ impl EngCraftDesktopApp {
     fn recompute_all(&mut self) {
         self.doc.revision += 1;
         self.doc.updated_at = Utc::now();
+        self.refresh_document();
+    }
+
+    fn refresh_document(&mut self) {
         self.rollback_limit = self.doc.entities.len();
         self.qto = run_qto(&self.doc.entities, &self.doc.property_library);
         self.cost = evaluate_costing(
@@ -490,12 +533,37 @@ impl EngCraftDesktopApp {
             .compute_stats(&self.doc.entities);
     }
 
+    #[cfg(test)]
+    fn begin_line(&mut self, midpoint:bool) {
+        self.begin_rectangle(midpoint);
+        self.vp.line=true;
+    }
+
+    #[cfg(test)]
+    fn begin_rectangle(&mut self, centered: bool) {
+        self.switch_module(ModuleId::Sketch);
+        self.cad_leave();
+        self.active_command=ActiveCommand::ExtrudeBoss;
+        self.vp.orient([0,0,1]);
+        self.vp.rectangle_centered = Some(centered);
+    }
+
     fn commit_extrude_command(&mut self) {
-        let x = self.sketch_x.parse::<i128>().unwrap_or(4200);
-        let y = self.sketch_y.parse::<i128>().unwrap_or(3200);
-        let w = self.sketch_w.parse::<i128>().unwrap_or(4800).max(100);
-        let d = self.sketch_d.parse::<i128>().unwrap_or(2200).max(100);
-        let h = self.sketch_h.parse::<i128>().unwrap_or(2200).max(100);
+        if self.vp.rectangle_centered.is_some() {
+            self.notify("请先在视口中选取两个点，或按 Esc 取消", true);
+            return;
+        }
+        let [Some(x),Some(y),Some(w),Some(d),Some(h)] =
+            [&self.sketch_x,&self.sketch_y,&self.sketch_w,&self.sketch_d,&self.sketch_h]
+                .map(|s| s.trim().parse::<i64>().ok().map(i128::from)) else {
+            self.notify("位置和尺寸必须是整数毫米", true);
+            return;
+        };
+        if w < 100 || d < 100 || h < 100 {
+            self.notify("长、宽、高均需至少 100 mm", true);
+            return;
+        }
+        self.vp.end_rectangle();
         let sk_id = format!("sk-{}", self.doc.sketches.len() + 1);
         self.doc
             .sketches
@@ -539,6 +607,7 @@ impl EngCraftDesktopApp {
     }
 
     fn cancel_active_command(&mut self) {
+        self.vp.end_rectangle();
         self.active_command = ActiveCommand::None;
         self.left_tab = LeftTab::FeaturePbs;
         self.notify("已取消当前命令", false);
@@ -558,7 +627,7 @@ impl EngCraftDesktopApp {
 
     fn export_format(&mut self, fmt: &str) {
         match fmt {
-            "ecp" => match pack_ecp_bundle(&self.doc) {
+            "ecp" => match pack_ecp_bundle(&self.export_snapshot()) {
                 Ok(b) => self.save_export_file("project_epc01.ecp", &b),
                 Err(e) => self.notify(format!("打包 .ecp 失败: {e}"), true),
             },
@@ -571,7 +640,7 @@ impl EngCraftDesktopApp {
                 self.save_export_file("assembly_ap242.step", s.as_bytes());
             }
             "dxf" => {
-                let s = export_dxf_plan(&self.doc.entities, &self.doc.sketches);
+                let s = export_dxf_plan(&self.doc.entities, &self.export_snapshot().sketches);
                 self.save_export_file("plan_2d.dxf", s.as_bytes());
             }
             "solidcraft" => {
@@ -591,20 +660,35 @@ impl EngCraftDesktopApp {
         }
     }
 
+    fn replace_document(&mut self, doc: ProjectDocument) {
+        self.vp.end_rectangle();
+        self.vp.fit_next = true;
+        self.cad.restore(&doc);
+        self.doc = doc;
+        self.param_drafts = self.doc.params.defs.iter()
+            .map(|(k, v)| (k.clone(), v.expression.clone())).collect();
+        self.baseline_entities = self.doc.entities.clone();
+        self.baseline_rev = self.doc.revision;
+        self.selected_id = self.doc.entities.first().map(|e| e.id);
+        self.hidden_ids.clear();
+        self.transparent_ids.clear();
+        self.sim_result = None;
+        self.vo_report = None;
+        self.pareto_report = None;
+        self.playing_4d = false;
+        self.active_day = None;
+        self.active_command = ActiveCommand::None;
+        self.refresh_document();
+        self.restore_step();
+    }
+
     fn load_local_ecp(&mut self) {
         let path = self.export_dir.join("project_epc01.ecp");
         match std::fs::read(&path) {
             Ok(bytes) => match unpack_ecp_bundle(&bytes) {
                 Ok((manifest, loaded_doc)) => {
-                    self.doc = loaded_doc;
-                    self.param_drafts = self
-                        .doc
-                        .params
-                        .defs
-                        .iter()
-                        .map(|(k, v)| (k.clone(), v.expression.clone()))
-                        .collect();
-                    self.recompute_all();
+                    self.sync.detach();
+                    self.replace_document(loaded_doc);
                     self.notify(
                         format!(
                             "已打开本地 .ecp 工程包 ({}, Rev {}, {} 构件)",
@@ -683,7 +767,10 @@ impl EngCraftDesktopApp {
             return;
         };
         let tpls = default_paired_templates();
-        let tpl = &tpls[self.selected_tpl_idx.min(tpls.len() - 1)];
+        let Some(tpl) = self.selected_tpl_idx.and_then(|idx| tpls.get(idx)) else {
+            self.notify("请先在属性面板选择适用的赋码模板", true);
+            return;
+        };
         let project_code = self.doc.project_code.clone();
         let std_id = self.doc.costing_config.standard_pack_id.clone();
         let seq = (self.doc.entities.len() + 1) as u32;
@@ -770,6 +857,7 @@ impl EngCraftDesktopApp {
         };
         let mut copy = src.clone();
         copy.id = Uuid::new_v4();
+        Self::mirror_profile(&mut copy);
         copy.name = format!("{} [Mirror]", src.name);
         // Mirror across Y = 5000 mm midplane (exact i128 nm)
         let center_y_nm = 5_000_000_000_i128;
@@ -1045,44 +1133,8 @@ impl EngCraftDesktopApp {
     }
 }
 
-impl eframe::App for EngCraftDesktopApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Global SolidWorks Keyboard Shortcuts (F9 = Toggle Tree, Ctrl+Q = Rebuild, Ctrl+PgUp/PgDn = Cycle CommandManager)
-        if !ctx.wants_keyboard_input() {
-            if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
-                self.left_pane_visible = !self.left_pane_visible;
-            }
-            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Q)) {
-                self.recompute_all();
-                self.notify("Ctrl+Q: 已强制重建全部零浮点特征、算量与造价", false);
-            }
-            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::PageDown)) {
-                let next = self.active_module.cycle(1);
-                self.switch_module(next);
-            }
-            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::PageUp)) {
-                let prev = self.active_module.cycle(-1);
-                self.switch_module(prev);
-            }
-        }
-
-        // 4D Timeline playback ticker
-        if self.playing_4d {
-            let now = ctx.input(|i| i.time);
-            if now - self.last_tick >= 0.25 {
-                self.last_tick = now;
-                let max_d = self.constraints.total_schedule_days.max(30);
-                let next = self.active_day.unwrap_or(0) + 5;
-                if next > max_d {
-                    self.playing_4d = false;
-                    self.active_day = Some(max_d);
-                } else {
-                    self.active_day = Some(next);
-                }
-            }
-            ctx.request_repaint();
-        }
-
+impl EngCraftDesktopApp {
+    fn top_bar(&mut self, ctx: &egui::Context) {
         // ==================== 1. AUTHENTIC SOLIDWORKS 2026 MENU BAR + STANDARD TOOLBAR + VECTOR COMMANDMANAGER ====================
         egui::TopBottomPanel::top("sw_top_chrome")
             .frame(Frame::none().fill(SW_BG_CHROME))
@@ -1123,6 +1175,9 @@ impl eframe::App for EngCraftDesktopApp {
                                 if ui.button("重建模型 (Ctrl+Q)").clicked() { self.recompute_all(); ui.close_menu(); }
                                 if ui.button("编辑属性与方程式 (M)").clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; ui.close_menu(); }
                             });
+                            if ui.selectable_label(self.active_module == ModuleId::SyncOperation, "协同").clicked() {
+                                self.switch_module(ModuleId::SyncOperation);
+                            }
                             ui.menu_button("视图", |ui| {
                                 if ui.button("Home / 等轴测视图 (F6 / 双击中键)").clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.reset_home(); ui.close_menu(); }
                                 if ui.button("四视图分屏 (Quad Viewport)").clicked() { self.vp.mode = ViewportMode::QuadView3D; ui.close_menu(); }
@@ -1133,10 +1188,10 @@ impl eframe::App for EngCraftDesktopApp {
                                 if ui.button("展开/折叠 显示窗格 (Display Pane)").clicked() { self.display_pane_open = !self.display_pane_open; ui.close_menu(); }
                             });
                             ui.menu_button("插入", |ui| {
-                                if ui.button("拉伸凸台 / 参数草图 (E/L)").clicked() { self.switch_module(ModuleId::Sketch); ui.close_menu(); }
+                                if ui.button("拉伸凸台 / 参数草图 (E/R)").clicked() { self.switch_module(ModuleId::Sketch); ui.close_menu(); }
                                 if ui.button("新建 2D 工程图视图").clicked() { self.switch_module(ModuleId::Drawing2D); ui.close_menu(); }
                                 if ui.button("AI 自然语言构件").clicked() { self.switch_module(ModuleId::Ai2d3d); ui.close_menu(); }
-                                if ui.button("从 2D DXF 重建 3D").clicked() { self.active_module = ModuleId::Ai2d3d; self.task_tab = TaskTab::Dxf; ui.close_menu(); }
+                                if ui.button("从 2D DXF 重建 3D").clicked() { self.switch_module(ModuleId::Ai2d3d); self.task_tab = TaskTab::Dxf; ui.close_menu(); }
                             });
                             ui.menu_button("工具", |ui| {
                                 if ui.button("强制重建 (Ctrl+Q)").clicked() { self.recompute_all(); self.notify("已执行强制重建", false); ui.close_menu(); }
@@ -1194,7 +1249,16 @@ impl eframe::App for EngCraftDesktopApp {
                                 );
                                 if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                                     let q = self.cmd_search.to_lowercase();
-                                    if q.contains("草图") || q.contains("sketch") || q.contains("拉伸") {
+                                    if q.contains("圆弧") || q=="arc"{self.cad_shortcut("A");}
+                                    else if q=="圆" || q=="circle"{self.cad_shortcut("C");}
+                                    else if q.contains("拉伸"){self.cad_shortcut("E");}
+                                    else if q.contains("直线") || q=="line" {
+                                        self.cad_shortcut("L");
+                                    } else if q.contains("矩形") || q.contains("rect") {
+                                        self.cad_shortcut(if q.contains("中心"){"center"}else{"R"});
+                                    } else if q.contains("协同") || q.contains("sync") {
+                                        self.switch_module(ModuleId::SyncOperation);
+                                    } else if q.contains("草图") || q.contains("sketch") || q.contains("拉伸") {
                                         self.switch_module(ModuleId::Sketch);
                                     } else if q.contains("工程图") || q.contains("drawing") || q.contains("图纸") {
                                         self.switch_module(ModuleId::Drawing2D);
@@ -1221,6 +1285,7 @@ impl eframe::App for EngCraftDesktopApp {
                         });
                     });
 
+                self.flow_bar(ui);
                 // 1B. UNIFIED SINGLE-ROW SOLIDWORKS COMMANDMANAGER
                 // Left: Compact Module Selector Dropdown (per user image markup) | Right: Borderless Vector CAD Icons + SW Predictor
                 Frame::none()
@@ -1234,15 +1299,16 @@ impl eframe::App for EngCraftDesktopApp {
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
-                                // Left Dual Dropdown Block: Row 1 = Industry Sector (6 Industries), Row 2 = Functional Module (11 Modules)
-                                ui.vertical(|ui| {
-                                    ui.add_space(5.0);
+                                // Left Dual Dropdown Block: Row 1 = Industry Sector (6 Industries), Row 2 = Functional Module (12 Modules)
+                                ui.allocate_ui_with_layout(egui::vec2(210.0, 60.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.set_width(210.0);
+                                    ui.add_space(3.0);
                                     ui.spacing_mut().item_spacing.y = 4.0;
                                     ui.horizontal(|ui| {
                                         ui.label(RichText::new("行业").strong().size(10.5).color(SW_BLUE));
                                         let mut chosen_ind = self.active_industry;
                                         egui::ComboBox::from_id_salt("industry_selector_top")
-                                            .width(152.0)
+                                            .width(174.0).height(340.0)
                                             .selected_text(RichText::new(self.active_industry.label()).strong().size(10.5).color(SW_BLUE))
                                             .show_ui(ui, |ui| {
                                                 for ind in IndustrySector::ALL {
@@ -1256,13 +1322,18 @@ impl eframe::App for EngCraftDesktopApp {
                                     ui.horizontal(|ui| {
                                         ui.label(RichText::new("模块").strong().size(10.5).color(SW_TEXT));
                                         let mut chosen_mod = self.active_module;
-                                        egui::ComboBox::from_id_salt("module_selector_10")
-                                            .width(152.0)
+                                        egui::ComboBox::from_id_salt("module_selector")
+                                            .width(174.0).height(340.0)
                                             .selected_text(RichText::new(self.active_module.label()).strong().size(10.5).color(SW_TEXT))
                                             .show_ui(ui, |ui| {
+                                                let workflow = self.active_industry.recommended_modules();
                                                 for m in ModuleId::ALL {
-                                                    ui.selectable_value(&mut chosen_mod, m, m.label());
+                                                    let color = if workflow.contains(&m) { SW_BLUE } else { SW_TEXT };
+                                                    ui.selectable_value(&mut chosen_mod, m, RichText::new(m.label()).color(color));
                                                 }
+                                                ui.separator();
+                                                ui.small("蓝色为当前行业常用模块");
+
                                             });
                                         if chosen_mod != self.active_module {
                                             self.switch_module(chosen_mod);
@@ -1273,8 +1344,14 @@ impl eframe::App for EngCraftDesktopApp {
                                 ui.separator();
 
                                 // Right: Rich Context-Sensitive SOLIDWORKS CommandManager Toolbar (Auto-switches per Module & Industry)
-                                ScrollArea::horizontal()
-                                    .id_salt("sw_cm_toolbar_scroll")
+                                let ribbon = ScrollArea::horizontal()
+                                    .id_salt(("sw_cm_toolbar_scroll", self.active_industry as u8, self.active_module as u8));
+                                let ribbon = if std::mem::take(&mut self.reset_ribbon) {
+                                    ribbon.horizontal_scroll_offset(0.0)
+                                } else {
+                                    ribbon
+                                };
+                                ribbon
                                     .auto_shrink([false, false])
                                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                                     .show(ui, |ui| {
@@ -1286,40 +1363,14 @@ impl eframe::App for EngCraftDesktopApp {
                                             // Industry-Specific Quick Tool + Industry Parametric Component Flyout (6 Industries)
                                             let (ind_lbl, ind_ic, ind_tip) = self.active_industry.special_tool_label();
                                             if sw_ribbon_btn(ui, ind_ic, ind_lbl, false).on_hover_text(ind_tip).clicked() {
-                                                match self.active_industry {
-                                                    IndustrySector::SitePlanning => {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify(format!("地块规划土方: 挖方 {}m³ / 填方 {}m³", self.earthworks_res.cut_volume_m3, self.earthworks_res.fill_volume_m3), false);
-                                                    }
-                                                    IndustrySector::BuildingStructure => {
-                                                        self.active_command = ActiveCommand::ExtrudeBoss;
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify("建筑结构: 已加载轴网/剪力墙参数模板 (Exact-nm)", false);
-                                                    }
-                                                    IndustrySector::Roadway => {
-                                                        self.active_command = ActiveCommand::ExtrudeBoss;
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify("道路工程: 已加载 7.5m 标准路基横断面模板", false);
-                                                    }
-                                                    IndustrySector::Bridge => {
-                                                        self.active_command = ActiveCommand::ExtrudeBoss;
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify("桥梁工程: 已加载 14m 跨预应力箱梁参数模板", false);
-                                                    }
-                                                    IndustrySector::Manufacturing => {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Assembly;
-                                                        self.notify("制造业: 已打开机电撬块 DfMA 40ft 制造与装配校验", false);
-                                                    }
-                                                    IndustrySector::Comprehensive => {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Costing;
-                                                        self.notify("综合工程: 已联动场地+建筑+机电全专业 BOQ 造价", false);
-                                                    }
+                                                let target = match self.active_industry {
+                                                    IndustrySector::Manufacturing => ModuleId::Assembly,
+                                                    IndustrySector::Comprehensive => ModuleId::Costing,
+                                                    _ => ModuleId::Sketch,
+                                                };
+                                                self.switch_module(target);
+                                                if self.active_industry == IndustrySector::SitePlanning {
+                                                    self.notify(format!("地块规划土方: 挖方 {}m³ / 填方 {}m³", self.earthworks_res.cut_volume_m3, self.earthworks_res.fill_volume_m3), false);
                                                 }
                                             }
                                             sw_ribbon_flyout_btn(
@@ -1330,6 +1381,14 @@ impl eframe::App for EngCraftDesktopApp {
                                                 false,
                                                 is_demo("industry"),
                                                 |ui| {
+                                                    ui.strong("行业常用模块");
+                                                    for m in self.active_industry.recommended_modules() {
+                                                        if ui.selectable_label(self.active_module == m, m.label()).clicked() {
+                                                            self.switch_module(m);
+                                                            ui.close_menu();
+                                                        }
+                                                    }
+                                                    ui.separator();
                                                     ui.label(RichText::new(format!("{} — 快速参数构件", self.active_industry.label())).strong().size(11.0).color(SW_BLUE));
                                                     ui.separator();
                                                     match self.active_industry {
@@ -1375,178 +1434,8 @@ impl eframe::App for EngCraftDesktopApp {
                                             ui.separator();
 
                                             match self.active_module {
-                                                ModuleId::Sketch => {
-                                                    // Authentic SOLIDWORKS 2026 Sketch CommandManager (with Split Flyout Submenus ▼)
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchRect, "草图绘制", self.active_command == ActiveCommand::ExtrudeBoss).clicked() {
-                                                        self.active_command = ActiveCommand::ExtrudeBoss;
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_sk_dim", SwIcon::SmartDimension, "智能尺寸", false, is_demo("sk_dim"), |ui| {
-                                                        ui.label(RichText::new("SOLIDWORKS 智能尺寸 (Exact-nm)").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("智能尺寸 (Smart Dimension)").clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; }
-                                                        if ui.button("水平尺寸 (Horizontal)").clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; self.notify("已激活水平零浮点尺寸标注", false); }
-                                                        if ui.button("竖直尺寸 (Vertical)").clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; self.notify("已激活竖直零浮点尺寸标注", false); }
-                                                        if ui.button("基准尺寸 / 坐标尺寸 (Ordinate)").clicked() { self.notify("坐标尺寸: 已对齐项目世界原点 EPSG:32638", false); }
-                                                        if ui.button("方程式驱动全局尺寸 (Σ)").clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; }
-                                                    });
-                                                    ui.separator();
-                                                    sw_ribbon_flyout_btn(ui, "fly_sk_line", SwIcon::SketchLine, "直线", false, is_demo("sk_line"), |ui| {
-                                                        ui.label(RichText::new("直线绘制 (L)").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("直线 (Line) [L]").clicked() { self.active_command = ActiveCommand::ExtrudeBoss; self.notify("草图直线 (Line) 已就绪", false); }
-                                                        if ui.button("中心线 (Centerline)").clicked() { self.notify("中心线 (构造几何线) 已激活", false); }
-                                                        if ui.button("中点线 (Midpoint Line)").clicked() { self.notify("中点对称直线已激活", false); }
-                                                    });
-                                                    sw_ribbon_flyout_btn(ui, "fly_sk_rect", SwIcon::SketchRect, "矩形", self.active_command == ActiveCommand::ExtrudeBoss, is_demo("sk_rect"), |ui| {
-                                                        ui.label(RichText::new("矩形草图工具").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("边角矩形 (Corner Rectangle)").clicked() { self.active_command = ActiveCommand::ExtrudeBoss; self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; }
-                                                        if ui.button("中心矩形 (Center Rectangle)").clicked() { self.active_command = ActiveCommand::ExtrudeBoss; self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; self.notify("中心矩形: 已对齐中心对称原点", false); }
-                                                        if ui.button("3点边角矩形 (3 Point Corner)").clicked() { self.active_command = ActiveCommand::ExtrudeBoss; }
-                                                        if ui.button("平行四边形 (Parallelogram)").clicked() { self.active_command = ActiveCommand::ExtrudeBoss; }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchSlot, "直槽口", false).clicked() {
-                                                        self.active_command = ActiveCommand::ExtrudeBoss;
-                                                        self.notify("直槽口 (Straight Slot): 适用于地脚螺栓腰形槽与设备基础槽口", false);
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_sk_circle", SwIcon::SketchCircle, "圆", false, is_demo("sk_circle"), |ui| {
-                                                        ui.label(RichText::new("圆与回转截面").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("圆 (圆心+半径) -> 扫描管线").clicked() { self.create_swept_pipe_feature(); }
-                                                        if ui.button("周边圆 (3点定圆) -> 压力容器").clicked() { self.create_revolved_tank_feature(); }
-                                                    });
-                                                    sw_ribbon_flyout_btn(ui, "fly_sk_arc", SwIcon::SketchArc, "圆弧", false, is_demo("sk_arc"), |ui| {
-                                                        ui.label(RichText::new("圆弧绘制").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("圆心/起/终点画弧").clicked() { self.notify("圆心起止点圆弧工具已激活", false); }
-                                                        if ui.button("切线弧 (Tangent Arc)").clicked() { self.notify("切线弧工具已激活 (适用于道路平曲线/管弯头)", false); }
-                                                        if ui.button("3点圆弧 (3 Point Arc)").clicked() { self.notify("三点圆弧工具已激活", false); }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchPolygon, "多边形", false).clicked() {
-                                                        self.notify("正多边形 (6边形/8边形): 适用于法兰螺栓盘与多边柱截面", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchSpline, "样条曲线", false).clicked() {
-                                                        self.notify("样条曲线 (Spline): 适用于地形等高线与异形幕墙轮廓", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchText, "文字", false).clicked() {
-                                                        self.notify("草图文字 (Sketch Text): 可刻蚀设备铭牌与 RIBA 编号", false);
-                                                    }
-                                                    ui.separator();
-                                                    sw_ribbon_flyout_btn(ui, "fly_sk_fillet", SwIcon::SketchFillet, "草图圆角", false, is_demo("sk_fillet"), |ui| {
-                                                        if ui.button("绘制圆角 (Sketch Fillet R=50mm)").clicked() { self.notify("草图圆角 R=50mm (Exact-nm) 已就绪", false); }
-                                                        if ui.button("绘制倒角 (Sketch Chamfer C=30×45°)").clicked() { self.notify("草图倒角 C=30×45° 已就绪", false); }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchTrim, "剪裁实体", false).clicked() {
-                                                        self.notify("剪裁/延伸实体 (Power Trim): 强劲剪裁模式已就绪", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchConvert, "转换实体", false).clicked() {
-                                                        self.notify("转换实体引用 (Convert Entities): 已投影当前选中边线", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchOffset, "等距实体", false).clicked() {
-                                                        self.notify("等距实体 (Offset Entities): 双向精确偏移 ±200mm 已就绪", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchMirror, "镜像实体", false).clicked() {
-                                                        self.mirror_selected();
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchPattern, "草图阵列", false).clicked() {
-                                                        self.linear_pattern_selected();
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::SketchRelations, "几何关系", false).clicked() {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify("显示/删除几何关系 (水平/竖直/共线/同心/相等)", false);
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::CheckOk, "确认拉伸", false).clicked() {
-                                                        self.commit_extrude_command();
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::DxfConvert, "DXF转3D", self.task_tab == TaskTab::Dxf).clicked() {
-                                                        self.task_tab = TaskTab::Dxf;
-                                                    }
-                                                }
-                                                ModuleId::Features => {
-                                                    // Authentic SOLIDWORKS 2026 Features CommandManager (with Split Flyout Submenus ▼)
-                                                    if sw_ribbon_btn(ui, SwIcon::ExtrudeBoss, "拉伸凸台", self.active_command == ActiveCommand::ExtrudeBoss).clicked() {
-                                                        self.active_command = ActiveCommand::ExtrudeBoss;
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::RevolveBoss, "旋转凸台", false).clicked() {
-                                                        self.create_revolved_tank_feature();
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_feat_sweep", SwIcon::SweepBoss, "扫描", false, is_demo("feat_sweep"), |ui| {
-                                                        ui.label(RichText::new("扫描与放样特征").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("扫描凸台 — DN200 管道 (SS316L)").clicked() { self.create_swept_pipe_feature(); }
-                                                        if ui.button("放样凸台 — 变截面 HVAC 风管").clicked() { self.create_lofted_duct_feature(); }
-                                                        if ui.button("边界凸台 — 3200A 屏蔽母线槽").clicked() { self.spawn_industry_preset("mfg_busway"); }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::LoftBoss, "放样凸台", false).clicked() {
-                                                        self.create_lofted_duct_feature();
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::ExtrudeCut, "拉伸切除", false).clicked() {
-                                                        self.add_opening_cut_selected();
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_feat_hole", SwIcon::HoleWizard, "异型孔", false, is_demo("feat_hole"), |ui| {
-                                                        ui.label(RichText::new("孔与切除向导").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("异型孔向导 (门窗/穿管洞口 1200×1000)").clicked() { self.add_opening_cut_selected(); }
-                                                        if ui.button("简单直孔 (M24 锚栓孔)").clicked() { self.add_opening_cut_selected(); }
-                                                        if ui.button("螺纹线 / 法兰螺栓孔阵列").clicked() { self.notify("法兰标准孔组 (ISO 7005 PN16) 已配置", false); }
-                                                    });
-                                                    sw_ribbon_flyout_btn(ui, "fly_feat_fillet", SwIcon::FeatureFillet, "圆角", false, is_demo("feat_fillet"), |ui| {
-                                                        if ui.button("圆角 (Fillet R=25mm)").clicked() { self.notify("特征圆角: 已为当前构件配置 R=25mm", false); }
-                                                        if ui.button("倒角 (Chamfer C=20×45°)").clicked() { self.notify("特征倒角: 已为当前构件配置 C=20×45°", false); }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::FeatureChamfer, "倒角", false).clicked() {
-                                                        self.notify("特征倒角 (Chamfer): C=20×45° 已应用", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::FeatureRib, "筋(Rib)", false).clicked() {
-                                                        self.create_rib_brace_feature();
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::FeatureDraft, "拔模", false).clicked() {
-                                                        self.notify("拔模 (Draft): 预制混凝土脱模斜度 2.0° 已配置", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ShellHollow, "抽壳", false).clicked() {
-                                                        self.notify("抽壳 (Shell): 箱梁/容器壁厚 t=12mm 零浮点抽壳就绪", false);
-                                                    }
-                                                    ui.separator();
-                                                    sw_ribbon_flyout_btn(ui, "fly_feat_pattern", SwIcon::LinearPattern, "阵列", false, is_demo("feat_pattern"), |ui| {
-                                                        ui.label(RichText::new("SOLIDWORKS 特征阵列").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("线性阵列 (沿 X 轴 +2600mm Exact-nm)").clicked() { self.linear_pattern_selected(); }
-                                                        if ui.button("镜像特征 (沿 Y=5000mm 基准面)").clicked() { self.mirror_selected(); }
-                                                        if ui.button("圆周阵列 / 曲线驱动阵列").clicked() { self.linear_pattern_selected(); }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::MirrorFeature, "镜像", false).clicked() {
-                                                        self.mirror_selected();
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_feat_ref", SwIcon::RefPlane, "参考几何", self.vp.show_ref_planes, is_demo("feat_ref"), |ui| {
-                                                        ui.label(RichText::new("参考几何体 (Reference Geometry)").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("基准面 (切换显示 前视/上视基准面)").clicked() { self.vp.show_ref_planes = !self.vp.show_ref_planes; }
-                                                        if ui.button("基准轴 (Axis — 对齐建筑柱网轴线)").clicked() { self.vp.show_grid = true; self.notify("已显示柱网基准轴网格", false); }
-                                                        if ui.button("坐标系 (EPSG:32638 世界原点)").clicked() { self.notify("世界坐标系 EPSG:32638 (E:500000m N:2730000m) 已锁定", false); }
-                                                        if ui.button("质心 (Center of Mass)").clicked() { self.drawer_open = true; self.drawer_mode = DrawerMode::Qto; }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::CurveHelix, "曲线", false).clicked() {
-                                                        self.notify("参考曲线: 螺旋线 / 投影曲线 / 组合路径已就绪", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::Equations, "方程式", self.left_tab == LeftTab::PropertyMgr).clicked() {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                    }
-                                                    ui.separator();
-                                                    sw_ribbon_flyout_btn(ui, "fly_feat_export", SwIcon::ExportArrow, "导出模型", false, is_demo("feat_export"), |ui| {
-                                                        if ui.button("导出 IFC 4.3 (BIM 协同)").clicked() { self.export_format("ifc"); }
-                                                        if ui.button("导出 STEP AP242 (CAD 实体)").clicked() { self.export_format("step"); }
-                                                        if ui.button("导出 SolidCraft 脚本 (.sc.json)").clicked() { self.export_format("solidcraft"); }
-                                                        if ui.button("保存 .ecp 组合工程包").clicked() { self.export_format("ecp"); }
-                                                    });
-                                                }
+                                                ModuleId::Sketch => self.sketch_ribbon(ui),
+                                                ModuleId::Features => self.feature_ribbon(ui),
                                                 ModuleId::Drawing2D => {
                                                     // Authentic SOLIDWORKS Drawing + Annotation CommandManager
                                                     if sw_ribbon_btn(ui, SwIcon::DrawingSheet, "标准三视图", self.vp.mode == ViewportMode::Drawing2D).clicked() {
@@ -1616,7 +1505,7 @@ impl eframe::App for EngCraftDesktopApp {
                                                             let base_seq = self.doc.entities.len() as u32;
                                                             for (i, e) in self.doc.entities.iter_mut().enumerate() {
                                                                 if matches!(e.classification, TagClassification::Draft) {
-                                                                    if let Some(t) = tpls.first() {
+                                                                    if let Some(t) = self.selected_tpl_idx.and_then(|i| tpls.get(i)) {
                                                                         let pbs = PbsTag::new(&project_code, RibaStage::S4TechnicalDesign, &e.storey, &t.uniclass_code, &t.role, base_seq + i as u32 + 1, &e.name);
                                                                         let cbs = CbsTag::new(&std_id, &t.cbs_code, &t.nrm_work_section, &t.boq_description, &t.unit, t.composite_recipe.as_deref());
                                                                         if let (Ok(p), Ok(c)) = (pbs, cbs) {
@@ -2063,6 +1952,7 @@ impl eframe::App for EngCraftDesktopApp {
                                                         self.export_format("ifc");
                                                     }
                                                 }
+                                                ModuleId::SyncOperation => self.sync_ribbon(ui),
                                                 ModuleId::Phase4Vo => {
                                                     // Phase 4: Variation Order, Pareto VE & Spatial Index Toolbar (12 Tools)
                                                     if sw_ribbon_btn(ui, SwIcon::SaveDisk, "锁定基准", false).clicked() {
@@ -2139,6 +2029,49 @@ impl eframe::App for EngCraftDesktopApp {
                         );
                     });
             });
+    }
+}
+
+impl eframe::App for EngCraftDesktopApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Global SolidWorks Keyboard Shortcuts (F9 = Toggle Tree, Ctrl+Q = Rebuild, Ctrl+PgUp/PgDn = Cycle CommandManager)
+        if !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
+                self.left_pane_visible = !self.left_pane_visible;
+            }
+            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Q)) {
+                self.recompute_all();
+                self.notify("Ctrl+Q: 已强制重建全部零浮点特征、算量与造价", false);
+            }
+            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::PageDown)) {
+                if self.active_module!=ModuleId::SyncOperation { self.switch_module(self.active_module.cycle(1)); }
+            }
+            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::PageUp)) {
+                if self.active_module!=ModuleId::Sketch { self.switch_module(self.active_module.cycle(-1)); }
+            }
+        }
+
+        // 4D Timeline playback ticker
+        if self.playing_4d {
+            let now = ctx.input(|i| i.time);
+            if now - self.last_tick >= 0.25 {
+                self.last_tick = now;
+                let max_d = self.constraints.total_schedule_days.max(30);
+                let next = self.active_day.unwrap_or(0) + 5;
+                if next > max_d {
+                    self.playing_4d = false;
+                    self.active_day = Some(max_d);
+                } else {
+                    self.active_day = Some(next);
+                }
+            }
+            ctx.request_repaint();
+        }
+
+        self.top_bar(ctx);
+        if self.active_module == ModuleId::SyncOperation {
+            self.sync_panel(ctx);
+        }
 
         // ==================== 2. AUTHENTIC SOLIDWORKS BOTTOM STATUS BAR (#ECEEEF) ====================
         egui::TopBottomPanel::bottom("sw_statusbar")
@@ -2455,6 +2388,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 });
                             }
 
+                            LeftTab::PropertyMgr if self.cad_active() => self.cad_panel(ui),
                             LeftTab::PropertyMgr => {
                                 // SolidWorks Green ✓ / Red × Header + Blue Message Guidance Banner
                                 Frame::none()
@@ -2486,7 +2420,7 @@ impl eframe::App for EngCraftDesktopApp {
                                         .inner_margin(Margin::same(5.0))
                                         .show(ui, |ui| {
                                             ui.label(
-                                                RichText::new("提示：输入精确毫米尺寸（3D 视口实时显示黄色预览），点击 ✓ 或右上角确认角落完成拉伸。")
+                                                RichText::new(if self.vp.line {"在视口中选择两点完成直线。Esc 取消。"} else if self.vp.rectangle_centered.is_some() {"在视口中选择两点定义矩形，再调整拉伸高度。"} else {"输入毫米尺寸，查看黄色预览后点击 ✓ 确认拉伸。" })
                                                     .size(10.5)
                                                     .color(Color32::from_rgb(113, 63, 18)),
                                             );
@@ -2494,7 +2428,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 }
                                 ui.add_space(4.0);
 
-                                if self.active_command == ActiveCommand::ExtrudeBoss || self.active_module == ModuleId::Sketch {
+                                if self.active_command == ActiveCommand::ExtrudeBoss && self.vp.rectangle_centered.is_none() {
                                     Self::group_box(ui, "拉伸凸台 / 零浮点草图 (Exact mm)", |ui| {
                                         ui.horizontal(|ui| {
                                             ui.label("名称:");
@@ -2536,10 +2470,10 @@ impl eframe::App for EngCraftDesktopApp {
                                     }
                                     egui::ComboBox::from_id_salt("tpl_combo")
                                         .width(245.0)
-                                        .selected_text(&tpls[self.selected_tpl_idx].label)
+                                        .selected_text(self.selected_tpl_idx.and_then(|i| tpls.get(i)).map_or("请选择适用模板", |t| t.label.as_str()))
                                         .show_ui(ui, |ui| {
                                             for (i, t) in tpls.iter().enumerate() {
-                                                ui.selectable_value(&mut self.selected_tpl_idx, i, format!("{} [{}]", t.label, t.cbs_code));
+                                                ui.selectable_value(&mut self.selected_tpl_idx, Some(i), format!("{} [{}]", t.label, t.cbs_code));
                                             }
                                         });
                                     ui.horizontal(|ui| {
@@ -2839,8 +2773,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     ui.label(RichText::new("参考 SOLIDWORKS View Palette，一键切换视图或生成 2D 工程图：").size(10.5).color(SW_MUTED));
                                     ui.add_space(4.0);
                                     if ui.button("■ 打开 2D 工程图图纸 (ISO A3 三视图)").clicked() {
-                                        self.vp.mode = ViewportMode::Drawing2D;
-                                        self.active_module = ModuleId::Drawing2D;
+                                        self.switch_module(ModuleId::Drawing2D);
                                     }
                                     if ui.button("■ 切换 3D 四视图分屏 (Quad Viewport)").clicked() {
                                         self.vp.mode = ViewportMode::QuadView3D;
@@ -2848,11 +2781,11 @@ impl eframe::App for EngCraftDesktopApp {
                                     ui.separator();
                                     ui.horizontal(|ui| {
                                         if ui.button("等轴测 (ISO)").clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.reset_home(); }
-                                        if ui.button("俯视 (Top)").clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.yaw = 0.0; self.vp.pitch = 1.46; }
+                                        if ui.button("俯视 (Top)").clicked() { self.vp.orient([0,0,1]); }
                                     });
                                     ui.horizontal(|ui| {
-                                        if ui.button("前视 (Front)").clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.yaw = 0.0; self.vp.pitch = 0.08; }
-                                        if ui.button("右视 (Right)").clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.yaw = std::f32::consts::FRAC_PI_2; self.vp.pitch = 0.08; }
+                                        if ui.button("前视 (Front)").clicked() { self.vp.orient([0,-1,0]); }
+                                        if ui.button("右视 (Right)").clicked() { self.vp.orient([1,0,0]); }
                                     });
                                     ui.separator();
                                     if ui.button("↗ 导出 AutoCAD 2D 图纸 (.dxf)").clicked() {
@@ -3017,10 +2950,7 @@ impl eframe::App for EngCraftDesktopApp {
                             // Classic SOLIDWORKS "Model" tab (collapses bottom drawer for full 3D view)
                             let model_active = !self.drawer_open && self.vp.mode != ViewportMode::Drawing2D;
                             if ui.selectable_label(model_active, RichText::new("模型").strong().size(10.5)).clicked() {
-                                self.drawer_open = false;
-                                if self.vp.mode == ViewportMode::Drawing2D {
-                                    self.vp.mode = ViewportMode::Single3D;
-                                }
+                                self.switch_module(ModuleId::Features);
                             }
                             let draw_active = !self.drawer_open && self.vp.mode == ViewportMode::Drawing2D;
                             if ui.selectable_label(draw_active, RichText::new("图纸1 (A3)").size(10.5)).clicked() {
@@ -3041,8 +2971,14 @@ impl eframe::App for EngCraftDesktopApp {
                                     if active {
                                         self.drawer_open = false;
                                     } else {
-                                        self.drawer_mode = m;
-                                        self.drawer_open = true;
+                                        self.switch_module(match m {
+                                            DrawerMode::Sim => ModuleId::Simulation,
+                                            DrawerMode::Assembly => ModuleId::Assembly,
+                                            DrawerMode::Motion4D => ModuleId::Motion4D,
+                                            DrawerMode::Qto => ModuleId::Qto,
+                                            DrawerMode::Costing => ModuleId::Costing,
+                                            DrawerMode::Vo => ModuleId::Phase4Vo,
+                                        });
                                     }
                                 }
                             }
@@ -3273,11 +3209,13 @@ impl eframe::App for EngCraftDesktopApp {
 
         // ==================== 6. CENTER 3D GRAPHICS VIEWPORT ====================
         let active_cmd_lbl = match self.active_command {
+            ActiveCommand::ExtrudeBoss if self.vp.line => Some("绘制直线"),
+            ActiveCommand::ExtrudeBoss if self.vp.rectangle_centered.is_some() => Some("绘制矩形"),
             ActiveCommand::ExtrudeBoss => Some("拉伸凸台"),
             ActiveCommand::EditDualTags => Some("PBS+CBS赋码"),
             ActiveCommand::None => None,
         };
-        let ghost = if self.active_command == ActiveCommand::ExtrudeBoss {
+        let ghost = if self.active_command == ActiveCommand::ExtrudeBoss && self.vp.rectangle_centered.is_none() {
             Some(GhostPreviewBox {
                 x_mm: self.sketch_x.parse::<f32>().unwrap_or(4200.0),
                 y_mm: self.sketch_y.parse::<f32>().unwrap_or(3200.0),
@@ -3295,16 +3233,21 @@ impl eframe::App for EngCraftDesktopApp {
         egui::CentralPanel::default()
             .frame(Frame::none())
             .show(ctx, |ui| {
+                if self.cad_canvas(ui){return;}
+                let preview=self.cad_preview().cloned();
+                let items=preview.as_ref().map(std::slice::from_ref).unwrap_or(&self.doc.entities);
+                let empty=HashSet::new();
                 vp_action = show_viewport(
                     ui,
                     &mut self.vp,
                     &self.doc.project_code,
-                    &self.doc.entities,
-                    &self.hidden_ids,
+                    &self.doc.sketches,
+                    items,
+                    if preview.is_some(){&empty}else{&self.hidden_ids},
                     &self.transparent_ids,
-                    self.rollback_limit,
-                    self.selected_id,
-                    self.active_day,
+                    if preview.is_some(){1}else{self.rollback_limit},
+                    preview.as_ref().map(|e|e.id).or(self.selected_id),
+                    if preview.is_some(){None}else{self.active_day},
                     self.sim_result.as_ref(),
                     active_cmd_lbl,
                     ghost,
@@ -3362,12 +3305,34 @@ impl eframe::App for EngCraftDesktopApp {
         }
 
         // Dispatch SolidWorks + Autodesk Viewport Actions
+        if self.cad_preview().is_some(){return;}
         match vp_action {
             ViewportAction::None => {}
+            ViewportAction::StartLine => self.cad_shortcut("L"),
+            ViewportAction::SketchLine([x,y,x2,y2]) => {
+                use eng_core::sketch::SketchPoint2D;
+                let id = format!("sk-{}",self.doc.sketches.len()+1);
+                self.doc.sketches.push(Sketch2D{
+                    name:format!("直线 {id}"), id, plane:"XY".into(),
+                    elevation:FixedLength::from_mm(300),
+                    points:vec![SketchPoint2D::from_mm(x.into(),y.into()),SketchPoint2D::from_mm(x2.into(),y2.into())],
+                    closed:false, constraints:vec![],
+                });
+                self.active_command=ActiveCommand::None;
+                self.left_tab=LeftTab::FeaturePbs;
+                self.recompute_all();
+                self.notify("已保存直线草图 · L 继续绘制",false);
+            }
+            ViewportAction::SketchBounds([x,y,w,d]) => {
+                [self.sketch_x,self.sketch_y,self.sketch_w,self.sketch_d]=[x,y,w,d].map(|n|n.to_string());
+                self.vp.orient([1,-1,1]);
+                self.notify("轮廓已完成 · 可调整高度，Enter 确认拉伸，Esc 取消",false);
+            }
             ViewportAction::SelectEntity(id) => self.selected_id = Some(id),
             ViewportAction::ConfirmActiveCommand => self.confirm_active_command(),
             ViewportAction::CancelActiveCommand => self.cancel_active_command(),
             ViewportAction::EditEntityProperties(id) => {
+                self.switch_module(ModuleId::Props);
                 self.selected_id = Some(id);
                 self.left_pane_visible = true;
                 self.left_tab = LeftTab::PropertyMgr;
@@ -3384,8 +3349,8 @@ impl eframe::App for EngCraftDesktopApp {
                 self.selected_id = Some(id);
                 self.run_pareto_for_entity(id);
             }
-            ViewportAction::StartExtrudeCommand => self.switch_module(ModuleId::Sketch),
-            ViewportAction::StartSketchCommand => self.switch_module(ModuleId::Sketch),
+            ViewportAction::StartExtrudeCommand => self.cad_shortcut("E"),
+            ViewportAction::StartSketchCommand => self.cad_shortcut("R"),
             ViewportAction::InspectQto => self.switch_module(ModuleId::Qto),
             ViewportAction::ExportDxfDrawing => self.export_format("dxf"),
             ViewportAction::OpenAppearancesPane => self.task_tab = TaskTab::Appearances,
@@ -3413,7 +3378,7 @@ fn main() -> eframe::Result<()> {
         .map(|s| s.to_string());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("EngCraft OS Desktop — SOLIDWORKS 2026 UI + Autodesk 3D 空间逻辑 (Phase 0–4)")
+            .with_title("EngCraft OS Desktop · 工程设计与协同")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([1024.0, 680.0]),
         ..Default::default()
@@ -3433,6 +3398,9 @@ fn main() -> eframe::Result<()> {
                     _ => IndustrySector::Comprehensive,
                 };
                 app.switch_industry(sector);
+            }
+            if !start_drawing && !start_quad && !start_extrude && !start_sim && !start_assembly && !start_boq && !start_ref_planes && !start_section && start_flyout.is_none() {
+                app.switch_module(ModuleId::Sketch);
             }
             if start_drawing {
                 app.switch_module(ModuleId::Drawing2D);
@@ -3460,8 +3428,7 @@ fn main() -> eframe::Result<()> {
                 app.vp.section_view_enabled = true;
             }
             if start_boq {
-                app.drawer_open = true;
-                app.drawer_mode = DrawerMode::Costing;
+                app.switch_module(ModuleId::Costing);
             }
             if let Some(f) = start_flyout.clone() {
                 app.demo_flyout_id = Some(f);
@@ -3470,3 +3437,6 @@ fn main() -> eframe::Result<()> {
         }),
     )
 }
+
+#[cfg(test)]
+mod toolbar_tests;

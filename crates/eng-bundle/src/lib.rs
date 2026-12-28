@@ -36,6 +36,21 @@ pub enum BundleError {
     MissingEntry(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum StepStatus {
+    #[default]
+    Pending,
+    Done,
+    Skipped,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Workflow {
+    pub current: usize,
+    pub industry: Option<usize>,
+    pub steps: [StepStatus; 12],
+}
+
 /// Complete Engineering Project State stored inside `.ecp` or served by Web API.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectDocument {
@@ -47,6 +62,10 @@ pub struct ProjectDocument {
     pub world_origin: WorldOrigin,
     pub params: ExactParamStore,
     pub sketches: Vec<Sketch2D>,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub cad_sketch: serde_json::Value,
+    #[serde(default)]
+    pub workflow: Workflow,
     pub entities: Vec<EngineeringEntity>,
     pub earthworks: SiteEarthworksGrid,
     pub property_library: PropertyLibrary,

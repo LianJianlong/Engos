@@ -1,0 +1,2692 @@
+use super::*;
+use geo::{
+    Area, BooleanOps, BoundingRect, Buffer, Coord, LineString, MapCoords, MultiPolygon, Polygon,
+    TriangulateEarcut, Validation,
+};
+use serde::{Deserialize, Serialize};
+use std::f64::consts::{PI, TAU};
+type P = Coord<f64>;
+type Region = MultiPolygon<f64>;
+type Res<T> = Result<T, &'static str>;
+fn p(x: f64, y: f64) -> P {
+    Coord { x, y }
+}
+fn len(a: P) -> f64 {
+    a.x.hypot(a.y)
+}
+fn unit(a: P) -> P {
+    a * (1. / len(a).max(1e-10))
+}
+fn rot(a: P) -> P {
+    p(-a.y, a.x)
+}
+fn polar(a: f64) -> P {
+    p(a.cos(), a.sin())
+}
+fn near(a: P, b: P) -> bool {
+    len(a - b) < 0.001
+}
+fn circle(c: P, r: f64, start: f64, span: f64, n: usize) -> Vec<P> {
+    (0..=n)
+        .map(|i| c + polar(start + span * i as f64 / n as f64) * r)
+        .collect()
+}
+fn arc(a: P, b: P, c: P) -> Res<(P, f64, f64, f64)> {
+    let (u, v) = (b - a, c - a);
+    let det = 2. * (u.x * v.y - u.y * v.x);
+    if det.abs() < 1e-6 {
+        return Err("三点共线，无法确定圆弧");
+    }
+    let center = a + (rot(u) * len(v).powi(2) - rot(v) * len(u).powi(2)) * (1. / det);
+    let angle = |q: P| (q.y - center.y).atan2(q.x - center.x);
+    let start = angle(a);
+    let sweep = (angle(c) - start).rem_euclid(TAU);
+    Ok((
+        center,
+        len(a - center),
+        start,
+        if det < 0. { sweep - TAU } else { sweep },
+    ))
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Tool {
+    #[default]
+    Pick,
+    Line,
+    Rect,
+    Center,
+    Circle,
+    Arc,
+    Slot,
+    Poly,
+    Spline,
+    Text,
+    Dim,
+    Trim,
+    Path,
+}
+use Tool::*;
+impl Tool {
+    fn count(self) -> usize {
+        match self {
+            Arc | Spline | Slot => 3,
+            Text => 1,
+            _ => 2,
+        }
+    }
+    fn title(self) -> &'static str {
+        match self {
+            Pick => "选择",
+            Line => "直线",
+            Rect => "矩形",
+            Center => "中心矩形",
+            Circle => "圆",
+            Arc => "圆弧",
+            Slot => "直槽口",
+            Poly => "多边形",
+            Spline => "样条曲线",
+            Text => "文字",
+            Dim => "智能尺寸",
+            Trim => "剪裁实体",
+            Path => "轮廓",
+        }
+    }
+    fn hint(self) -> &'static str {
+        match self {
+            Pick => "单击轮廓选择 · 拖动控制点 · Delete 删除",
+            Line => "逐点绘制 · 回到起点闭合 · 右键结束",
+            Rect => "指定两个对角点",
+            Center => "指定中心和角点",
+            Circle => "指定圆心和圆周点",
+            Arc => "依次选择起点、弧上点、终点",
+            Slot => "依次选择两端圆心、槽宽控制点",
+            Poly => "指定中心与首个顶点",
+            Spline => "依次指定起点、控制点和终点",
+            Text => "单击放置文字",
+            Dim => "点击对象标注，在左侧修改尺寸",
+            Trim => "点击线段，剪去相邻交点间的部分",
+            Path => "",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Rule {
+    #[default]
+    Free,
+    Horizontal,
+    Vertical,
+    Fixed,
+    Parallel,
+    Perp,
+    Equal,
+    Coincident,
+    Concentric,
+}
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Curve {
+    kind: Tool,
+    pts: Vec<P>,
+    sides: usize,
+    text: String,
+    dim: bool,
+    rule: Rule,
+    reference: Option<usize>,
+    construction: bool,
+}
+impl Curve {
+    fn new(kind: Tool, pts: Vec<P>) -> Self {
+        Self {
+            kind,
+            pts,
+            sides: 6,
+            text: String::new(),
+            dim: false,
+            rule: Rule::Free,
+            reference: None,
+            construction: false,
+        }
+    }
+    fn sample(&self) -> Res<Vec<P>> {
+        if self.pts.len() < self.kind.count()
+            || self
+                .pts
+                .iter()
+                .any(|q| !q.x.is_finite() || !q.y.is_finite())
+        {
+            return Err("无效的草图点");
+        }
+
+        let a = self.pts[0];
+        if self.kind == Text {
+            return Ok(vec![a]);
+        }
+        let b = self.pts[1];
+        let d = b - a;
+        let r = len(d);
+        if r < 0.001 {
+            return Err("请指定不同的点");
+        }
+        Ok(match self.kind {
+            Rect | Center => {
+                let s = if self.kind == Center { a - d } else { a };
+                if (s.x - b.x).abs() < 0.001 || (s.y - b.y).abs() < 0.001 {
+                    return Err("矩形不能为零宽或零高");
+                }
+                vec![s, p(b.x, s.y), b, p(s.x, b.y), s]
+            }
+            Circle | Poly => {
+                let mut v = circle(
+                    a,
+                    r,
+                    d.y.atan2(d.x),
+                    TAU,
+                    if self.kind == Circle { 128 } else { self.sides },
+                );
+                *v.last_mut().unwrap() = b;
+                v[0] = b;
+                v
+            }
+            Arc => {
+                let (c, r, start, span) = arc(a, b, self.pts[2])?;
+                let mut v = circle(c, r, start, span, 64);
+                v[0] = a;
+                v[64] = self.pts[2];
+                v
+            }
+            Slot => {
+                let w = len(self.pts[2] - b);
+                if w < 0.001 {
+                    return Err("槽宽必须大于零");
+                }
+                let t = d.y.atan2(d.x);
+                let mut v = circle(b, w, t - PI / 2., PI, 32);
+                v.extend(circle(a, w, t + PI / 2., PI, 32));
+                v.push(v[0]);
+                v
+            }
+            Spline => (0..=48)
+                .map(|i| {
+                    let t = i as f64 / 48.;
+                    a * (1. - t).powi(2) + b * (2. * t * (1. - t)) + self.pts[2] * t * t
+                })
+                .collect(),
+            _ => self.pts.clone(),
+        })
+    }
+    fn measure(&self) -> f64 {
+        let a = self.pts[0];
+        let b = self.pts[1];
+        match self.kind {
+            Arc => arc(a, b, self.pts[2]).map_or(0., |t| t.1),
+            Circle => 2. * len(b - a),
+            Rect | Center => (b.x - a.x).abs() * if self.kind == Center { 2. } else { 1. },
+            _ => len(b - a),
+        }
+    }
+    fn resize(&mut self, n: f64) {
+        let a = self.pts[0];
+        let ratio = n / self.measure().max(0.001);
+        if matches!(self.kind, Rect | Center) {
+            self.pts[1].x = a.x + (self.pts[1].x - a.x) * ratio;
+            return;
+        }
+        let origin = if self.kind == Arc {
+            arc(a, self.pts[1], self.pts[2]).map_or(a, |v| v.0)
+        } else {
+            a
+        };
+        for pt in &mut self.pts {
+            *pt = origin + (*pt - origin) * ratio;
+        }
+    }
+}
+fn solve(cs: &mut [Curve]) -> Res<()> {
+    for i in 0..cs.len() {
+        let (prior, rest) = cs.split_at_mut(i);
+        let c = &mut rest[0];
+        if c.kind == Text {
+            continue;
+        }
+        let a = c.pts[0];
+        let d = c.pts[1] - a;
+        let reference = || {
+            c.reference
+                .and_then(|j| prior.get(j))
+                .ok_or("请先选择较早创建的参考对象")
+        };
+        match c.rule {
+            Rule::Horizontal => c.pts[1] = a + p(len(d) * d.x.signum(), 0.),
+            Rule::Vertical => c.pts[1] = a + p(0., len(d) * d.y.signum()),
+            Rule::Coincident | Rule::Concentric => {
+                let t = reference()?;
+                let dst = if c.rule == Rule::Concentric {
+                    t.pts[0]
+                } else {
+                    *t.pts.last().unwrap()
+                };
+                for v in &mut c.pts {
+                    *v = *v + (dst - a);
+                }
+            }
+            Rule::Equal => {
+                let n = reference()?.measure();
+                c.resize(n);
+            }
+            Rule::Parallel | Rule::Perp => {
+                let t = reference()?;
+                let mut u = unit(t.pts[1] - t.pts[0]);
+                if c.rule == Rule::Perp {
+                    u = rot(u)
+                }
+                if u.x * d.x + u.y * d.y < 0. {
+                    u = u * (-1.)
+                }
+                c.pts[1] = a + u * len(d);
+            }
+            _ => {}
+        }
+        c.sample()?;
+    }
+    Ok(())
+}
+
+fn region(cs: &[Curve]) -> Res<Region> {
+    let mut paths = Vec::new();
+    for c in cs.iter().filter(|c| !c.construction && c.kind != Text) {
+        paths.push(c.sample()?);
+    }
+    let mut area = MultiPolygon(vec![]);
+    while let Some(mut ring) = paths.pop() {
+        while !near(ring[0], *ring.last().unwrap()) {
+            let end = *ring.last().unwrap();
+            let i = paths
+                .iter()
+                .position(|v| near(v[0], end) || near(*v.last().unwrap(), end))
+                .ok_or("轮廓未闭合。请连接端点，或将辅助线设为构造线")?;
+            let mut v = paths.remove(i);
+            if !near(v[0], end) {
+                v.reverse()
+            }
+            ring.extend_from_slice(&v[1..]);
+        }
+        if ring.len() < 4 {
+            return Err("轮廓面积不足");
+        }
+        *ring.last_mut().unwrap() = ring[0];
+        let poly = Polygon::new(LineString(ring), vec![]);
+        if !poly.is_valid() || poly.unsigned_area() < 0.0001 {
+            return Err("轮廓自交或面积为零，请检查草图");
+        }
+        area = area.xor(&poly);
+    }
+    if area.unsigned_area() < 0.0001 {
+        return Err("未找到有效闭合轮廓");
+    }
+    Ok(area)
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Layer {
+    lo: f64,
+    hi: f64,
+    area: Region,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Body(Vec<Layer>);
+const KEY: &str = "engcraft.profile.v1";
+fn mm(x: FixedLength) -> f64 {
+    x.as_nm() as f64 / 1e6
+}
+fn origin(e: &EngineeringEntity) -> P {
+    p(mm(e.origin.x), mm(e.origin.y))
+}
+fn box_region(w: f64, h: f64) -> Region {
+    MultiPolygon(vec![geo::Rect::new(p(0., 0.), p(w, h)).to_polygon()])
+}
+impl Body {
+    fn load(e: &EngineeringEntity) -> Res<Self> {
+        if let Some(data) = e.property_overrides.get(KEY) {
+            return serde_json::from_str(data).map_err(|_| "轮廓数据损坏");
+        }
+        if e.cylinder.is_some() || !e.openings.is_empty() {
+            return Err("请选择拉伸体或无洞口的长方体");
+        }
+        Ok(Self::solid(
+            box_region(mm(e.dims.length), mm(e.dims.width)),
+            mm(e.dims.height),
+        ))
+    }
+    fn solid(area: Region, h: f64) -> Self {
+        Self(vec![Layer {
+            lo: 0.,
+            hi: h,
+            area,
+        }])
+    }
+    fn height(&self) -> f64 {
+        self.0.last().unwrap().hi
+    }
+    fn volume(&self) -> f64 {
+        self.0
+            .iter()
+            .map(|l| l.area.unsigned_area() * (l.hi - l.lo))
+            .sum()
+    }
+    fn cut(&self, tool: &Region, depth: f64) -> Res<Self> {
+        let z = (self.height() - depth).max(0.);
+        let mut out = vec![];
+        for l in &self.0 {
+            if l.lo < z {
+                out.push(Layer {
+                    hi: l.hi.min(z),
+                    ..l.clone()
+                });
+            }
+            if l.hi > z {
+                let a = l.area.difference(tool);
+                if a.unsigned_area() > 1e-5 {
+                    out.push(Layer {
+                        lo: l.lo.max(z),
+                        hi: l.hi,
+                        area: a,
+                    });
+                }
+            }
+        }
+        let result = Self(out);
+        if result.0.is_empty() {
+            return Err("切除会移除整个实体");
+        }
+        if self.volume() - result.volume() < 1e-5 {
+            return Err("切除轮廓与目标没有相交");
+        }
+        Ok(result)
+    }
+    fn store(&self, e: &mut EngineeringEntity) -> Res<()> {
+        let bounds = self
+            .0
+            .iter()
+            .map(|l| l.area.bounding_rect().unwrap())
+            .collect::<Vec<_>>();
+        let low = p(
+            bounds
+                .iter()
+                .map(|r| r.min().x)
+                .fold(f64::INFINITY, f64::min),
+            bounds
+                .iter()
+                .map(|r| r.min().y)
+                .fold(f64::INFINITY, f64::min),
+        );
+        let high = p(
+            bounds
+                .iter()
+                .map(|r| r.max().x)
+                .fold(f64::NEG_INFINITY, f64::max),
+            bounds
+                .iter()
+                .map(|r| r.max().y)
+                .fold(f64::NEG_INFINITY, f64::max),
+        );
+        let mut local = self.clone();
+        let mut footprint = MultiPolygon(vec![]);
+        let mut surface = 0.;
+        for layer in &mut local.0 {
+            layer.area = layer.area.map_coords(|q| q - low);
+            footprint = footprint.union(&layer.area);
+            for poly in &layer.area.0 {
+                for line in rings(poly) {
+                    surface += line.0.windows(2).map(|w| len(w[0] - w[1])).sum::<f64>()
+                        * (layer.hi - layer.lo);
+                }
+            }
+        }
+        for (i, l) in local.0.iter().enumerate() {
+            for j in [i.checked_sub(1), Some(i + 1)] {
+                surface += match j.and_then(|k| local.0.get(k)) {
+                    Some(adj) if adj.hi == l.lo || adj.lo == l.hi => {
+                        l.area.difference(&adj.area).unsigned_area()
+                    }
+                    _ => l.area.unsigned_area(),
+                };
+            }
+        }
+        let fixed = |v: f64| FixedLength::from_nm((v * 1e6).round() as i128);
+        let start = origin(e) + low;
+        e.origin.x = fixed(start.x);
+        e.origin.y = fixed(start.y);
+        e.dims.length = fixed(high.x - low.x);
+        e.dims.width = fixed(high.y - low.y);
+        e.dims.height = fixed(self.height());
+        e.property_overrides.insert(
+            KEY.into(),
+            serde_json::to_string(&local).map_err(|_| "轮廓序列化失败")?,
+        );
+        for (key, value) in [
+            ("cad.volume_m3", self.volume() / 1e9),
+            ("cad.area_m2", footprint.unsigned_area() / 1e6),
+            ("cad.surface_m2", surface / 1e6),
+        ] {
+            e.property_overrides
+                .insert(key.into(), format!("{value:.12}"));
+        }
+        Ok(())
+    }
+}
+
+fn rings(poly: &Polygon) -> impl Iterator<Item = &LineString> {
+    std::iter::once(poly.exterior()).chain(poly.interiors())
+}
+fn bevel(r: &LineString, amount: f64, round: bool) -> Res<LineString> {
+    let n = r.0.len() - 1;
+    let mut pts = vec![];
+    for i in 0..n {
+        let a = r.0[i];
+        let u = r.0[(i + n - 1) % n] - a;
+        let v = r.0[(i + 1) % n] - a;
+        let (l, h) = (unit(u), unit(v));
+        let half = (l.x * h.x + l.y * h.y).clamp(-1., 1.).acos() / 2.;
+        if half.sin() < 1e-8 || half.cos() < 1e-8 {
+            pts.push(a);
+            continue;
+        }
+        let t = if round { amount / half.tan() } else { amount };
+        if t * 2. >= len(u).min(len(v)) {
+            return Err("圆角或倒角尺寸过大，请减小尺寸");
+        }
+        if round {
+            let c = a + unit(l + h) * (amount / half.sin());
+            let from = a + l * t - c;
+            let end = a + h * t - c;
+            let start = from.y.atan2(from.x);
+            let span = (end.y.atan2(end.x) - start + PI).rem_euclid(TAU) - PI;
+            pts.extend(circle(c, amount, start, span, 12));
+        } else {
+            pts.extend([a + l * t, a + h * t])
+        }
+    }
+    pts.push(pts[0]);
+    Ok(LineString(pts))
+}
+fn corners(area: &Region, r: f64, round: bool) -> Res<Region> {
+    let mut out = vec![];
+    for poly in &area.0 {
+        let result = Polygon::new(bevel(poly.exterior(), r, round)?, poly.interiors().to_vec());
+        if !result.is_valid() {
+            return Err("尺寸会使轮廓自交");
+        }
+        out.push(result);
+    }
+    Ok(MultiPolygon(out))
+}
+
+pub(super) fn paint(
+    e: &EngineeringEntity,
+    painter: &egui::Painter,
+    project: impl Fn(f32, f32, f32) -> (egui::Pos2, f32),
+    base: [f32; 3],
+    limit: f32,
+    color: Color32,
+    wire: bool,
+) -> bool {
+    if !e.property_overrides.contains_key(KEY) {
+        return false;
+    }
+    let Ok(body) = Body::load(e) else {
+        return false;
+    };
+    let proj = |q: P, z: f64| {
+        project(
+            base[0] + q.x as f32,
+            base[1] + q.y as f32,
+            base[2] + z as f32,
+        )
+    };
+    let mut faces = Vec::new();
+    let mut edges = Vec::new();
+    let top = proj(p(0., 0.), 1.).1 <= proj(p(0., 0.), 0.).1;
+    for (i, l) in body.0.iter().enumerate() {
+        let h = l.hi.min(limit as f64);
+        if h <= l.lo {
+            continue;
+        }
+        let adj = if top {
+            body.0.get(i + 1).filter(|a| a.lo == h)
+        } else {
+            i.checked_sub(1)
+                .map(|k| &body.0[k])
+                .filter(|a| a.hi == l.lo)
+        };
+        let cap = if let Some(neighbor) = adj {
+            l.area.difference(&neighbor.area)
+        } else {
+            l.area.clone()
+        };
+        let z = if top { h } else { l.lo };
+        if !wire {
+            for poly in &cap.0 {
+                for t in poly.earcut_triangles_iter() {
+                    let v = t.to_array().map(|q| proj(q, z));
+                    faces.push((
+                        (v[0].1 + v[1].1 + v[2].1) / 3.,
+                        v.map(|a| a.0).to_vec(),
+                        color,
+                    ));
+                }
+            }
+        }
+        for poly in &l.area.0 {
+            for ring in rings(poly) {
+                for w in ring.0.windows(2) {
+                    let [a, b, c, d] = [
+                        proj(w[0], l.lo),
+                        proj(w[1], l.lo),
+                        proj(w[1], h),
+                        proj(w[0], h),
+                    ];
+                    let dir = unit(w[1] - w[0]);
+                    let shade = (0.68 + 0.19 * dir.x.abs()) as f32;
+                    if !wire {
+                        faces.push((
+                            (a.1 + b.1 + c.1 + d.1) / 4.,
+                            vec![a.0, b.0, c.0, d.0],
+                            color.gamma_multiply(shade),
+                        ));
+                    }
+                    edges.push([if top { c.0 } else { a.0 }, if top { d.0 } else { b.0 }]);
+                    if wire {
+                        edges.extend([[a.0, b.0], [c.0, d.0], [a.0, d.0]]);
+                    }
+                }
+            }
+        }
+    }
+    faces.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, pts, fill) in faces {
+        painter.add(egui::Shape::convex_polygon(pts, fill, Stroke::NONE));
+    }
+    for edge in edges {
+        painter.line_segment(edge, Stroke::new(0.9_f32, Color32::from_rgb(35, 76, 108)));
+    }
+    true
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Op {
+    #[default]
+    None,
+    Boss,
+    Revolve,
+    Sweep,
+    Loft,
+    Rib,
+    Cut,
+    Hole,
+    Shell,
+    Fillet,
+    Chamfer,
+    Draft,
+}
+impl Op {
+    fn title(self) -> &'static str {
+        match self {
+            Op::None => "草图",
+            Op::Boss => "拉伸凸台",
+            Op::Revolve => "旋转凸台",
+            Op::Sweep => "扫描",
+            Op::Loft => "放样",
+            Op::Rib => "筋",
+            Op::Cut => "拉伸切除",
+            Op::Hole => "直孔",
+            Op::Shell => "抽壳",
+            Op::Fillet => "圆角",
+            Op::Chamfer => "倒角",
+            Op::Draft => "拔模",
+        }
+    }
+}
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+struct Drawing {
+    curves: Vec<Curve>,
+    z: f64,
+}
+pub(super) struct Cad {
+    drawing: Drawing,
+    saved: Drawing,
+    undo: Vec<Drawing>,
+    redo: Vec<Drawing>,
+    editing: bool,
+    tool: Tool,
+    points: Vec<P>,
+    selected: Option<usize>,
+    drag: Option<(usize, usize)>,
+    zoom: f32,
+    pan: Vec2,
+    fit: bool,
+    snap: f64,
+    sides: usize,
+    text: String,
+    op: Op,
+    region_index: Option<usize>,
+    elevation: f64,
+    depth: f64,
+    size: f64,
+    through: bool,
+    reverse: bool,
+    hole: P,
+    spacing: f64,
+    count: usize,
+    message: String,
+    preview: Option<EngineeringEntity>,
+    preview_key: Option<(Op, Option<Uuid>, u32, [u64; 6], bool, bool)>,
+    backup: Option<(Vec<EngineeringEntity>, Option<Uuid>, u32)>,
+}
+impl Default for Cad {
+    fn default() -> Self {
+        Self {
+            drawing: Drawing {
+                z: 300.,
+                ..Default::default()
+            },
+            saved: Default::default(),
+            undo: vec![],
+            redo: vec![],
+            editing: false,
+            tool: Pick,
+            points: vec![],
+            selected: None,
+            drag: None,
+            zoom: 0.06,
+            pan: Vec2::ZERO,
+            fit: true,
+            snap: 10.,
+            sides: 6,
+            text: "注释".into(),
+            op: Op::None,
+            region_index: None,
+            elevation: 300.,
+            depth: 1000.,
+            size: 25.,
+            through: true,
+            reverse: false,
+            hole: p(0., 0.),
+            spacing: 1500.,
+            count: 3,
+            message: String::new(),
+            preview: None,
+            preview_key: None,
+            backup: None,
+        }
+    }
+}
+impl Cad {
+    fn push(&mut self, old: Drawing) {
+        if self.undo.len() >= 60 {
+            self.undo.remove(0);
+        }
+        self.undo.push(old);
+        self.redo.clear();
+    }
+    fn change(&mut self, mut new: Drawing) -> Res<()> {
+        solve(&mut new.curves)?;
+        // Keep shared wire endpoints attached after a driving dimension changes.
+        if self.drawing.curves.len() == new.curves.len() {
+            let mut moves = vec![];
+            for (prev, next) in self.drawing.curves.iter().zip(&new.curves) {
+                if prev.kind == next.kind && matches!(prev.kind, Line | Arc | Spline) {
+                    for j in [0, prev.pts.len() - 1] {
+                        if !near(prev.pts[j], next.pts[j]) {
+                            moves.push((prev.pts[j], next.pts[j]));
+                        }
+                    }
+                }
+            }
+            for t in &mut new.curves {
+                if matches!(t.kind, Line | Arc | Spline) && t.rule == Rule::Free {
+                    for j in [0, t.pts.len() - 1] {
+                        if let Some((_, v)) = moves.iter().find(|(q, _)| near(*q, t.pts[j])) {
+                            t.pts[j] = *v;
+                        }
+                    }
+                }
+            }
+            solve(&mut new.curves)?;
+        }
+        let old = std::mem::replace(&mut self.drawing, new);
+        self.push(old);
+        self.message.clear();
+        Ok(())
+    }
+    fn history(&mut self, redo: bool) {
+        let (src, dst) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        if let Some(new) = src.pop() {
+            dst.push(std::mem::replace(&mut self.drawing, new));
+            self.selected = None;
+            self.drag = None;
+            self.points.clear();
+        }
+    }
+    fn start(&mut self, t: Tool) {
+        if !self.editing {
+            self.saved = self.drawing.clone();
+            self.undo.clear();
+            self.redo.clear();
+            self.fit = true;
+        }
+        self.editing = true;
+        self.op = Op::None;
+        self.preview = None;
+        self.tool = t;
+        self.points.clear();
+        self.message.clear();
+        self.drag = None;
+    }
+    fn remove(&mut self, i: usize) {
+        let mut d = self.drawing.clone();
+        self.drag = None;
+        d.curves.remove(i);
+        for c in &mut d.curves {
+            if let Some(k) = c.reference {
+                if k == i {
+                    c.rule = Rule::Free;
+                    c.reference = None
+                } else if k > i {
+                    c.reference = Some(k - 1)
+                }
+            }
+        }
+        self.selected = None;
+        let _ = self.change(d);
+    }
+    fn append(&mut self, c: Curve) -> Res<()> {
+        let mut d = self.drawing.clone();
+        let i = d.curves.len();
+        d.curves.push(c);
+        self.change(d)?;
+        self.selected = Some(i);
+        Ok(())
+    }
+    fn profile(&self) -> Res<Region> {
+        region(&self.drawing.curves)
+    }
+    fn selected_profile(&self) -> Res<Region> {
+        let r = self.profile()?;
+        if let Some(i) = self.region_index {
+            Ok(MultiPolygon(vec![r
+                .0
+                .get(i)
+                .ok_or("请重新选择轮廓")?
+                .clone()]))
+        } else {
+            Ok(r)
+        }
+    }
+    fn operation(&self, target: Option<&EngineeringEntity>) -> Res<EngineeringEntity> {
+        let mut e = if self.op.new_body() {
+            EngineeringEntity {
+                id: Uuid::new_v4(),
+                name: format!("轮廓拉伸 {} mm", self.depth),
+                assembly_group: "Sketch-Generated".into(),
+                storey: "L01".into(),
+                category: EntityCategory::SketchExtrusion,
+                origin: FixedPoint3D::from_mm(0, 0, 0),
+                dims: ExactDimension3D::from_mm(1, 1, 1),
+                cylinder: None,
+                openings: vec![],
+                param_bindings: Default::default(),
+                classification: TagClassification::Draft,
+                property_id: None,
+                property_overrides: Default::default(),
+                time: Default::default(),
+                locked_by: None,
+                color_hex: "#468ac3".into(),
+            }
+        } else {
+            target.ok_or("请选择要编辑的实体")?.clone()
+        };
+        let mut body = Body::load(&e)?;
+        let depth = if self.through {
+            body.height()
+        } else {
+            self.depth
+        };
+        match self.op {
+            Op::Boss => {
+                e.origin.z = FixedLength::from_nm(
+                    ((self.elevation - if self.reverse { self.depth } else { 0. }) * 1e6).round()
+                        as i128,
+                );
+                body = Body::solid(self.selected_profile()?, self.depth);
+            }
+            Op::Revolve | Op::Loft | Op::Rib | Op::Sweep => {
+                body = self.build_sections()?;
+                e.name = format!("{} · {:.2} mm", self.op.title(), body.height());
+                e.origin.z = FixedLength::from_nm((self.drawing.z * 1e6).round() as i128);
+            }
+            Op::Cut => {
+                let cutter = self.selected_profile()?.map_coords(|q| q - origin(&e));
+                body = body.cut(&cutter, depth)?;
+            }
+            Op::Hole => {
+                let hole = Polygon::new(
+                    LineString(circle(self.hole, self.size / 2., 0., TAU, 96)),
+                    vec![],
+                );
+                body = body.cut(&MultiPolygon(vec![hole]), depth)?;
+            }
+            Op::Shell => {
+                if body.0.len() != 1 || self.size >= body.height() {
+                    return Err("请使用单层实体，壁厚须小于高度");
+                }
+                let inner = body.0[0].area.buffer(-self.size);
+                body = body.cut(&inner, body.height() - self.size)?;
+            }
+            Op::Chamfer | Op::Fillet => {
+                for l in &mut body.0 {
+                    l.area = corners(&l.area, self.size, self.op == Op::Fillet)?;
+                }
+            }
+            Op::Draft => {
+                if body.0.len() != 1 || self.size >= 80. {
+                    return Err("拔模需要单层实体，角度小于 80°");
+                }
+                let h = body.height();
+                let mut layers = vec![];
+                for i in 0..24 {
+                    let lo = h * i as f64 / 24.;
+                    let area = body.0[0].area.buffer(-lo * self.size.to_radians().tan());
+                    if area.0.is_empty() {
+                        return Err("角度过大，顶部消失");
+                    }
+                    layers.push(Layer {
+                        lo,
+                        hi: h * (i + 1) as f64 / 24.,
+                        area,
+                    });
+                }
+                body = Body(layers);
+            }
+            Op::None => return Err("请选择特征"),
+        }
+        body.store(&mut e)?;
+        Ok(e)
+    }
+}
+
+fn segment_distance(q: P, a: P, b: P) -> f64 {
+    let d = b - a;
+    let u = q - a;
+    len(u - d * ((d.x * u.x + d.y * u.y) / len(d).powi(2).max(1e-12)).clamp(0., 1.))
+}
+impl Cad {
+    fn trim(&mut self, i: usize, q: P) -> Res<()> {
+        let curve = &self.drawing.curves[i];
+        if curve.kind != Line || curve.rule == Rule::Fixed {
+            return Err("剪裁支持未固定的直线，先选择直线段");
+        }
+        let (a, b) = (curve.pts[0], curve.pts[1]);
+        let d = b - a;
+        let mut hits = vec![0., 1.];
+        let cross = |a: P, b: P| a.x * b.y - a.y * b.x;
+        for (j, c) in self.drawing.curves.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            for w in c.sample()?.windows(2) {
+                let v = w[1] - w[0];
+                let det = cross(d, v);
+                if det.abs() < 1e-9 {
+                    continue;
+                }
+                let t = cross(w[0] - a, v) / det;
+                let u = cross(w[0] - a, d) / det;
+                if t > 0.00001 && t < 0.99999 && (0.0..=1.).contains(&u) {
+                    hits.push(t);
+                }
+            }
+        }
+        hits.sort_by(f64::total_cmp);
+        hits.dedup_by(|a, b| (*a - *b).abs() < 0.00001);
+        if hits.len() == 2 {
+            return Err("没有相交的剪裁边界");
+        }
+        let u = ((q.x - a.x) * d.x + (q.y - a.y) * d.y) / len(d).powi(2);
+        let j = hits.partition_point(|&t| t < u).clamp(1, hits.len() - 1);
+        let mut doc = self.drawing.clone();
+        let mut parts = vec![];
+        if j > 1 {
+            parts.push(Curve::new(Line, vec![a, a + d * hits[j - 1]]));
+        }
+        if j < hits.len() - 1 {
+            parts.push(Curve::new(Line, vec![a + d * hits[j], b]));
+        }
+        doc.curves[i] = parts.remove(0);
+        doc.curves.extend(parts);
+        self.change(doc)
+    }
+    fn place(&mut self, q: P) -> Res<()> {
+        self.points.push(q);
+        if self.points.len() < self.tool.count() {
+            return Ok(());
+        }
+        let mut c = Curve::new(self.tool, self.points.clone());
+        c.sides = self.sides;
+        c.text = self.text.clone();
+        if let Err(e) = self.append(c) {
+            self.points.pop();
+            return Err(e);
+        }
+        self.points.clear();
+        if self.tool == Line {
+            let n = self
+                .drawing
+                .curves
+                .iter()
+                .rev()
+                .take_while(|c| c.kind == Line)
+                .filter(|c| near(c.pts[0], q))
+                .count();
+            if n == 0 {
+                self.points.push(q);
+            } else {
+                self.tool = Pick;
+            }
+        } else {
+            self.tool = Pick
+        }
+        Ok(())
+    }
+    fn canvas(&mut self, ui: &mut Ui, entity: Option<&EngineeringEntity>) {
+        let (r, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let paint = ui.painter_at(r);
+        paint.rect_filled(r, 0., Color32::from_rgb(241, 246, 251));
+        let center = r.center();
+        let target = entity.map(|e| {
+            let a = origin(e);
+            (a, p(mm(e.dims.length), mm(e.dims.width)))
+        });
+        if self.fit && r.width() > 1. && r.height() > 1. {
+            let mut bounds = egui::Rect::NOTHING;
+            for c in &self.drawing.curves {
+                for q in c.sample().unwrap_or_default() {
+                    bounds.extend_with(egui::pos2(q.x as f32, -q.y as f32));
+                }
+            }
+            if !bounds.is_finite() {
+                if let Some((a, d)) = target {
+                    bounds = egui::Rect::from_two_pos(
+                        egui::pos2(a.x as f32, -a.y as f32),
+                        egui::pos2((a.x + d.x) as f32, -(a.y + d.y) as f32),
+                    );
+                }
+            }
+            if bounds.is_finite() {
+                self.zoom = (r.width() / bounds.width().max(100.))
+                    .min(r.height() / bounds.height().max(100.))
+                    * 0.72;
+                self.pan = -bounds.center().to_vec2() * self.zoom;
+            }
+            self.fit = false;
+        }
+        if resp.dragged_by(egui::PointerButton::Middle) {
+            self.pan += resp.drag_delta();
+        }
+        if let Some(mouse) = resp.hover_pos() {
+            let s = ui.input(|i| i.raw_scroll_delta.y);
+            if s != 0. {
+                let z = (self.zoom * (s * 0.0025).exp()).clamp(0.0001, 1000.);
+                self.pan = mouse - center - (mouse - center - self.pan) * (z / self.zoom);
+                self.zoom = z;
+            }
+        }
+        let zero = center + self.pan;
+        let z = self.zoom;
+        let sc = |q: P| zero + egui::vec2(q.x as f32, -q.y as f32) * z;
+        let grid = 10_f32.powf((20. / z).log10().ceil());
+        for axis in 0..2 {
+            let base = zero[axis];
+            let step = grid * z;
+            let first = ((r.min[axis] - base) / step).ceil() as i32;
+            for k in first..first + ((r.size()[axis] / step) as i32 + 1) {
+                let mut a = r.min;
+                let mut b = r.max;
+                a[axis] = base + k as f32 * step;
+                b[axis] = a[axis];
+                paint.line_segment(
+                    [a, b],
+                    Stroke::new(
+                        1.0_f32,
+                        if k == 0 {
+                            Color32::from_rgb(132, 161, 182)
+                        } else {
+                            Color32::from_rgb(224, 233, 242)
+                        },
+                    ),
+                );
+            }
+        }
+        if let Some(e) = entity {
+            if let Ok(body) = Body::load(e) {
+                for poly in &body.0.last().unwrap().area.0 {
+                    for line in rings(poly) {
+                        paint.add(egui::Shape::line(
+                            line.0.iter().map(|q| sc(*q + origin(e))).collect(),
+                            Stroke::new(2.0_f32, Color32::from_rgb(167, 178, 188)),
+                        ));
+                    }
+                }
+            }
+        }
+        if let Ok(area) = self.profile() {
+            for poly in &area.0 {
+                for t in poly.earcut_triangles_iter() {
+                    paint.add(egui::Shape::convex_polygon(
+                        t.to_array().map(sc).to_vec(),
+                        Color32::from_rgb(198, 226, 248),
+                        Stroke::NONE,
+                    ));
+                }
+            }
+        }
+        let cursor = resp.hover_pos().or_else(|| resp.interact_pointer_pos());
+        let raw = cursor
+            .map(|mouse| {
+                p(
+                    ((mouse.x - zero.x) / z) as f64,
+                    ((zero.y - mouse.y) / z) as f64,
+                )
+            })
+            .unwrap_or_default();
+        let mut q = if self.snap > 0. {
+            p(
+                (raw.x / self.snap).round() * self.snap,
+                (raw.y / self.snap).round() * self.snap,
+            )
+        } else {
+            raw
+        };
+        let mut nearest = None;
+        let mut dist = 9. / z as f64;
+        let mut handle = None;
+        let mut snap = 9. / z as f64;
+        for (i, c) in self.drawing.curves.iter().enumerate() {
+            let path = c.sample().unwrap_or_default();
+            let col = if self.selected == Some(i) {
+                Color32::from_rgb(222, 108, 16)
+            } else if c.construction {
+                SW_MUTED
+            } else if c.rule != Rule::Free {
+                Color32::from_rgb(12, 122, 89)
+            } else {
+                SW_BLUE
+            };
+            if c.kind == Text {
+                paint.text(
+                    sc(c.pts[0]),
+                    egui::Align2::LEFT_CENTER,
+                    &c.text,
+                    egui::FontId::proportional(14.),
+                    col,
+                );
+            }
+            for w in path.windows(2) {
+                let d = segment_distance(raw, w[0], w[1]);
+                if d < dist {
+                    dist = d;
+                    nearest = Some(i);
+                }
+            }
+            if path.len() > 1 {
+                paint.add(egui::Shape::line(
+                    path.iter().copied().map(sc).collect(),
+                    Stroke::new(1.8_f32, col),
+                ));
+            }
+            for (j, &pt) in c.pts.iter().enumerate() {
+                if c.kind != Path || self.selected == Some(i) {
+                    paint.circle_filled(sc(pt), 3., col);
+                }
+                let d = len(raw - pt);
+                if d < snap && self.drag != Some((i, j)) {
+                    snap = d;
+                    q = pt;
+                    handle = Some((i, j));
+                    nearest = Some(i);
+                }
+            }
+            if c.dim && c.pts.len() > 1 {
+                let a = sc(c.pts[0]);
+                let b = sc(c.pts[1]);
+                let offset = egui::vec2(0., -23.);
+                let pen = Stroke::new(1.0_f32, SW_TEXT);
+                let (b, label) = match c.kind {
+                    Circle => (b, format!("Ø {:.2}", c.measure())),
+                    Arc => (b, format!("R {:.2}", c.measure())),
+                    Rect | Center => (
+                        egui::pos2(b.x, a.y),
+                        format!(
+                            "{:.2} × {:.2}",
+                            c.measure(),
+                            (c.pts[1].y - c.pts[0].y).abs()
+                                * if c.kind == Center { 2. } else { 1. }
+                        ),
+                    ),
+                    _ => (b, format!("{:.2} mm", c.measure())),
+                };
+                for x in [a, b] {
+                    paint.line_segment([x, x + offset], pen);
+                }
+                paint.line_segment([a + offset, b + offset], pen);
+                paint.text(
+                    a + (b - a) * 0.5 + offset,
+                    egui::Align2::CENTER_BOTTOM,
+                    label,
+                    egui::FontId::proportional(12.),
+                    SW_TEXT,
+                );
+            }
+        }
+        if cursor.is_some() {
+            if self.tool != Pick {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if handle.is_some() {
+                paint.circle_stroke(sc(q), 6., Stroke::new(1.6_f32, SW_OK));
+            }
+            if !self.points.is_empty() {
+                let mut pts = self.points.clone();
+                pts.push(q);
+                let preview = if pts.len() == self.tool.count() {
+                    let mut c = Curve::new(self.tool, pts);
+                    c.sides = self.sides;
+                    c.sample().unwrap_or_default()
+                } else {
+                    pts
+                };
+                paint.add(egui::Shape::line(
+                    preview.into_iter().map(sc).collect(),
+                    Stroke::new(1.6_f32, SW_BLUE),
+                ));
+                let a = self.points[0];
+                paint.text(
+                    sc(q) + egui::vec2(10., 10.),
+                    egui::Align2::LEFT_TOP,
+                    format!("{:.2} mm", len(q - a)),
+                    egui::FontId::proportional(12.),
+                    SW_TEXT,
+                );
+            }
+        }
+        if self.tool == Pick && resp.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(start) = ui.input(|i| i.pointer.press_origin()) {
+                for (i, c) in self.drawing.curves.iter().enumerate() {
+                    if c.rule != Rule::Fixed {
+                        for (j, v) in c.pts.iter().enumerate() {
+                            if sc(*v).distance(start) < 9. {
+                                self.drag = Some((i, j));
+                            }
+                        }
+                    }
+                }
+                if let Some((i, _)) = self.drag {
+                    self.push(self.drawing.clone());
+                    self.selected = Some(i);
+                }
+            }
+        }
+        if resp.drag_stopped() {
+            self.drag = None
+        }
+        if let Some((i, j)) = self.drag.filter(|(i, _)| *i < self.drawing.curves.len()) {
+            let mut d = self.drawing.clone();
+            let old = d.curves[i].pts[j];
+            for t in &mut d.curves {
+                if matches!(t.kind, Line | Arc | Spline | Path) && t.rule == Rule::Free {
+                    for v in &mut t.pts {
+                        if near(*v, old) {
+                            *v = q;
+                        }
+                    }
+                }
+            }
+            d.curves[i].pts[j] = q;
+            if solve(&mut d.curves).is_ok() {
+                self.drawing = d;
+            }
+        }
+        if resp.clicked() {
+            let result = match self.tool {
+                Pick => {
+                    self.selected = nearest;
+                    Ok(())
+                }
+                Dim => {
+                    self.selected = nearest;
+                    if let Some(i) = nearest {
+                        let mut d = self.drawing.clone();
+                        d.curves[i].dim = true;
+                        self.change(d)
+                    } else {
+                        Err("请选择一条曲线")
+                    }
+                }
+                Trim => nearest.ok_or("请选择直线").and_then(|i| self.trim(i, raw)),
+                _ => self.place(q),
+            };
+            if let Err(msg) = result {
+                self.message = msg.into()
+            }
+        }
+        if !ui.ctx().wants_keyboard_input() {
+            if resp.secondary_clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.points.clear();
+                self.tool = Pick;
+                self.drag = None;
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Delete)) {
+                if let Some(i) = self.selected {
+                    self.remove(i)
+                }
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::F)) {
+                self.fit = true;
+            }
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) {
+                self.history(false);
+            }
+            for (key, t) in [
+                (egui::Key::L, Line),
+                (egui::Key::R, Rect),
+                (egui::Key::C, Circle),
+                (egui::Key::A, Arc),
+                (egui::Key::D, Dim),
+            ] {
+                if ui.input(|i| !i.modifiers.command && i.key_pressed(key)) {
+                    self.start(t);
+                }
+            }
+        }
+        paint.text(
+            r.left_top() + egui::vec2(12., 10.),
+            egui::Align2::LEFT_TOP,
+            format!("XY   {}   ·   {}", self.tool.title(), self.tool.hint()),
+            egui::FontId::proportional(13.),
+            SW_TEXT,
+        );
+        paint.text(
+            r.left_bottom() + egui::vec2(12., -10.),
+            egui::Align2::LEFT_BOTTOM,
+            format!(
+                "X {:.2}   Y {:.2} mm    网格 {} mm    F 适配    滚轮缩放    中键平移",
+                q.x, q.y, grid
+            ),
+            egui::FontId::proportional(12.),
+            SW_MUTED,
+        );
+    }
+}
+
+fn number(ui: &mut Ui, label: &str, n: &mut f64, min: f64) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.add(
+            egui::DragValue::new(n)
+                .speed(0.5)
+                .max_decimals(3)
+                .range(min..=1e7),
+        )
+        .changed()
+    })
+    .inner
+}
+impl Cad {
+    pub(super) fn restore(&mut self, doc: &ProjectDocument) {
+        *self = Self::default();
+        self.drawing = serde_json::from_value(doc.cad_sketch.clone()).unwrap_or_else(|_| Drawing {
+            z: 300.,
+            ..Default::default()
+        });
+    }
+    fn finish(&mut self, doc: &mut ProjectDocument) {
+        self.write_sketch(doc);
+        self.editing = false;
+        self.selected = None;
+        self.points.clear();
+        self.drag = None;
+    }
+    fn write_sketch(&self, doc: &mut ProjectDocument) {
+        doc.cad_sketch = serde_json::to_value(&self.drawing).unwrap();
+        doc.sketches.retain(|s| !s.id.starts_with("profile-xy-"));
+        for (i, c) in self.drawing.curves.iter().enumerate() {
+            if c.construction || c.kind == Text {
+                continue;
+            }
+            if let Ok(mut pts) = c.sample() {
+                let closed = near(pts[0], *pts.last().unwrap());
+                if closed {
+                    pts.pop();
+                }
+                doc.sketches.push(Sketch2D {
+                    id: format!("profile-xy-{i}"),
+                    name: format!("{} {}", c.kind.title(), i + 1),
+                    plane: "XY".into(),
+                    elevation: FixedLength::from_nm((self.drawing.z * 1e6).round() as i128),
+                    points: pts
+                        .iter()
+                        .map(|q| eng_core::sketch::SketchPoint2D {
+                            x: FixedLength::from_nm((q.x * 1e6).round() as i128),
+                            y: FixedLength::from_nm((q.y * 1e6).round() as i128),
+                        })
+                        .collect(),
+                    closed,
+                    constraints: vec![],
+                });
+            }
+        }
+    }
+    fn modify(&mut self, what: &str) -> Res<()> {
+        let i = self.selected.ok_or("请先在画布或列表中选择对象")?;
+        let mut d = self.drawing.clone();
+        let c = d.curves[i].clone();
+        match what {
+            "镜像实体" | "草图阵列" => {
+                let count = if what == "镜像实体" {
+                    2
+                } else {
+                    self.count
+                };
+                for k in 1..count {
+                    let mut copy = c.clone();
+                    copy.rule = Rule::Free;
+                    copy.reference = None;
+                    for v in &mut copy.pts {
+                        if what == "镜像实体" {
+                            v.x = -v.x
+                        } else {
+                            v.x += k as f64 * self.spacing
+                        }
+                    }
+                    d.curves.push(copy);
+                }
+            }
+            "等距实体" | "草图圆角" | "草图倒角" => {
+                if c.rule == Rule::Fixed && what != "等距实体" {
+                    return Err("请先解除固定约束");
+                }
+                let area = region(&[c])?;
+                let result = if what == "等距实体" {
+                    area.buffer(if self.reverse { -self.size } else { self.size })
+                } else {
+                    corners(&area, self.size, what == "草图圆角")?
+                };
+                if result.0.len() > 1 {
+                    return Err("等距后分为多个区域，请减小距离");
+                }
+                let poly = result.0.first().ok_or("尺寸过大")?;
+                let path = Curve::new(Path, poly.exterior().0.clone());
+                if what == "等距实体" {
+                    d.curves.push(path)
+                } else {
+                    d.curves[i] = path;
+                }
+            }
+            _ => return Err("请选择编辑操作"),
+        }
+        self.change(d)
+    }
+    fn properties(&mut self, ui: &mut Ui) {
+        ui.heading("XY 草图");
+        ui.small("所有尺寸均为毫米 · 拖动数值或单击输入");
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("撤销").clicked() {
+                self.history(false)
+            }
+            if ui.button("重做").clicked() {
+                self.history(true)
+            }
+            if ui.button("适配 F").clicked() {
+                self.fit = true
+            }
+            if ui
+                .button("新草图")
+                .on_hover_text("清空工作草图。可撤销，已拉伸实体保留")
+                .clicked()
+            {
+                self.push(self.drawing.clone());
+                self.drawing.curves.clear();
+                self.selected = None;
+                self.points.clear();
+            }
+        });
+        number(ui, "标高", &mut self.drawing.z, -1e7);
+        number(ui, "捕捉步长（0 关闭）", &mut self.snap, 0.);
+        if self.tool == Poly {
+            ui.add(egui::Slider::new(&mut self.sides, 3..=32).text("边数"));
+        }
+        if self.tool == Text {
+            ui.text_edit_singleline(&mut self.text);
+        }
+        ui.separator();
+        ui.label(format!("{} 个对象", self.drawing.curves.len()));
+        egui::ScrollArea::vertical()
+            .id_salt("cad-elements")
+            .max_height(122.)
+            .show(ui, |ui| {
+                for (j, c) in self.drawing.curves.iter().enumerate() {
+                    if ui
+                        .selectable_label(
+                            self.selected == Some(j),
+                            format!(
+                                "{}  {}  {}",
+                                j + 1,
+                                c.kind.title(),
+                                if c.construction { "构造" } else { "" }
+                            ),
+                        )
+                        .clicked()
+                    {
+                        self.selected = Some(j);
+                        self.tool = Pick;
+                        self.points.clear();
+                    }
+                }
+            });
+        if let Some(i) = self.selected {
+            let mut d = self.drawing.clone();
+            let (prior, after) = d.curves.split_at_mut(i);
+            let c = &mut after[0];
+            let mut changed = false;
+            ui.separator();
+            ui.strong(format!("{} · {}", i + 1, c.kind.title()));
+            if c.kind != Text {
+                changed |= ui
+                    .checkbox(&mut c.construction, "构造线（不参与拉伸）")
+                    .changed();
+                let old = c.rule;
+                egui::ComboBox::from_id_salt("constraint")
+                    .selected_text(rule_name(old))
+                    .show_ui(ui, |ui| {
+                        for rule in [
+                            Rule::Free,
+                            Rule::Fixed,
+                            Rule::Horizontal,
+                            Rule::Vertical,
+                            Rule::Coincident,
+                            Rule::Parallel,
+                            Rule::Perp,
+                            Rule::Equal,
+                            Rule::Concentric,
+                        ] {
+                            let enabled = match rule {
+                                Rule::Free | Rule::Fixed => true,
+                                Rule::Horizontal | Rule::Vertical => c.kind == Line,
+                                Rule::Concentric => {
+                                    c.kind == Circle && prior.iter().any(|r| r.kind == Circle)
+                                }
+                                Rule::Equal => {
+                                    matches!(c.kind, Circle | Line)
+                                        && prior.iter().any(|r| r.kind == c.kind)
+                                }
+                                _ => c.kind == Line && prior.iter().any(|r| r.kind == Line),
+                            };
+                            if enabled {
+                                ui.selectable_value(&mut c.rule, rule, rule_name(rule));
+                            }
+                        }
+                    });
+                changed |= old != c.rule;
+                if matches!(
+                    c.rule,
+                    Rule::Equal | Rule::Coincident | Rule::Concentric | Rule::Parallel | Rule::Perp
+                ) {
+                    if old != c.rule {
+                        c.reference = prior.iter().rposition(|r| r.kind == c.kind);
+                    }
+                    egui::ComboBox::from_id_salt("constraint-target")
+                        .selected_text(format!("参考 #{}", c.reference.unwrap_or(0) + 1))
+                        .show_ui(ui, |ui| {
+                            for (j, t) in prior.iter().enumerate().filter(|(_, r)| r.kind == c.kind)
+                            {
+                                changed |= ui
+                                    .selectable_value(
+                                        &mut c.reference,
+                                        Some(j),
+                                        format!("#{} {}", j + 1, t.kind.title()),
+                                    )
+                                    .changed();
+                            }
+                        });
+                }
+                changed |= ui.checkbox(&mut c.dim, "显示尺寸标注").changed();
+            }
+            ui.add_enabled_ui(c.rule != Rule::Fixed, |ui| {
+                if c.kind == Text {
+                    changed |= ui.text_edit_singleline(&mut c.text).changed();
+                } else if c.kind != Path {
+                    let mut n = c.measure();
+                    let title = match c.kind {
+                        Circle => "直径 Ø",
+                        Arc => "半径 R",
+                        Rect | Center => "宽度",
+                        Poly => "外接半径",
+                        Spline => "控制边长",
+                        _ => "长度",
+                    };
+                    if c.rule != Rule::Equal && number(ui, title, &mut n, 0.01) {
+                        c.resize(n);
+                        c.dim = true;
+                        changed = true;
+                    }
+                    if matches!(c.kind, Rect | Center) {
+                        let scale = if c.kind == Center { 2. } else { 1. };
+                        let dy = c.pts[1].y - c.pts[0].y;
+                        let mut h = dy.abs() * scale;
+                        if number(ui, "高度", &mut h, 0.01) {
+                            c.pts[1].y = c.pts[0].y + dy.signum() * h / scale;
+                            c.dim = true;
+                            changed = true;
+                        }
+                    }
+                    if c.kind == Slot {
+                        let mut w = len(c.pts[2] - c.pts[1]) * 2.;
+                        if number(ui, "槽宽", &mut w, 0.01) {
+                            c.pts[2] = c.pts[1] + unit(c.pts[2] - c.pts[1]) * (w / 2.);
+                            changed = true
+                        }
+                    }
+                    if c.kind == Poly {
+                        changed |= ui
+                            .add(egui::Slider::new(&mut c.sides, 3..=32).text("边数"))
+                            .changed();
+                    }
+                }
+                ui.collapsing("控制点坐标", |ui| {
+                    for (j, q) in c.pts.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("P{}", j + 1));
+                            changed |= ui.add(egui::DragValue::new(&mut q.x)).changed();
+                            changed |= ui.add(egui::DragValue::new(&mut q.y)).changed();
+                        });
+                    }
+                });
+            });
+            if changed {
+                if let Err(err) = self.change(d) {
+                    self.message = err.into();
+                }
+            }
+            if ui.button("删除对象  Del").clicked() {
+                self.remove(i);
+            }
+        }
+        ui.separator();
+        ui.collapsing("圆角、等距及阵列参数", |ui| {
+            number(ui, "圆角 / 等距", &mut self.size, 0.01);
+            ui.checkbox(&mut self.reverse, "向内等距");
+            number(ui, "阵列 X 间距", &mut self.spacing, 0.01);
+            ui.add(egui::Slider::new(&mut self.count, 2..=32).text("总数"));
+        });
+        match self.profile() {
+            Ok(area) => {
+                ui.colored_label(
+                    SW_OK,
+                    format!("{} 个区域 · {:.2} mm²", area.0.len(), area.unsigned_area()),
+                );
+            }
+            Err(e) => {
+                ui.label(e);
+            }
+        }
+    }
+}
+fn rule_name(r: Rule) -> &'static str {
+    match r {
+        Rule::Free => "几何关系 · 自由",
+        Rule::Fixed => "固定",
+        Rule::Horizontal => "水平",
+        Rule::Vertical => "竖直",
+        Rule::Parallel => "平行",
+        Rule::Perp => "垂直",
+        Rule::Equal => "等长 / 等径",
+        Rule::Coincident => "起点重合于参考终点",
+        Rule::Concentric => "同心",
+    }
+}
+
+impl EngCraftDesktopApp {
+    pub(super) fn export_snapshot(&self) -> ProjectDocument {
+        let mut d = self.doc.clone();
+        if self.cad.editing {
+            self.cad.write_sketch(&mut d);
+        }
+        d
+    }
+    pub(super) fn cad_shortcut(&mut self, key: &str) {
+        match key {
+            "L" => self.cad_open(Line),
+            "R" => self.cad_open(Rect),
+            "center" => self.cad_open(Center),
+            "C" => self.cad_open(Circle),
+            "A" => self.cad_open(Arc),
+            "D" => self.cad_open(Dim),
+            "E" => self.cad_feature(Op::Boss),
+            _ => {}
+        }
+    }
+    pub(super) fn cad_leave(&mut self) {
+        if self.cad.editing {
+            let changed = self.cad.drawing != self.cad.saved;
+            if changed {
+                self.cad.finish(&mut self.doc);
+                self.recompute_all();
+            } else {
+                self.cad.editing = false;
+                self.cad.selected = None;
+                self.cad.points.clear();
+                self.cad.drag = None;
+            }
+        }
+        self.cad.op = Op::None;
+        self.cad.region_index = None;
+        self.cad.preview = None;
+    }
+    fn cad_open(&mut self, tool: Tool) {
+        if self.active_module != ModuleId::Sketch {
+            self.switch_module(ModuleId::Sketch);
+        }
+        self.active_command = ActiveCommand::None;
+        self.vp.end_rectangle();
+        self.cad.start(tool);
+        self.cad.region_index = None;
+        self.left_pane_visible = true;
+        self.left_tab = LeftTab::PropertyMgr;
+    }
+    fn cad_feature(&mut self, op: Op) {
+        if self.active_module != ModuleId::Features {
+            self.switch_module(ModuleId::Features);
+        }
+        self.active_command = ActiveCommand::None;
+        self.cad.op = op;
+        self.cad.region_index = None;
+        self.cad.elevation = self.cad.drawing.z;
+        self.cad.preview = None;
+        self.cad.preview_key = None;
+        self.cad.message.clear();
+        self.left_pane_visible = true;
+        self.left_tab = LeftTab::PropertyMgr;
+        self.vp.mode = ViewportMode::Single3D;
+        self.vp.fit_next = true;
+        self.cad.size = match op {
+            Op::Revolve => 0.,
+            Op::Hole => 24.,
+            Op::Draft => 2.,
+            _ => 10.,
+        };
+        self.cad.reverse = false;
+        if let Some(e) = self
+            .doc
+            .entities
+            .iter()
+            .find(|e| Some(e.id) == self.selected_id)
+        {
+            self.cad.hole = p(mm(e.dims.length) / 2., mm(e.dims.width) / 2.);
+        }
+    }
+    pub(super) fn sketch_ribbon(&mut self, ui: &mut Ui) {
+        for (tool, icon, title) in [
+            (Pick, SwIcon::SketchRect, "草图绘制"),
+            (Dim, SwIcon::SmartDimension, "智能尺寸"),
+            (Line, SwIcon::SketchLine, "直线"),
+            (Rect, SwIcon::SketchRect, "矩形"),
+            (Center, SwIcon::SketchRect, "中心矩形"),
+            (Circle, SwIcon::SketchCircle, "圆"),
+            (Arc, SwIcon::SketchArc, "圆弧"),
+            (Slot, SwIcon::SketchSlot, "直槽口"),
+            (Poly, SwIcon::SketchPolygon, "多边形"),
+            (Spline, SwIcon::SketchSpline, "样条曲线"),
+            (Text, SwIcon::SketchText, "文字"),
+            (Trim, SwIcon::SketchTrim, "剪裁实体"),
+        ] {
+            if sw_ribbon_btn(ui, icon, title, self.cad.editing && self.cad.tool == tool)
+                .on_hover_text(tool.hint())
+                .clicked()
+            {
+                self.cad_open(tool);
+            }
+        }
+        ui.separator();
+        if sw_ribbon_btn(ui, SwIcon::SketchRelations, "几何关系", false)
+            .on_hover_text("选择对象，在左栏指定约束和参考对象")
+            .clicked()
+        {
+            self.cad_open(Pick);
+            self.cad.message = "选中对象后，在左侧几何关系菜单选择约束".into();
+        }
+        for (icon, name) in [
+            (SwIcon::SketchFillet, "草图圆角"),
+            (SwIcon::FeatureChamfer, "草图倒角"),
+            (SwIcon::SketchOffset, "等距实体"),
+            (SwIcon::SketchMirror, "镜像实体"),
+            (SwIcon::SketchPattern, "草图阵列"),
+        ] {
+            if sw_ribbon_btn(ui, icon, name, false)
+                .on_hover_text("选择对象后应用，参数在左侧面板设置")
+                .clicked()
+            {
+                self.cad_open(Pick);
+                if let Err(msg) = self.cad.modify(name) {
+                    self.cad.message = msg.into()
+                }
+            }
+        }
+        if sw_ribbon_btn(ui, SwIcon::SketchConvert, "转换实体", false)
+            .on_hover_text("将当前实体顶面边界投影到 XY 草图")
+            .clicked()
+        {
+            self.cad_open(Pick);
+            if let Some(e) = self
+                .doc
+                .entities
+                .iter()
+                .find(|e| Some(e.id) == self.selected_id)
+            {
+                if let Ok(body) = Body::load(e) {
+                    let mut d = self.cad.drawing.clone();
+                    for poly in &body.0.last().unwrap().area.0 {
+                        for line in rings(poly) {
+                            d.curves.push(Curve::new(
+                                Path,
+                                line.0.iter().map(|q| *q + origin(e)).collect(),
+                            ));
+                        }
+                    }
+                    let _ = self.cad.change(d);
+                    self.cad.fit = true;
+                } else {
+                    self.cad.message = "当前目标不支持平面投影".into()
+                }
+            } else {
+                self.cad.message = "请先选择实体".into()
+            }
+        }
+        if sw_ribbon_btn(ui, SwIcon::CheckOk, "完成草图", false).clicked() {
+            self.switch_module(ModuleId::Features);
+        }
+        if sw_ribbon_btn(ui, SwIcon::ExtrudeBoss, "拉伸预览", false).clicked() {
+            self.cad_feature(Op::Boss)
+        }
+        if sw_ribbon_btn(ui, SwIcon::DxfConvert, "DXF转3D", false).clicked() {
+            self.switch_module(ModuleId::Ai2d3d);
+            self.task_tab = TaskTab::Dxf;
+        }
+    }
+    pub(super) fn feature_ribbon(&mut self, ui: &mut Ui) {
+        for (op, icon) in [
+            (Op::Boss, SwIcon::ExtrudeBoss),
+            (Op::Cut, SwIcon::ExtrudeCut),
+            (Op::Hole, SwIcon::HoleWizard),
+            (Op::Fillet, SwIcon::FeatureFillet),
+            (Op::Chamfer, SwIcon::FeatureChamfer),
+            (Op::Shell, SwIcon::ShellHollow),
+            (Op::Draft, SwIcon::FeatureDraft),
+            (Op::Revolve, SwIcon::RevolveBoss),
+            (Op::Sweep, SwIcon::SweepBoss),
+            (Op::Loft, SwIcon::LoftBoss),
+            (Op::Rib, SwIcon::FeatureRib),
+        ] {
+            if sw_ribbon_btn(ui, icon, op.title(), self.cad.op == op).clicked() {
+                self.cad_feature(op);
+            }
+        }
+        if sw_ribbon_btn(ui, SwIcon::SketchRect, "编辑草图", false).clicked() {
+            self.cad_open(Pick);
+        }
+        if sw_ribbon_btn(ui, SwIcon::ClearX, "撤销特征", false)
+            .on_hover_text("撤销最近一次确认的轮廓特征，若之后工程已改变则禁用")
+            .clicked()
+        {
+            if self
+                .cad
+                .backup
+                .as_ref()
+                .is_some_and(|b| b.2 == self.doc.revision)
+            {
+                let (entities, sel, _) = self.cad.backup.take().unwrap();
+                self.doc.entities = entities;
+                self.selected_id = sel;
+                self.cad_leave();
+                self.recompute_all();
+                self.vp.fit_next = true;
+            } else {
+                self.notify("没有可撤销的最近轮廓特征", true)
+            }
+        }
+        if sw_ribbon_btn(ui, SwIcon::LinearPattern, "线性阵列", false)
+            .on_hover_text("沿 X 复制一件，净距 1200 mm")
+            .clicked()
+        {
+            self.cad_leave();
+            self.linear_pattern_selected();
+        }
+        if sw_ribbon_btn(ui, SwIcon::MirrorFeature, "镜像", false)
+            .on_hover_text("沿 Y = 5000 mm 镜像")
+            .clicked()
+        {
+            self.cad_leave();
+            self.mirror_selected();
+        }
+        sw_ribbon_flyout_btn(
+            ui,
+            "cad_presets",
+            SwIcon::RevolveBoss,
+            "预设特征",
+            false,
+            false,
+            |ui| {
+                ui.label("固定参数示例构件");
+                if ui.button("旋转 · 压力容器").clicked() {
+                    self.cad_leave();
+                    self.create_revolved_tank_feature();
+                }
+                if ui.button("扫描 · DN200 管道").clicked() {
+                    self.cad_leave();
+                    self.create_swept_pipe_feature();
+                }
+                if ui.button("放样 · 风管").clicked() {
+                    self.cad_leave();
+                    self.create_lofted_duct_feature();
+                }
+                if ui.button("筋 · 斜撑").clicked() {
+                    self.cad_leave();
+                    self.create_rib_brace_feature();
+                }
+            },
+        );
+        sw_ribbon_flyout_btn(
+            ui,
+            "cad_ref",
+            SwIcon::RefPlane,
+            "参考几何",
+            self.vp.show_ref_planes,
+            false,
+            |ui| {
+                ui.checkbox(&mut self.vp.show_ref_planes, "基准面");
+                ui.checkbox(&mut self.vp.show_grid, "轴网");
+                ui.checkbox(&mut self.vp.show_origin, "原点");
+            },
+        );
+        if sw_ribbon_btn(ui, SwIcon::CurveHelix, "草图曲线", false).clicked() {
+            self.cad_open(Spline);
+        }
+        if sw_ribbon_btn(ui, SwIcon::Equations, "方程式", false).clicked() {
+            self.cad_leave();
+            self.left_pane_visible = true;
+            self.left_tab = LeftTab::PropertyMgr;
+        }
+        sw_ribbon_flyout_btn(
+            ui,
+            "cad_export",
+            SwIcon::ExportArrow,
+            "导出模型",
+            false,
+            false,
+            |ui| {
+                ui.label("复杂轮廓请保存 ECP，以下交换格式仅保留简化几何");
+                for (name, fmt) in [
+                    ("保存 .ecp", "ecp"),
+                    ("IFC 4.3", "ifc"),
+                    ("STEP AP242", "step"),
+                    ("SolidCraft 脚本", "solidcraft"),
+                ] {
+                    if ui.button(name).clicked() {
+                        self.export_format(fmt);
+                    }
+                }
+            },
+        );
+    }
+
+    pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
+        if self.cad.editing {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("完成草图").clicked() {
+                    self.switch_module(ModuleId::Features);
+                }
+                if ui.button("拉伸").clicked() {
+                    self.cad_feature(Op::Boss);
+                }
+                if ui.button("切除").clicked() {
+                    self.cad_feature(Op::Cut);
+                }
+                if ui.button("取消").clicked() {
+                    self.cad.selected = None;
+                    self.cad.points.clear();
+                    self.cad.drag = None;
+                    self.cad.drawing = self.cad.saved.clone();
+                    self.cad.editing = false;
+                    self.switch_module(ModuleId::Features);
+                }
+            });
+            if self.cad.editing {
+                self.cad.properties(ui);
+            }
+        } else if self.cad.op != Op::None {
+            let op = self.cad.op;
+            ui.heading(op.title());
+            ui.label("预览 · 毫米");
+            if !op.new_body() {
+                let selected = self
+                    .doc
+                    .entities
+                    .iter()
+                    .find(|e| Some(e.id) == self.selected_id)
+                    .map_or("选择目标", |e| e.name.as_str());
+                egui::ComboBox::from_id_salt("cad_target")
+                    .selected_text(selected)
+                    .width(190.)
+                    .show_ui(ui, |ui| {
+                        for e in &self.doc.entities {
+                            if ui
+                                .selectable_value(&mut self.selected_id, Some(e.id), &e.name)
+                                .clicked()
+                            {
+                                self.cad.hole = p(mm(e.dims.length) / 2., mm(e.dims.width) / 2.);
+                                self.vp.fit_next = true;
+                            }
+                        }
+                    });
+            }
+            match op {
+                Op::Boss => {
+                    number(ui, "拉伸距离", &mut self.cad.depth, 0.01);
+                    number(ui, "起始标高", &mut self.cad.elevation, -1e7);
+                    ui.checkbox(&mut self.cad.reverse, "反向拉伸");
+                }
+                Op::Revolve => {
+                    ui.label("草图 X 为半径方向，Y 为高度。绕轮廓左侧轴旋转 360°，32 层近似。");
+                    number(ui, "左侧轴距", &mut self.cad.size, 0.);
+                }
+                Op::Sweep => {
+                    ui.label("沿 XY 草图路径扫描圆截面，24 层近似。");
+                    number(ui, "直径", &mut self.cad.size, 0.01);
+                }
+                Op::Rib => {
+                    ui.label("沿草图中心线生成独立加强筋。");
+                    number(ui, "筋宽", &mut self.cad.size, 0.01);
+                    number(ui, "高度", &mut self.cad.depth, 0.01);
+                }
+                Op::Loft => {
+                    ui.label("草图中的两个闭合图元分别作为底部与顶部截面，32 层近似。");
+                    number(ui, "截面间距", &mut self.cad.depth, 0.01);
+                }
+                Op::Hole | Op::Cut => {
+                    if op == Op::Hole {
+                        number(ui, "孔径 Ø", &mut self.cad.size, 0.01);
+                        number(ui, "局部 X", &mut self.cad.hole.x, -1e7);
+                        number(ui, "局部 Y", &mut self.cad.hole.y, -1e7);
+                    }
+                    ui.checkbox(&mut self.cad.through, "完全贯穿");
+                    if !self.cad.through {
+                        number(ui, "从顶面切深", &mut self.cad.depth, 0.01);
+                    }
+                }
+                _ => {
+                    number(
+                        ui,
+                        match op {
+                            Op::Draft => "拔模角 °（24 层近似）",
+                            Op::Shell => "壁厚（开顶）",
+                            Op::Fillet => "竖边半径",
+                            _ => "竖边倒角",
+                        },
+                        &mut self.cad.size,
+                        0.01,
+                    );
+                }
+            }
+            if matches!(op, Op::Boss | Op::Cut) {
+                if let Ok(regions) = self.cad.profile() {
+                    if regions.0.len() > 1 {
+                        egui::ComboBox::from_id_salt("cad_region")
+                            .selected_text(
+                                self.cad
+                                    .region_index
+                                    .map_or("全部闭合区域".to_string(), |i| {
+                                        format!("区域 {}", i + 1)
+                                    }),
+                            )
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.cad.region_index,
+                                    None,
+                                    "全部闭合区域",
+                                );
+                                for (i, area) in regions.0.iter().enumerate() {
+                                    ui.selectable_value(
+                                        &mut self.cad.region_index,
+                                        Some(i),
+                                        format!("{} · {:.2} mm²", i + 1, area.unsigned_area()),
+                                    );
+                                }
+                            });
+                    }
+                }
+            }
+            if ui.button("返回编辑草图").clicked() {
+                self.cad_open(Pick);
+                return;
+            }
+            let target = self
+                .doc
+                .entities
+                .iter()
+                .find(|e| Some(e.id) == self.selected_id);
+            let key = (
+                op,
+                self.selected_id,
+                self.doc.revision,
+                [
+                    self.cad.size,
+                    self.cad.depth,
+                    self.cad.hole.x,
+                    self.cad.hole.y,
+                    self.cad.elevation,
+                    self.cad.region_index.map_or(-1., |i| i as f64),
+                ]
+                .map(f64::to_bits),
+                self.cad.reverse,
+                self.cad.through,
+            );
+            if self.cad.preview_key != Some(key) || self.cad.preview.is_none() {
+                match self.cad.operation(target) {
+                    Ok(e) => {
+                        self.cad.preview_key = Some(key);
+                        self.cad.preview = Some(e);
+                        self.vp.fit_next = true;
+                    }
+                    Err(err) => {
+                        ui.colored_label(SW_ERR, err);
+                        self.cad.preview = None;
+                    }
+                }
+            }
+            if let Some(e) = &self.cad.preview {
+                ui.colored_label(
+                    SW_OK,
+                    format!("实体体积 {} m³", e.property_overrides["cad.volume_m3"]),
+                );
+            }
+            let keys = !ui.ctx().wants_keyboard_input();
+            if ui
+                .add_enabled(
+                    self.cad.preview.is_some(),
+                    egui::Button::new("✓ 确认特征  Enter"),
+                )
+                .clicked()
+                || keys && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            {
+                if let Some(e) = self.cad.preview.take() {
+                    let backup = (
+                        self.doc.entities.clone(),
+                        self.selected_id,
+                        self.doc.revision + 1,
+                    );
+                    self.selected_id = Some(e.id);
+                    self.hidden_ids.remove(&e.id);
+                    if op.new_body() {
+                        self.doc.entities.push(e)
+                    } else if let Some(old) = self.doc.entities.iter_mut().find(|t| t.id == e.id) {
+                        *old = e;
+                    }
+                    self.cad.backup = Some(backup);
+                    self.cad.op = Op::None;
+                    self.left_tab = LeftTab::FeaturePbs;
+                    self.recompute_all();
+                    self.vp.fit_next = true;
+                    self.notify(format!("已完成{}", op.title()), false);
+                }
+            }
+            if ui.button("取消  Esc").clicked()
+                || keys && ui.input(|i| i.key_pressed(egui::Key::Escape))
+            {
+                self.cad_leave();
+                self.left_tab = LeftTab::FeaturePbs;
+            }
+        }
+        if !self.cad.message.is_empty() {
+            ui.colored_label(SW_ERR, &self.cad.message);
+        }
+    }
+    pub(super) fn unconfirmed_feature(&self) -> bool {
+        self.cad.op != Op::None
+    }
+    pub(super) fn cad_active(&self) -> bool {
+        self.cad.editing || self.cad.op != Op::None
+    }
+    pub(super) fn cad_canvas(&mut self, ui: &mut Ui) -> bool {
+        if !self.cad.editing {
+            return false;
+        }
+        let e = self
+            .doc
+            .entities
+            .iter()
+            .find(|e| Some(e.id) == self.selected_id);
+        self.cad.canvas(ui, e);
+        true
+    }
+    pub(super) fn cad_preview(&self) -> Option<&EngineeringEntity> {
+        self.cad.preview.as_ref()
+    }
+    pub(super) fn mirror_profile(copy: &mut EngineeringEntity) {
+        if copy.property_overrides.contains_key(KEY) {
+            if let Ok(mut body) = Body::load(copy) {
+                let width = mm(copy.dims.width);
+                for l in &mut body.0 {
+                    l.area = l.area.map_coords(|q| p(q.x, width - q.y));
+                }
+                let _ = body.store(copy);
+            }
+        }
+    }
+}
+
+impl EngCraftDesktopApp {
+    pub(super) fn start_cad_sketch(&mut self) {
+        self.cad.start(Pick);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn close(a: f64, b: f64) {
+        assert!((a - b).abs() < 0.00001 * b.abs().max(1.), "{a} != {b}");
+    }
+    fn make(kind: Tool, coords: &[(f64, f64)]) -> Curve {
+        Curve::new(kind, coords.iter().map(|&(x, y)| p(x, y)).collect())
+    }
+    fn base() -> Cad {
+        let mut cad = Cad::default();
+        cad.op = Op::Boss;
+        cad.depth = 100.;
+        cad.drawing.curves = vec![make(Rect, &[(20., 10.), (220., 110.)])];
+        cad
+    }
+    #[test]
+    fn concave_extrude_blind_and_through_cut_roundtrip() {
+        let mut cad = base();
+        let chain = [
+            (0., 0.),
+            (200., 0.),
+            (200., 100.),
+            (100., 100.),
+            (100., 200.),
+            (0., 200.),
+            (0., 0.),
+        ];
+        cad.drawing.curves = chain.windows(2).map(|w| make(Line, w)).collect();
+        let solid = cad.operation(None).unwrap();
+        close(Body::load(&solid).unwrap().volume(), 3e6);
+        cad.op = Op::Cut;
+        cad.through = false;
+        cad.depth = 60.;
+        cad.drawing.curves = vec![make(Rect, &[(10., 10.), (30., 40.)])];
+        let blind = cad.operation(Some(&solid)).unwrap();
+        close(Body::load(&blind).unwrap().volume(), 2964000.);
+        cad.through = true;
+        let cut = cad.operation(Some(&blind)).unwrap();
+        close(Body::load(&cut).unwrap().volume(), 2940000.);
+        let mut doc = seed::build_seed_project();
+        doc.entities.push(cut);
+        cad.drawing.curves[0].dim = true;
+        cad.drawing.curves[0].rule = Rule::Fixed;
+        cad.finish(&mut doc);
+        let (_, doc) = unpack_ecp_bundle(&pack_ecp_bundle(&doc).unwrap()).unwrap();
+        let restored = doc.entities.last().unwrap();
+        close(Body::load(restored).unwrap().volume(), 2940000.);
+        assert_eq!(
+            eng_qto::measure_entity_exact(restored).net_volume_m3,
+            dec!(0.00294)
+        );
+        cad.restore(&doc);
+        assert_eq!(cad.drawing.curves[0].rule, Rule::Fixed);
+        assert!(cad.drawing.curves[0].dim);
+    }
+    #[test]
+    fn arcs_holes_disjoint_loops_and_invalid_geometry() {
+        let arc = make(Arc, &[(0., 0.), (50., 50.), (100., 0.)]);
+        let chord = make(Line, &[(0., 0.), (100., 0.)]);
+        let a = region(&[arc.clone(), chord]).unwrap().unsigned_area();
+        assert!((a - PI * 1250.).abs() < 2.);
+        assert!(region(&[arc]).is_err());
+        assert!(region(&[make(
+            Path,
+            &[(0., 0.), (10., 10.), (10., 0.), (0., 10.), (0., 0.)]
+        )])
+        .is_err());
+        let mut cad = base();
+        cad.drawing
+            .curves
+            .push(make(Circle, &[(70., 60.), (80., 60.)]));
+        cad.drawing
+            .curves
+            .push(make(Rect, &[(500., 500.), (510., 510.)]));
+        let a = cad.profile().unwrap();
+        assert_eq!(a.0.len(), 2);
+        assert!((a.unsigned_area() - 20100. + 100. * PI).abs() < 0.2);
+        let e = cad.operation(None).unwrap();
+        cad.op = Op::Cut;
+        cad.drawing.curves = vec![make(Circle, &[(-20., 0.), (-15., 0.)])];
+        assert!(cad.operation(Some(&e)).is_err());
+    }
+    #[test]
+    fn all_feature_operations_modify_geometry() {
+        let mut cad = base();
+        let e = cad.operation(None).unwrap();
+        cad.hole = p(100., 50.);
+        cad.size = 5.;
+        for op in [Op::Hole, Op::Shell, Op::Fillet, Op::Chamfer, Op::Draft] {
+            cad.op = op;
+            let b = Body::load(&cad.operation(Some(&e)).unwrap()).unwrap();
+            assert!(b.volume() > 0. && b.volume() < 2e6, "{}", op.title());
+            if op == Op::Shell {
+                close(b.volume(), 2e6 - 190. * 90. * 95.);
+            }
+            if op == Op::Chamfer {
+                close(b.volume(), 1995000.);
+            }
+        }
+    }
+    #[test]
+    fn constraints_recompute_after_dimension_change() {
+        let mut cs = vec![
+            make(Line, &[(0., 0.), (3., 4.)]),
+            make(Line, &[(10., 10.), (16., 10.)]),
+        ];
+        cs[1].reference = Some(0);
+        for rule in [
+            Rule::Horizontal,
+            Rule::Vertical,
+            Rule::Perp,
+            Rule::Parallel,
+            Rule::Coincident,
+            Rule::Equal,
+        ] {
+            cs[1].rule = rule;
+            cs[0].resize(30.);
+            solve(&mut cs).unwrap();
+            let v = cs[1].pts[1] - cs[1].pts[0];
+            match rule {
+                Rule::Horizontal => close(v.y, 0.),
+                Rule::Vertical => close(v.x, 0.),
+                Rule::Perp => close(3. * v.x + 4. * v.y, 0.),
+                Rule::Parallel => close(3. * v.y - 4. * v.x, 0.),
+                Rule::Coincident => assert_eq!(cs[1].pts[0], cs[0].pts[1]),
+                Rule::Equal => close(len(v), 30.),
+                _ => {}
+            }
+        }
+        let mut circles = vec![
+            make(Circle, &[(0., 0.), (50., 0.)]),
+            make(Circle, &[(10., 10.), (20., 10.)]),
+        ];
+        circles[1].rule = Rule::Concentric;
+        circles[1].reference = Some(0);
+        solve(&mut circles).unwrap();
+        assert_eq!(circles[0].pts[0], circles[1].pts[0]);
+        close(circles[1].measure(), 20.);
+    }
+    #[test]
+    fn sketch_edit_commands_and_undo() {
+        let mut c = base();
+        c.selected = Some(0);
+        c.size = 5.;
+        for name in ["镜像实体", "草图阵列", "等距实体", "草图圆角", "草图倒角"]
+        {
+            c.selected = Some(0);
+            c.modify(name).unwrap();
+            let diff = c.profile().unwrap().unsigned_area();
+            assert_ne!(diff, 20000.);
+            c.history(false);
+            close(c.profile().unwrap().unsigned_area(), 20000.);
+            c.history(true);
+            close(c.profile().unwrap().unsigned_area(), diff);
+            c.history(false);
+        }
+        c.drawing.curves.push(make(Line, &[(0., 40.), (250., 40.)]));
+        c.trim(1, p(100., 40.)).unwrap();
+        assert_eq!(c.drawing.curves.len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod canvas_tests {
+    use super::*;
+    use egui::{Context, Event, Pos2, RawInput};
+    fn frame(c: &mut Cad, ctx: &Context, events: Vec<Event>) {
+        let _ = ctx.run(
+            RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(720., 540.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .frame(Frame::none())
+                    .show(ctx, |ui| c.canvas(ui, None));
+            },
+        );
+    }
+    fn click(c: &mut Cad, ctx: &Context, x: f32, y: f32) {
+        let pos = egui::pos2(x, y);
+        frame(c, ctx, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(
+                c,
+                ctx,
+                vec![Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                }],
+            );
+        }
+    }
+    #[test]
+    fn mouse_draws_all_sketch_primitives() {
+        for tool in [Line, Rect, Center, Circle, Arc, Slot, Poly, Spline, Text] {
+            let mut c = Cad::default();
+            c.start(tool);
+            c.zoom = 1.;
+            let ctx = Context::default();
+            frame(&mut c, &ctx, vec![]);
+            for &(x, y) in &[(200., 200.), (320., 300.), (400., 200.)][..tool.count()] {
+                click(&mut c, &ctx, x, y);
+            }
+            assert_eq!(c.drawing.curves.len(), 1, "{tool:?}");
+            assert_eq!(c.drawing.curves[0].kind, tool);
+            if tool != Text {
+                c.start(Dim);
+                click(&mut c, &ctx, 200., 200.);
+                assert!(c.drawing.curves[0].dim, "{tool:?}");
+            }
+        }
+    }
+    #[test]
+    fn resized_edges_remain_connected_and_cancel_restores_previous_drawing() {
+        let mut app = EngCraftDesktopApp::initial();
+        app.cad_open(Line);
+        for q in [
+            p(0., 0.),
+            p(100., 0.),
+            p(100., 100.),
+            p(0., 100.),
+            p(0., 0.),
+        ] {
+            app.cad.place(q).unwrap();
+        }
+        let mut d = app.cad.drawing.clone();
+        d.curves[0].resize(120.);
+        app.cad.change(d).unwrap();
+        assert!((app.cad.profile().unwrap().unsigned_area() - 11000.).abs() < 0.001);
+        let snap = app.export_snapshot();
+        assert!(!snap.cad_sketch.is_null());
+        app.cad_leave();
+        app.cad_open(Circle);
+        assert!(app.cad.saved == app.cad.drawing);
+    }
+}
+
+impl Op {
+    fn new_body(self) -> bool {
+        matches!(
+            self,
+            Op::Boss | Op::Revolve | Op::Loft | Op::Sweep | Op::Rib
+        )
+    }
+}
+fn layered(height: f64, sections: usize, shape: impl Fn(f64) -> Res<Region>) -> Res<Body> {
+    let mut layers: Vec<Layer> = vec![];
+    for i in 0..sections {
+        let lo = height * i as f64 / sections as f64;
+        let hi = height * (i + 1) as f64 / sections as f64;
+        let area = shape((i as f64 + 0.5) / sections as f64)?;
+        if area.unsigned_area() < 1e-8 || !area.is_valid() {
+            return Err("截面退化或自交，无法创建实体");
+        }
+        if let Some(last) = layers.last_mut() {
+            if last.area == area {
+                last.hi = hi;
+                continue;
+            }
+        }
+        layers.push(Layer { lo, hi, area });
+    }
+    Ok(Body(layers))
+}
+fn resample(poly: &Polygon) -> Vec<P> {
+    let mut pts = poly.exterior().0.clone();
+    pts.pop();
+    if poly.signed_area() < 0. {
+        pts.reverse();
+    }
+    let mid = poly.bounding_rect().unwrap().center();
+    let angle = |q: &P| (q.y - mid.y).atan2(q.x - mid.x).abs();
+    let idx = pts
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| angle(a).total_cmp(&angle(b)))
+        .unwrap()
+        .0;
+    pts.rotate_left(idx);
+    pts.push(pts[0]);
+    let length: f64 = pts.windows(2).map(|w| len(w[1] - w[0])).sum();
+    (0..96)
+        .map(|i| {
+            let mut dist = length * i as f64 / 96.;
+            for w in pts.windows(2) {
+                let n = len(w[1] - w[0]);
+                if dist <= n {
+                    return w[0] + unit(w[1] - w[0]) * dist;
+                }
+                dist -= n;
+            }
+            pts[0]
+        })
+        .collect()
+}
+impl Cad {
+    fn build_sections(&self) -> Res<Body> {
+        let curves: Vec<_> = self
+            .drawing
+            .curves
+            .iter()
+            .filter(|c| !c.construction && c.kind != Text)
+            .collect();
+        match self.op {
+            Op::Rib | Op::Sweep => {
+                if curves.is_empty() {
+                    return Err("请先在草图中绘制扫描路径");
+                }
+                let paths = curves
+                    .iter()
+                    .map(|c| c.sample().map(LineString))
+                    .collect::<Res<Vec<_>>>()?;
+                let path = geo::MultiLineString(paths);
+                let r = self.size / 2.;
+                if self.op == Op::Rib {
+                    return Ok(Body::solid(path.buffer(r), self.depth));
+                }
+                layered(self.size, 24, |t| {
+                    Ok(path.buffer(r * (1. - (2. * t - 1.).powi(2)).sqrt()))
+                })
+            }
+            Op::Loft => {
+                if curves.len() != 2 {
+                    return Err("放样需要两个独立的闭合图元，例如矩形和圆");
+                }
+                let section = |c: &Curve| -> Res<Vec<P>> {
+                    let a = region(std::slice::from_ref(c))?;
+                    Ok(resample(&a.0[0]))
+                };
+                let a = section(curves[0])?;
+                let b = section(curves[1])?;
+                layered(self.depth, 32, |t| {
+                    let pts = a
+                        .iter()
+                        .zip(&b)
+                        .map(|(x, y)| *x * (1. - t) + *y * t)
+                        .collect::<Vec<_>>();
+                    Ok(MultiPolygon(vec![Polygon::new(LineString(pts), vec![])]))
+                })
+            }
+            Op::Revolve => {
+                let area = self.profile()?;
+                let bounds = area.bounding_rect().unwrap();
+                let axis = bounds.min().x - self.size;
+                let center = p(axis, bounds.center().y);
+                let height = bounds.height();
+                layered(height, 32, |t| {
+                    let y = bounds.min().y + t * height;
+                    let mut hits = vec![];
+                    for poly in &area.0 {
+                        for line in rings(poly) {
+                            for w in line.0.windows(2) {
+                                let (a, b) = (w[0], w[1]);
+                                if (a.y > y) != (b.y > y) {
+                                    hits.push(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) - axis);
+                                }
+                            }
+                        }
+                    }
+                    hits.sort_by(f64::total_cmp);
+                    let mut result = vec![];
+                    for pair in hits.chunks_exact(2) {
+                        if pair[1] - pair[0] < 1e-6 {
+                            continue;
+                        }
+                        let ring = |r| {
+                            let mut pts = circle(center, r, 0., TAU, 96);
+                            pts[96] = pts[0];
+                            LineString(pts)
+                        };
+                        let holes = if pair[0] > 1e-6 {
+                            vec![ring(pair[0])]
+                        } else {
+                            vec![]
+                        };
+                        result.push(Polygon::new(ring(pair[1]), holes));
+                    }
+                    Ok(MultiPolygon(result))
+                })
+            }
+            _ => Err("未选择截面特征"),
+        }
+    }
+}
+#[cfg(test)]
+mod section_tests {
+    use super::*;
+    #[test]
+    fn loft_revolve_rib_and_sweep_use_sketch_dimensions() {
+        let mut c = Cad::default();
+        c.depth = 30.;
+        c.size = 0.;
+        c.op = Op::Revolve;
+        c.drawing
+            .curves
+            .push(Curve::new(Rect, vec![p(0., 0.), p(10., 20.)]));
+        let rev = c.operation(None).unwrap();
+        assert!((Body::load(&rev).unwrap().volume() - PI * 100. * 20.).abs() < 6.);
+        c.drawing
+            .curves
+            .push(Curve::new(Circle, vec![p(5., 10.), p(15., 10.)]));
+        c.op = Op::Loft;
+        let loft = c.operation(None).unwrap();
+        let b = Body::load(&loft).unwrap();
+        assert_eq!(b.0.len(), 32);
+        assert!(b.volume() > 6000. && b.volume() < 9500.);
+        c.drawing.curves = vec![Curve::new(Line, vec![p(0., 0.), p(100., 0.)])];
+        c.size = 10.;
+        c.op = Op::Rib;
+        let rib = c.operation(None).unwrap();
+        assert_eq!(mm(rib.dims.height), 30.);
+        c.op = Op::Sweep;
+        let sweep = c.operation(None).unwrap();
+        assert_eq!(mm(sweep.dims.height), 10.);
+        assert!(Body::load(&sweep).unwrap().volume() > 7500.);
+    }
+}
+
+#[cfg(test)]
+mod feature_ui_tests {
+    use super::*;
+    #[test]
+    fn preview_confirm_cut_cancel_and_apply() {
+        let ctx = egui::Context::default();
+        let mut app = EngCraftDesktopApp::initial();
+        let before = app.doc.entities.len();
+        let draw = |app: &mut EngCraftDesktopApp, key: Option<egui::Key>| {
+            let mut input = egui::RawInput::default();
+            if let Some(key) = key {
+                for pressed in [true, false] {
+                    input.events.push(egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                }
+            }
+            let _ = ctx.run(input, |ctx| {
+                egui::SidePanel::left("test").show(ctx, |ui| app.cad_panel(ui));
+                if let Some(e) = app.cad_preview() {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        assert!(paint(
+                            e,
+                            ui.painter(),
+                            |x, y, z| (egui::pos2(x + y, y - z), x - y - z),
+                            [0.; 3],
+                            1000.,
+                            SW_BLUE,
+                            false
+                        ));
+                    });
+                }
+            });
+        };
+        app.cad_open(Rect);
+        app.cad.place(p(0., 0.)).unwrap();
+        app.cad.place(p(500., 500.)).unwrap();
+        app.cad_feature(Op::Boss);
+        draw(&mut app, None);
+        assert_eq!(app.doc.entities.len(), before);
+        assert!(app.cad.preview.is_some());
+        draw(&mut app, Some(egui::Key::Enter));
+        assert_eq!(app.doc.entities.len(), before + 1);
+        app.cad_open(Circle);
+        app.cad.drawing.curves.clear();
+        app.cad.place(p(200., 200.)).unwrap();
+        app.cad.place(p(300., 200.)).unwrap();
+        app.cad_feature(Op::Cut);
+        draw(&mut app, None);
+        assert!(app.cad.preview.is_some());
+        draw(&mut app, Some(egui::Key::Escape));
+        let volume = |app: &EngCraftDesktopApp| {
+            Body::load(app.doc.entities.last().unwrap())
+                .unwrap()
+                .volume()
+        };
+        assert!((volume(&app) - 250000000.).abs() < 1.);
+        app.cad_feature(Op::Cut);
+        draw(&mut app, Some(egui::Key::Enter));
+        assert!(volume(&app) < 220000000.);
+        assert_eq!(app.doc.entities.len(), before + 1);
+    }
+}

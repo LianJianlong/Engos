@@ -76,7 +76,10 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
         };
     }
 
-    let gross_vol = entity.dims.volume_m3();
+    // Profile bodies carry integrated layer measurements in SI units.
+    let profile = |k: &str| entity.property_overrides.get(k)
+        .and_then(|v| v.parse::<Decimal>().ok()).filter(|v|*v>=Decimal::ZERO);
+    let gross_vol = profile("cad.volume_m3").unwrap_or_else(||entity.dims.volume_m3());
     let gross_area = match entity.category {
         EntityCategory::BimWall | EntityCategory::BimCurtainWall => entity.dims.elevation_area_m2(),
         EntityCategory::BimSlab | EntityCategory::SiteEarthworks => entity.dims.footprint_area_m2(),
@@ -84,6 +87,11 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
         _ => entity.dims.footprint_area_m2(),
     };
 
+    let gross_area = match entity.category {
+        EntityCategory::SketchExtrusion | EntityCategory::BimSlab =>
+            profile("cad.area_m2").unwrap_or(gross_area),
+        _ => gross_area,
+    };
     // Apply NRM2 deduction rule: only deduct openings >= 0.50 m2
     let mut deducted_area = Decimal::ZERO;
     let mut deducted_vol = Decimal::ZERO;
@@ -116,7 +124,7 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
         height_m: h,
         gross_area_m2: gross_area,
         net_area_m2: net_area,
-        surface_area_m2: entity.dims.surface_area_m2(),
+        surface_area_m2: profile("cad.surface_m2").unwrap_or_else(||entity.dims.surface_area_m2()),
         formwork_area_m2: formwork,
         gross_volume_m3: gross_vol,
         net_volume_m3: net_vol,
