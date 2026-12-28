@@ -207,7 +207,7 @@ jobs:
           prerelease: false
 
   recover-windows-081:
-    if: github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish verified v0.8.1 Windows artifacts after macOS cancellation'
+    if: github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish verified Windows binaries from unchanged v0.8.1 sources'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -225,6 +225,6 @@ jobs:
           8d2916f9861d4adc69e34ba01ea36f9e1cc3f6714a0fdc7b57d41776ffbc4120  Engos-v0.8.1-windows-x64-setup.exe
           CHECKSUMS
           gh release create v0.8.1 Engos-v0.8.1-windows-x64-{portable,setup}.exe \
-            --repo "$GITHUB_REPOSITORY" --target 649c8c12aea64102edb6e75e46932f235fe76d33 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title 'Engos v0.8.1 · Windows x64' \
             --notes '恢复 v0.7.0 原生桌面和十二步工作流，增加草图特征点捕捉与 4D 关键帧定位。setup 为安装版，portable 为便携版。本次发布仅含 Windows x64。'
