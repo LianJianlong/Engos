@@ -3111,8 +3111,9 @@ impl eframe::App for EngCraftDesktopApp {
             .show(ctx, |ui| {
                 if self.vp.mode==ViewportMode::Drawing2D {self.drawing_canvas(ui);return;}
                 if self.cad_canvas(ui){return;}
-                let preview=self.cad_preview().cloned();
-                let items=preview.as_ref().map(std::slice::from_ref).unwrap_or(&self.doc.entities);
+                let preview_id=self.cad_preview().map(|e|e.id).or(self.selected_id);
+                let preview=self.model_scene();
+                let items=preview.as_deref().unwrap_or(&self.doc.entities);
                 let empty=HashSet::new();
                 vp_action = show_viewport(
                     ui,
@@ -3122,8 +3123,8 @@ impl eframe::App for EngCraftDesktopApp {
                     items,
                     if preview.is_some(){&empty}else{&self.hidden_ids},
                     &self.transparent_ids,
-                    if preview.is_some(){1}else{self.rollback_limit},
-                    preview.as_ref().map(|e|e.id).or(self.selected_id),
+                    if preview.is_some(){items.len()}else{self.rollback_limit},
+                    preview_id,
                     if preview.is_some(){None}else{self.active_day},
                     self.sim_result.as_ref(),
                     active_cmd_lbl,
@@ -3187,7 +3188,10 @@ impl eframe::App for EngCraftDesktopApp {
         }
 
         // Dispatch SolidWorks + Autodesk Viewport Actions
-        if self.cad_preview().is_some(){return;}
+        if self.unconfirmed_feature() {
+            if let ViewportAction::SelectEntity(id)=vp_action{self.pick_model_target(id);}
+            return;
+        }
         match vp_action {
             ViewportAction::None => {}
             ViewportAction::StartLine => self.cad_shortcut("L"),

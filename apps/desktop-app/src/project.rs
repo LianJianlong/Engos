@@ -380,6 +380,7 @@ impl EngCraftDesktopApp {
                                 .and_then(|pid| self.doc.property_library.get(pid));
                             match title {
                                 "几何" => {
+                                    ui.label(e.category.as_str());
                                     ui.label(format!("{} · {}", e.assembly_group, e.storey));
                                     ui.label(format!(
                                         "长 × 宽 × 高 (mm)\n{} × {} × {}",

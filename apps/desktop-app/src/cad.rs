@@ -1,3 +1,4 @@
+mod model;
 use super::*;
 use geo::{
     Area, BooleanOps, BoundingRect, Buffer, Coord, LineString, MapCoords, MultiPolygon, Polygon,
@@ -663,6 +664,8 @@ enum Op {
     Fillet,
     Chamfer,
     Draft,
+    Pattern,
+    Mirror,
 }
 impl Op {
     fn title(self) -> &'static str {
@@ -679,6 +682,8 @@ impl Op {
             Op::Fillet => "圆角",
             Op::Chamfer => "倒角",
             Op::Draft => "拔模",
+            Op::Pattern => "线性阵列",
+            Op::Mirror => "镜像",
         }
     }
 }
@@ -717,8 +722,8 @@ pub(super) struct Cad {
     count: usize,
     message: String,
     preview: Option<EngineeringEntity>,
-    preview_key: Option<(Op, Option<Uuid>, u32, [u64; 6], bool, bool)>,
-    backup: Option<(Vec<EngineeringEntity>, Option<Uuid>, u32)>,
+    preview_key: Option<(Op, Option<Uuid>, u32, [u64; 15], bool, bool)>,
+    model: model::Model,
 }
 impl Default for Cad {
     fn default() -> Self {
@@ -756,7 +761,7 @@ impl Default for Cad {
             message: String::new(),
             preview: None,
             preview_key: None,
-            backup: None,
+            model: model::Model::new(),
         }
     }
 }
@@ -868,7 +873,7 @@ impl Cad {
         }
     }
     fn operation(&self, target: Option<&EngineeringEntity>) -> Res<EngineeringEntity> {
-        let mut e = if self.op.new_body() {
+        let mut e = if self.adds_body() {
             EngineeringEntity {
                 id: Uuid::new_v4(),
                 name: format!("轮廓拉伸 {} mm", self.depth),
@@ -890,6 +895,9 @@ impl Cad {
         } else {
             target.ok_or("请选择要编辑的实体")?.clone()
         };
+        if e.locked_by.is_some() {
+            return Err("构件已锁定，请先解锁");
+        }
         let mut body = Body::load(&e)?;
         let depth = if self.through {
             body.height()
@@ -898,11 +906,25 @@ impl Cad {
         };
         match self.op {
             Op::Boss => {
-                e.origin.z = FixedLength::from_nm(
-                    ((self.elevation - if self.reverse { self.depth } else { 0. }) * 1e6).round()
-                        as i128,
-                );
-                body = Body::solid(self.selected_profile()?, self.depth);
+                let start = self.elevation
+                    - if self.model.midpoint {
+                        self.depth * 0.5
+                    } else if self.reverse {
+                        self.depth
+                    } else {
+                        0.
+                    };
+                let profile = self.selected_profile()?;
+                if self.model.merge {
+                    let local = profile.map_coords(|q| q - origin(&e));
+                    body = body.fuse(&local, start - mm(e.origin.z), self.depth)?;
+                    if start < mm(e.origin.z) {
+                        e.origin.z = FixedLength::from_nm((start * 1e6).round() as i128);
+                    }
+                } else {
+                    e.origin.z = FixedLength::from_nm((start * 1e6).round() as i128);
+                    body = Body::solid(profile, self.depth);
+                }
             }
             Op::Revolve | Op::Loft | Op::Rib | Op::Sweep => {
                 body = self.build_sections()?;
@@ -911,21 +933,46 @@ impl Cad {
             }
             Op::Cut => {
                 let cutter = self.selected_profile()?.map_coords(|q| q - origin(&e));
-                body = body.cut(&cutter, depth)?;
+                body = body.directed_cut(&cutter, depth, self.reverse)?;
             }
             Op::Hole => {
                 let hole = Polygon::new(
                     LineString(circle(self.hole, self.size / 2., 0., TAU, 96)),
                     vec![],
                 );
-                body = body.cut(&MultiPolygon(vec![hole]), depth)?;
+                let drill = MultiPolygon(vec![hole]);
+                let face = if self.reverse {
+                    body.0.first()
+                } else {
+                    body.0.last()
+                }
+                .ok_or("目标缺少端面")?;
+                if drill.difference(&face.area).unsigned_area() > 1e-5 {
+                    return Err("孔口超出端面或与已有孔重叠");
+                }
+                if self.model.counterbore {
+                    let d = self.model.bore_d;
+                    let h = self.model.bore_h;
+                    if d <= self.size || h >= depth.min(body.height()) || h <= 0. {
+                        return Err("沉孔直径须大于孔径，沉孔深度须小于有效孔深");
+                    }
+                    let recess = MultiPolygon(vec![Polygon::new(
+                        LineString(circle(self.hole, d / 2., 0., TAU, 96)),
+                        vec![],
+                    )]);
+                    if recess.difference(&face.area).unsigned_area() > 1e-5 {
+                        return Err("沉孔超出端面");
+                    }
+                    body = body.directed_cut(&recess, h, self.reverse)?;
+                }
+                body = body.directed_cut(&drill, depth, self.reverse)?;
             }
             Op::Shell => {
                 if body.0.len() != 1 || self.size >= body.height() {
                     return Err("请使用单层实体，壁厚须小于高度");
                 }
                 let inner = body.0[0].area.buffer(-self.size);
-                body = body.cut(&inner, body.height() - self.size)?;
+                body = body.directed_cut(&inner, body.height() - self.size, self.reverse)?;
             }
             Op::Chamfer | Op::Fillet => {
                 for l in &mut body.0 {
@@ -940,7 +987,9 @@ impl Cad {
                 let mut layers = vec![];
                 for i in 0..24 {
                     let lo = h * i as f64 / 24.;
-                    let area = body.0[0].area.buffer(-lo * self.size.to_radians().tan());
+                    let area = body.0[0].area.buffer(
+                        (if self.reverse { lo } else { -lo }) * self.size.to_radians().tan(),
+                    );
                     if area.0.is_empty() {
                         return Err("角度过大，顶部消失");
                     }
@@ -952,7 +1001,7 @@ impl Cad {
                 }
                 body = Body(layers);
             }
-            Op::None => return Err("请选择特征"),
+            Op::None | Op::Mirror | Op::Pattern => return Err("请选择特征"),
         }
         body.store(&mut e)?;
         Ok(e)
@@ -1850,6 +1899,7 @@ impl EngCraftDesktopApp {
             }
         }
         self.cad.op = Op::None;
+        self.cad.model.copies.clear();
         self.cad.region_index = None;
         self.cad.preview = None;
     }
@@ -1870,8 +1920,26 @@ impl EngCraftDesktopApp {
         }
         self.active_command = ActiveCommand::None;
         self.cad.op = op;
+        let m = &mut self.cad.model;
+        m.copies.clear();
+        m.axis = if op == Op::Mirror { 1 } else { 0 };
+        m.midpoint = false;
+        m.angle = 360.;
+        m.merge = false;
+        m.counterbore = false;
+        m.bore_d = 40.;
+        m.bore_h = 8.;
+        m.name.clear();
+        m.level = "L01".into();
+        m.group = "Sketch-Generated".into();
+        m.category = None;
+        m.material = None;
         self.cad.region_index = None;
-        self.cad.elevation = self.cad.drawing.z;
+        self.cad.elevation = if op == Op::Mirror {
+            5000.
+        } else {
+            self.cad.drawing.z
+        };
         self.cad.preview = None;
         self.cad.preview_key = None;
         self.cad.message.clear();
@@ -1893,6 +1961,10 @@ impl EngCraftDesktopApp {
             .find(|e| Some(e.id) == self.selected_id)
         {
             self.cad.hole = p(mm(e.dims.length) / 2., mm(e.dims.width) / 2.);
+            if op == Op::Pattern {
+                self.cad.spacing = mm(e.dims.length) + 1200.;
+                self.cad.count = 2;
+            }
         }
     }
     pub(super) fn sketch_ribbon(&mut self, ui: &mut Ui) {
@@ -2011,39 +2083,21 @@ impl EngCraftDesktopApp {
         if sw_ribbon_btn(ui, SwIcon::SketchRect, "编辑草图", false).clicked() {
             self.cad_open(Pick);
         }
-        if sw_ribbon_btn(ui, SwIcon::ClearX, "撤销特征", false)
-            .on_hover_text("撤销最近一次确认的轮廓特征，若之后工程已改变则禁用")
-            .clicked()
-        {
-            if self
-                .cad
-                .backup
-                .as_ref()
-                .is_some_and(|b| b.2 == self.doc.revision)
+        for (redo, name) in [(false, "撤销特征"), (true, "重做特征")] {
+            if sw_ribbon_btn(ui, SwIcon::ClearX, name, false)
+                .on_hover_text("本次会话最多保留 20 步，构件已变更时停止覆盖")
+                .clicked()
             {
-                let (entities, sel, _) = self.cad.backup.take().unwrap();
-                self.doc.entities = entities;
-                self.selected_id = sel;
-                self.cad_leave();
-                self.recompute_all();
-                self.vp.fit_next = true;
-            } else {
-                self.notify("没有可撤销的最近轮廓特征", true)
+                self.model_history(redo);
             }
         }
-        if sw_ribbon_btn(ui, SwIcon::LinearPattern, "线性阵列", false)
-            .on_hover_text("沿 X 复制一件，净距 1200 mm")
-            .clicked()
-        {
-            self.cad_leave();
-            self.linear_pattern_selected();
-        }
-        if sw_ribbon_btn(ui, SwIcon::MirrorFeature, "镜像", false)
-            .on_hover_text("沿 Y = 5000 mm 镜像")
-            .clicked()
-        {
-            self.cad_leave();
-            self.mirror_selected();
+        for (op, icon) in [
+            (Op::Pattern, SwIcon::LinearPattern),
+            (Op::Mirror, SwIcon::MirrorFeature),
+        ] {
+            if sw_ribbon_btn(ui, icon, op.title(), self.cad.op == op).clicked() {
+                self.cad_feature(op);
+            }
         }
         sw_ribbon_flyout_btn(
             ui,
@@ -2056,19 +2110,35 @@ impl EngCraftDesktopApp {
                 ui.label("固定参数示例构件");
                 if ui.button("旋转 · 压力容器").clicked() {
                     self.cad_leave();
+                    let start = self.doc.entities.len();
+                    let previous = self.selected_id;
                     self.create_revolved_tank_feature();
+                    self.remember_model(start, vec![], previous);
+                    self.vp.fit_next = true;
                 }
                 if ui.button("扫描 · DN200 管道").clicked() {
                     self.cad_leave();
+                    let start = self.doc.entities.len();
+                    let previous = self.selected_id;
                     self.create_swept_pipe_feature();
+                    self.remember_model(start, vec![], previous);
+                    self.vp.fit_next = true;
                 }
                 if ui.button("放样 · 风管").clicked() {
                     self.cad_leave();
+                    let start = self.doc.entities.len();
+                    let previous = self.selected_id;
                     self.create_lofted_duct_feature();
+                    self.remember_model(start, vec![], previous);
+                    self.vp.fit_next = true;
                 }
                 if ui.button("筋 · 斜撑").clicked() {
                     self.cad_leave();
+                    let start = self.doc.entities.len();
+                    let previous = self.selected_id;
                     self.create_rib_brace_feature();
+                    self.remember_model(start, vec![], previous);
+                    self.vp.fit_next = true;
                 }
             },
         );
@@ -2144,7 +2214,20 @@ impl EngCraftDesktopApp {
             let op = self.cad.op;
             ui.heading(op.title());
             ui.label("预览 · 毫米");
-            if !op.new_body() {
+            if ui
+                .checkbox(&mut self.cad.model.context, "同时显示周围构件")
+                .changed()
+            {
+                self.vp.fit_next = true;
+            }
+            if op == Op::Boss {
+                ui.checkbox(&mut self.cad.model.merge, "合并到目标（保留构件属性）");
+            }
+            let adds_body = self.cad.adds_body();
+            if adds_body {
+                self.bim_controls(ui);
+            }
+            if !adds_body {
                 let selected = self
                     .doc
                     .entities
@@ -2170,11 +2253,18 @@ impl EngCraftDesktopApp {
                 Op::Boss => {
                     number(ui, "拉伸距离", &mut self.cad.depth, 0.01);
                     number(ui, "起始标高", &mut self.cad.elevation, -1e7);
-                    ui.checkbox(&mut self.cad.reverse, "反向拉伸");
+                    ui.checkbox(&mut self.cad.model.midpoint, "中面拉伸（对称）");
+                    if !self.cad.model.midpoint {
+                        ui.checkbox(&mut self.cad.reverse, "反向拉伸");
+                    }
                 }
                 Op::Revolve => {
-                    ui.label("草图 X 为半径方向，Y 为高度。绕轮廓左侧轴旋转 360°，32 层近似。");
+                    ui.label("草图 X 为半径方向，Y 为高度。绕轮廓左侧轴旋转，32 层近似。");
                     number(ui, "左侧轴距", &mut self.cad.size, 0.);
+                    ui.add(
+                        egui::Slider::new(&mut self.cad.model.angle, 1.0..=360.0).text("角度 °"),
+                    );
+                    ui.checkbox(&mut self.cad.reverse, "反向旋转");
                 }
                 Op::Sweep => {
                     ui.label("沿 XY 草图路径扫描圆截面，24 层近似。");
@@ -2188,16 +2278,24 @@ impl EngCraftDesktopApp {
                 Op::Loft => {
                     ui.label("草图中的两个闭合图元分别作为底部与顶部截面，32 层近似。");
                     number(ui, "截面间距", &mut self.cad.depth, 0.01);
+                    ui.checkbox(&mut self.cad.reverse, "互换底部和顶部截面");
                 }
+                Op::Mirror | Op::Pattern => self.cad.copy_controls(ui),
                 Op::Hole | Op::Cut => {
+                    ui.checkbox(&mut self.cad.reverse, "从底面向上");
                     if op == Op::Hole {
                         number(ui, "孔径 Ø", &mut self.cad.size, 0.01);
                         number(ui, "局部 X", &mut self.cad.hole.x, -1e7);
                         number(ui, "局部 Y", &mut self.cad.hole.y, -1e7);
+                        ui.checkbox(&mut self.cad.model.counterbore, "柱形沉孔");
+                        if self.cad.model.counterbore {
+                            number(ui, "沉孔直径", &mut self.cad.model.bore_d, 0.01);
+                            number(ui, "沉孔深度", &mut self.cad.model.bore_h, 0.01);
+                        }
                     }
                     ui.checkbox(&mut self.cad.through, "完全贯穿");
                     if !self.cad.through {
-                        number(ui, "从顶面切深", &mut self.cad.depth, 0.01);
+                        number(ui, "切深", &mut self.cad.depth, 0.01);
                     }
                 }
                 _ => {
@@ -2205,7 +2303,7 @@ impl EngCraftDesktopApp {
                         ui,
                         match op {
                             Op::Draft => "拔模角 °（24 层近似）",
-                            Op::Shell => "壁厚（开顶）",
+                            Op::Shell => "壁厚",
                             Op::Fillet => "竖边半径",
                             _ => "竖边倒角",
                         },
@@ -2213,6 +2311,12 @@ impl EngCraftDesktopApp {
                         0.01,
                     );
                 }
+            }
+            if op == Op::Draft {
+                ui.checkbox(&mut self.cad.reverse, "向外拔模");
+            }
+            if op == Op::Shell {
+                ui.checkbox(&mut self.cad.reverse, "底面开口");
             }
             if matches!(op, Op::Boss | Op::Cut) {
                 if let Ok(regions) = self.cad.profile() {
@@ -2242,6 +2346,18 @@ impl EngCraftDesktopApp {
                     }
                 }
             }
+            if op == Op::Boss && self.cad.model.merge {
+                if let Some(target) = self
+                    .doc
+                    .entities
+                    .iter()
+                    .find(|e| Some(e.id) == self.selected_id)
+                {
+                    if ui.button("起点设为目标顶面").clicked() {
+                        self.cad.elevation = mm(target.origin.z) + mm(target.dims.height);
+                    }
+                }
+            }
             if ui.button("返回编辑草图").clicked() {
                 self.cad_open(Pick);
                 return;
@@ -2262,13 +2378,32 @@ impl EngCraftDesktopApp {
                     self.cad.hole.y,
                     self.cad.elevation,
                     self.cad.region_index.map_or(-1., |i| i as f64),
+                    self.cad.model.midpoint as u8 as f64,
+                    self.cad.model.counterbore as u8 as f64,
+                    self.cad.model.bore_d,
+                    self.cad.model.bore_h,
+                    self.cad.model.axis as f64,
+                    self.cad.spacing,
+                    self.cad.count as f64,
+                    self.cad.model.merge as u8 as f64,
+                    self.cad.model.angle,
                 ]
                 .map(f64::to_bits),
                 self.cad.reverse,
                 self.cad.through,
             );
             if self.cad.preview_key != Some(key) || self.cad.preview.is_none() {
-                match self.cad.operation(target) {
+                self.cad.model.copies.clear();
+                let result = if op.copies() {
+                    self.cad.copies(target).map(|mut copies| {
+                        let first = copies.remove(0);
+                        self.cad.model.copies = copies;
+                        first
+                    })
+                } else {
+                    self.cad.operation(target)
+                };
+                match result {
                     Ok(e) => {
                         self.cad.preview_key = Some(key);
                         self.cad.preview = Some(e);
@@ -2280,11 +2415,25 @@ impl EngCraftDesktopApp {
                     }
                 }
             }
-            if let Some(e) = &self.cad.preview {
-                ui.colored_label(
-                    SW_OK,
-                    format!("实体体积 {} m³", e.property_overrides["cad.volume_m3"]),
-                );
+            if let Some(e) = &mut self.cad.preview {
+                let m = &self.cad.model;
+                if adds_body {
+                    e.name = if m.name.trim().is_empty() {
+                        format!("{} · {} mm", op.title(), e.dims.height.to_decimal_mm())
+                    } else {
+                        m.name.trim().into()
+                    };
+                    e.storey = m.level.trim().into();
+                    e.assembly_group = m.group.trim().into();
+                    e.category = m.category.unwrap_or(EntityCategory::SketchExtrusion);
+                    e.property_id = m.material.clone();
+                }
+                if op.copies() {
+                    ui.colored_label(SW_OK, format!("新增 {} 件", 1 + m.copies.len()));
+                }
+                if let Some(volume) = e.property_overrides.get("cad.volume_m3") {
+                    ui.colored_label(SW_OK, format!("单件体积 {volume} m³"));
+                }
             }
             let keys = !ui.ctx().wants_keyboard_input();
             if ui
@@ -2296,19 +2445,22 @@ impl EngCraftDesktopApp {
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
                 if let Some(e) = self.cad.preview.take() {
-                    let backup = (
-                        self.doc.entities.clone(),
-                        self.selected_id,
-                        self.doc.revision + 1,
-                    );
-                    self.selected_id = Some(e.id);
-                    self.hidden_ids.remove(&e.id);
-                    if op.new_body() {
-                        self.doc.entities.push(e)
-                    } else if let Some(old) = self.doc.entities.iter_mut().find(|t| t.id == e.id) {
-                        *old = e;
-                    }
-                    self.cad.backup = Some(backup);
+                    let previous = self.selected_id;
+                    let id = e.id;
+                    let (start, before) = if adds_body || op.copies() {
+                        let start = self.doc.entities.len();
+                        self.doc.entities.push(e);
+                        self.doc.entities.append(&mut self.cad.model.copies);
+                        (start, vec![])
+                    } else {
+                        let Some(i) = self.doc.entities.iter().position(|v| v.id == id) else {
+                            return;
+                        };
+                        (i, vec![std::mem::replace(&mut self.doc.entities[i], e)])
+                    };
+                    self.selected_id = Some(id);
+                    self.hidden_ids.remove(&id);
+                    self.remember_model(start, before, previous);
                     self.cad.op = Op::None;
                     self.left_tab = LeftTab::FeaturePbs;
                     self.recompute_all();
@@ -2349,7 +2501,12 @@ impl EngCraftDesktopApp {
         true
     }
     pub(super) fn cad_preview(&self) -> Option<&EngineeringEntity> {
-        self.cad.preview.as_ref()
+        self.cad.preview.as_ref().filter(|_| {
+            self.cad
+                .preview_key
+                .as_ref()
+                .is_some_and(|k| k.1 == self.selected_id && k.2 == self.doc.revision)
+        })
     }
     pub(super) fn mirror_profile(copy: &mut EngineeringEntity) {
         if copy.property_overrides.contains_key(KEY) {
@@ -2704,8 +2861,8 @@ impl Cad {
                     let a = region(std::slice::from_ref(c))?;
                     Ok(resample(&a.0[0]))
                 };
-                let a = section(curves[0])?;
-                let b = section(curves[1])?;
+                let a = section(curves[self.reverse as usize])?;
+                let b = section(curves[(!self.reverse) as usize])?;
                 layered(self.depth, 32, |t| {
                     let pts = a
                         .iter()
@@ -2738,6 +2895,20 @@ impl Cad {
                     let mut result = vec![];
                     for pair in hits.chunks_exact(2) {
                         if pair[1] - pair[0] < 1e-6 {
+                            continue;
+                        }
+                        if self.model.angle < 360. {
+                            let span =
+                                self.model.angle.to_radians() * if self.reverse { -1. } else { 1. };
+                            let n = ((self.model.angle / 360. * 96.).ceil() as usize).max(3);
+                            let mut pts = circle(center, pair[1], 0., span, n);
+                            if pair[0] > 1e-6 {
+                                pts.extend(circle(center, pair[0], span, -span, n));
+                            } else {
+                                pts.push(center);
+                            }
+                            pts.push(pts[0]);
+                            result.push(Polygon::new(LineString(pts), vec![]));
                             continue;
                         }
                         let ring = |r| {
