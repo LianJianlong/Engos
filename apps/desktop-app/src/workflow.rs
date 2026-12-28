@@ -16,13 +16,6 @@ const STEPS: [(&str, &str); 12] = [
     ("协同", "拉取、签出、签入或留言"),
 ];
 
-fn status_name(status: StepStatus) -> &'static str {
-    match status {
-        Pending => "待处理",
-        Done => "已完成",
-        Skipped => "已跳过",
-    }
-}
 impl EngCraftDesktopApp {
     fn step_index(&self) -> usize {
         ModuleId::ALL
@@ -97,50 +90,9 @@ impl EngCraftDesktopApp {
         let mut mark = None;
         Frame::none()
             .fill(Color32::from_rgb(233, 239, 246))
-            .inner_margin(Margin::symmetric(8., 4.))
+            .inner_margin(Margin::symmetric(8., 3.))
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(3., 3.);
-                let w = ((ui.available_width() - 36.) / 12.).floor();
-                ui.horizontal(|ui| {
-                    for (j, &(title, tip)) in STEPS.iter().enumerate() {
-                        let status = states[j];
-                        let (bg, ink) = if i == j {
-                            (SW_BLUE, Color32::WHITE)
-                        } else {
-                            match status {
-                                Done => (
-                                    Color32::from_rgb(212, 237, 226),
-                                    Color32::from_rgb(16, 106, 82),
-                                ),
-                                Skipped => (Color32::from_rgb(219, 226, 234), SW_MUTED),
-                                Pending => (Color32::from_rgb(249, 251, 253), SW_TEXT),
-                            }
-                        };
-                        let name = match status {
-                            Done => format!("✓ {title}"),
-                            Skipped => format!("跳 {title}"),
-                            Pending => format!("{:02} {title}", j + 1),
-                        };
-                        let b =
-                            egui::Button::new(RichText::new(name).color(ink).size(11.5).strong())
-                                .fill(bg)
-                                .stroke(Stroke::NONE)
-                                .rounding(3.);
-                        if ui
-                            .add_sized([w, 23.], b)
-                            .on_hover_text(format!(
-                                "{:02}  {} · {}\n{}",
-                                j + 1,
-                                title,
-                                status_name(status),
-                                tip
-                            ))
-                            .clicked()
-                        {
-                            go = Some(j);
-                        }
-                    }
-                });
+                ui.spacing_mut().item_spacing = Vec2::new(4., 2.);
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(if finished {

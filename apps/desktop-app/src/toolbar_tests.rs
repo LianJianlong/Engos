@@ -205,6 +205,6 @@ fn workflow_bar_clicks_advance_skip_and_return_at_1024px() {
     assert_eq!(app.active_module, ModuleId::Features);
     click(&mut app, &ctx, "重开本步");
     assert_eq!(app.doc.workflow.steps[1], eng_bundle::StepStatus::Pending);
-    click(&mut app, &ctx, "12 协同");
+    app.switch_module(ModuleId::SyncOperation);
     assert_eq!(app.active_module, ModuleId::SyncOperation);
 }

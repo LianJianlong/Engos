@@ -261,6 +261,11 @@ struct EngCraftDesktopApp {
     left_pane_visible: bool, // F9 toggle
     left_tab: LeftTab,
     display_pane_open: bool, // SolidWorks FeatureManager Display Pane (»)
+    // Autodesk-style Status Bar Drafting & Snap Toggles
+    snap_grid: bool,
+    ortho_mode: bool,
+    osnap_enabled: bool,
+    polar_tracking: bool,
     hidden_ids: HashSet<Uuid>,
     transparent_ids: HashSet<Uuid>,
     rollback_limit: usize, // SolidWorks FeatureManager blue Rollback Bar
@@ -373,6 +378,10 @@ impl EngCraftDesktopApp {
             left_pane_visible: true,
             left_tab: LeftTab::FeaturePbs,
             display_pane_open: true,
+            snap_grid: true,
+            ortho_mode: false,
+            osnap_enabled: true,
+            polar_tracking: false,
             hidden_ids: HashSet::new(),
             transparent_ids: HashSet::new(),
             rollback_limit: entity_count,
@@ -1320,15 +1329,15 @@ impl EngCraftDesktopApp {
                             |ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 // Left Dual Dropdown Block: Row 1 = Industry Sector (6 Industries), Row 2 = Functional Module (12 Modules)
-                                ui.allocate_ui_with_layout(egui::vec2(210.0, 60.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                                    ui.set_width(210.0);
+                                ui.allocate_ui_with_layout(egui::vec2(158.0, 60.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.set_width(158.0);
                                     ui.add_space(3.0);
                                     ui.spacing_mut().item_spacing.y = 4.0;
                                     ui.horizontal(|ui| {
                                         ui.label(RichText::new("行业").strong().size(10.5).color(SW_BLUE));
                                         let mut chosen_ind = self.active_industry;
                                         egui::ComboBox::from_id_salt("industry_selector_top")
-                                            .width(174.0).height(340.0)
+                                            .width(122.0).height(340.0)
                                             .selected_text(RichText::new(self.active_industry.label()).strong().size(10.5).color(SW_BLUE))
                                             .show_ui(ui, |ui| {
                                                 for ind in IndustrySector::ALL {
@@ -1343,7 +1352,7 @@ impl EngCraftDesktopApp {
                                         ui.label(RichText::new("模块").strong().size(10.5).color(SW_TEXT));
                                         let mut chosen_mod = self.active_module;
                                         egui::ComboBox::from_id_salt("module_selector")
-                                            .width(174.0).height(340.0)
+                                            .width(122.0).height(340.0)
                                             .selected_text(RichText::new(self.active_module.label()).strong().size(10.5).color(SW_TEXT))
                                             .show_ui(ui, |ui| {
                                                 let workflow = self.active_industry.recommended_modules();
@@ -1917,6 +1926,7 @@ impl eframe::App for EngCraftDesktopApp {
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
                         // Official SOLIDWORKS Clickable Status Bar Unit System Selector
                         if ui
                             .small_button(RichText::new(self.unit_system.label()).strong().color(SW_BLUE).size(10.0))
@@ -1927,10 +1937,72 @@ impl eframe::App for EngCraftDesktopApp {
                             self.notify(format!("单位制已切换为 {}", self.unit_system.label()), false);
                         }
                         ui.separator();
+
+                        // Autodesk-style Display Settings & Snap Toggles (GRID / SNAP / ORTHO / OSNAP / POLAR / DISPLAY)
+                        let adsk_toggle = |ui: &mut Ui, label: &str, active: bool, tip: &str| -> bool {
+                            let btn = egui::Button::new(
+                                RichText::new(label)
+                                    .size(10.0)
+                                    .strong()
+                                    .color(if active { Color32::WHITE } else { SW_MUTED }),
+                            )
+                            .fill(if active {
+                                SW_BLUE
+                            } else {
+                                Color32::from_rgb(225, 229, 235)
+                            })
+                            .stroke(Stroke::NONE)
+                            .rounding(Rounding::same(2.0))
+                            .min_size(Vec2::new(28.0, 16.0));
+                            ui.add(btn).on_hover_text(tip).clicked()
+                        };
+
+                        ui.menu_button(
+                            RichText::new("显示设置▼").size(10.0).strong().color(SW_TEXT),
+                            |ui| {
+                                ui.label(RichText::new("Autodesk / 视口显示设置").strong().size(10.5).color(SW_BLUE));
+                                ui.separator();
+                                ui.checkbox(&mut self.vp.show_grid, "显示绘图网格 (GRID / F7)");
+                                ui.checkbox(&mut self.vp.show_ref_planes, "显示基准面 (前/上/右)");
+                                ui.checkbox(&mut self.vp.section_view_enabled, "剖面视图 (Section Cut)");
+                                ui.checkbox(&mut self.vp.show_fea_mesh, "叠加 FEA 有限元网格");
+                                ui.checkbox(&mut self.vp.exploded_view, "爆炸视图 (Exploded)");
+                                ui.separator();
+                                if ui.button("四视图 / 单视图切换").clicked() {
+                                    self.vp.mode = if self.vp.mode == ViewportMode::QuadView3D {
+                                        ViewportMode::Single3D
+                                    } else {
+                                        ViewportMode::QuadView3D
+                                    };
+                                    ui.close_menu();
+                                }
+                            },
+                        );
+                        if adsk_toggle(ui, "极轴", self.polar_tracking, "极轴追踪 15°/30°/45°/90° (POLAR / F10)") {
+                            self.polar_tracking = !self.polar_tracking;
+                            self.notify(format!("极轴追踪: {}", if self.polar_tracking { "开" } else { "关" }), false);
+                        }
+                        if adsk_toggle(ui, "对象捕捉", self.osnap_enabled, "对象捕捉 OSNAP: 端点/中点/圆心/交点 (F3)") {
+                            self.osnap_enabled = !self.osnap_enabled;
+                            self.notify(format!("对象捕捉 (OSNAP): {}", if self.osnap_enabled { "开" } else { "关" }), false);
+                        }
+                        if adsk_toggle(ui, "正交", self.ortho_mode, "正交限制模式 (ORTHO / F8)") {
+                            self.ortho_mode = !self.ortho_mode;
+                            self.notify(format!("正交模式 (ORTHO): {}", if self.ortho_mode { "开" } else { "关" }), false);
+                        }
+                        if adsk_toggle(ui, "捕捉", self.snap_grid, "栅格捕捉模式 (SNAP / F9)") {
+                            self.snap_grid = !self.snap_grid;
+                            self.notify(format!("栅格捕捉 (SNAP): {}", if self.snap_grid { "开" } else { "关" }), false);
+                        }
+                        if adsk_toggle(ui, "网格", self.vp.show_grid, "显示/隐藏绘图网格 (GRID / F7)") {
+                            self.vp.show_grid = !self.vp.show_grid;
+                        }
+                        ui.separator();
+
                         ui.label(
                             RichText::new(format!("6D碳排: {} tCO2e", self.cost.total_embodied_carbon_tco2e))
                                 .monospace()
-                                .size(10.5)
+                                .size(10.0)
                                 .color(SW_MUTED),
                         );
                         ui.separator();
@@ -1939,7 +2011,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 .strong()
                                 .color(SW_OK)
                                 .monospace()
-                                .size(10.5),
+                                .size(10.0),
                         );
                         ui.separator();
                         ui.label(
