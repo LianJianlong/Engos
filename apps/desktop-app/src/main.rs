@@ -3,6 +3,7 @@
 mod cad;
 mod drawing;
 mod props;
+mod sim;
 mod workflow;
 mod icons;
 mod sync;
@@ -240,6 +241,7 @@ struct EngCraftDesktopApp {
     cad: cad::Cad,
     drawing: drawing::Drawing,
     props_state: props::PropsState,
+    sim_state: sim::SimState,
     doc: ProjectDocument,
     baseline_rev: u32,
     baseline_entities: Vec<EngineeringEntity>,
@@ -364,6 +366,7 @@ impl EngCraftDesktopApp {
             cad: cad::Cad::default(),
             drawing,
             props_state: props::PropsState::default(),
+            sim_state: sim::SimState::default(),
             active_industry: IndustrySector::Comprehensive,
             active_module: ModuleId::Features,
             active_command: ActiveCommand::None,
@@ -492,6 +495,8 @@ impl EngCraftDesktopApp {
                 self.left_tab = LeftTab::PropertyMgr;
             }
             ModuleId::Simulation => {
+                self.left_pane_visible = true;
+                self.left_tab = LeftTab::PropertyMgr;
                 self.drawer_open = true;
                 self.drawer_mode = DrawerMode::Sim;
             }
@@ -1453,68 +1458,7 @@ impl EngCraftDesktopApp {
                                                 ModuleId::Features => self.feature_ribbon(ui),
                                                 ModuleId::Drawing2D => self.drawing_ribbon(ui),
                                                 ModuleId::Props => self.props_ribbon(ui),
-                                                ModuleId::Simulation => {
-                                                    // Authentic SOLIDWORKS Simulation CommandManager (14 Tools + Flyouts)
-                                                    sw_ribbon_flyout_btn(ui, "fly_sim_new", SwIcon::NewDoc, "新算例", false, is_demo("sim_new"), |ui| {
-                                                        ui.label(RichText::new("SOLIDWORKS Simulation 算例类型").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("1. 物理 — 静应力算例 (Static)").clicked() { self.vp.show_fea_mesh = true; self.run_sim_for_selected(SimulationDomain::PhysicalStructural); }
-                                                        if ui.button("2. 物理 — 热力算例 (Thermal)").clicked() { self.run_sim_for_selected(SimulationDomain::PhysicalThermal); }
-                                                        if ui.button("3. 化学 — 腐蚀耐久性算例 (ISO 12944)").clicked() { self.run_sim_for_selected(SimulationDomain::ChemicalCorrosion); }
-                                                        if ui.button("4. 电磁 — EMC 屏蔽效能算例").clicked() { self.run_sim_for_selected(SimulationDomain::ElectromagneticEmc); }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::DesignLibraryBooks, "应用材料", self.task_tab == TaskTab::Library).clicked() {
-                                                        self.task_tab = TaskTab::Library;
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_sim_fix", SwIcon::SimFixture, "夹具顾问", false, is_demo("sim_fix"), |ui| {
-                                                        if ui.button("固定几何体 (Fixed Geometry)").clicked() { self.notify("夹具: 已施加底面/柱脚全自由度固定约束", false); }
-                                                        if ui.button("滚轴/滑块支座 (Roller/Slider)").clicked() { self.notify("夹具: 已施加单向滑动桥梁支座约束", false); }
-                                                        if ui.button("固定铰链 (Fixed Hinge)").clicked() { self.notify("夹具: 已施加柱脚铰接支座约束", false); }
-                                                    });
-                                                    sw_ribbon_flyout_btn(ui, "fly_sim_load", SwIcon::SimLoad, "外部载荷", false, is_demo("sim_load"), |ui| {
-                                                        if ui.button("均布压强 8.5 kN/m² (Pressure)").clicked() { self.notify("外部载荷: 已加载 8.5 kN/m² 均布活载", false); }
-                                                        if ui.button("重力加速度 g=9.81 m/s² (Gravity)").clicked() { self.notify("外部载荷: 已启用 Z- 向重力场", false); }
-                                                        if ui.button("温度边界 ΔT=45°C (Thermal)").clicked() { self.run_sim_for_selected(SimulationDomain::PhysicalThermal); }
-                                                    });
-                                                    sw_ribbon_flyout_btn(ui, "fly_sim_mesh", SwIcon::SimMesh, "划分网格", self.vp.show_fea_mesh, is_demo("sim_mesh"), |ui| {
-                                                        if ui.button("生成标准四面体网格 (显示)").clicked() { self.vp.show_fea_mesh = true; self.notify("已生成标准四面体 FEA 网格", false); }
-                                                        if ui.button("基于曲率的精细网格 (显示)").clicked() { self.vp.show_fea_mesh = true; self.notify("已加密基于曲率的精细网格 (12,480 单元)", false); }
-                                                        if ui.button("隐藏有限元网格").clicked() { self.vp.show_fea_mesh = false; }
-                                                    });
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::FeaStress, "物理:静力", false).clicked() {
-                                                        self.vp.show_fea_mesh = true;
-                                                        self.run_sim_for_selected(SimulationDomain::PhysicalStructural);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::FeaThermal, "物理:热传", false).clicked() {
-                                                        self.run_sim_for_selected(SimulationDomain::PhysicalThermal);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::FeaChem, "化学:腐蚀", false).clicked() {
-                                                        self.run_sim_for_selected(SimulationDomain::ChemicalCorrosion);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::FeaEmc, "电磁:屏蔽", false).clicked() {
-                                                        self.run_sim_for_selected(SimulationDomain::ElectromagneticEmc);
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::ProbeSensor, "探测结果", false).clicked() {
-                                                        if let Some(sim) = &self.sim_result {
-                                                            self.notify(format!("探针读数: {} = {} (SF={})", sim.primary_metric_name, sim.primary_value, sim.safety_factor), false);
-                                                        } else {
-                                                            self.notify("请先运行静力/热传/化学/电磁任一算例后再探测", true);
-                                                        }
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出Deck", false).clicked() {
-                                                        if let Some(sim) = self.sim_result.clone() {
-                                                            self.save_export_file(&sim.deck_filename, sim.solver_deck_preview.as_bytes());
-                                                        } else {
-                                                            self.notify("请先点击上方求解按钮生成求解器 Deck", true);
-                                                        }
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ClearX, "清除云图", false).clicked() {
-                                                        self.sim_result = None;
-                                                        self.vp.show_fea_mesh = false;
-                                                    }
-                                                }
+                                                ModuleId::Simulation => self.sim_ribbon(ui),
                                                 ModuleId::Assembly => {
                                                     // Authentic SOLIDWORKS Assembly CommandManager (14 Tools + Flyouts)
                                                     sw_ribbon_flyout_btn(ui, "fly_asm_ins", SwIcon::InsertComponent, "插入部件", false, is_demo("asm_ins"), |ui| {
@@ -2255,6 +2199,7 @@ impl eframe::App for EngCraftDesktopApp {
                             }
 
                             LeftTab::PropertyMgr if self.cad_active() => self.cad_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Simulation => self.sim_panel(ui),
                             LeftTab::PropertyMgr => {
                                 // SolidWorks Green ✓ / Red × Header + Blue Message Guidance Banner
                                 Frame::none()
@@ -3287,9 +3232,7 @@ fn main() -> eframe::Result<()> {
             } else if start_sim {
                 app.switch_module(ModuleId::Simulation);
                 app.vp.show_fea_mesh = true;
-                if let Some(id) = app.selected_id {
-                    app.run_sim_for_entity(id, SimulationDomain::PhysicalStructural);
-                }
+                app.sim_run_with_state(SimulationDomain::PhysicalStructural);
             } else if start_assembly {
                 app.switch_module(ModuleId::Assembly);
                 app.vp.exploded_view = true;
