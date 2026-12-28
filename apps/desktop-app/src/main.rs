@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+mod assembly;
 mod cad;
 mod drawing;
 mod props;
@@ -242,6 +243,7 @@ struct EngCraftDesktopApp {
     drawing: drawing::Drawing,
     props_state: props::PropsState,
     sim_state: sim::SimState,
+    assembly_state: assembly::AssemblyState,
     doc: ProjectDocument,
     baseline_rev: u32,
     baseline_entities: Vec<EngineeringEntity>,
@@ -372,6 +374,7 @@ impl EngCraftDesktopApp {
             drawing,
             props_state: props::PropsState::default(),
             sim_state: sim::SimState::default(),
+            assembly_state: assembly::AssemblyState::default(),
             active_industry: IndustrySector::Comprehensive,
             active_module: ModuleId::Features,
             active_command: ActiveCommand::None,
@@ -510,6 +513,8 @@ impl EngCraftDesktopApp {
                 self.drawer_mode = DrawerMode::Sim;
             }
             ModuleId::Assembly => {
+                self.left_pane_visible = true;
+                self.left_tab = LeftTab::PropertyMgr;
                 self.drawer_open = true;
                 self.drawer_mode = DrawerMode::Assembly;
             }
@@ -1468,66 +1473,7 @@ impl EngCraftDesktopApp {
                                                 ModuleId::Drawing2D => self.drawing_ribbon(ui),
                                                 ModuleId::Props => self.props_ribbon(ui),
                                                 ModuleId::Simulation => self.sim_ribbon(ui),
-                                                ModuleId::Assembly => {
-                                                    // Authentic SOLIDWORKS Assembly CommandManager (14 Tools + Flyouts)
-                                                    sw_ribbon_flyout_btn(ui, "fly_asm_ins", SwIcon::InsertComponent, "插入部件", false, is_demo("asm_ins"), |ui| {
-                                                        if ui.button("插入模块化水泵撬块 (MEP Skid)").clicked() { self.spawn_industry_preset("mfg_pump_skid"); }
-                                                        if ui.button("插入 DN200 管道组件 (SS316L)").clicked() { self.create_swept_pipe_feature(); }
-                                                        if ui.button("插入 Ø1400 缓冲罐 (Revolved)").clicked() { self.create_revolved_tank_feature(); }
-                                                        if ui.button("新建草图拉伸零件...").clicked() { self.switch_module(ModuleId::Sketch); }
-                                                    });
-                                                    sw_ribbon_flyout_btn(ui, "fly_asm_mate", SwIcon::AssemblyMates, "配合", false, is_demo("asm_mate"), |ui| {
-                                                        ui.label(RichText::new("SOLIDWORKS 装配配合 (Mates)").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("重合 / 贴合 (Coincident)").clicked() { self.drawer_open = true; self.drawer_mode = DrawerMode::Assembly; self.notify("配合: 已校验底面零间隙承重贴合", false); }
-                                                        if ui.button("平行 / 垂直 (Parallel / Perp)").clicked() { self.notify("配合: 已校验柱网与撬块正交平行关系", false); }
-                                                        if ui.button("同心 (Concentric — 法兰/管轴)").clicked() { self.notify("配合: 已校核管道法兰同心度", false); }
-                                                        if ui.button("最小检修净距 (Distance ≥ 800mm)").clicked() { self.drawer_open = true; self.drawer_mode = DrawerMode::Assembly; }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::LinearPattern, "线性阵列", false).clicked() {
-                                                        self.linear_pattern_selected();
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::MirrorFeature, "镜像零件", false).clicked() {
-                                                        self.mirror_selected();
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::FeaStress, "干涉检查", self.drawer_open && self.drawer_mode == DrawerMode::Assembly).clicked() {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Assembly;
-                                                        self.recompute_all();
-                                                        self.notify("干涉检查完成: 已基于 i128 纳米包围盒完成零误差碰撞校核", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ClearanceCheck, "间隙验证", false).clicked() {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Assembly;
-                                                        self.notify("间隙验证 (Clearance): 管廊检修最小净距校验通过", false);
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_asm_exp", SwIcon::ExplodedView, "爆炸视图", self.vp.exploded_view, is_demo("asm_exp"), |ui| {
-                                                        if ui.button("展开爆炸视图 (含蓝色爆炸路径线)").clicked() { self.vp.exploded_view = true; }
-                                                        if ui.button("解除爆炸 (恢复原位装配)").clicked() { self.vp.exploded_view = false; }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::SectionCut, "剖面检查", self.vp.section_view_enabled).clicked() {
-                                                        self.vp.section_view_enabled = !self.vp.section_view_enabled;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::RefPlane, "基准面", self.vp.show_ref_planes).clicked() {
-                                                        self.vp.show_ref_planes = !self.vp.show_ref_planes;
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::QtoMeasure, "DfMA 40ft", false).clicked() {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Assembly;
-                                                        self.notify("DfMA 模块化运输校验: 40ft 高柜包络尺寸校核已展开", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "装配评估", false).clicked() {
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Assembly;
-                                                        self.notify(format!("装配可视化评估: 共 {} 个构件，空间约束通过率实时刷新", self.doc.entities.len()), false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "刷新装配", false).clicked() {
-                                                        self.recompute_all();
-                                                        self.notify("已完成精确 i128 碰撞与 DfMA 包络校验", false);
-                                                    }
-                                                }
+                                                ModuleId::Assembly => self.assembly_ribbon(ui),
                                                 ModuleId::Motion4D => {
                                                     // Authentic SOLIDWORKS Motion Study + 4D/5D Construction Simulation Toolbar (13 Tools)
                                                     let play_lbl = if self.playing_4d { "暂停4D" } else { "播放4D" };
@@ -2272,6 +2218,7 @@ impl eframe::App for EngCraftDesktopApp {
 
                             LeftTab::PropertyMgr if self.cad_active() => self.cad_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Simulation => self.sim_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Assembly => self.assembly_panel(ui),
                             LeftTab::PropertyMgr => {
                                 // SolidWorks Green ✓ / Red × Header + Blue Message Guidance Banner
                                 Frame::none()
