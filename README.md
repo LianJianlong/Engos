@@ -2,7 +2,9 @@
 
 Engos 是面向六大行业的独立工程桌面应用。本版从 [v0.7.0](https://github.com/LianJianlong/Engos/tree/v0.7.0) 延续原生 Rust 桌面、顶部菜单、模块工具栏和左侧属性面板。v0.8.0 的框架迁移已撤回，旧版本保留在历史标签中。
 
-[下载 Windows 和 macOS 程序](https://github.com/LianJianlong/Engos/releases/latest) · [使用和验收说明](LOCAL.md) · [第三方软件说明](ATTRIBUTION.md)
+[下载 Windows 程序](https://github.com/LianJianlong/Engos/releases/latest) · [使用和验收说明](LOCAL.md) · [第三方软件说明](ATTRIBUTION.md)
+
+v0.8.1 仅发布 Windows x64 安装版和便携版。macOS 用户可下载 [v0.7.0](https://github.com/LianJianlong/Engos/releases/tag/v0.7.0)。
 
 ## 工作流
 

@@ -2,8 +2,6 @@ name: Release Desktop Installers (.exe & .dmg)
 
 on:
   push:
-    branches: [main]
-    paths: [".github/workflows/release.yml"]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -18,7 +16,6 @@ permissions:
 
 jobs:
   build-windows:
-    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Engos v0.8.1')
     name: Build Windows Installer (.exe)
     runs-on: windows-latest
     steps:
@@ -88,7 +85,6 @@ jobs:
           path: dist/*.exe
 
   build-macos:
-    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Engos v0.8.1')
     name: Build macOS Disk Image (.dmg)
     runs-on: macos-latest
     steps:
@@ -190,8 +186,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           target_commitish: ${{ github.sha }}
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.8.1' }}
-          name: Engos ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.8.1' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
+          name: Engos ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
           body: |
             ## Engos 安装包下载
 
@@ -205,26 +201,3 @@ jobs:
           files: release-assets/*
           draft: false
           prerelease: false
-
-  recover-windows-081:
-    if: github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish verified Windows binaries from unchanged v0.8.1 sources'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52356766688
-          artifact-ids: 18075687620
-          merge-multiple: true
-      - name: Verify and publish the Windows builds from the original commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sha256sum -c <<'CHECKSUMS'
-          6023fc7a8828354326f87e2ff5f5eb3ab3fbd42d8619c3112164c3db3d480d88  Engos-v0.8.1-windows-x64-portable.exe
-          8d2916f9861d4adc69e34ba01ea36f9e1cc3f6714a0fdc7b57d41776ffbc4120  Engos-v0.8.1-windows-x64-setup.exe
-          CHECKSUMS
-          gh release create v0.8.1 Engos-v0.8.1-windows-x64-{portable,setup}.exe \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'Engos v0.8.1 · Windows x64' \
-            --notes '恢复 v0.7.0 原生桌面和十二步工作流，增加草图特征点捕捉与 4D 关键帧定位。setup 为安装版，portable 为便携版。本次发布仅含 Windows x64。'
