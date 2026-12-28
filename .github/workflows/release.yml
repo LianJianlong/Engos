@@ -58,15 +58,18 @@ jobs:
           ArchitecturesAllowed=x64compatible
           ArchitecturesInstallIn64BitMode=x64compatible
           PrivilegesRequired=lowest
+          SetupIconFile=apps\desktop-app\assets\engos_icon.ico
+          UninstallDisplayIcon={app}\engos_icon.ico
 
           [Files]
           Source: "target\release\engcraft-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "apps\desktop-app\assets\engos_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
           Source: "LOCAL.md"; DestDir: "{app}"; Flags: ignoreversion
           Source: "ATTRIBUTION.md"; DestDir: "{app}"; Flags: ignoreversion
 
           [Icons]
-          Name: "{group}\EngCraft OS Desktop"; Filename: "{app}\engcraft-desktop.exe"
-          Name: "{autodesktop}\EngCraft OS Desktop"; Filename: "{app}\engcraft-desktop.exe"
+          Name: "{group}\EngCraft OS Desktop"; Filename: "{app}\engcraft-desktop.exe"; IconFilename: "{app}\engos_icon.ico"
+          Name: "{autodesktop}\EngCraft OS Desktop"; Filename: "{app}\engcraft-desktop.exe"; IconFilename: "{app}\engos_icon.ico"
 
           [Run]
           Filename: "{app}\engcraft-desktop.exe"; Description: "Launch EngCraft OS Desktop"; Flags: nowait postinstall skipifsilent
@@ -115,6 +118,16 @@ jobs:
             -o "$STAGE/$APP_NAME/Contents/Resources/cjk_font.ttf" || \
             cp "/System/Library/Fonts/STHeiti Light.ttc" "$STAGE/$APP_NAME/Contents/Resources/cjk_font.ttc" || true
 
+          # Generate macOS AppIcon.icns from high-res PNG
+          ICONSET="dist/AppIcon.iconset"
+          mkdir -p "$ICONSET"
+          for sz in 16 32 128 256 512; do
+            sips -z $sz $sz apps/desktop-app/assets/engos_icon.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+            sz2=$((sz * 2))
+            sips -z $sz2 $sz2 apps/desktop-app/assets/engos_icon.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$ICONSET" -o "$STAGE/$APP_NAME/Contents/Resources/AppIcon.icns"
+
           cat > "$STAGE/$APP_NAME/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -132,6 +145,8 @@ jobs:
             <string>${SHORT_VER}</string>
             <key>CFBundleExecutable</key>
             <string>engcraft-desktop</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
             <key>CFBundlePackageType</key>
             <string>APPL</string>
             <key>NSHighResolutionCapable</key>
