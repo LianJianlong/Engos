@@ -1,4 +1,4 @@
-name: Release Desktop Installers (.exe & .dmg)
+name: Release Engos Desktop Installers (.exe & .dmg)
 
 on:
   push:
@@ -7,38 +7,38 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.7.0)'
+        description: 'Release tag (e.g. v0.8.0)'
         required: false
-        default: 'v0.7.0'
+        default: 'v0.8.0'
 
 permissions:
   contents: write
 
 jobs:
   build-windows:
-    name: Build Windows Installer (.exe)
+    name: Build Engos Windows Installer (.exe)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Build Release Binary
-        run: cargo build --release --locked -p engcraft-desktop
+      - name: Build Engos (SolidCraft Base + 12 Engos Modules)
+        run: cargo build --release -p solidcraft
 
       - name: Package Portable EXE & Inno Setup Installer (.exe)
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_name }}" -match '^v') { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
-          if (-not $ver) { $ver = "v0.7.0" }
+          if (-not $ver) { $ver = "v0.8.0" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           # 1. Portable standalone .exe
-          Copy-Item "target/release/engcraft-desktop.exe" "dist/Engos-$ver-windows-x64-portable.exe"
+          Copy-Item "target/release/solidcraft.exe" "dist/Engos-$ver-windows-x64-portable.exe"
 
           # 2. Windows Setup Installer (.exe) via Inno Setup
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -62,17 +62,16 @@ jobs:
           UninstallDisplayIcon={app}\engos_icon.ico
 
           [Files]
-          Source: "target\release\engcraft-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "target\release\solidcraft.exe"; DestDir: "{app}"; DestName: "engos.exe"; Flags: ignoreversion
           Source: "apps\desktop-app\assets\engos_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
           Source: "LOCAL.md"; DestDir: "{app}"; Flags: ignoreversion
-          Source: "ATTRIBUTION.md"; DestDir: "{app}"; Flags: ignoreversion
 
           [Icons]
-          Name: "{group}\Engos"; Filename: "{app}\engcraft-desktop.exe"; IconFilename: "{app}\engos_icon.ico"
-          Name: "{autodesktop}\Engos"; Filename: "{app}\engcraft-desktop.exe"; IconFilename: "{app}\engos_icon.ico"
+          Name: "{group}\Engos"; Filename: "{app}\engos.exe"; IconFilename: "{app}\engos_icon.ico"
+          Name: "{autodesktop}\Engos"; Filename: "{app}\engos.exe"; IconFilename: "{app}\engos_icon.ico"
 
           [Run]
-          Filename: "{app}\engcraft-desktop.exe"; Description: "Launch Engos"; Flags: nowait postinstall skipifsilent
+          Filename: "{app}\engos.exe"; Description: "Launch Engos"; Flags: nowait postinstall skipifsilent
           "@
           Set-Content -Path "installer.iss" -Value $iss -Encoding UTF8
           & $iscc "installer.iss"
@@ -85,40 +84,40 @@ jobs:
           path: dist/*.exe
 
   build-macos:
-    name: Build macOS Disk Image (.dmg)
+    name: Build Engos macOS Apple Silicon (.dmg)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Build Release Binary
-        run: cargo build --release --locked -p engcraft-desktop
+      - name: Build Engos (SolidCraft Base + 12 Engos Modules)
+        run: cargo build --release -p solidcraft
 
-      - name: Package .app Bundle & .dmg Installer
+      - name: Package Engos.app Bundle & .dmg Installer
         run: |
           VER="${GITHUB_REF_NAME}"
           if [[ ! "$VER" =~ ^v ]]; then VER="${{ inputs.tag }}"; fi
-          if [[ -z "$VER" ]]; then VER="v0.7.0"; fi
+          if [[ -z "$VER" ]]; then VER="v0.8.0"; fi
           SHORT_VER="${VER#v}"
 
           APP_NAME="Engos.app"
           STAGE="dist/dmg_stage"
           mkdir -p "$STAGE/$APP_NAME/Contents/MacOS" "$STAGE/$APP_NAME/Contents/Resources"
 
-          cp target/release/engcraft-desktop "$STAGE/$APP_NAME/Contents/MacOS/engcraft-desktop"
-          chmod +x "$STAGE/$APP_NAME/Contents/MacOS/engcraft-desktop"
+          cp target/release/solidcraft "$STAGE/$APP_NAME/Contents/MacOS/engos"
+          chmod +x "$STAGE/$APP_NAME/Contents/MacOS/engos"
 
-          # Bundle a guaranteed ab_glyph-compatible Simplified Chinese + Latin font
+          # Bundle Simplified Chinese + Latin font
           curl -fSL "https://github.com/google/fonts/raw/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf" \
             -o "$STAGE/$APP_NAME/Contents/Resources/cjk_font.ttf" || \
             cp "/System/Library/Fonts/STHeiti Light.ttc" "$STAGE/$APP_NAME/Contents/Resources/cjk_font.ttc" || true
 
-          # Generate macOS AppIcon.icns from high-res PNG
+          # Generate macOS AppIcon.icns from Engos icon
           ICONSET="dist/AppIcon.iconset"
           mkdir -p "$ICONSET"
           for sz in 16 32 128 256 512; do
@@ -138,13 +137,13 @@ jobs:
             <key>CFBundleDisplayName</key>
             <string>Engos</string>
             <key>CFBundleIdentifier</key>
-            <string>com.engcraft.os.desktop</string>
+            <string>com.engos.desktop</string>
             <key>CFBundleVersion</key>
             <string>${SHORT_VER}</string>
             <key>CFBundleShortVersionString</key>
             <string>${SHORT_VER}</string>
             <key>CFBundleExecutable</key>
-            <string>engcraft-desktop</string>
+            <string>engos</string>
             <key>CFBundleIconFile</key>
             <string>AppIcon</string>
             <key>CFBundlePackageType</key>
@@ -179,24 +178,22 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: List release assets
-        run: ls -lh release-assets
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
           name: Engos ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
           body: |
-            ## Engos 安装包下载
+            ## Engos 桌面版安装包（基于 SolidCraft B-Rep 框架 + Engos 12 大工程模块）
 
-            新增设计库、多级批量撤销与重做、自动备份与恢复，以及可选的 Open CASCADE、IFC 和 DXF 交换。高级 CAD 功能需要单独安装 Python 3.12 依赖，详见 [安装指南](https://github.com/LianJianlong/Engos/blob/v0.7.0/LOCAL.md)。
+            - **Windows 安装版**：`Engos-*-windows-x64-setup.exe`
+            - **Windows 绿色版**：`Engos-*-windows-x64-portable.exe`
+            - **macOS Apple Silicon (M1/M2/M3/M4)**：`Engos-*-macos-arm64.dmg`（拖入 Applications 后，若首次打开提示未验证，在终端执行 `xattr -cr /Applications/Engos.app` 即可）
 
-            - **Windows 安装程序**：`Engos-*-windows-x64-setup.exe`（推荐，含开始菜单与桌面快捷方式）
-            - **Windows 绿色免安装版**：`Engos-*-windows-x64-portable.exe`（双击直接运行）
-            - **macOS 安装镜像**：`Engos-*-macos-arm64.dmg`（打开后拖入 Applications 即可；首次打开若提示未签名，请右键选择「打开」）
-
-            包含全部 12 步工程工作流（草图 / 模型与 3D-BIM / A3 工程图 / 属性与 PBS+CBS / 仿真 / 装配 / 4D 动作与碰撞 / 算量 / 算价 / 审计 / VO 变更 / 本地协同）。
+            ### 核心特性
+            - 完整 SolidCraft 原生纯 Rust B-Rep 3D CAD 内核 + GPU 视口 + 内置 AI 助手与 MCP Server
+            - 顶栏集成 Engos **6 大行业** + **12 大功能模块**（第 10 模块为「审计 Audit」，内置 AI 助手可直接调用并操作全部 12 个模块）
+            - 内置简体中文字体与 `简中 / EN` 双语切换，零浮点 i128 算量/造价/碳排
           files: release-assets/*
           draft: false
           prerelease: false
