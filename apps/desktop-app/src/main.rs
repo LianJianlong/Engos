@@ -2,6 +2,7 @@
 
 mod cad;
 mod drawing;
+mod props;
 mod workflow;
 mod icons;
 mod sync;
@@ -238,6 +239,7 @@ struct EngCraftDesktopApp {
     sync: sync::Sync,
     cad: cad::Cad,
     drawing: drawing::Drawing,
+    props_state: props::PropsState,
     doc: ProjectDocument,
     baseline_rev: u32,
     baseline_entities: Vec<EngineeringEntity>,
@@ -361,6 +363,7 @@ impl EngCraftDesktopApp {
             sync: sync::Sync::default(),
             cad: cad::Cad::default(),
             drawing,
+            props_state: props::PropsState::default(),
             active_industry: IndustrySector::Comprehensive,
             active_module: ModuleId::Features,
             active_command: ActiveCommand::None,
@@ -1449,102 +1452,7 @@ impl EngCraftDesktopApp {
                                                 ModuleId::Sketch => self.sketch_ribbon(ui),
                                                 ModuleId::Features => self.feature_ribbon(ui),
                                                 ModuleId::Drawing2D => self.drawing_ribbon(ui),
-                                                ModuleId::Props => {
-                                                    // Attributes, PBS/CBS Dual-Tag Governance & Multi-Physics Library (14 Tools)
-                                                    sw_ribbon_flyout_btn(ui, "fly_prop_tag", SwIcon::DualTags, "成对赋码", self.active_command == ActiveCommand::EditDualTags, is_demo("prop_tag"), |ui| {
-                                                        ui.label(RichText::new("PBS+CBS 原子双标签模板").strong().size(11.0).color(SW_BLUE));
-                                                        ui.separator();
-                                                        if ui.button("按当前选中模板成对赋码").clicked() { self.assign_selected_template(); }
-                                                        if ui.button("一键全量补齐草稿 PBS+CBS").clicked() {
-                                                            let tpls = default_paired_templates();
-                                                            let mut n = 0usize;
-                                                            let project_code = self.doc.project_code.clone();
-                                                            let std_id = self.doc.costing_config.standard_pack_id.clone();
-                                                            let base_seq = self.doc.entities.len() as u32;
-                                                            for (i, e) in self.doc.entities.iter_mut().enumerate() {
-                                                                if matches!(e.classification, TagClassification::Draft) {
-                                                                    if let Some(t) = self.selected_tpl_idx.and_then(|i| tpls.get(i)) {
-                                                                        let pbs = PbsTag::new(&project_code, RibaStage::S4TechnicalDesign, &e.storey, &t.uniclass_code, &t.role, base_seq + i as u32 + 1, &e.name);
-                                                                        let cbs = CbsTag::new(&std_id, &t.cbs_code, &t.nrm_work_section, &t.boq_description, &t.unit, t.composite_recipe.as_deref());
-                                                                        if let (Ok(p), Ok(c)) = (pbs, cbs) {
-                                                                            if let Ok(cls) = TagClassification::try_from_pair(Some(p), Some(c)) {
-                                                                                e.classification = cls;
-                                                                                n += 1;
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                            self.recompute_all();
-                                                            self.notify(format!("已批量成对赋码 {n} 个草稿构件"), false);
-                                                        }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::ClearX, "清空Draft", false).clicked() {
-                                                        if let Some(id) = self.selected_id {
-                                                            if let Some(e) = self.doc.entities.iter_mut().find(|e| e.id == id) {
-                                                                e.classification = TagClassification::Draft;
-                                                                self.recompute_all();
-                                                                self.notify("已同时清空 PBS+CBS，降级为草稿", false);
-                                                            }
-                                                        }
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::VoDiff, "半标注拦截", false).clicked() {
-                                                        self.test_half_tag_violation();
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::RuleBolt, "规则批配", false).clicked() {
-                                                        let lib = self.doc.property_library.clone();
-                                                        let mut cnt = 0usize;
-                                                        for e in &mut self.doc.entities {
-                                                            let u = e.classification.pbs().map(|p| p.uniclass_code.as_str());
-                                                            let c = e.classification.cbs().map(|c| c.cbs_code.as_str());
-                                                            if let Some(pid) = lib.match_rule(e.category.as_str(), u, c) {
-                                                                e.property_id = Some(pid);
-                                                                cnt += 1;
-                                                            }
-                                                        }
-                                                        self.recompute_all();
-                                                        self.notify(format!("规则引擎已批量配置 {cnt} 个构件属性"), false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::FeaStress, "物理属性", false).clicked() {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify("物理属性: 密度 ρ / 弹性模量 E / 屈服强度 fy / 导热率 k", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::FeaChem, "化学属性", false).clicked() {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify("化学属性: ISO 12944 腐蚀等级 C2-C5M / pH 耐受 / 防火阻燃", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::FeaEmc, "电磁属性", false).clicked() {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify("电磁属性: 电导率 σ / 磁导率 μ / EMC 屏蔽效能 SE(dB)", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::CurrencyFx, "价格属性", false).clicked() {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::CbsCost;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::CarbonLeaf, "6D碳排", false).clicked() {
-                                                        self.notify(format!("当前模型 6D 隐含碳因子总计: {} tCO2e", self.cost.total_embodied_carbon_tco2e), false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::NoteAnnotation, "自定义属性", false).clicked() {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::PropertyMgr;
-                                                        self.notify("自定义属性: 可为构件追加供应商/质保期/运维编码", false);
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::DesignLibraryBooks, "内置属性库", self.task_tab == TaskTab::Library).clicked() {
-                                                        self.task_tab = TaskTab::Library;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::BeachBallAppearance, "外观显示", self.left_tab == LeftTab::DisplayMgr).clicked() {
-                                                        self.left_pane_visible = true;
-                                                        self.left_tab = LeftTab::DisplayMgr;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ParetoChart, "材料比选", self.task_tab == TaskTab::Pareto).clicked() {
-                                                        if let Some(id) = self.selected_id { self.run_pareto_for_entity(id); }
-                                                    }
-                                                }
+                                                ModuleId::Props => self.props_ribbon(ui),
                                                 ModuleId::Simulation => {
                                                     // Authentic SOLIDWORKS Simulation CommandManager (14 Tools + Flyouts)
                                                     sw_ribbon_flyout_btn(ui, "fly_sim_new", SwIcon::NewDoc, "新算例", false, is_demo("sim_new"), |ui| {
@@ -2408,6 +2316,8 @@ impl eframe::App for EngCraftDesktopApp {
                                         });
                                     });
                                 }
+
+                                self.props_dimension_editor(ui);
 
                                 let sel_ent = self
                                     .selected_id
@@ -3321,6 +3231,7 @@ impl eframe::App for EngCraftDesktopApp {
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let start_drawing = args.iter().any(|a| a == "--drawing");
+    let start_props = args.iter().any(|a| a == "--props");
     let start_quad = args.iter().any(|a| a == "--quad");
     let start_section = args.iter().any(|a| a == "--section");
     let start_extrude = args.iter().any(|a| a == "--extrude");
@@ -3359,12 +3270,15 @@ fn main() -> eframe::Result<()> {
                 };
                 app.switch_industry(sector);
             }
-            if !start_drawing && !start_quad && !start_extrude && !start_sim && !start_assembly && !start_boq && !start_ref_planes && !start_section && start_flyout.is_none() {
+            if !start_drawing && !start_props && !start_quad && !start_extrude && !start_sim && !start_assembly && !start_boq && !start_ref_planes && !start_section && start_flyout.is_none() {
                 app.switch_module(ModuleId::Sketch);
             }
             if start_drawing {
                 app.switch_module(ModuleId::Drawing2D);
                 app.enable_balloons();
+            } else if start_props {
+                app.switch_module(ModuleId::Props);
+                app.props_state.active_tab = props::PropDimTab::Physical;
             } else if start_quad {
                 app.vp.mode = ViewportMode::QuadView3D;
             } else if start_extrude {
