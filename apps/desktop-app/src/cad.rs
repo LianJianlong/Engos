@@ -213,6 +213,38 @@ impl Curve {
             _ => self.pts.clone(),
         })
     }
+    // Derived snap points are transient. Never expose them as editable handles.
+    fn landmarks(&self, path: &[P], mut offer: impl FnMut(P, &'static str)) {
+        if path.is_empty() {
+            return;
+        }
+        match self.kind {
+            Line | Rect | Center | Path | Poly => {
+                for edge in path.windows(2) {
+                    offer(edge[0], "端点");
+                    offer((edge[0] + edge[1]) * 0.5, "中点");
+                }
+                if matches!(self.kind, Rect | Center) {
+                    offer((path[0] + path[2]) * 0.5, "中心");
+                }
+            }
+            Circle => {
+                let center = self.pts[0];
+                let r = len(self.pts[1] - center);
+                for delta in [p(r, 0.), p(-r, 0.), p(0., r), p(0., -r)] {
+                    offer(center + delta, "象限点");
+                }
+            }
+            Arc => {
+                if let Ok((center, r, start, span)) = arc(self.pts[0], self.pts[1], self.pts[2]) {
+                    offer(center, "圆心");
+                    offer(center + polar(start + span * 0.5) * r, "弧中点");
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn measure(&self) -> f64 {
         let a = self.pts[0];
         let b = self.pts[1];
@@ -1123,6 +1155,7 @@ impl Cad {
         let mut nearest = None;
         let mut dist = 9. / z as f64;
         let mut handle = None;
+        let mut landmark = None;
         let mut snap = if objects { 9. / z as f64 } else { 0. };
         for (i, c) in self.drawing.curves.iter().enumerate() {
             let path = c.sample().unwrap_or_default();
@@ -1166,8 +1199,23 @@ impl Cad {
                     snap = d;
                     q = pt;
                     handle = Some((i, j));
+                    landmark = None;
                     nearest = Some(i);
                 }
+            }
+            if objects
+                && (self.drag.is_some() || !matches!(self.tool, Pick | Trim | Dim))
+                && self.drag.map(|(index, _)| index) != Some(i)
+            {
+                c.landmarks(&path, |point, label| {
+                    let distance = len(raw - point);
+                    if distance < snap {
+                        snap = distance;
+                        q = point;
+                        landmark = Some(label);
+                        handle = None;
+                    }
+                });
             }
             if c.dim && c.pts.len() > 1 {
                 let a = sc(c.pts[0]);
@@ -1205,7 +1253,16 @@ impl Cad {
             if self.tool != Pick {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
-            if handle.is_some() {
+            if let Some(label) = landmark {
+                paint.text(
+                    sc(q) + egui::vec2(10., -10.),
+                    egui::Align2::LEFT_BOTTOM,
+                    label,
+                    egui::FontId::proportional(13.),
+                    SW_OK,
+                );
+            }
+            if handle.is_some() || landmark.is_some() {
                 paint.circle_stroke(sc(q), 6., Stroke::new(1.6_f32, SW_OK));
             }
             if !self.points.is_empty() {
@@ -2760,4 +2817,32 @@ pub(super) fn load_dxf_profile(
 }
 pub(super) fn sketch_editing(self_app: &EngCraftDesktopApp) -> bool {
     self_app.cad.editing
+}
+
+#[test]
+fn derived_snaps_match_geometry() {
+    for (kind, points, expected) in [
+        (
+            Tool::Rect,
+            vec![p(0., 0.), p(10., 6.)],
+            vec![p(5., 3.), p(10., 0.), p(5., 6.)],
+        ),
+        (
+            Tool::Circle,
+            vec![p(2., 2.), p(5., 6.)],
+            vec![p(2., 7.), p(-3., 2.)],
+        ),
+        (
+            Tool::Arc,
+            vec![p(5., 0.), p(3., 4.), p(-5., 0.)],
+            vec![p(0., 0.), p(0., 5.)],
+        ),
+    ] {
+        let c = Curve::new(kind, points);
+        let mut hits = Vec::new();
+        c.landmarks(&c.sample().unwrap(), |point, _| hits.push(point));
+        assert!(expected
+            .iter()
+            .all(|target| hits.iter().any(|pt| near(*pt, *target))));
+    }
 }

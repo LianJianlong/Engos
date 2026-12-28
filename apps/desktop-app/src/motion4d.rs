@@ -79,10 +79,7 @@ impl Default for Motion4DState {
 }
 
 impl Motion4DState {
-    pub(super) fn parse_schedule(
-        start_raw: &str,
-        end_raw: &str,
-    ) -> Result<(i32, i32), String> {
+    pub(super) fn parse_schedule(start_raw: &str, end_raw: &str) -> Result<(i32, i32), String> {
         let s: i32 = start_raw
             .trim()
             .parse()
@@ -138,7 +135,11 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn motion4d_ribbon(&mut self, ui: &mut Ui) {
-        let play_lbl = if self.playing_4d { "暂停4D" } else { "播放4D" };
+        let play_lbl = if self.playing_4d {
+            "暂停4D"
+        } else {
+            "播放4D"
+        };
         if sw_ribbon_btn(ui, SwIcon::Motion4D, play_lbl, self.playing_4d).clicked() {
             if self.active_day.is_none()
                 || self.active_day.unwrap_or(0) >= self.constraints.total_schedule_days
@@ -156,16 +157,29 @@ impl EngCraftDesktopApp {
             self.drawer_open = true;
             self.drawer_mode = DrawerMode::Motion4D;
         }
-        if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "全周期", self.active_day.is_none()).clicked()
+        if sw_ribbon_btn(
+            ui,
+            SwIcon::RebuildTrafficLight,
+            "全周期",
+            self.active_day.is_none(),
+        )
+        .clicked()
         {
             self.playing_4d = false;
             self.active_day = None;
         }
         if sw_ribbon_btn(ui, SwIcon::KeyframeDiamond, "关键帧", false).clicked() {
-            let d = self.active_day.unwrap_or(30);
+            let d = self
+                .active_day
+                .unwrap_or(30)
+                .clamp(1, self.constraints.total_schedule_days.max(1));
             self.active_day = Some(d);
             let note = format!("Day {d} 施工与动作节点");
-            self.motion4d_state.keyframes.push((d, note));
+            let frames = &mut self.motion4d_state.keyframes;
+            if !frames.iter().any(|(day, _)| *day == d) {
+                frames.push((d, note));
+                frames.sort_by_key(|(day, _)| *day);
+            }
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
             self.notify(format!("运动算例关键帧: 已记录 Day {d} 节点快照"), false);
@@ -215,7 +229,11 @@ impl EngCraftDesktopApp {
             self.notify(
                 format!(
                     "动力学重力场 (g=-9.81 m/s²): {}",
-                    if self.motion4d_state.gravity_enabled { "已启用" } else { "已关闭" }
+                    if self.motion4d_state.gravity_enabled {
+                        "已启用"
+                    } else {
+                        "已关闭"
+                    }
                 ),
                 false,
             );
@@ -247,7 +265,8 @@ impl EngCraftDesktopApp {
                 false,
             );
         }
-        if sw_ribbon_btn(ui, SwIcon::ExplodedView, "吊装拆解", self.vp.exploded_view).clicked() {
+        if sw_ribbon_btn(ui, SwIcon::ExplodedView, "吊装拆解", self.vp.exploded_view).clicked()
+        {
             self.vp.exploded_view = !self.vp.exploded_view;
         }
         ui.separator();
@@ -261,21 +280,34 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn motion4d_panel(&mut self, ui: &mut Ui) {
-        ui.collapsing("施工时段硬碰撞",|ui|{
-            let mut count=0;
-            for c in self.constraints.clashes.iter().filter(|c|c.severity=="HARD_CLASH"){
-                count+=1;
-                ui.label(format!("重叠 {} m³",c.overlap_volume_m3));
-                for (id,name) in [(c.entity_a_id,&c.entity_a_name),(c.entity_b_id,&c.entity_b_name)]{
-                    if ui.selectable_label(self.selected_id==Some(id),name).clicked(){
-                        self.selected_id=Some(id);
-                        self.playing_4d=false;
-                        self.active_day=None;
-                        self.vp.fit_next=true;
+        ui.collapsing("施工时段硬碰撞", |ui| {
+            let mut count = 0;
+            for c in self
+                .constraints
+                .clashes
+                .iter()
+                .filter(|c| c.severity == "HARD_CLASH")
+            {
+                count += 1;
+                ui.label(format!("重叠 {} m³", c.overlap_volume_m3));
+                for (id, name) in [
+                    (c.entity_a_id, &c.entity_a_name),
+                    (c.entity_b_id, &c.entity_b_name),
+                ] {
+                    if ui
+                        .selectable_label(self.selected_id == Some(id), name)
+                        .clicked()
+                    {
+                        self.selected_id = Some(id);
+                        self.playing_4d = false;
+                        self.active_day = None;
+                        self.vp.fit_next = true;
                     }
                 }
             }
-            if count==0 {ui.label("未检测到硬碰撞");}
+            if count == 0 {
+                ui.label("未检测到硬碰撞");
+            }
         });
         self.motion4d_sync_selected();
         let max_day = self.constraints.total_schedule_days.max(1);
@@ -288,15 +320,17 @@ impl EngCraftDesktopApp {
                 ui.horizontal(|ui| {
                     if ui
                         .button(
-                            RichText::new(if self.playing_4d { "‖ 暂停" } else { "▶ 播放" })
-                                .strong()
-                                .color(SW_OK),
+                            RichText::new(if self.playing_4d {
+                                "‖ 暂停"
+                            } else {
+                                "▶ 播放"
+                            })
+                            .strong()
+                            .color(SW_OK),
                         )
                         .clicked()
                     {
-                        if self.active_day.is_none()
-                            || self.active_day.unwrap_or(0) >= max_day
-                        {
+                        if self.active_day.is_none() || self.active_day.unwrap_or(0) >= max_day {
                             self.active_day = Some(1);
                         }
                         self.playing_4d = !self.playing_4d;
@@ -320,7 +354,35 @@ impl EngCraftDesktopApp {
             );
             if resp.changed() {
                 self.active_day = Some(cur);
+                self.playing_4d = false;
             }
+
+            ui.horizontal_wrapped(|ui| {
+                ui.label("关键帧");
+                for (day, note) in &self.motion4d_state.keyframes {
+                    if *day <= max_day
+                        && ui
+                            .selectable_label(self.active_day == Some(*day), format!("D{day}"))
+                            .on_hover_text(note)
+                            .clicked()
+                    {
+                        self.active_day = Some(*day);
+                        self.playing_4d = false;
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                for (label, step) in [("前一天", -1), ("后一天", 1)] {
+                    let next = cur.saturating_add(step).clamp(1, max_day);
+                    if ui
+                        .add_enabled(cur != next, egui::Button::new(label))
+                        .clicked()
+                    {
+                        self.active_day = Some(next);
+                        self.playing_4d = false;
+                    }
+                }
+            });
 
             // Compact visual Gantt bars for project entities
             let mut clicked_id: Option<Uuid> = None;
@@ -351,8 +413,7 @@ impl EngCraftDesktopApp {
                     {
                         clicked_id = Some(*eid);
                     }
-                    let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(bar_w, 12.0), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(bar_w, 12.0), Sense::hover());
                     let p = ui.painter();
                     p.rect_filled(rect, 2.0, Color32::from_rgb(236, 240, 246));
                     let f0 = ((*s_day - 1).max(0) as f32 / max_day as f32).clamp(0.0, 1.0);
@@ -376,9 +437,13 @@ impl EngCraftDesktopApp {
                         2.0,
                         bar_col,
                     );
-                    let play_x = rect.left() + (cur as f32 / max_day as f32).clamp(0.0, 1.0) * rect.width();
+                    let play_x =
+                        rect.left() + (cur as f32 / max_day as f32).clamp(0.0, 1.0) * rect.width();
                     p.line_segment(
-                        [egui::pos2(play_x, rect.top()), egui::pos2(play_x, rect.bottom())],
+                        [
+                            egui::pos2(play_x, rect.top()),
+                            egui::pos2(play_x, rect.bottom()),
+                        ],
                         Stroke::new(1.2_f32, SW_ERR),
                     );
                 });
@@ -412,7 +477,11 @@ impl EngCraftDesktopApp {
                 .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
                 .map(|e| e.name.clone())
                 .unwrap_or_else(|| "未选中构件".into());
-            ui.label(RichText::new(format!("构件: {sel_name}")).strong().size(10.5));
+            ui.label(
+                RichText::new(format!("构件: {sel_name}"))
+                    .strong()
+                    .size(10.5),
+            );
             ui.horizontal(|ui| {
                 ui.label(RichText::new("开工 Day:").size(10.0));
                 ui.add(
@@ -432,7 +501,10 @@ impl EngCraftDesktopApp {
                         .desired_width(135.0),
                 );
             });
-            ui.checkbox(&mut self.motion4d_state.draft_is_temp, "临时设施（完工日自动拆除）");
+            ui.checkbox(
+                &mut self.motion4d_state.draft_is_temp,
+                "临时设施（完工日自动拆除）",
+            );
             if ui.small_button("✓ 应用工期并重算 5D").clicked() {
                 match Motion4DState::parse_schedule(
                     &self.motion4d_state.draft_start_day,
@@ -446,9 +518,17 @@ impl EngCraftDesktopApp {
                                 ent.time.phase_label = self.motion4d_state.draft_phase.clone();
                                 ent.time.is_temporary = self.motion4d_state.draft_is_temp;
                             }
-                            let before=self.cost.grand_total_incl_tax;
+                            let before = self.cost.grand_total_incl_tax;
                             self.recompute_all();
-                            self.notify(format!("工期 D{s}–D{e} · 计费 {} 天 · 含税变动 {} {}",self.doc.costing_config.billing_days(&self.qto),self.cost.currency.code(),self.cost.grand_total_incl_tax-before),false);
+                            self.notify(
+                                format!(
+                                    "工期 D{s}–D{e} · 计费 {} 天 · 含税变动 {} {}",
+                                    self.doc.costing_config.billing_days(&self.qto),
+                                    self.cost.currency.code(),
+                                    self.cost.grand_total_incl_tax - before
+                                ),
+                                false,
+                            );
                         }
                     }
                     Err(err) => self.notify(err, true),
