@@ -1,0 +1,180 @@
+name: Release Desktop Installers (.exe & .dmg)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.4.0)'
+        required: false
+        default: 'v0.4.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows Installer (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Release Binary
+        run: cargo build --release --locked -p engcraft-desktop
+
+      - name: Package Portable EXE & Inno Setup Installer (.exe)
+        shell: pwsh
+        run: |
+          $ver = if ("${{ github.ref_name }}" -match '^v') { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
+          if (-not $ver) { $ver = "v0.4.0" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          # 1. Portable standalone .exe
+          Copy-Item "target/release/engcraft-desktop.exe" "dist/EngCraft-OS-Desktop-$ver-windows-x64-portable.exe"
+
+          # 2. Windows Setup Installer (.exe) via Inno Setup
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $iss = @"
+          [Setup]
+          AppName=EngCraft OS Desktop
+          AppVersion=$ver
+          DefaultDirName={autopf}\EngCraft OS Desktop
+          DefaultGroupName=EngCraft OS Desktop
+          OutputDir=dist
+          OutputBaseFilename=EngCraft-OS-Desktop-$ver-windows-x64-setup
+          Compression=lzma2
+          SolidCompression=yes
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          PrivilegesRequired=lowest
+
+          [Files]
+          Source: "target\release\engcraft-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "LOCAL.md"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "ATTRIBUTION.md"; DestDir: "{app}"; Flags: ignoreversion
+
+          [Icons]
+          Name: "{group}\EngCraft OS Desktop"; Filename: "{app}\engcraft-desktop.exe"
+          Name: "{autodesktop}\EngCraft OS Desktop"; Filename: "{app}\engcraft-desktop.exe"
+
+          [Run]
+          Filename: "{app}\engcraft-desktop.exe"; Description: "Launch EngCraft OS Desktop"; Flags: nowait postinstall skipifsilent
+          "@
+          Set-Content -Path "installer.iss" -Value $iss -Encoding UTF8
+          & $iscc "installer.iss"
+          Get-ChildItem dist
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/*.exe
+
+  build-macos:
+    name: Build macOS Disk Image (.dmg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Release Binary
+        run: cargo build --release --locked -p engcraft-desktop
+
+      - name: Package .app Bundle & .dmg Installer
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          if [[ ! "$VER" =~ ^v ]]; then VER="${{ inputs.tag }}"; fi
+          if [[ -z "$VER" ]]; then VER="v0.4.0"; fi
+          SHORT_VER="${VER#v}"
+
+          APP_NAME="EngCraft OS Desktop.app"
+          STAGE="dist/dmg_stage"
+          mkdir -p "$STAGE/$APP_NAME/Contents/MacOS" "$STAGE/$APP_NAME/Contents/Resources"
+
+          cp target/release/engcraft-desktop "$STAGE/$APP_NAME/Contents/MacOS/engcraft-desktop"
+          chmod +x "$STAGE/$APP_NAME/Contents/MacOS/engcraft-desktop"
+
+          cat > "$STAGE/$APP_NAME/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>EngCraft OS Desktop</string>
+            <key>CFBundleDisplayName</key>
+            <string>EngCraft OS Desktop</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.engcraft.os.desktop</string>
+            <key>CFBundleVersion</key>
+            <string>${SHORT_VER}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${SHORT_VER}</string>
+            <key>CFBundleExecutable</key>
+            <string>engcraft-desktop</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "$STAGE/$APP_NAME"
+          ln -s /Applications "$STAGE/Applications"
+
+          DMG_OUT="dist/EngCraft-OS-Desktop-${VER}-macos-arm64.dmg"
+          hdiutil create -volname "EngCraft OS Desktop" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT"
+          ls -lh dist/*.dmg
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer
+          path: dist/*.dmg
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
+          name: EngCraft OS Desktop ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
+          body: |
+            ## EngCraft OS Desktop 安装包下载
+
+            - **Windows 安装程序**：`EngCraft-OS-Desktop-*-windows-x64-setup.exe`（推荐，含开始菜单与桌面快捷方式）
+            - **Windows 绿色免安装版**：`EngCraft-OS-Desktop-*-windows-x64-portable.exe`（双击直接运行）
+            - **macOS 安装镜像**：`EngCraft-OS-Desktop-*-macos-arm64.dmg`（打开后拖入 Applications 即可；首次打开若提示未签名，请右键选择「打开」）
+
+            包含全部 12 步工程工作流（草图 / 特征 / A3 工程图 / 属性与 PBS+CBS / 仿真 / 装配 / 4D 动作与甘特 / 算量 / 算价 / AI / VO 变更 / 本地协同）。
+          files: release-assets/*
+          draft: false
+          prerelease: false
