@@ -483,6 +483,7 @@ pub fn build_seed_project() -> ProjectDocument {
         params,
         sketches,
         cad_sketch: Default::default(),
+        drawing: Default::default(),
         workflow: Default::default(),
         entities,
         earthworks: SiteEarthworksGrid::sample_site(),

@@ -64,6 +64,8 @@ pub struct ProjectDocument {
     pub sketches: Vec<Sketch2D>,
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub cad_sketch: serde_json::Value,
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub drawing: serde_json::Value,
     #[serde(default)]
     pub workflow: Workflow,
     pub entities: Vec<EngineeringEntity>,

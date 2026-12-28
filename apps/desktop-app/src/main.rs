@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod cad;
+mod drawing;
 mod workflow;
 mod icons;
 mod sync;
@@ -236,6 +237,7 @@ struct EngCraftDesktopApp {
     reset_ribbon: bool,
     sync: sync::Sync,
     cad: cad::Cad,
+    drawing: drawing::Drawing,
     doc: ProjectDocument,
     baseline_rev: u32,
     baseline_entities: Vec<EngineeringEntity>,
@@ -305,6 +307,7 @@ impl EngCraftDesktopApp {
     fn initial() -> Self {
 
         let doc = seed::build_seed_project();
+        let mut drawing=drawing::Drawing::default();drawing.restore(&doc);
         let entity_count = doc.entities.len();
         let baseline_entities = doc.entities.clone();
         let selected_id = doc.entities.first().map(|e| e.id);
@@ -357,6 +360,7 @@ impl EngCraftDesktopApp {
             reset_ribbon: true,
             sync: sync::Sync::default(),
             cad: cad::Cad::default(),
+            drawing,
             active_industry: IndustrySector::Comprehensive,
             active_module: ModuleId::Features,
             active_command: ActiveCommand::None,
@@ -442,7 +446,12 @@ impl EngCraftDesktopApp {
 
     fn switch_module(&mut self, m: ModuleId) {
         self.vp.end_rectangle();
+        self.drawing.cancel_tool();
         self.cad_leave();
+        if self.active_module == ModuleId::Drawing2D && m!=ModuleId::Drawing2D {
+            self.left_pane_visible=true;
+            self.task_tab=TaskTab::None;
+        }
         self.active_module = m;
         self.doc.workflow.current = ModuleId::ALL.iter().position(|v|*v==m).unwrap();
         self.doc.workflow.industry = IndustrySector::ALL.iter().position(|v|*v==self.active_industry);
@@ -470,6 +479,7 @@ impl EngCraftDesktopApp {
                 self.left_pane_visible = true;
             }
             ModuleId::Drawing2D => {
+                self.left_pane_visible=false;
                 self.vp.mode = ViewportMode::Drawing2D;
                 self.task_tab = TaskTab::ViewPalette;
             }
@@ -626,6 +636,7 @@ impl EngCraftDesktopApp {
     }
 
     fn export_format(&mut self, fmt: &str) {
+        if fmt=="dxf" && self.active_module==ModuleId::Drawing2D{self.export_sheet(false);return;}
         match fmt {
             "ecp" => match pack_ecp_bundle(&self.export_snapshot()) {
                 Ok(b) => self.save_export_file("project_epc01.ecp", &b),
@@ -664,6 +675,7 @@ impl EngCraftDesktopApp {
         self.vp.end_rectangle();
         self.vp.fit_next = true;
         self.cad.restore(&doc);
+        self.drawing.restore(&doc);
         self.doc = doc;
         self.param_drafts = self.doc.params.defs.iter()
             .map(|(k, v)| (k.clone(), v.expression.clone())).collect();
@@ -1436,61 +1448,7 @@ impl EngCraftDesktopApp {
                                             match self.active_module {
                                                 ModuleId::Sketch => self.sketch_ribbon(ui),
                                                 ModuleId::Features => self.feature_ribbon(ui),
-                                                ModuleId::Drawing2D => {
-                                                    // Authentic SOLIDWORKS Drawing + Annotation CommandManager
-                                                    if sw_ribbon_btn(ui, SwIcon::DrawingSheet, "标准三视图", self.vp.mode == ViewportMode::Drawing2D).clicked() {
-                                                        self.vp.mode = ViewportMode::Drawing2D;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ProjectedView, "投影视图", false).clicked() {
-                                                        self.vp.mode = ViewportMode::Drawing2D;
-                                                        self.notify("投影视图 (Projected View): 已按第一/第三角投影同步三视图", false);
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_drw_sec", SwIcon::SectionCut, "剖面视图", self.vp.section_view_enabled, is_demo("drw_sec"), |ui| {
-                                                        if ui.button("水平剖面视图 (Z=2800mm)").clicked() { self.vp.section_view_enabled = !self.vp.section_view_enabled; }
-                                                        if ui.button("断开的剖视图 / 局部剖面").clicked() { self.vp.section_view_enabled = true; self.notify("已激活局部剖面视图", false); }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::DetailCircleView, "局部视图", false).clicked() {
-                                                        self.notify("局部放大视图 (Detail View 2:1): 柱脚与撬块节点详图就绪", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::QuadViews, "3D四视图", self.vp.mode == ViewportMode::QuadView3D).clicked() {
-                                                        self.vp.mode = ViewportMode::QuadView3D;
-                                                    }
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::SmartDimension, "智能尺寸", false).clicked() {
-                                                        self.notify("工程图智能尺寸: 所有标注严格取自 Exact-nm 零浮点主模型", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::NoteAnnotation, "注释", false).clicked() {
-                                                        self.notify("注释 (Note): 已插入 RIBA Stage 4 技术说明注记", false);
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_drw_bal", SwIcon::BalloonCallout, "零件序号", self.vp.show_drawing_balloons, is_demo("drw_bal"), |ui| {
-                                                        if ui.button("自动零件序号 (Auto Balloon 1..6)").clicked() { self.vp.show_drawing_balloons = true; }
-                                                        if ui.button("隐藏零件序号").clicked() { self.vp.show_drawing_balloons = false; }
-                                                    });
-                                                    if sw_ribbon_btn(ui, SwIcon::GdtTolerance, "形位公差", false).clicked() {
-                                                        self.notify("形位公差 (GD&T): 平面度 0.5mm / 垂直度 0.2mm (ISO 1101)", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::DatumFeature, "基准特征", false).clicked() {
-                                                        self.notify("基准特征符号 [A]: 已绑定至建筑主标高基准面 ±0.000", false);
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::CenterlineMark, "中心线", false).clicked() {
-                                                        self.notify("中心线 / 中心符号线: 已对齐建筑柱网与机电管轴线", false);
-                                                    }
-                                                    sw_ribbon_flyout_btn(ui, "fly_drw_tbl", SwIcon::CostingBoq, "表格", self.drawer_open && self.drawer_mode == DrawerMode::Costing, is_demo("drw_tbl"), |ui| {
-                                                        if ui.button("材料明细表 (BOM / RIBA-CBS)").clicked() { self.drawer_open = true; self.drawer_mode = DrawerMode::Costing; }
-                                                        if ui.button("精准算量表 (QTO Table)").clicked() { self.drawer_open = true; self.drawer_mode = DrawerMode::Qto; }
-                                                        if ui.button("修订表 (VO Revision Table)").clicked() { self.drawer_open = true; self.drawer_mode = DrawerMode::Vo; }
-                                                    });
-                                                    ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::ViewPaletteIcon, "视图调色板", self.task_tab == TaskTab::ViewPalette).clicked() {
-                                                        self.task_tab = TaskTab::ViewPalette;
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出DXF", false).clicked() {
-                                                        self.export_format("dxf");
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::ViewCubeIcon, "返回3D", self.vp.mode == ViewportMode::Single3D).clicked() {
-                                                        self.vp.mode = ViewportMode::Single3D;
-                                                    }
-                                                }
+                                                ModuleId::Drawing2D => self.drawing_ribbon(ui),
                                                 ModuleId::Props => {
                                                     // Attributes, PBS/CBS Dual-Tag Governance & Multi-Physics Library (14 Tools)
                                                     sw_ribbon_flyout_btn(ui, "fly_prop_tag", SwIcon::DualTags, "成对赋码", self.active_command == ActiveCommand::EditDualTags, is_demo("prop_tag"), |ui| {
@@ -2768,6 +2726,7 @@ impl eframe::App for EngCraftDesktopApp {
 
                     ScrollArea::vertical().show(ui, |ui| {
                         Frame::none().inner_margin(Margin::same(6.0)).show(ui, |ui| match self.task_tab {
+                            TaskTab::ViewPalette if self.active_module==ModuleId::Drawing2D => self.drawing_palette(ui),
                             TaskTab::ViewPalette => {
                                 Self::group_box(ui, "标准工程视图与多视口切换", |ui| {
                                     ui.label(RichText::new("参考 SOLIDWORKS View Palette，一键切换视图或生成 2D 工程图：").size(10.5).color(SW_MUTED));
@@ -3233,6 +3192,7 @@ impl eframe::App for EngCraftDesktopApp {
         egui::CentralPanel::default()
             .frame(Frame::none())
             .show(ctx, |ui| {
+                if self.vp.mode==ViewportMode::Drawing2D {self.drawing_canvas(ui);return;}
                 if self.cad_canvas(ui){return;}
                 let preview=self.cad_preview().cloned();
                 let items=preview.as_ref().map(std::slice::from_ref).unwrap_or(&self.doc.entities);
@@ -3352,7 +3312,7 @@ impl eframe::App for EngCraftDesktopApp {
             ViewportAction::StartExtrudeCommand => self.cad_shortcut("E"),
             ViewportAction::StartSketchCommand => self.cad_shortcut("R"),
             ViewportAction::InspectQto => self.switch_module(ModuleId::Qto),
-            ViewportAction::ExportDxfDrawing => self.export_format("dxf"),
+            ViewportAction::OpenSheet => self.switch_module(ModuleId::Drawing2D),
             ViewportAction::OpenAppearancesPane => self.task_tab = TaskTab::Appearances,
         }
     }
@@ -3404,7 +3364,7 @@ fn main() -> eframe::Result<()> {
             }
             if start_drawing {
                 app.switch_module(ModuleId::Drawing2D);
-                app.vp.show_drawing_balloons = true;
+                app.enable_balloons();
             } else if start_quad {
                 app.vp.mode = ViewportMode::QuadView3D;
             } else if start_extrude {

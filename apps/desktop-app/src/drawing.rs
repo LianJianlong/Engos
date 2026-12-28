@@ -1,0 +1,2117 @@
+//! Model-linked A3 drawing. The screen, DXF and SVG use one list of paper-space primitives.
+use super::*;
+use egui::{pos2, vec2, Align2, Pos2, Rect};
+use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
+const PAGE: [f32; 2] = [420., 297.];
+const ROWS: usize = 17;
+const PEN: &str = "OUTLINE";
+const DIM: &str = "DIMENSIONS";
+const BORDER: &str = "BORDER";
+const TEXT: &str = "NOTES";
+const TABLE: &str = "TABLE";
+const CENTER: &str = "CENTER";
+const HATCH: &str = "HATCH";
+const CUT: &str = "SECTION";
+const BALL: &str = "BALLOONS";
+const HIDDEN: &str = "HIDDEN";
+fn mm(x: FixedLength) -> f32 {
+    x.as_nm() as f32 / 1e6
+}
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect::from_min_size(pos2(x, y), vec2(w, h))
+}
+fn short(s: &str, n: usize) -> String {
+    let mut count = 0;
+    let mut out = String::new();
+    for c in s.chars() {
+        count += if c.is_ascii() { 1 } else { 2 };
+        if count > n {
+            out.push('…');
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+enum View {
+    Top,
+    Front,
+    Right,
+    Left,
+    Back,
+    Bottom,
+    Section,
+    Detail,
+    #[default]
+    Blank,
+}
+impl View {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Top => "俯视图",
+            Self::Front => "主视图",
+            Self::Right => "右视图",
+            Self::Left => "左视图",
+            Self::Back => "后视图",
+            Self::Bottom => "仰视图",
+            Self::Section => "剖视 A-A",
+            Self::Detail => "局部 B",
+            Self::Blank => "空白",
+        }
+    }
+    fn plan(self) -> bool {
+        matches!(
+            self,
+            Self::Top | Self::Bottom | Self::Section | Self::Detail
+        )
+    }
+    fn project(self, x: f32, y: f32, z: f32) -> Pos2 {
+        match self {
+            Self::Front => pos2(x, -z),
+            Self::Right => pos2(y, -z),
+            Self::Left => pos2(-y, -z),
+            Self::Back => pos2(-x, -z),
+            Self::Bottom => pos2(x, y),
+            _ => pos2(x, -y),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+enum Tool {
+    #[default]
+    Select,
+    Detail,
+    Local,
+    Section,
+    Dim,
+    Note,
+    Balloon,
+    Tolerance,
+    Datum,
+    Center,
+    Move,
+}
+impl Tool {
+    fn hint(self) -> &'static str {
+        match self {
+            Self::Select => "单击构件选中 · 单击标注编辑 · 中键平移 · 滚轮缩放",
+            Self::Detail => "在俯视图点选局部放大中心",
+            Self::Local => "在俯视图点选局部剖面中心",
+            Self::Section => "在主视图点击剖切高度",
+            Self::Dim => "依次点取同一视图内的两个测量点，再点尺寸线位置",
+            Self::Note => "在图纸上点击放置注释",
+            Self::Balloon => "点选构件，再点序号位置",
+            Self::Tolerance => "点选构件，再点公差框位置",
+            Self::Datum => "点选构件，再点基准位置",
+            Self::Center => "点选构件插入中心线",
+            Self::Move => "点击标注的新位置",
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Anchor {
+    view: View,
+    entity: Option<Uuid>,
+    xy: [f32; 2],
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Mark {
+    kind: Tool,
+    anchors: Vec<Anchor>,
+    at: [f32; 2],
+    text: String,
+    axis: usize,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Sheet {
+    title: String,
+    number: String,
+    author: String,
+    first: bool,
+    extra: View,
+    detail: [f32; 2],
+    magnify: f32,
+    local: bool,
+    level: f32,
+    scale: f32,
+    scope: Option<Uuid>,
+    table: usize,
+    page: usize,
+    auto: bool,
+    hidden: bool,
+    marks: Vec<Mark>,
+    changes: Vec<String>,
+}
+impl Default for Sheet {
+    fn default() -> Self {
+        Self {
+            title: "总装布置图".into(),
+            number: "GA-001".into(),
+            author: String::new(),
+            first: false,
+            extra: View::Blank,
+            detail: [0.; 2],
+            magnify: 3.,
+            local: false,
+            level: 2800.,
+            scale: 0.,
+            scope: None,
+            table: 0,
+            page: 0,
+            auto: false,
+            hidden: true,
+            marks: vec![],
+            changes: vec![],
+        }
+    }
+}
+#[derive(Default)]
+pub(super) struct Drawing {
+    sheet: Sheet,
+    undo: Vec<Sheet>,
+    redo: Vec<Sheet>,
+    tool: Tool,
+    anchors: Vec<Anchor>,
+    selected: Option<usize>,
+    zoom: f32,
+    pan: Vec2,
+    note: String,
+    datum: String,
+    tolerance: f32,
+    kind: usize,
+    axis: usize,
+    revision: String,
+    message: String,
+    group: usize,
+}
+#[derive(Clone)]
+enum Ink {
+    Line(Pos2, Pos2),
+    Circle(Pos2, f32),
+    Label(Pos2, f32, String),
+}
+struct Item {
+    layer: &'static str,
+    ink: Ink,
+}
+#[derive(Default)]
+struct Scene {
+    items: Vec<Item>,
+    views: Vec<FrameView>,
+    hits: Vec<Hit>,
+    labels: Vec<(Rect, usize)>,
+    missing: usize,
+    cropped: bool,
+}
+struct Hit {
+    view: View,
+    id: Uuid,
+    box_mm: Rect,
+    lines: Vec<[Pos2; 2]>,
+}
+#[derive(Clone, Copy)]
+struct FrameView {
+    kind: View,
+    window: Rect,
+    mid: Pos2,
+    k: f32,
+}
+impl FrameView {
+    fn paper(self, q: Pos2) -> Pos2 {
+        self.window.center() + (q - self.mid) * self.k
+    }
+    fn model(self, q: Pos2) -> Pos2 {
+        self.mid + (q - self.window.center()) / self.k
+    }
+}
+fn clip(r: Rect, a: Pos2, b: Pos2) -> Option<[Pos2; 2]> {
+    let d = b - a;
+    let mut lo = 0.0_f32;
+    let mut hi = 1.0_f32;
+    for i in 0..2 {
+        if d[i].abs() < 1e-7 {
+            if a[i] < r.min[i] || a[i] > r.max[i] {
+                return None;
+            }
+        } else {
+            let x = (r.min[i] - a[i]) / d[i];
+            let y = (r.max[i] - a[i]) / d[i];
+            lo = lo.max(x.min(y));
+            hi = hi.min(x.max(y));
+        }
+    }
+    (hi > lo).then_some([a + d * lo, a + d * hi])
+}
+fn distance(q: Pos2, [a, b]: [Pos2; 2]) -> f32 {
+    let d = b - a;
+    q.distance(a + d * ((q - a).dot(d) / d.length_sq().max(1e-10)).clamp(0., 1.))
+}
+fn bounds(e: &EngineeringEntity, v: View) -> Rect {
+    let (x, y, z) = (mm(e.origin.x), mm(e.origin.y), mm(e.origin.z));
+    Rect::from_two_pos(
+        v.project(x, y, z),
+        v.project(
+            x + mm(e.dims.length),
+            y + mm(e.dims.width),
+            z + mm(e.dims.height),
+        ),
+    )
+}
+fn outline(b: Rect) -> Vec<Pos2> {
+    vec![
+        b.left_top(),
+        b.right_top(),
+        b.right_bottom(),
+        b.left_bottom(),
+        b.left_top(),
+    ]
+}
+fn ellipse(b: Rect) -> Vec<Pos2> {
+    (0..=64)
+        .map(|i| {
+            let a = i as f32 * std::f32::consts::TAU / 64.;
+            b.center() + vec2(b.width() * a.cos(), b.height() * a.sin()) * 0.5
+        })
+        .collect()
+}
+struct Trace {
+    paths: Vec<Vec<Pos2>>,
+    dashed: bool,
+}
+fn traces(e: &EngineeringEntity, v: View, z: f32) -> Vec<Trace> {
+    let org = pos2(mm(e.origin.x), mm(e.origin.y));
+    let z0 = mm(e.origin.z);
+    let h = mm(e.dims.height);
+    let w = mm(e.dims.width);
+    let l = mm(e.dims.length);
+    if v == View::Section && (z < z0 || z >= z0 + h) {
+        return vec![];
+    }
+    let mut out = vec![];
+    let mut add = |paths: Vec<Vec<Pos2>>, dashed| out.push(Trace { paths, dashed });
+    if let Some(layers) = crate::cad::drawing_layers(e) {
+        if v.plan() {
+            let mut covered = geo::MultiPolygon(vec![]);
+            use geo::BooleanOps;
+            for i in 0..layers.len() {
+                let (lo, hi, area) = &layers[if v == View::Bottom {
+                    i
+                } else {
+                    layers.len() - 1 - i
+                }];
+                if v == View::Section && !(z >= z0 + lo && z < z0 + hi) {
+                    continue;
+                }
+                for poly in &area.0 {
+                    let paths = std::iter::once(poly.exterior())
+                        .chain(poly.interiors())
+                        .map(|r| {
+                            r.0.iter()
+                                .map(|p| v.project(org.x + p.x as f32, org.y + p.y as f32, 0.))
+                                .collect()
+                        })
+                        .collect();
+                    if i == 0 || v == View::Section {
+                        add(paths, false);
+                    } else {
+                        for part in &geo::MultiPolygon(vec![poly.clone()]).difference(&covered).0 {
+                            add(
+                                std::iter::once(part.exterior())
+                                    .chain(part.interiors())
+                                    .map(|r| {
+                                        r.0.iter()
+                                            .map(|p| {
+                                                v.project(
+                                                    org.x + p.x as f32,
+                                                    org.y + p.y as f32,
+                                                    0.,
+                                                )
+                                            })
+                                            .collect()
+                                    })
+                                    .collect(),
+                                false,
+                            );
+                        }
+                        for hole in poly.interiors() {
+                            add(
+                                vec![hole
+                                    .0
+                                    .iter()
+                                    .map(|p| v.project(org.x + p.x as f32, org.y + p.y as f32, 0.))
+                                    .collect()],
+                                true,
+                            );
+                        }
+                    }
+                }
+                covered = covered.union(area);
+            }
+        } else {
+            for (lo, hi, area) in layers {
+                for poly in &area.0 {
+                    for (i, r) in std::iter::once(poly.exterior())
+                        .chain(poly.interiors())
+                        .enumerate()
+                    {
+                        let mut range = Rect::NOTHING;
+                        for a in &r.0 {
+                            for zz in [lo, hi] {
+                                range.extend_with(v.project(
+                                    org.x + a.x as f32,
+                                    org.y + a.y as f32,
+                                    z0 + zz,
+                                ));
+                            }
+                        }
+                        add(vec![outline(range)], i > 0);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+    let b = bounds(e, v);
+    if let Some(cyl) = &e.cylinder {
+        let axis = if h >= w && h >= l {
+            2
+        } else if w >= l {
+            1
+        } else {
+            0
+        };
+        let end = if v.plan() {
+            axis == 2
+        } else if matches!(v, View::Left | View::Right) {
+            axis == 0
+        } else {
+            axis == 1
+        };
+        let t = mm(cyl.wall_thickness);
+        if end {
+            let mut paths = vec![ellipse(b)];
+            if t > 0. && b.shrink(t).is_positive() {
+                paths.push(ellipse(b.shrink(t)));
+            }
+            add(paths, false);
+        } else if v == View::Section {
+            let r = mm(cyl.outer_diameter) * 0.5;
+            let dz = (z - z0 - r).abs();
+            let d = |rad: f32| (rad * rad - dz * dz).max(0.).sqrt();
+            let band = |half: f32| {
+                Rect::from_center_size(
+                    b.center(),
+                    if axis == 0 {
+                        vec2(l, 2. * half)
+                    } else {
+                        vec2(2. * half, w)
+                    },
+                )
+            };
+            let mut paths = vec![outline(band(d(r)))];
+            if t > 0. && r - t > dz {
+                paths.push(outline(band(d(r - t))));
+            }
+            add(paths, false);
+        } else {
+            add(vec![outline(b)], false);
+            if t > 0. && b.shrink(t).is_positive() {
+                add(vec![outline(b.shrink(t))], true);
+            }
+        }
+        return out;
+    }
+    let mut paths = vec![outline(b)];
+    for op in &e.openings {
+        let x = org.x + mm(op.offset_x);
+        let zz = z0 + mm(op.sill_height);
+        let width = mm(op.width);
+        let height = mm(op.height);
+        if matches!(v, View::Front | View::Back) {
+            paths.push(outline(Rect::from_two_pos(
+                v.project(x, 0., zz),
+                v.project(x + width, 0., zz + height),
+            )));
+        }
+        if v == View::Section && z >= zz && z < zz + height {
+            paths.push(outline(rect(x, b.top(), width, b.height())));
+        }
+    }
+    add(paths, false);
+    out
+}
+
+impl Scene {
+    fn line(&mut self, layer: &'static str, a: Pos2, b: Pos2) {
+        if a.distance_sq(b) > 1e-8 {
+            self.items.push(Item {
+                layer,
+                ink: Ink::Line(a, b),
+            });
+        }
+    }
+    fn dash(&mut self, layer: &'static str, a: Pos2, b: Pos2) {
+        let d = (b - a).normalized();
+        let mut t = 0.;
+        let n = a.distance(b);
+        while t < n {
+            self.line(layer, a + d * t, a + d * (t + 2.2).min(n));
+            t += 3.4;
+        }
+    }
+    fn border(&mut self, layer: &'static str, b: Rect) {
+        for w in outline(b).windows(2) {
+            self.line(layer, w[0], w[1]);
+        }
+    }
+    fn circle(&mut self, layer: &'static str, c: Pos2, r: f32) {
+        self.items.push(Item {
+            layer,
+            ink: Ink::Circle(c, r),
+        });
+    }
+    fn text(&mut self, layer: &'static str, c: Pos2, h: f32, t: impl Into<String>) {
+        self.items.push(Item {
+            layer,
+            ink: Ink::Label(c, h, t.into().replace(['\n', '\r'], " ")),
+        });
+    }
+    fn hatch(&mut self, win: Rect, paths: &[Vec<Pos2>]) {
+        // Pair crossings across all loops, so islands and holes stay clear.
+        let mut k = win.left() + win.top();
+        while k < win.bottom() + win.right() {
+            let mut cuts = vec![];
+            for path in paths {
+                for edge in path.windows(2) {
+                    let a = edge[0];
+                    let b = edge[1];
+                    let (u, v) = (a.x + a.y, b.x + b.y);
+                    if (u <= k) != (v <= k) {
+                        cuts.push(a + (b - a) * ((k - u) / (v - u)));
+                    }
+                }
+            }
+            cuts.sort_by(|a, b| a.x.total_cmp(&b.x));
+            for pair in cuts.chunks_exact(2) {
+                if let Some([a, b]) = clip(win, pair[0], pair[1]) {
+                    self.line(HATCH, a, b);
+                }
+            }
+            k += 3.6;
+        }
+    }
+    fn part(&mut self, frame: FrameView, e: &EngineeringEntity, s: &Sheet) {
+        let v = frame.kind;
+        let win = frame.window;
+        let mut lines = vec![];
+        let b = bounds(e, v);
+        for trace in traces(e, v, s.level) {
+            if trace.dashed && !s.hidden {
+                continue;
+            }
+            let paths: Vec<Vec<_>> = trace
+                .paths
+                .iter()
+                .map(|path| path.iter().map(|&q| frame.paper(q)).collect())
+                .collect();
+            if v == View::Section {
+                self.hatch(win, &paths);
+            }
+            for path in paths {
+                for w in path.windows(2) {
+                    if let Some([a, b]) = clip(win, w[0], w[1]) {
+                        if trace.dashed {
+                            self.dash(HIDDEN, a, b)
+                        } else {
+                            self.line(if v == View::Section { CUT } else { PEN }, a, b);
+                        }
+                        lines.push([a, b]);
+                    }
+                }
+            }
+        }
+        if !lines.is_empty() {
+            self.hits.push(Hit {
+                view: v,
+                id: e.id,
+                box_mm: b,
+                lines,
+            });
+        }
+    }
+    fn frame(&self, v: View) -> Option<FrameView> {
+        self.views.iter().copied().find(|f| f.kind == v)
+    }
+    fn point(&self, a: &Anchor) -> Option<Pos2> {
+        let v = self.frame(a.view)?;
+        let q = if let Some(id) = a.entity {
+            let b = self
+                .hits
+                .iter()
+                .find(|h| h.id == id && h.view == a.view)?
+                .box_mm;
+            b.min + vec2(a.xy[0] * b.width(), a.xy[1] * b.height())
+        } else {
+            Pos2::from(a.xy)
+        };
+        Some(v.paper(q))
+    }
+    fn anchor(&self, point: Pos2, exact: bool) -> Option<Anchor> {
+        let f = self.views.iter().find(|v| v.window.contains(point))?;
+        let mut best = None;
+        let mut nearest = 3.0_f32;
+        for hit in self.hits.iter().filter(|h| h.view == f.kind) {
+            for &line in &hit.lines {
+                let d = distance(point, line);
+                if d < nearest {
+                    nearest = d;
+                    best = Some(hit);
+                }
+            }
+        }
+        let mut q = f.model(point);
+        let xy = if let Some(h) = best {
+            if exact {
+                let v = h
+                    .lines
+                    .iter()
+                    .flatten()
+                    .min_by(|a, b| a.distance(point).total_cmp(&b.distance(point)))
+                    .unwrap();
+                if v.distance(point) < 3.0 {
+                    q = f.model(*v);
+                }
+            }
+            let b = h.box_mm;
+            [
+                (q.x - b.left()) / b.width().max(0.00001),
+                (q.y - b.top()) / b.height().max(0.00001),
+            ]
+        } else {
+            [q.x, q.y]
+        };
+        Some(Anchor {
+            view: f.kind,
+            entity: best.map(|h| h.id),
+            xy,
+        })
+    }
+    fn balloon(&mut self, pt: Pos2, c: Pos2, idx: usize) {
+        if c.distance(pt) > 3.5 {
+            self.line(BALL, pt, c + (pt - c).normalized() * 3.5);
+        }
+        self.circle(BALL, c, 3.5);
+        self.text(BALL, c, 2.5, idx.to_string());
+    }
+    fn draw_mark(&mut self, m: &Mark, index: usize, list: &[&EngineeringEntity]) -> Option<()> {
+        let mut at = Pos2::from(m.at);
+        if let Some(first) = m.anchors.first() {
+            at = self.frame(first.view)?.window.center() + at.to_vec2();
+        }
+        let mut label = Rect::from_center_size(at, vec2(12., 7.));
+        if m.kind == Tool::Note {
+            self.text(TEXT, at, 2.9, &m.text);
+            label =
+                Rect::from_center_size(at, vec2((m.text.chars().count() as f32 * 3.).max(12.), 7.));
+        } else {
+            let a = m.anchors.first()?;
+            let f = self.frame(a.view)?;
+            let pt = self.point(a)?;
+            if !f.window.expand(0.1).contains(pt) {
+                return None;
+            }
+            match m.kind {
+                Tool::Dim => {
+                    let b = self.point(m.anchors.get(1)?)?;
+                    if !f.window.expand(0.1).contains(b) {
+                        return None;
+                    }
+                    let d = b - pt;
+                    let u = match m.axis {
+                        1 => Vec2::X,
+                        2 => Vec2::Y,
+                        _ => d.normalized(),
+                    };
+                    let n = vec2(-u.y, u.x);
+                    let distance = d.dot(u).abs() / f.k;
+                    if distance < 0.00001 {
+                        return None;
+                    }
+                    let x = pt + n * (at - pt).dot(n);
+                    let y = b + n * (at - b).dot(n);
+                    for (start, end) in [(pt, x), (b, y)] {
+                        self.line(DIM, start, end);
+                        self.line(DIM, end - (u + n) * 0.95, end + (u + n) * 0.95);
+                    }
+                    self.line(DIM, x, y);
+                    at = x + (y - x) * 0.5 - n * 2.7;
+                    self.text(DIM, at, 2.7, format!("{distance:.2}"));
+                    label = Rect::from_center_size(at, vec2(18., 6.));
+                }
+                Tool::Center => {
+                    let r = self
+                        .hits
+                        .iter()
+                        .find(|h| h.view == a.view && Some(h.id) == a.entity)?
+                        .box_mm;
+                    let c = f.paper(r.center());
+                    let off = r.size() * f.k * 0.5 + vec2(2., 2.);
+                    for d in [vec2(off.x, 0.), vec2(0., off.y)] {
+                        if let Some([x, y]) = clip(f.window, c - d, c + d) {
+                            self.dash(CENTER, x, y);
+                        }
+                    }
+                    self.circle(CENTER, c, 1.1);
+                    label = Rect::from_center_size(c, vec2(6., 6.));
+                }
+                Tool::Balloon => self.balloon(
+                    pt,
+                    at,
+                    list.iter().position(|e| Some(e.id) == a.entity)? + 1,
+                ),
+                Tool::Datum | Tool::Tolerance => {
+                    let width = if m.kind == Tool::Datum { 8. } else { 40. };
+                    label = Rect::from_center_size(at, vec2(width, 7.));
+                    let edge = pos2(
+                        if pt.x < at.x {
+                            label.left()
+                        } else {
+                            label.right()
+                        },
+                        at.y,
+                    );
+                    self.line(TEXT, pt, edge);
+                    self.border(TEXT, label);
+                    if m.kind == Tool::Datum {
+                        for d in [-1.4, 1.4] {
+                            self.line(TEXT, pt, pt + vec2(d, 2.));
+                        }
+                        self.line(TEXT, pt + vec2(-1.4, 2.), pt + vec2(1.4, 2.));
+                        self.text(TEXT, at, 3., &m.text);
+                    } else {
+                        let parts: Vec<_> = m.text.split('|').collect();
+                        for i in 0..3 {
+                            self.text(
+                                TEXT,
+                                at + vec2([-13., 2., 15.][i], 0.),
+                                2.55,
+                                parts.get(i).copied().unwrap_or(""),
+                            );
+                        }
+                        for dx in [-6., 10.] {
+                            self.line(TEXT, at + vec2(dx, -3.5), at + vec2(dx, 3.5));
+                        }
+                        self.circle(TEXT, pt, 0.65);
+                    }
+                }
+                _ => return None,
+            }
+        }
+        self.labels.push((label, index));
+        Some(())
+    }
+    fn table(&mut self, s: &Sheet, list: &[&EngineeringEntity]) {
+        if s.table == 3 {
+            return;
+        }
+        let x = 318.;
+        let y = 12.;
+        let width = 90.;
+        let n = if s.table == 2 {
+            s.changes.len()
+        } else {
+            list.len()
+        };
+        let pages = n.div_ceil(ROWS).max(1);
+        let page = s.page.min(pages - 1);
+        let start = page * ROWS;
+        let count = n.saturating_sub(start).min(ROWS);
+        let head = match s.table {
+            1 => "工程量 / QTO",
+            2 => "修订记录 / REV",
+            _ => "构件明细 / BOM",
+        };
+        self.text(
+            TABLE,
+            pos2(x + 45., y + 5.),
+            3.6,
+            format!("{head}     {}/{}", page + 1, pages),
+        );
+        self.border(TABLE, rect(x, y, width, 20. + count as f32 * 11.));
+        for row in 0..=count {
+            let yy = y + 10. + row as f32 * 11.;
+            self.line(TABLE, pos2(x, yy), pos2(x + width, yy));
+        }
+        let cols = if s.table == 2 {
+            ["序", "版本与说明", ""]
+        } else if s.table == 1 {
+            ["序", "构件", "净量 m³"]
+        } else {
+            ["序", "构件", "材质 ID"]
+        };
+        for (i, xoff) in [5., 33., 72.].into_iter().enumerate() {
+            self.text(TABLE, pos2(x + xoff, y + 15.), 2.75, cols[i]);
+        }
+        for row in 0..count {
+            let i = start + row;
+            let cy = y + 25.5 + row as f32 * 11.;
+            self.text(TABLE, pos2(x + 5., cy), 2.6, (i + 1).to_string());
+            if s.table == 2 {
+                self.text(TABLE, pos2(x + 49., cy), 2.45, short(&s.changes[i], 48));
+            } else {
+                let e = list[i];
+                let head = short(&e.name, 28);
+                if let Some(prefix) = head.strip_suffix('…') {
+                    let prefix = prefix
+                        .rsplit_once(' ')
+                        .map(|(a, _)| a)
+                        .filter(|a| a.chars().count() > 10)
+                        .unwrap_or(prefix);
+                    self.text(TABLE, pos2(x + 33., cy - 1.6), 2.35, prefix);
+                    self.text(
+                        TABLE,
+                        pos2(x + 33., cy + 1.6),
+                        2.35,
+                        short(e.name[prefix.len()..].trim_start(), 28),
+                    );
+                } else {
+                    self.text(TABLE, pos2(x + 33., cy), 2.45, head);
+                }
+                let val = if s.table == 1 {
+                    format!("{:.5}", eng_qto::measure_entity_exact(e).net_volume_m3)
+                } else {
+                    short(e.property_id.as_deref().unwrap_or("未分配"), 20)
+                };
+                self.text(TABLE, pos2(x + 72., cy), 2.35, val);
+            }
+        }
+    }
+    fn build(s: &Sheet, list: &[&EngineeringEntity], project: &str, rev: u32) -> Self {
+        let mut scene = Self::default();
+        let a = &mut scene;
+        a.border(BORDER, rect(7., 7., 406., 283.));
+        a.border(BORDER, rect(9., 9., 402., 279.));
+        let xmax = if s.table == 3 { 411. } else { 315. };
+        if s.table != 3 {
+            a.line(BORDER, pos2(xmax, 9.), pos2(xmax, 256.));
+        }
+        let w = (xmax - 9.) / 2.;
+        let h = 123.5;
+        let cells = if s.first {
+            [View::Right, View::Front, s.extra, View::Top]
+        } else {
+            [View::Top, s.extra, View::Front, View::Right]
+        };
+        let bounds_for = |v: View| {
+            list.iter()
+                .fold(Rect::NOTHING, |r, e| r.union(bounds(e, v)))
+        };
+        let mut denom = 1.0_f32;
+        for &v in &cells {
+            if v != View::Blank {
+                let b = bounds_for(v);
+                denom = denom.max(b.width() / (w - 34.)).max(b.height() / (h - 32.));
+            }
+        }
+        if s.scale > 0. {
+            denom = s.scale;
+        } else {
+            let unit = 10_f32.powf(denom.log10().floor());
+            denom = [1., 1.25, 1.5, 1.6, 2., 2.5, 3., 4., 5., 6., 8., 10.]
+                .into_iter()
+                .map(|v| v * unit)
+                .find(|v| *v >= denom)
+                .unwrap_or(denom.ceil());
+        }
+        for (idx, v) in cells.into_iter().enumerate() {
+            if v == View::Blank {
+                continue;
+            }
+            let x = 9. + w * (idx % 2) as f32;
+            let y = 9. + h * (idx / 2) as f32;
+            let win = rect(x + 5., y + 6., w - 10., h - 19.);
+            let full = bounds_for(v);
+            let detail = v == View::Detail || (v == View::Section && s.local);
+            let k = if detail { s.magnify } else { 1. } / denom;
+            let mid = if detail {
+                Pos2::from(s.detail)
+            } else if full.is_finite() {
+                full.center()
+            } else {
+                Pos2::ZERO
+            };
+            let f = FrameView {
+                kind: v,
+                window: win,
+                mid,
+                k,
+            };
+            if !detail
+                && full.is_finite()
+                && (!win.contains(f.paper(full.min)) || !win.contains(f.paper(full.max)))
+            {
+                a.cropped = true;
+            }
+            a.views.push(f);
+            let extra = if v == View::Section {
+                format!("   Z={:.2} mm", s.level)
+            } else {
+                String::new()
+            };
+            a.text(
+                TEXT,
+                pos2(x + w / 2., y + h - 7.),
+                3.1,
+                format!("{}{}   1:{:.2}", v.label(), extra, 1. / k),
+            );
+            let before = a.hits.len();
+            for e in list {
+                a.part(f, e, s);
+            }
+            if a.hits.len() == before {
+                a.text(TEXT, win.center(), 3., "此范围没有可见轮廓");
+            }
+        }
+        if s.extra == View::Section {
+            if let Some(f) = a.frame(View::Front) {
+                let y = f.paper(pos2(0., -s.level)).y;
+                if y >= f.window.top() && y <= f.window.bottom() {
+                    a.dash(
+                        CUT,
+                        pos2(f.window.left() + 5., y),
+                        pos2(f.window.right() - 5., y),
+                    );
+                    for x in [f.window.left() + 2., f.window.right() - 2.] {
+                        a.text(CUT, pos2(x, y), 3., "A");
+                    }
+                }
+            }
+        }
+        if s.extra == View::Detail || s.extra == View::Section && s.local {
+            if let (Some(f), Some(sub)) = (a.frame(View::Top), a.frame(s.extra)) {
+                let c = f.paper(sub.mid);
+                let b = Rect::from_center_size(c, sub.window.size() / s.magnify);
+                for w in outline(b).windows(2) {
+                    if let Some([p, q]) = clip(f.window, w[0], w[1]) {
+                        a.dash(CUT, p, q);
+                    }
+                }
+                a.text(
+                    CUT,
+                    f.window.clamp(b.left_top()),
+                    3.,
+                    if s.extra == View::Detail { "B" } else { "A" },
+                );
+            }
+        }
+        if s.auto {
+            if let Some(f) = a.frame(View::Top) {
+                // Choose a nearby edge and distribute leaders in vertical order.
+                let mut leaders = vec![];
+                let page = s.page.min(list.len().div_ceil(ROWS).max(1) - 1);
+                for (i, e) in list.iter().enumerate().skip(page * ROWS).take(ROWS) {
+                    if let Some(hit) = a.hits.iter().find(|h| h.view == View::Top && h.id == e.id) {
+                        leaders.push((i, hit));
+                    }
+                }
+                leaders
+                    .sort_by(|(_, a), (_, b)| a.box_mm.center().x.total_cmp(&b.box_mm.center().x));
+                let split = leaders.len().div_ceil(2);
+                let mut placements = vec![];
+                for (left, group) in [(true, &leaders[..split]), (false, &leaders[split..])] {
+                    let mut edge = vec![];
+                    for &(i, hit) in group {
+                        let b = f.paper(hit.box_mm.center());
+                        let goal = pos2(
+                            if left {
+                                f.window.left()
+                            } else {
+                                f.window.right()
+                            },
+                            b.y,
+                        );
+                        let pt = hit
+                            .lines
+                            .iter()
+                            .map(|[a, b]| {
+                                let d = *b - *a;
+                                *a + d
+                                    * ((goal - *a).dot(d) / d.length_sq().max(1e-10)).clamp(0., 1.)
+                            })
+                            .min_by(|p, q| p.distance_sq(goal).total_cmp(&q.distance_sq(goal)))
+                            .unwrap();
+                        edge.push((i, pt));
+                    }
+                    edge.sort_by(|(_, a), (_, b)| a.y.total_cmp(&b.y));
+                    let mut last = f.window.top() - 6.;
+                    for (n, &(i, q)) in edge.iter().enumerate() {
+                        let bottom = f.window.bottom() - 5. - (edge.len() - 1 - n) as f32 * 10.;
+                        last = q.y.max(last + 10.).min(bottom);
+                        placements.push((
+                            q,
+                            pos2(
+                                if left {
+                                    f.window.left() + 4.
+                                } else {
+                                    f.window.right() - 4.
+                                },
+                                last,
+                            ),
+                            i + 1,
+                        ));
+                    }
+                }
+                for (q, at, i) in placements {
+                    a.balloon(q, at, i);
+                }
+            }
+        }
+        a.table(s, list);
+        for (i, m) in s.marks.iter().enumerate() {
+            if a.draw_mark(m, i, list).is_none() {
+                a.missing += 1;
+            }
+        }
+        a.border(BORDER, rect(9., 256., 402., 32.));
+        for x in [193., 315.] {
+            a.line(BORDER, pos2(x, 256.), pos2(x, 288.));
+        }
+        a.text(TEXT, pos2(101., 266.), 5.3, short(&s.title, 48));
+        a.text(
+            TEXT,
+            pos2(101., 280.),
+            3.,
+            format!("{}   /   {} 个构件", short(project, 40), list.len()),
+        );
+        a.text(
+            TEXT,
+            pos2(254., 266.),
+            3.6,
+            format!("{}   ·   Rev {}", short(&s.number, 32), rev),
+        );
+        a.text(
+            TEXT,
+            pos2(254., 280.),
+            3.,
+            format!("制图  {}", short(&s.author, 36)),
+        );
+        a.text(
+            TEXT,
+            pos2(363., 266.),
+            3.4,
+            format!("A3   ·   1:{denom:.2}   ·   mm"),
+        );
+        a.text(
+            TEXT,
+            pos2(363., 280.),
+            3.,
+            if s.first {
+                "第一角投影"
+            } else {
+                "第三角投影"
+            },
+        );
+        scene
+    }
+}
+
+fn color(layer: &str) -> Color32 {
+    match layer {
+        CENTER | CUT => Color32::from_rgb(25, 104, 151),
+        DIM | BALL => Color32::from_rgb(14, 101, 110),
+        HATCH | HIDDEN => Color32::from_rgb(116, 139, 155),
+        BORDER | TABLE => Color32::from_rgb(49, 77, 102),
+        _ => Color32::from_rgb(30, 46, 61),
+    }
+}
+fn thickness(layer: &str) -> f32 {
+    match layer {
+        PEN | CUT => 0.36,
+        BORDER => 0.32,
+        HATCH | HIDDEN => 0.14,
+        _ => 0.21,
+    }
+}
+fn xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+impl Scene {
+    fn svg(&self) -> String {
+        let mut s = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297"><rect width="420" height="297" fill="white"/>"#,
+        );
+        for item in &self.items {
+            let c = color(item.layer);
+            let col = format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+            let w = thickness(item.layer);
+            match &item.ink{
+ Ink::Line(a,b)=>writeln!(s,r#"<path d="M{} {}L{} {}" stroke="{col}" stroke-width="{w}"/>"#,a.x,a.y,b.x,b.y),
+ Ink::Circle(c,r)=>writeln!(s,r#"<circle cx="{}" cy="{}" r="{r}" fill="none" stroke="{col}" stroke-width="{w}"/>"#,c.x,c.y),
+ Ink::Label(a,h,t)=>writeln!(s,r#"<text x="{}" y="{}" fill="{col}" font-size="{h}" font-family="Microsoft YaHei, sans-serif" text-anchor="middle" dominant-baseline="central">{}</text>"#,a.x,a.y,xml(t)),
+ }.unwrap();
+        }
+        s.push_str("</svg>");
+        s
+    }
+    fn dxf(&self) -> String {
+        let mut s=String::from("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1021\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n5\n2\n330\n0\n100\nAcDbSymbolTable\n70\n11\n");
+        for (i, l) in [
+            "0", PEN, DIM, BORDER, TEXT, TABLE, CENTER, HATCH, CUT, BALL, HIDDEN,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let handle = i + 16;
+            writeln!(s, "0\nLAYER\n5\n{handle:X}\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\n{l}\n70\n0\n62\n7\n6\nCONTINUOUS").unwrap();
+        }
+        s.push_str("0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
+        for (i, item) in self.items.iter().enumerate() {
+            let handle = 256 + i;
+            let layer = item.layer;
+            match &item.ink{
+ Ink::Line(a,b)=>writeln!(s,"0\nLINE\n5\n{handle:X}\n100\nAcDbEntity\n8\n{layer}\n100\nAcDbLine\n10\n{}\n20\n{}\n11\n{}\n21\n{}",a.x,297.-a.y,b.x,297.-b.y),
+ Ink::Circle(c,r)=>writeln!(s,"0\nCIRCLE\n5\n{handle:X}\n100\nAcDbEntity\n8\n{layer}\n100\nAcDbCircle\n10\n{}\n20\n{}\n40\n{r}",c.x,297.-c.y),
+ Ink::Label(a,h,t)=>writeln!(s,"0\nTEXT\n5\n{handle:X}\n100\nAcDbEntity\n8\n{layer}\n100\nAcDbText\n10\n{}\n20\n{}\n40\n{}\n1\n{t}\n72\n1\n11\n{}\n21\n{}\n100\nAcDbText\n73\n2",a.x,297.-a.y,h*0.82,a.x,297.-a.y),
+ }.unwrap();
+        }
+        s.push_str("0\nENDSEC\n0\nEOF\n");
+        s
+    }
+}
+impl Drawing {
+    pub(super) fn cancel_tool(&mut self) {
+        self.set_tool(Tool::Select);
+    }
+    pub(super) fn restore(&mut self, doc: &ProjectDocument) {
+        *self = Self {
+            sheet: serde_json::from_value(doc.drawing.clone()).unwrap_or_default(),
+            zoom: 1.,
+            note: "安装前复核现场尺寸".into(),
+            datum: "A".into(),
+            tolerance: 0.2,
+            ..Default::default()
+        };
+    }
+    fn set_tool(&mut self, t: Tool) {
+        self.tool = t;
+        self.anchors.clear();
+        self.message.clear();
+        if t != Tool::Move {
+            self.selected = None;
+        }
+    }
+    fn save_change(&mut self, old: Sheet, doc: &mut ProjectDocument) {
+        if old != self.sheet {
+            if self.undo.len() >= 60 {
+                self.undo.remove(0);
+            }
+            self.undo.push(old);
+            self.redo.clear();
+            self.sync(doc);
+        }
+    }
+    fn sync(&self, doc: &mut ProjectDocument) {
+        doc.drawing = serde_json::to_value(&self.sheet).unwrap_or_default();
+        doc.updated_at = Utc::now();
+    }
+    fn history(&mut self, redo: bool, doc: &mut ProjectDocument) {
+        let (a, b) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        if let Some(next) = a.pop() {
+            b.push(std::mem::replace(&mut self.sheet, next));
+            self.set_tool(Tool::Select);
+            self.sync(doc);
+        }
+    }
+    fn list<'a>(
+        &self,
+        doc: &'a ProjectDocument,
+        hidden: &HashSet<Uuid>,
+        limit: usize,
+    ) -> Vec<&'a EngineeringEntity> {
+        doc.entities
+            .iter()
+            .take(limit)
+            .filter(|e| !hidden.contains(&e.id) && self.sheet.scope.is_none_or(|id| e.id == id))
+            .collect()
+    }
+    fn scene(&self, doc: &ProjectDocument, hidden: &HashSet<Uuid>, limit: usize) -> Scene {
+        Scene::build(
+            &self.sheet,
+            &self.list(doc, hidden, limit),
+            &doc.project_code,
+            doc.revision,
+        )
+    }
+    fn place(&mut self, scene: &Scene, p: Pos2) -> Result<Option<Uuid>, &'static str> {
+        let mut id = None;
+        if self.tool == Tool::Select {
+            self.selected = scene
+                .labels
+                .iter()
+                .rev()
+                .find(|(r, _)| r.expand(1.).contains(p))
+                .map(|(_, i)| *i);
+            if self.selected.is_none() {
+                id = scene.anchor(p, false).and_then(|a| a.entity);
+            }
+            return Ok(id);
+        }
+        if self.tool == Tool::Move {
+            if let Some(m) = self.selected.and_then(|i| self.sheet.marks.get_mut(i)) {
+                m.at = match m.anchors.first().and_then(|a| scene.frame(a.view)) {
+                    Some(f) => (p - f.window.center()).into(),
+                    None => [p.x, p.y],
+                };
+            }
+            self.set_tool(Tool::Select);
+            return Ok(None);
+        }
+        if matches!(self.tool, Tool::Section | Tool::Local | Tool::Detail) {
+            let section = self.tool == Tool::Section;
+            let kind = if section { View::Front } else { View::Top };
+            let f = scene
+                .frame(kind)
+                .filter(|f| f.window.contains(p))
+                .ok_or(if section {
+                    "请在主视图内选取剖切高度"
+                } else {
+                    "请在俯视图内指定中心"
+                })?;
+            if section {
+                self.sheet.level = -f.model(p).y;
+            } else {
+                self.sheet.detail = f.model(p).into();
+            }
+            self.sheet.local = self.tool == Tool::Local;
+            self.sheet.extra = if self.tool == Tool::Detail {
+                View::Detail
+            } else {
+                View::Section
+            };
+            self.set_tool(Tool::Select);
+            return Ok(None);
+        }
+        let need = match self.tool {
+            Tool::Dim => 2,
+            Tool::Note => 0,
+            _ => 1,
+        };
+        if self.anchors.len() < need {
+            let a = scene
+                .anchor(p, self.tool == Tool::Dim)
+                .ok_or("请在视图内取点")?;
+            if self.tool != Tool::Dim && a.entity.is_none() {
+                return Err("请点击构件的轮廓线");
+            }
+            if let Some(first) = self.anchors.first() {
+                if first.view != a.view {
+                    return Err("两个测量点必须在同一视图");
+                }
+                let delta = scene.point(first).ok_or("测量起点失效")?
+                    - scene.point(&a).ok_or("测量终点失效")?;
+                let span = match self.axis {
+                    1 => delta.x.abs(),
+                    2 => delta.y.abs(),
+                    _ => delta.length(),
+                };
+                if span < 0.0001 {
+                    return Err("所选方向的测量长度为零");
+                }
+            }
+            id = a.entity;
+            self.anchors.push(a);
+            if self.tool != Tool::Center {
+                return Ok(id);
+            }
+        }
+        let datum = short(self.datum.trim(), 3);
+        let text = match self.tool {
+            Tool::Note => self.note.trim().to_owned(),
+            Tool::Datum => datum,
+            Tool::Tolerance => format!(
+                "{}|{:.3}|{}",
+                ["平面度", "垂直度", "平行度", "位置度", "圆度"][self.kind],
+                self.tolerance,
+                if matches!(self.kind, 0 | 4) {
+                    ""
+                } else {
+                    &datum
+                }
+            ),
+            _ => String::new(),
+        };
+        if matches!(self.tool, Tool::Note | Tool::Datum) && text.is_empty() {
+            return Err("请填写标注内容");
+        }
+        let at = match self.anchors.first().and_then(|a| scene.frame(a.view)) {
+            Some(f) => (p - f.window.center()).into(),
+            None => [p.x, p.y],
+        };
+        self.sheet.marks.push(Mark {
+            kind: self.tool,
+            anchors: std::mem::take(&mut self.anchors),
+            at,
+            text,
+            axis: self.axis,
+        });
+        self.set_tool(Tool::Select);
+        self.selected = Some(self.sheet.marks.len() - 1);
+        Ok(id)
+    }
+    fn reset_camera(&mut self) {
+        self.zoom = 1.;
+        self.pan = Vec2::ZERO;
+    }
+    fn canvas(
+        &mut self,
+        ui: &mut Ui,
+        doc: &mut ProjectDocument,
+        hidden: &HashSet<Uuid>,
+        limit: usize,
+        selected: &mut Option<Uuid>,
+    ) {
+        let scene = self.scene(doc, hidden, limit);
+        ui.horizontal(|ui| {
+            if ui.small_button("适配 F").clicked() {
+                self.reset_camera();
+            }
+            for (t, k) in [("−", 0.8), ("+", 1.25)] {
+                if ui.small_button(t).clicked() {
+                    self.zoom = (self.zoom * k).clamp(0.5, 12.);
+                }
+            }
+            ui.label(format!("{:.0}%", self.zoom * 100.));
+            if ui
+                .add_enabled(!self.undo.is_empty(), egui::Button::new("撤销"))
+                .clicked()
+            {
+                self.history(false, doc);
+            }
+            if ui
+                .add_enabled(!self.redo.is_empty(), egui::Button::new("重做"))
+                .clicked()
+            {
+                self.history(true, doc);
+            }
+            if ui.small_button("选择 / Esc").clicked() {
+                self.set_tool(Tool::Select);
+            }
+        });
+        let hint = if !self.message.is_empty() {
+            self.message.clone()
+        } else if self.tool == Tool::Dim {
+            ["1/3 · 选取起点", "2/3 · 选取终点", "3/3 · 点击放置尺寸线"][self.anchors.len().min(2)]
+                .into()
+        } else {
+            self.tool.hint().to_string()
+        };
+        ui.label(RichText::new(hint).color(SW_BLUE).size(12.));
+        if scene.cropped || scene.missing > 0 {
+            ui.colored_label(
+                SW_ERR,
+                format!(
+                    "{}{} 条标注超出视图或缺少参照",
+                    if scene.cropped {
+                        "图形超出图框，请调整比例 · "
+                    } else {
+                        ""
+                    },
+                    scene.missing
+                ),
+            );
+        }
+        let (r, response) = ui.allocate_exact_size(
+            ui.available_size().max(vec2(1., 1.)),
+            Sense::click_and_drag(),
+        );
+        let paint = ui.painter_at(r);
+        paint.rect_filled(r, 0., Color32::from_rgb(178, 192, 206));
+        if !ui.ctx().wants_keyboard_input() {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || response.secondary_clicked() {
+                self.set_tool(Tool::Select);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::F)) || response.middle_clicked() {
+                self.reset_camera();
+            }
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) {
+                self.history(false, doc);
+            }
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) {
+                self.history(true, doc);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Delete)) {
+                if let Some(i) = self.selected.take().filter(|i| *i < self.sheet.marks.len()) {
+                    let old = self.sheet.clone();
+                    self.sheet.marks.remove(i);
+                    self.save_change(old, doc);
+                }
+            }
+        }
+        if response.dragged_by(egui::PointerButton::Middle)
+            || response.dragged_by(egui::PointerButton::Primary) && self.tool == Tool::Select
+        {
+            self.pan += response.drag_delta();
+        }
+        if let Some(pos) = response.hover_pos() {
+            let factor = (ui.input(|i| i.raw_scroll_delta.y) * 0.0025).exp();
+            if factor != 1. {
+                let next = (self.zoom * factor).clamp(0.5, 12.);
+                let delta = pos - r.center();
+                self.pan = delta - (delta - self.pan) * (next / self.zoom);
+                self.zoom = next;
+            }
+        }
+        let k = ((r.width() - 20.) / 420.)
+            .min((r.height() - 20.) / 297.)
+            .max(0.01)
+            * self.zoom;
+        let page = Rect::from_center_size(r.center() + self.pan, Vec2::from(PAGE) * k);
+        let screen = |pt: Pos2| page.min + pt.to_vec2() * k;
+        paint.rect_filled(
+            page.translate(vec2(2., 3.)),
+            0.,
+            Color32::from_black_alpha(32),
+        );
+        paint.rect_filled(page, 0., Color32::WHITE);
+        let draw = paint.with_clip_rect(page.intersect(r));
+        for item in &scene.items {
+            let ink = color(item.layer);
+            let stroke = Stroke::new((k * thickness(item.layer)).max(0.65), ink);
+            match &item.ink {
+                Ink::Line(a, b) => {
+                    draw.line_segment([screen(*a), screen(*b)], stroke);
+                }
+                Ink::Circle(p, r) => {
+                    draw.circle_stroke(screen(*p), r * k, stroke);
+                }
+                Ink::Label(p, h, t) => {
+                    draw.text(
+                        screen(*p),
+                        Align2::CENTER_CENTER,
+                        t,
+                        egui::FontId::proportional((h * k).max(2.)),
+                        ink,
+                    );
+                }
+            }
+        }
+        if let Some(i) = self.selected {
+            if let Some((b, _)) = scene.labels.iter().find(|(_, idx)| *idx == i) {
+                draw.rect_stroke(
+                    Rect::from_min_max(screen(b.min), screen(b.max)).expand(2.),
+                    1.,
+                    Stroke::new(1.0_f32, SW_BLUE),
+                );
+            }
+        }
+        for a in &self.anchors {
+            if let Some(q) = scene.point(a) {
+                draw.circle_filled(screen(q), 3., SW_BLUE);
+            }
+        }
+        if let Some(mouse) = response.hover_pos().filter(|m| page.contains(*m)) {
+            let pt = ((mouse - page.min) / k).to_pos2();
+            let snap = scene.anchor(pt, self.tool == Tool::Dim);
+            if self.tool != Tool::Select {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if let Some(a) = snap.as_ref() {
+                if let Some(id) = a.entity {
+                    if let Some(hit) = scene.hits.iter().find(|h| h.id == id && h.view == a.view) {
+                        for [a, b] in &hit.lines {
+                            draw.line_segment(
+                                [screen(*a), screen(*b)],
+                                Stroke::new(1.35_f32, SW_BLUE),
+                            );
+                        }
+                    }
+                    if let Some(q) = scene.point(a) {
+                        draw.circle_stroke(screen(q), 4., Stroke::new(1.5_f32, SW_BLUE));
+                    }
+                }
+            }
+            if let Some(a) = self.anchors.last().and_then(|a| scene.point(a)) {
+                draw.line_segment([screen(a), mouse], Stroke::new(1.0_f32, SW_BLUE));
+            }
+            if response.clicked() {
+                let old = self.sheet.clone();
+                self.message.clear();
+                match self.place(&scene, pt) {
+                    Ok(Some(id)) => *selected = Some(id),
+                    Err(msg) => self.message = msg.into(),
+                    _ => {}
+                }
+                self.save_change(old, doc);
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+}
+
+impl EngCraftDesktopApp {
+    fn sheet_edit(&mut self, group: usize, tool: Tool) {
+        self.vp.mode = ViewportMode::Drawing2D;
+        self.drawing.group = group;
+        self.drawing.set_tool(tool);
+        self.task_tab = TaskTab::ViewPalette;
+    }
+    pub(super) fn enable_balloons(&mut self) {
+        self.drawing.sheet.auto = true;
+        self.drawing.sync(&mut self.doc);
+    }
+    pub(super) fn drawing_ribbon(&mut self, ui: &mut Ui) {
+        let old = self.drawing.sheet.clone();
+        let mut btn = |i, title: &str, active, tip: &str| {
+            sw_ribbon_btn(ui, i, title, active)
+                .on_hover_text(tip)
+                .clicked()
+        };
+        if btn(
+            SwIcon::DrawingSheet,
+            "标准三视图",
+            self.vp.mode == ViewportMode::Drawing2D && self.drawing.sheet.extra == View::Blank,
+            "恢复三视图与自动比例，保留标注",
+        ) {
+            self.sheet_edit(0, Tool::Select);
+            self.drawing.sheet.extra = View::Blank;
+            self.drawing.sheet.scale = 0.;
+            self.drawing.reset_camera();
+        }
+        if btn(
+            SwIcon::ProjectedView,
+            "投影视图",
+            false,
+            "切换第一角 / 第三角，并在调色板选择辅助投影",
+        ) {
+            self.sheet_edit(0, Tool::Select);
+            self.drawing.sheet.first = !self.drawing.sheet.first;
+        }
+        if btn(
+            SwIcon::SectionCut,
+            "剖面视图",
+            self.drawing.tool == Tool::Section,
+            "在主视图取高度，或输入 Z 后生成剖面",
+        ) {
+            self.sheet_edit(1, Tool::Section);
+        }
+        if btn(
+            SwIcon::DetailCircleView,
+            "局部视图",
+            self.drawing.tool == Tool::Detail,
+            "在俯视图点击放大中心",
+        ) {
+            self.sheet_edit(1, Tool::Detail);
+        }
+        if btn(
+            SwIcon::QuadViews,
+            "3D四视图",
+            self.vp.mode == ViewportMode::QuadView3D,
+            "切换模型四视图，保留图纸",
+        ) {
+            self.drawing.set_tool(Tool::Select);
+            self.task_tab = TaskTab::None;
+            self.vp.mode = ViewportMode::QuadView3D;
+        }
+        for (t, icon, name) in [
+            (Tool::Dim, SwIcon::SmartDimension, "智能尺寸"),
+            (Tool::Note, SwIcon::NoteAnnotation, "注释"),
+            (Tool::Balloon, SwIcon::BalloonCallout, "零件序号"),
+            (Tool::Tolerance, SwIcon::GdtTolerance, "形位公差"),
+            (Tool::Datum, SwIcon::DatumFeature, "基准特征"),
+            (Tool::Center, SwIcon::CenterlineMark, "中心线"),
+        ] {
+            if btn(icon, name, self.drawing.tool == t, t.hint()) {
+                self.sheet_edit(2, t);
+            }
+        }
+        if btn(
+            SwIcon::CostingBoq,
+            "表格",
+            self.drawing.group == 3 && self.task_tab == TaskTab::ViewPalette,
+            "图纸明细表、算量表及修订记录",
+        ) {
+            self.sheet_edit(3, Tool::Select);
+        }
+        if btn(
+            SwIcon::ViewPaletteIcon,
+            "视图调色板",
+            self.task_tab == TaskTab::ViewPalette,
+            "打开或收起图纸设置",
+        ) {
+            if self.task_tab == TaskTab::ViewPalette {
+                self.task_tab = TaskTab::None;
+            } else {
+                self.sheet_edit(0, Tool::Select);
+            }
+        }
+        if btn(
+            SwIcon::ExportArrow,
+            "导出DXF",
+            false,
+            "导出当前 A3 图纸，图纸空间单位为 mm",
+        ) {
+            self.export_sheet(false);
+        }
+        if btn(
+            SwIcon::ViewCubeIcon,
+            "返回3D",
+            false,
+            "返回特征模块，不丢失图纸",
+        ) {
+            self.switch_module(ModuleId::Features);
+            self.vp.mode = ViewportMode::Single3D;
+        }
+        self.drawing.save_change(old, &mut self.doc);
+    }
+    pub(super) fn export_sheet(&mut self, svg: bool) {
+        let scene = self
+            .drawing
+            .scene(&self.doc, &self.hidden_ids, self.rollback_limit);
+        let data = if svg { scene.svg() } else { scene.dxf() };
+        self.save_export_file(
+            if svg {
+                "drawing_A3.svg"
+            } else {
+                "drawing_A3.dxf"
+            },
+            data.as_bytes(),
+        );
+        if let Some((msg, _)) = &self.status_toast {
+            self.drawing.message = msg.clone();
+        }
+    }
+    pub(super) fn drawing_palette(&mut self, ui: &mut Ui) {
+        let old = self.drawing.sheet.clone();
+        let mut export = None;
+        let mut save = false;
+        let d = &mut self.drawing;
+        ui.horizontal_wrapped(|ui| {
+            for (i, t) in ["图纸", "剖面 / 局部", "标注", "表格"].iter().enumerate() {
+                if ui.selectable_label(d.group == i, *t).clicked() {
+                    d.group = i;
+                    d.set_tool(Tool::Select);
+                }
+            }
+        });
+        ui.separator();
+        match d.group {
+            0 => {
+                ui.strong("A3 横向 · 420 × 297 mm");
+                ui.label("图名");
+                ui.add(egui::TextEdit::singleline(&mut d.sheet.title).char_limit(36));
+                ui.label("图号 / 制图人");
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.sheet.number)
+                            .desired_width(112.)
+                            .char_limit(24),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.sheet.author)
+                            .desired_width(100.)
+                            .char_limit(18)
+                            .hint_text("制图人"),
+                    );
+                });
+                ui.separator();
+                let scope = d
+                    .sheet
+                    .scope
+                    .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
+                    .map(|e| e.name.as_str())
+                    .unwrap_or("全部可见构件");
+                egui::ComboBox::from_id_salt("drawing-scope")
+                    .selected_text(short(scope, 26))
+                    .width(220.)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut d.sheet.scope, None, "全部可见构件");
+                        for e in self
+                            .doc
+                            .entities
+                            .iter()
+                            .take(self.rollback_limit)
+                            .filter(|e| !self.hidden_ids.contains(&e.id))
+                        {
+                            ui.selectable_value(&mut d.sheet.scope, Some(e.id), &e.name);
+                        }
+                    });
+                if ui.button("仅显示当前选中构件").clicked() {
+                    d.sheet.scope = self.selected_id;
+                }
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut d.sheet.first, false, "第三角投影");
+                    ui.selectable_value(&mut d.sheet.first, true, "第一角投影");
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .selectable_label(d.sheet.scale == 0., "自动比例")
+                        .clicked()
+                    {
+                        d.sheet.scale = 0.;
+                    }
+                    ui.label("1 :");
+                    ui.add(
+                        egui::DragValue::new(&mut d.sheet.scale)
+                            .range(0.0..=100000.)
+                            .speed(1.),
+                    );
+                });
+                ui.small("0 为自动。滚轮只改变屏幕显示比例。");
+                ui.checkbox(&mut d.sheet.hidden, "显示内部轮廓虚线");
+                ui.label("辅助投影");
+                ui.horizontal_wrapped(|ui| {
+                    for v in [View::Left, View::Back, View::Bottom, View::Blank] {
+                        ui.selectable_value(&mut d.sheet.extra, v, v.label());
+                    }
+                });
+            }
+            1 => {
+                ui.strong("水平剖视 A-A");
+                ui.horizontal(|ui| {
+                    ui.label("Z / mm");
+                    ui.add(egui::DragValue::new(&mut d.sheet.level).speed(5.));
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("按高度生成").clicked() {
+                        d.sheet.extra = View::Section;
+                        d.sheet.local = false;
+                        d.set_tool(Tool::Select);
+                    }
+                    if ui.button("主视图取高度").clicked() {
+                        d.set_tool(Tool::Section);
+                    }
+                    if ui.button("局部剖面").clicked() {
+                        d.set_tool(Tool::Local);
+                    }
+                });
+                ui.separator();
+                ui.strong("局部放大 B");
+                ui.add(egui::Slider::new(&mut d.sheet.magnify, 1.25..=12.).text("放大倍数"));
+                if ui.button("点选放大中心").clicked() {
+                    d.set_tool(Tool::Detail);
+                }
+                ui.small("局部图与剖面共用第四个视图位置，切换后原视图标注会暂时隐藏。");
+                if ui.button("移除辅助视图").clicked() {
+                    d.sheet.extra = View::Blank;
+                    d.set_tool(Tool::Select);
+                }
+            }
+            2 => {
+                ui.strong("放置标注");
+                ui.horizontal_wrapped(|ui| {
+                    for (i, name) in ["对齐", "水平", "竖直"].iter().enumerate() {
+                        if ui.selectable_value(&mut d.axis, i, *name).clicked() {
+                            d.set_tool(Tool::Dim);
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.note)
+                            .char_limit(60)
+                            .desired_width(158.),
+                    );
+                    if ui.button("注释").clicked() {
+                        d.set_tool(Tool::Note);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("基准代号");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.datum)
+                            .char_limit(3)
+                            .desired_width(55.),
+                    );
+                    if ui.button("基准").clicked() {
+                        d.set_tool(Tool::Datum);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    let kinds = ["平面度", "垂直度", "平行度", "位置度", "圆度"];
+                    egui::ComboBox::from_id_salt("gdt")
+                        .selected_text(kinds[d.kind])
+                        .width(76.)
+                        .show_ui(ui, |ui| {
+                            for (i, t) in kinds.iter().enumerate() {
+                                ui.selectable_value(&mut d.kind, i, *t);
+                            }
+                        });
+                    ui.add(
+                        egui::DragValue::new(&mut d.tolerance)
+                            .speed(0.01)
+                            .range(0.001..=100.)
+                            .suffix(" mm"),
+                    );
+                    if ui.button("公差").clicked() {
+                        d.set_tool(Tool::Tolerance);
+                    }
+                });
+                ui.checkbox(&mut d.sheet.auto, "按明细表页自动编号");
+                ui.horizontal(|ui| {
+                    if ui.button("手动序号").clicked() {
+                        d.set_tool(Tool::Balloon);
+                    }
+                    if ui.button("中心线").clicked() {
+                        d.set_tool(Tool::Center);
+                    }
+                });
+                ui.separator();
+                ui.label(format!("已放置 {} 条", d.sheet.marks.len()));
+                for (i, m) in d.sheet.marks.iter().enumerate() {
+                    let name = match m.kind {
+                        Tool::Dim => "尺寸",
+                        Tool::Center => "中心线",
+                        Tool::Balloon => "序号",
+                        Tool::Tolerance => "公差",
+                        Tool::Datum => "基准",
+                        _ => "注释",
+                    };
+                    if ui
+                        .selectable_label(
+                            d.selected == Some(i),
+                            format!("{}  {}  {}", i + 1, name, short(&m.text, 21)),
+                        )
+                        .clicked()
+                    {
+                        d.selected = Some(i);
+                        d.tool = Tool::Select;
+                        d.anchors.clear();
+                    }
+                }
+                if let Some(i) = d.selected.filter(|i| *i < d.sheet.marks.len()) {
+                    let m = &mut d.sheet.marks[i];
+                    if matches!(m.kind, Tool::Note | Tool::Datum | Tool::Tolerance) {
+                        ui.add(egui::TextEdit::singleline(&mut m.text).char_limit(60));
+                    }
+                    let movable = m.kind != Tool::Center;
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(movable, egui::Button::new("移动")).clicked() {
+                            d.set_tool(Tool::Move);
+                        }
+                        if ui.button("删除").clicked() {
+                            d.sheet.marks.remove(i);
+                            d.set_tool(Tool::Select);
+                        }
+                    });
+                }
+            }
+            _ => {
+                ui.strong("图纸右栏");
+                ui.horizontal_wrapped(|ui| {
+                    for (i, name) in ["明细 BOM", "算量 QTO", "修订", "隐藏"].iter().enumerate()
+                    {
+                        if ui.selectable_value(&mut d.sheet.table, i, *name).clicked() {
+                            d.sheet.page = 0;
+                        }
+                    }
+                });
+                if d.sheet.table == 2 {
+                    ui.text_edit_singleline(&mut d.revision);
+                    if ui.button("添加修订记录").clicked() && !d.revision.trim().is_empty() {
+                        d.sheet.changes.push(format!(
+                            "R{}  {}",
+                            self.doc.revision,
+                            d.revision.trim()
+                        ));
+                        d.revision.clear();
+                        d.sheet.page = (d.sheet.changes.len() - 1) / ROWS;
+                    }
+                } else {
+                    ui.small("明细表每行对应一个可见构件。算量表列出几何净体积，含未赋码草稿。");
+                }
+                let n = if d.sheet.table == 2 {
+                    d.sheet.changes.len()
+                } else {
+                    d.list(&self.doc, &self.hidden_ids, self.rollback_limit)
+                        .len()
+                };
+                let pages = n.div_ceil(ROWS).max(1);
+                d.sheet.page = d.sheet.page.min(pages - 1);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(d.sheet.page > 0, egui::Button::new("上一页"))
+                        .clicked()
+                    {
+                        d.sheet.page -= 1;
+                    }
+                    ui.label(format!("{} / {}", d.sheet.page + 1, pages));
+                    if ui
+                        .add_enabled(d.sheet.page + 1 < pages, egui::Button::new("下一页"))
+                        .clicked()
+                    {
+                        d.sheet.page += 1;
+                    }
+                });
+            }
+        }
+        if old.scope != d.sheet.scope {
+            d.sheet.page = 0;
+            d.reset_camera();
+        }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("导出 DXF").clicked() {
+                export = Some(false)
+            }
+            if ui.button("打印用 SVG").clicked() {
+                export = Some(true)
+            }
+            if ui.button("保存工程包").clicked() {
+                save = true;
+            }
+        });
+        d.save_change(old, &mut self.doc);
+        if save {
+            self.export_format("ecp");
+        }
+        if let Some(svg) = export {
+            self.export_sheet(svg);
+        }
+    }
+    pub(super) fn drawing_canvas(&mut self, ui: &mut Ui) {
+        self.drawing.canvas(
+            ui,
+            &mut self.doc,
+            &self.hidden_ids,
+            self.rollback_limit,
+            &mut self.selected_id,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn scene(app: &EngCraftDesktopApp) -> Scene {
+        app.drawing
+            .scene(&app.doc, &app.hidden_ids, app.rollback_limit)
+    }
+    fn app() -> EngCraftDesktopApp {
+        let mut a = EngCraftDesktopApp::initial();
+        a.switch_module(ModuleId::Drawing2D);
+        a
+    }
+    #[test]
+    fn view_conventions_and_cut_planes() {
+        let mut a = app();
+        let v = scene(&a);
+        let top = v.frame(View::Top).unwrap();
+        let front = v.frame(View::Front).unwrap();
+        assert!(top.window.center().y < front.window.center().y);
+        assert!(v.frame(View::Right).unwrap().window.center().x > front.window.center().x);
+        a.drawing.sheet.first = true;
+        let v = scene(&a);
+        let top = v.frame(View::Top).unwrap();
+        let front = v.frame(View::Front).unwrap();
+        assert!(top.window.center().y > front.window.center().y);
+        assert!(v.frame(View::Right).unwrap().window.center().x < front.window.center().x);
+        a.drawing.set_tool(Tool::Section);
+        let q = front.paper(pos2(front.mid.x, -2000.));
+        a.drawing.place(&v, q).unwrap();
+        let s = scene(&a);
+        assert!((a.drawing.sheet.level - 2000.).abs() < 0.01);
+        assert!(s.items.iter().any(|i| i.layer == HATCH));
+        a.drawing.sheet.level = 1e6;
+        assert!(!scene(&a).items.iter().any(|i| i.layer == HATCH));
+        a.drawing.set_tool(Tool::Detail);
+        a.drawing.place(&v, top.window.center()).unwrap();
+        let detail = scene(&a).frame(View::Detail).unwrap();
+        assert!((detail.k / top.k - 3.).abs() < 0.001);
+        a.drawing.set_tool(Tool::Local);
+        a.drawing.place(&v, top.window.center()).unwrap();
+        assert!(a.drawing.sheet.local);
+        assert!(scene(&a).frame(View::Section).is_some());
+    }
+    #[test]
+    fn annotations_follow_model_and_survive_ecp() {
+        let mut a = app();
+        let id = a.doc.entities[0].id;
+        a.drawing.sheet.scope = Some(id);
+        let v = scene(&a);
+        let f = v.frame(View::Top).unwrap();
+        let bbox = bounds(&a.doc.entities[0], View::Top);
+        let p = f.paper(bbox.left_top());
+        let end = f.paper(bbox.right_top());
+        let label = p + vec2(12., -8.);
+        a.drawing.set_tool(Tool::Dim);
+        a.drawing.place(&v, p).unwrap();
+        assert!(a
+            .drawing
+            .place(&v, v.frame(View::Front).unwrap().window.center())
+            .is_err());
+        a.drawing.place(&v, end).unwrap();
+        a.drawing.place(&v, label).unwrap();
+        let measurement = |s: &Scene| {
+            s.items
+                .iter()
+                .find_map(|i| match &i.ink {
+                    Ink::Label(_, _, t) if i.layer == DIM => t.parse::<f32>().ok(),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!((measurement(&scene(&a)) - bbox.width()).abs() < 0.05);
+        for t in [
+            Tool::Datum,
+            Tool::Tolerance,
+            Tool::Balloon,
+            Tool::Center,
+            Tool::Note,
+        ] {
+            a.drawing.set_tool(t);
+            a.drawing.place(&v, p).unwrap();
+            if t != Tool::Center && t != Tool::Note {
+                a.drawing.place(&v, label).unwrap();
+            }
+        }
+        assert_eq!(a.drawing.sheet.marks.len(), 6);
+        a.doc.entities[0].dims.length = FixedLength::from_mm(13500);
+        assert!((measurement(&scene(&a)) - 13500.).abs() < 0.1);
+        a.drawing.sync(&mut a.doc);
+        let (_, doc) = unpack_ecp_bundle(&pack_ecp_bundle(&a.doc).unwrap()).unwrap();
+        let mut other = app();
+        other.replace_document(doc);
+        assert_eq!(a.drawing.sheet, other.drawing.sheet);
+        assert_eq!(scene(&other).missing, 0);
+        other.hidden_ids.insert(id);
+        assert_eq!(scene(&other).missing, 5);
+    }
+    #[test]
+    fn table_page_and_history() {
+        let mut a = app();
+        let old = a.drawing.sheet.clone();
+        a.drawing.sheet.table = 2;
+        a.drawing.sheet.changes = (1..=19).map(|i| format!("Change {i}")).collect();
+        a.drawing.sheet.page = 1;
+        a.drawing.save_change(old.clone(), &mut a.doc);
+        let svg = scene(&a).svg();
+        assert!(svg.contains("Change 19"));
+        assert!(!svg.contains("Change 17"));
+        a.drawing.history(false, &mut a.doc);
+        assert_eq!(a.drawing.sheet, old);
+        a.drawing.history(true, &mut a.doc);
+        assert_eq!(a.drawing.sheet.page, 1);
+        a.drawing.sheet.table = 1;
+        assert!(scene(&a).svg().contains("QTO"));
+    }
+    #[test]
+    fn every_ribbon_action_at_desktop_width() {
+        let mut a = app();
+        let dir = std::env::temp_dir().join(format!("drawing-test-{}", Uuid::new_v4()));
+        a.export_dir = dir.clone();
+        let ctx = egui::Context::default();
+        install_solidworks_theme(&ctx);
+        let run = |app: &mut EngCraftDesktopApp, events: Vec<egui::Event>| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(rect(0., 0., 1680., 900.)),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.top_bar(ctx),
+            )
+        };
+        let click = |app: &mut EngCraftDesktopApp, t: &str| {
+            run(app, vec![]);
+            let out = run(app, vec![]);
+            let pos = out
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(txt)
+                        if txt.galley.text() == t && shape.clip_rect.contains(txt.pos) =>
+                    {
+                        Some(txt.pos + txt.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {t}"));
+            run(app, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                run(
+                    app,
+                    vec![egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    }],
+                );
+            }
+        };
+        click(&mut a, "3D四视图");
+        assert_eq!(a.vp.mode, ViewportMode::QuadView3D);
+        click(&mut a, "标准三视图");
+        assert_eq!(a.vp.mode, ViewportMode::Drawing2D);
+        click(&mut a, "投影视图");
+        assert!(a.drawing.sheet.first);
+        for (name, t) in [
+            ("剖面视图", Tool::Section),
+            ("局部视图", Tool::Detail),
+            ("智能尺寸", Tool::Dim),
+            ("注释", Tool::Note),
+            ("零件序号", Tool::Balloon),
+            ("形位公差", Tool::Tolerance),
+            ("基准特征", Tool::Datum),
+            ("中心线", Tool::Center),
+        ] {
+            click(&mut a, name);
+            assert_eq!(a.drawing.tool, t, "{name}");
+        }
+        click(&mut a, "表格");
+        assert_eq!(a.drawing.group, 3);
+        click(&mut a, "视图调色板");
+        assert_eq!(a.task_tab, TaskTab::None);
+        click(&mut a, "导出DXF");
+        assert!(dir.join("drawing_A3.dxf").is_file());
+        click(&mut a, "返回3D");
+        assert_eq!(a.active_module, ModuleId::Features);
+        std::fs::remove_file(dir.join("drawing_A3.dxf")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn export_same_scene() {
+        let mut a = app();
+        a.drawing.sheet.extra = View::Section;
+        a.drawing.sheet.level = 2200.;
+        a.drawing.sheet.auto = true;
+        a.drawing.sheet.author = "EngCraft OS".into();
+        a.drawing.sheet.title = "模块化工程 · 总装布置图".into();
+        let v = scene(&a);
+        let front = v.frame(View::Front).unwrap();
+        let b = bounds(&a.doc.entities[0], View::Front);
+        a.drawing.set_tool(Tool::Dim);
+        for q in [
+            front.paper(b.left_bottom()),
+            front.paper(b.right_bottom()),
+            front.window.center_bottom(),
+        ] {
+            a.drawing.place(&v, q).unwrap();
+        }
+        let s = scene(&a);
+        let d = s.dxf();
+        let svg = s.svg();
+        assert!(
+            d.contains("HATCH")
+                && d.contains("A-A")
+                && d.contains("BOM")
+                && d.contains("DIMENSIONS")
+        );
+        assert!(d.ends_with("0\nEOF\n"));
+        assert_eq!(s.items.len(), svg.lines().count() - 1);
+        if let Some(dir) = std::env::var_os("ENGCRAFT_TEST_OUTPUT") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::write(dir.join("sheet.svg"), svg).unwrap();
+            std::fs::write(dir.join("sheet.dxf"), d).unwrap();
+        }
+    }
+}

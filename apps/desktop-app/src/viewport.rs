@@ -15,7 +15,7 @@
 //!     * 2D Engineering Drawing Sheet Mode (ISO A3 Frame, Title Block, 3-View Orthographic + BOM Table)
 
 use crate::icons::{paint_icon, sw_icon_btn, SwIcon};
-use crate::theme::{SW_BLUE, SW_BORDER, SW_ERR, SW_MUTED, SW_OK};
+use crate::theme::{SW_BLUE, SW_BORDER, SW_ERR};
 mod navigation;
 use egui::{
     Align2, Color32, FontId, Mesh, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, Vec2,
@@ -62,7 +62,7 @@ pub enum ViewportAction {
     StartExtrudeCommand,
     StartSketchCommand,
     InspectQto,
-    ExportDxfDrawing,
+    OpenSheet,
     OpenAppearancesPane,
 }
 
@@ -92,7 +92,6 @@ pub struct ViewportState {
     pub exploded_view: bool,
     pub show_fea_mesh: bool,
     pub show_ref_planes: bool,
-    pub show_drawing_balloons: bool,
     pub flyout_tree_expanded: bool,
     pub cursor_mm: (i64, i64),
     pub confirm_corner_override: Option<Pos2>,
@@ -124,7 +123,6 @@ impl Default for ViewportState {
             exploded_view: false,
             show_fea_mesh: false,
             show_ref_planes: false,
-            show_drawing_balloons: true,
             flyout_tree_expanded: false,
             cursor_mm: (0, 0),
             confirm_corner_override: None,
@@ -547,201 +545,6 @@ fn render_3d_scene_in_rect(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_2d_drawing_sheet(
-    painter: &egui::Painter,
-    ui: &mut Ui,
-    rect: Rect,
-    project_code: &str,
-    entities: &[EngineeringEntity],
-    hidden_ids: &HashSet<Uuid>,
-    rollback_limit: usize,
-    selected_id: Option<Uuid>,
-    show_balloons: bool,
-) -> ViewportAction {
-    let mut action = ViewportAction::None;
-    painter.rect_filled(rect, Rounding::ZERO, Color32::from_rgb(218, 222, 228));
-    let sheet = Rect::from_min_max(
-        Pos2::new(rect.left() + 20.0, rect.top() + 58.0),
-        Pos2::new(rect.right() - 20.0, rect.bottom() - 14.0),
-    );
-    painter.rect(
-        sheet,
-        Rounding::ZERO,
-        Color32::WHITE,
-        Stroke::new(1.4_f32, Color32::from_rgb(35, 42, 52)),
-    );
-    let inner = sheet.shrink(8.0);
-    painter.rect_stroke(inner, Rounding::ZERO, Stroke::new(0.9_f32, Color32::from_rgb(35, 42, 52)));
-
-    painter.text(
-        Pos2::new(inner.left() + 10.0, inner.top() + 6.0),
-        Align2::LEFT_TOP,
-        format!("工程图图纸 (ISO A3) — {project_code} | 比例 1:100 | 零浮点精确毫米 (Exact-nm)"),
-        FontId::proportional(10.5),
-        Color32::from_rgb(30, 58, 95),
-    );
-
-    let mid_x = inner.left() + inner.width() * 0.56;
-    let mid_y = inner.top() + inner.height() * 0.54;
-    let visible: Vec<&EngineeringEntity> = entities
-        .iter()
-        .take(rollback_limit)
-        .filter(|e| !hidden_ids.contains(&e.id))
-        .collect();
-
-    let draw_ortho = |view_rect: Rect, title: &str, mode: u8| {
-        painter.rect_stroke(
-            view_rect,
-            Rounding::ZERO,
-            Stroke::new(0.75_f32, Color32::from_rgb(206, 214, 224)),
-        );
-        painter.text(
-            Pos2::new(view_rect.left() + 6.0, view_rect.top() + 4.0),
-            Align2::LEFT_TOP,
-            title,
-            FontId::proportional(10.0),
-            SW_BLUE,
-        );
-        let pad_x = view_rect.left() + 34.0;
-        let pad_y = view_rect.bottom() - 24.0;
-        let scale_x = (view_rect.width() - 68.0) / 19000.0_f32;
-        let scale_y = (view_rect.height() - 48.0) / if mode == 0 { 13000.0_f32 } else { 6500.0_f32 };
-        let sc = scale_x.min(scale_y).max(0.005);
-
-        for (idx, e) in visible.iter().enumerate() {
-            let ox = e.origin.x.as_nm() as f32 / 1e6;
-            let oy = e.origin.y.as_nm() as f32 / 1e6;
-            let oz = e.origin.z.as_nm() as f32 / 1e6;
-            let lx = e.dims.length.as_nm() as f32 / 1e6;
-            let ly = e.dims.width.as_nm() as f32 / 1e6;
-            let lz = e.dims.height.as_nm() as f32 / 1e6;
-
-            let (u0, v0, du, dv) = match mode {
-                0 => (ox, oy, lx, ly),
-                1 => (ox, oz, lx, lz),
-                _ => (oy, oz, ly, lz),
-            };
-            let r = Rect::from_min_max(
-                Pos2::new(pad_x + (u0 + 1000.0) * sc, pad_y - (v0 + dv + 600.0) * sc),
-                Pos2::new(pad_x + (u0 + du + 1000.0) * sc, pad_y - (v0 + 600.0) * sc),
-            );
-            let is_sel = selected_id == Some(e.id);
-            let is_draft = matches!(e.classification, TagClassification::Draft);
-            let fill = if is_sel {
-                Color32::from_rgba_unmultiplied(0, 102, 204, 48)
-            } else if is_draft {
-                Color32::from_rgba_unmultiplied(198, 28, 44, 30)
-            } else {
-                Color32::from_rgba_unmultiplied(236, 240, 246, 100)
-            };
-            let stroke = if is_sel {
-                Stroke::new(1.5_f32, SW_BLUE)
-            } else if is_draft {
-                Stroke::new(1.0_f32, SW_ERR)
-            } else {
-                Stroke::new(0.9_f32, Color32::from_rgb(20, 28, 38))
-            };
-            painter.rect(r, Rounding::ZERO, fill, stroke);
-
-            // SOLIDWORKS Drawing Balloons (Item Numbers 1..6 on Top Plan)
-            if show_balloons && mode == 0 && idx < 6 {
-                let anchor = r.center();
-                let bx = view_rect.left() + 18.0 + (idx as f32) * 52.0;
-                let by = view_rect.top() + 26.0;
-                let bp = Pos2::new(bx.min(view_rect.right() - 16.0), by);
-                painter.line_segment([anchor, bp], Stroke::new(0.75_f32, SW_BLUE));
-                painter.circle_filled(anchor, 1.8, SW_BLUE);
-                painter.circle(bp, 8.0, Color32::WHITE, Stroke::new(1.0_f32, SW_BLUE));
-                painter.text(bp, Align2::CENTER_CENTER, format!("{}", idx + 1), FontId::proportional(9.0), SW_BLUE);
-            }
-        }
-        let dim_y = view_rect.bottom() - 8.0;
-        let x0 = pad_x + 1000.0 * sc;
-        let x1 = pad_x + (if mode == 2 { 11000.0 } else { 17000.0 }) * sc;
-        let dim_str = if mode == 2 { "10000 mm (Exact)" } else { "16000 mm (Exact)" };
-        painter.line_segment([Pos2::new(x0, dim_y), Pos2::new(x1, dim_y)], Stroke::new(0.9_f32, SW_BLUE));
-        let txt_center = Pos2::new((x0 + x1) * 0.5, dim_y);
-        painter.rect_filled(
-            Rect::from_center_size(txt_center, Vec2::new(108.0, 12.0)),
-            Rounding::same(1.0),
-            Color32::WHITE,
-        );
-        painter.text(
-            txt_center,
-            Align2::CENTER_CENTER,
-            dim_str,
-            FontId::monospace(9.5),
-            SW_BLUE,
-        );
-    };
-
-    let v_top = Rect::from_min_max(Pos2::new(inner.left() + 8.0, inner.top() + 24.0), Pos2::new(mid_x - 6.0, mid_y - 4.0));
-    let v_front = Rect::from_min_max(Pos2::new(inner.left() + 8.0, mid_y + 4.0), Pos2::new(mid_x - 6.0, inner.bottom() - 6.0));
-    let v_right = Rect::from_min_max(Pos2::new(mid_x + 4.0, inner.top() + 24.0), Pos2::new(inner.right() - 8.0, mid_y - 4.0));
-
-    draw_ortho(v_top, "俯视图 / 平面布置图 (TOP PLAN X-Y)", 0);
-    draw_ortho(v_front, "主视图 / 正立面图 (FRONT ELEVATION X-Z)", 1);
-    draw_ortho(v_right, "右视图 / 侧立面图 (RIGHT ELEVATION Y-Z)", 2);
-
-    let tb_area = Rect::from_min_max(
-        Pos2::new(mid_x + 4.0, mid_y + 4.0),
-        Pos2::new(inner.right() - 8.0, inner.bottom() - 6.0),
-    );
-    painter.rect_stroke(tb_area, Rounding::ZERO, Stroke::new(1.0_f32, Color32::from_rgb(35, 42, 52)));
-    let mut tb_ui = ui.new_child(egui::UiBuilder::new().max_rect(tb_area.shrink(6.0)));
-    tb_ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("工程图明细表 (BOM / RIBA-CBS)").strong().size(10.0).color(SW_BLUE));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("导出 DXF").clicked() {
-                    action = ViewportAction::ExportDxfDrawing;
-                }
-            });
-        });
-        ui.separator();
-        for (i, e) in visible.iter().take(6).enumerate() {
-            let short_n: String = if e.name.chars().count() > 22 {
-                format!("{}…", e.name.chars().take(21).collect::<String>())
-            } else {
-                e.name.clone()
-            };
-            let cbs = match &e.classification {
-                TagClassification::Classified { cbs, .. } => cbs.cbs_code.as_str(),
-                TagClassification::Draft => "DRAFT",
-            };
-            ui.label(
-                egui::RichText::new(format!(
-                    "{:02}. {} [{}] {}×{}×{}",
-                    i + 1,
-                    short_n,
-                    cbs,
-                    e.dims.length.as_nm() / 1_000_000,
-                    e.dims.width.as_nm() / 1_000_000,
-                    e.dims.height.as_nm() / 1_000_000
-                ))
-                .monospace()
-                .size(9.5),
-            );
-        }
-        ui.label(
-            egui::RichText::new(format!("… 共 {} 个可见构件（同步 BOQ 精准算量）", visible.len()))
-                .size(9.5)
-                .color(SW_MUTED),
-        );
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(format!("图号: {project_code}-GA-001")).strong().size(9.5));
-            ui.separator();
-            ui.label(egui::RichText::new("RIBA/NRM2").size(9.5).color(SW_MUTED));
-            ui.separator();
-            ui.label(egui::RichText::new("Exact-nm").strong().size(9.5).color(SW_OK));
-        });
-    });
-
-    action
-}
-
-#[allow(clippy::too_many_arguments)]
 pub fn show_viewport(
     ui: &mut Ui,
     vp: &mut ViewportState,
@@ -880,22 +683,7 @@ pub fn show_viewport(
 
     // ==================== RENDER GRAPHICS AREA ====================
     match vp.mode {
-        ViewportMode::Drawing2D => {
-            let draw_act = render_2d_drawing_sheet(
-                &painter,
-                ui,
-                rect,
-                project_code,
-                entities,
-                hidden_ids,
-                rollback_limit,
-                selected_id,
-                vp.show_drawing_balloons,
-            );
-            if draw_act != ViewportAction::None {
-                action = draw_act;
-            }
-        }
+        ViewportMode::Drawing2D => return ViewportAction::OpenSheet,
         ViewportMode::QuadView3D => {
             paint_scene_background(&painter, rect, vp.scene_bg);
             let mx = rect.center().x;
@@ -1210,11 +998,7 @@ pub fn show_viewport(
             };
         }
         if sw_icon_btn(ui, SwIcon::DrawingSheet, 16.0, vp.mode == ViewportMode::Drawing2D, "切换 2D 工程图图纸视图").clicked() {
-            vp.mode = if vp.mode == ViewportMode::Drawing2D {
-                ViewportMode::Single3D
-            } else {
-                ViewportMode::Drawing2D
-            };
+            action = ViewportAction::OpenSheet;
         }
     });
 

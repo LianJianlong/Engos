@@ -2690,3 +2690,19 @@ mod feature_ui_tests {
         assert_eq!(app.doc.entities.len(), before + 1);
     }
 }
+
+pub(super) fn drawing_layers(
+    e: &EngineeringEntity,
+) -> Option<Vec<(f32, f32, geo::MultiPolygon<f64>)>> {
+    if !e.property_overrides.contains_key(KEY) {
+        return None;
+    }
+    Some(
+        Body::load(e)
+            .ok()?
+            .0
+            .into_iter()
+            .map(|l| (l.lo as f32, l.hi as f32, l.area))
+            .collect(),
+    )
+}
