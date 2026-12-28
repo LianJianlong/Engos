@@ -5,6 +5,7 @@ mod cad;
 mod drawing;
 mod motion4d;
 mod props;
+mod qto_cost;
 mod sim;
 mod workflow;
 mod icons;
@@ -246,6 +247,7 @@ struct EngCraftDesktopApp {
     sim_state: sim::SimState,
     assembly_state: assembly::AssemblyState,
     motion4d_state: motion4d::Motion4DState,
+    qto_cost_state: qto_cost::QtoCostState,
     doc: ProjectDocument,
     baseline_rev: u32,
     baseline_entities: Vec<EngineeringEntity>,
@@ -378,6 +380,7 @@ impl EngCraftDesktopApp {
             sim_state: sim::SimState::default(),
             assembly_state: assembly::AssemblyState::default(),
             motion4d_state: motion4d::Motion4DState::default(),
+            qto_cost_state: qto_cost::QtoCostState::default(),
             active_industry: IndustrySector::Comprehensive,
             active_module: ModuleId::Features,
             active_command: ActiveCommand::None,
@@ -528,12 +531,14 @@ impl EngCraftDesktopApp {
                 self.drawer_mode = DrawerMode::Motion4D;
             }
             ModuleId::Qto => {
+                self.left_pane_visible = true;
+                self.left_tab = LeftTab::PropertyMgr;
                 self.drawer_open = true;
                 self.drawer_mode = DrawerMode::Qto;
             }
             ModuleId::Costing => {
                 self.left_pane_visible = true;
-                self.left_tab = LeftTab::CbsCost;
+                self.left_tab = LeftTab::PropertyMgr;
                 self.drawer_open = true;
                 self.drawer_mode = DrawerMode::Costing;
             }
@@ -2163,6 +2168,8 @@ impl eframe::App for EngCraftDesktopApp {
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Simulation => self.sim_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Assembly => self.assembly_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Motion4D => self.motion4d_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Qto => self.qto_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Costing => self.cost_panel(ui),
                             LeftTab::PropertyMgr => {
                                 // SolidWorks Green ✓ / Red × Header + Blue Message Guidance Banner
                                 Frame::none()
@@ -3204,6 +3211,10 @@ fn main() -> eframe::Result<()> {
             } else if start_4d {
                 app.switch_module(ModuleId::Motion4D);
                 app.active_day = Some(45);
+            } else if args.iter().any(|a| a == "--qto") {
+                app.switch_module(ModuleId::Qto);
+            } else if start_boq {
+                app.switch_module(ModuleId::Costing);
             }
             if start_ref_planes {
                 app.vp.show_ref_planes = true;
