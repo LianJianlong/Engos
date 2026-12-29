@@ -142,6 +142,8 @@ impl ModelFeatureRecord {
         ModelFeatureVersion{version:self.version,replay_audit:self.replay_audit.clone(),parameters:self.parameters.clone(),sketch:self.sketch.clone(),predecessor_versions:self.predecessor_versions.clone(),inputs:self.inputs.clone(),outputs:self.outputs.clone(),committed_revision:self.committed_revision,committed_at:self.committed_at,review_reason:self.review_reason.clone()}
     }
 }
+pub fn sha256_bytes(bytes:&[u8])->String { hex::encode(Sha256::digest(bytes)) }
+
 /// Stable geometric fingerprint excludes name, classification, material, locks,
 /// scheduling, and computed review flags; includes actual layer geometry and
 /// exact dimensions/origin/openings. A property-only edit must not invalidate it.

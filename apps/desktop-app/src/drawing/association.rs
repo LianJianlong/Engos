@@ -380,6 +380,86 @@ mod tests{
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
+    fn drawing_issue_immutable_revisions_actual_clicks_and_export_bytes(){
+        let mut a=EngCraftDesktopApp::blank();
+        a.switch_module(ModuleId::Drawing2D);
+        a.drawing.group=4;
+        click_palette(&mut a,"预览发图快照");
+        assert!(a.drawing.issue_preview.is_none());
+        assert!(a.drawing.message.contains("空白图框"));
+        let mut a=app();
+        let id=a.doc.entities[0].id;
+        let old=a.drawing.sheet.clone();
+        a.drawing.sheet.author="工程师".into();
+        a.drawing.save_change(old,&mut a.doc);
+        place_dim(&mut a,View::Top,pos2(10000.,-8000.),pos2(14000.,-8000.),0);
+        assert!(a.sheet_issues().is_empty(),"{:?}",a.sheet_issues());
+        a.drawing.group=4;a.drawing.issue_purpose="初次内部技术审查".into();
+        let dir=std::env::temp_dir().join(format!("engos-03b-{}",Uuid::new_v4()));
+        a.export_dir=dir.clone();
+        let before=a.doc.drawing.clone();
+        click_palette(&mut a,"预览发图快照");
+        assert!(a.drawing.issue_preview.is_some(),"{}",a.drawing.message);
+        assert_eq!(a.doc.drawing,before);
+        capture(&mut a,"03B_issue_preview");
+        click_palette(&mut a,"确认冻结快照");
+        assert_eq!(a.drawing.issue_book.records.len(),1);
+        let first=a.drawing.issue_book.records[0].clone();
+        assert!(first.svg.contains("4000.00"));assert!(first.dxf.contains("4000.00"));
+        first.verify().unwrap();
+        let manifest=serde_json::to_value(&first.manifest).unwrap();
+        assert_eq!(manifest["source_entities"][0][2].as_str().unwrap().parse::<f64>().unwrap(),2.4);
+        click_palette(&mut a,"导出冻结版");
+        click_palette(&mut a,"校验已导出快照");
+        let folder=dir.join(first.dirname());
+        let original=std::fs::read(folder.join("drawing.svg")).unwrap();
+        assert_eq!(original,first.svg.as_bytes());
+        capture(&mut a,"03B_frozen_issue");
+        // A metadata change between preview and confirmation may not silently publish.
+        a.drawing.issue_purpose="下一版".into();
+        click_palette(&mut a,"预览发图快照");
+        let old=a.drawing.sheet.clone();
+        a.drawing.sheet.title="更新标题".into();
+        a.drawing.save_change(old,&mut a.doc);
+        click_palette(&mut a,"确认冻结快照");
+        assert_eq!(a.drawing.issue_book.records.len(),1);
+        assert!(a.drawing.message.contains("过期"));
+        a.doc.entities[0].dims.length=FixedLength::from_mm(4500);a.recompute_all();
+        click_palette(&mut a,"预览发图快照");
+        assert!(a.drawing.issue_preview.is_none());
+        assert!(a.drawing.message.contains("复核"));
+        let s=scene(&a);a.drawing.prepare_dimension_review(&s,0).unwrap();
+        a.drawing.confirm_dimension_review(&s,&mut a.doc).unwrap();
+        click_palette(&mut a,"预览发图快照");
+        click_palette(&mut a,"确认冻结快照");
+        assert_eq!(a.drawing.issue_book.records.len(),2);
+        assert_eq!(a.drawing.issue_book.records[0],first);
+        assert!(a.drawing.issue_book.records[1].svg.contains("4500.00"));
+        assert_eq!(serde_json::to_value(&a.drawing.issue_book.records[1].manifest).unwrap()["source_entities"][0][2].as_str().unwrap().parse::<f64>().unwrap(),2.7);
+        click_palette(&mut a,"导出冻结版");
+        capture(&mut a,"03B_revised_issue");
+        assert_eq!(std::fs::read(folder.join("drawing.svg")).unwrap(),original);
+        a.drawing.history(false,&mut a.doc);a.drawing.history(true,&mut a.doc);
+        a.new_blank_sheet();
+        assert!(a.drawing.is_blank_sheet());assert_eq!(a.drawing.issue_book.records.len(),2);
+        assert!(!has_live_entity_reference(&a.doc,id));
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();
+        a.replace_document(doc);
+        assert!(a.drawing.is_blank_sheet());assert_eq!(a.drawing.issue_book.records[0],first);
+        a.drawing.selected_issue=Some(0);a.drawing.group=4;
+        std::fs::write(folder.join("drawing.svg"),b"tampered").unwrap();
+        click_palette(&mut a,"校验已导出快照");assert!(a.drawing.message.contains("不符"));
+        click_palette(&mut a,"导出冻结版");assert_eq!(std::fs::read(folder.join("drawing.svg")).unwrap(),b"tampered");
+        // Invalid archive hash is retained, editing and new issue are blocked.
+        let mut corrupt=a.doc.clone();corrupt.drawing["issue_book"]["records"][0]["svg"]="bad".into();
+        a.replace_document(corrupt);
+        assert!(a.drawing.issue_error.is_some());
+        let raw=a.doc.drawing.clone();
+        let old=a.drawing.sheet.clone();a.drawing.sheet.title="不可覆盖".into();a.drawing.save_change(old,&mut a.doc);
+        assert_eq!(a.doc.drawing,raw);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn exact_fractional_measurement_and_explicit_manual_legacy_types(){
         let mut a=app();
         a.doc.entities[0].origin.x=FixedLength::from_mm(100000);

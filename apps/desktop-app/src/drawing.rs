@@ -1,6 +1,9 @@
 //! Model-linked A3 drawing. The screen, DXF and SVG use one list of paper-space primitives.
 use super::*;
 mod association;
+mod issue;
+use issue::{IssueBook,IssueRecord};
+pub(crate) use issue::has_live_entity_reference;
 use association::{BoundVertex,ExactHit,ReviewDraft};
 use egui::{pos2, vec2, Align2, Pos2, Rect};
 use serde::{Deserialize, Serialize};
@@ -209,6 +212,12 @@ pub(super) struct Drawing {
     manual_dimensions:bool,
     review:Option<ReviewDraft>,
     replace_dimension:Option<usize>,
+    issue_book:IssueBook,
+    issue_error:Option<String>,
+    issue_preview:Option<IssueRecord>,
+    issue_purpose:String,
+    manual_ack:bool,
+    selected_issue:Option<usize>,
 }
 #[derive(Clone)]
 enum Ink {
@@ -1172,7 +1181,9 @@ impl Drawing {
         self.set_tool(Tool::Select);
     }
     pub(super) fn restore(&mut self, doc: &ProjectDocument) {
+        let (issue_book,issue_error)=IssueBook::load(&doc.drawing);
         *self = Self {
+            issue_book,issue_error,
             sheet: serde_json::from_value(doc.drawing.clone()).unwrap_or_default(),
             zoom: 1.,
             note: "安装前复核现场尺寸".into(),
@@ -1193,6 +1204,8 @@ impl Drawing {
     }
     fn save_change(&mut self, old: Sheet, doc: &mut ProjectDocument) {
         if old != self.sheet {
+            if self.issue_error.is_some(){self.sheet=old;self.message="发图档案完整性异常，禁止覆盖原档案".into();return;}
+            self.issue_book.advance();
             if self.undo.len() >= 60 {
                 self.undo.remove(0);
             }
@@ -1202,10 +1215,13 @@ impl Drawing {
         }
     }
     fn sync(&self, doc: &mut ProjectDocument) {
+        if self.issue_error.is_some(){return;}
         doc.drawing = serde_json::to_value(&self.sheet).unwrap_or_default();
+        doc.drawing["issue_book"]=serde_json::to_value(&self.issue_book).expect("serializable issue book");
         doc.updated_at = Utc::now();
     }
     pub(super) fn history(&mut self, redo: bool, doc: &mut ProjectDocument) {
+        if self.issue_error.is_some(){self.message="发图档案完整性异常，禁止覆盖原档案".into();return;}
         let (a, b) = if redo {
             (&mut self.redo, &mut self.undo)
         } else {
@@ -1214,6 +1230,7 @@ impl Drawing {
         if let Some(next) = a.pop() {
             b.push(std::mem::replace(&mut self.sheet, next));
             self.set_tool(Tool::Select);
+            self.issue_book.advance();
             self.sync(doc);
         }
     }
@@ -1571,6 +1588,7 @@ impl EngCraftDesktopApp {
         true
     }
     fn new_blank_sheet(&mut self){
+        if self.drawing.issue_error.is_some(){self.notify("发图档案完整性异常，禁止覆盖原档案",true);return;}
         let old=self.drawing.sheet.clone();
         self.drawing.sheet=Sheet::default();
         self.drawing.group=0;
@@ -1718,9 +1736,11 @@ impl EngCraftDesktopApp {
         let mut inspect=false;
         let mut export = None;
         let mut save = false;
+        let mut issue_action=None;
+        let current_issue_source=if self.drawing.group==4{self.drawing.issue_source(&self.doc,&self.hidden_ids,self.rollback_limit)}else{String::new()};
         let d = &mut self.drawing;
         ui.horizontal_wrapped(|ui| {
-            for (i, t) in ["图纸", "剖面 / 局部", "标注", "表格"].iter().enumerate() {
+            for (i, t) in ["图纸", "剖面 / 局部", "标注", "表格", "发图记录"].iter().enumerate() {
                 if ui.selectable_label(d.group == i, *t).clicked() {
                     d.group = i;
                     d.set_tool(Tool::Select);
@@ -1974,7 +1994,7 @@ impl EngCraftDesktopApp {
                     });
                 }
             }
-            _ => {
+            3 => {
                 ui.strong("图纸右栏");
                 ui.horizontal_wrapped(|ui| {
                     for (i, name) in ["明细 BOM", "算量 QTO", "修订", "隐藏"].iter().enumerate()
@@ -2022,6 +2042,7 @@ impl EngCraftDesktopApp {
                     }
                 });
             }
+            _ => { issue_action=d.issue_palette(ui,&current_issue_source); }
         }
         if old.scope != d.sheet.scope {
             d.sheet.page = 0;
@@ -2041,6 +2062,7 @@ impl EngCraftDesktopApp {
             }
         });
         d.save_change(old, &mut self.doc);
+        if let Some(action)=issue_action{self.run_issue_action(action);}
         if let Some((i,old,new))=repair{
             match self.relink_mark(i,old,new){
                 Ok(())=>self.notify("标注关联已更新，请核对尺寸。可用撤销恢复",false),
@@ -2343,6 +2365,7 @@ impl EngCraftDesktopApp {
     fn check_sheet_scene(&self, scene: &Scene) -> Vec<String> {
         let ids = self.doc.entities.iter().map(|e| e.id).collect();
         let mut notes = self.drawing.review_sheet(&ids);
+        if let Some(error)=&self.drawing.issue_error{notes.push(format!("发图档案完整性异常：{error}"));}
         let visible = self
             .drawing
             .list(&self.doc, &self.hidden_ids, self.rollback_limit);
