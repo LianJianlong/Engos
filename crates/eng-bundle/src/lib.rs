@@ -64,6 +64,9 @@ pub struct ProjectDocument {
     pub sketches: Vec<Sketch2D>,
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub cad_sketch: serde_json::Value,
+    /// Other applied CAD sketches; `cad_sketch` is the currently selected applied sketch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cad_sketch_archive: Vec<serde_json::Value>,
     /// Recovery-only working sketch. Ordinary saves and exports must leave it null.
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub recovery_cad_draft: serde_json::Value,

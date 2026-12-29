@@ -924,6 +924,8 @@ fn validate_drawing(d: &mut Drawing) -> Res<()> {
 pub(super) struct Cad {
     drawing: Drawing,
     saved: Drawing,
+    archive: Vec<Drawing>,
+    storage_error: Option<String>,
     needs_id_migration: bool,
     parameter_name: String,
     parameter_expression: String,
@@ -968,6 +970,8 @@ impl Default for Cad {
                 ..Default::default()
             },
             saved: Default::default(),
+            archive: Vec::new(),
+            storage_error: None,
             needs_id_migration: false,
             parameter_name: String::new(), parameter_expression: String::new(), binding_expression: String::new(),
             binding_target: None, sketch_name_draft: default_sketch_name(),
@@ -1294,6 +1298,8 @@ impl Cad {
         if self.adds_body() && matches!(self.op, Op::Boss | Op::Revolve | Op::Sweep | Op::Loft | Op::Rib) {
             e.property_overrides.insert("cad.source_sketch_id".into(), self.drawing.id.to_string());
             e.property_overrides.insert("cad.source_sketch_version".into(), self.drawing.version.to_string());
+            e.property_overrides.insert("cad.source_sketch_name".into(), self.drawing.name.clone());
+            e.property_overrides.insert("cad.source_sketch_elevation_mm".into(), self.drawing.z.to_string());
             let ids: Vec<_> = self.drawing.curves.iter().filter(|c| !c.construction && c.kind != Text).map(|c| c.id).collect();
             e.property_overrides.insert("cad.source_sketch_curve_ids".into(), serde_json::to_string(&ids).unwrap());
             e.property_overrides.insert("cad.source_sketch_stale".into(), "false".into());
@@ -1787,26 +1793,79 @@ fn number(ui: &mut Ui, label: &str, n: &mut f64, min: f64) -> bool {
 impl Cad {
     pub(super) fn restore(&mut self, doc: &ProjectDocument) {
         *self = Self::default();
-        self.drawing = serde_json::from_value(doc.cad_sketch.clone()).unwrap_or_else(|_| Drawing { z: 300., ..Default::default() });
-        let original = self.drawing.clone();
-        let mut normalized = original.clone();
-        match validate_drawing(&mut normalized) {
-            Ok(()) => { self.needs_id_migration = !doc.cad_sketch.is_null() && normalized != original; self.drawing = normalized; }
-            Err(e) => self.message = e.into(),
-        }
+        let load = |value: &serde_json::Value| -> Result<(Drawing, bool), String> {
+            let original: Drawing = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            let mut normalized = original.clone();
+            validate_drawing(&mut normalized).map_err(str::to_string)?;
+            // Coordinates can move by roundoff during an idempotent solve (e.g.
+            // rotated ellipse). Do not turn harmless floating-point noise into
+            // a false migration or a corrupt-archive error.
+            let mut comparable = original.clone();
+            for (old, new) in comparable.curves.iter_mut().zip(&normalized.curves) {
+                if old.pts.len() == new.pts.len() && old.pts.iter().zip(&new.pts).all(|(a,b)| len(*a-*b) <= 1e-8) {
+                    old.pts = new.pts.clone();
+                }
+            }
+            let changed = normalized != comparable;
+            Ok((if changed { normalized } else { original }, changed))
+        };
+        let loaded = (|| -> Result<(), String> {
+            if doc.cad_sketch.is_null() {
+                if !doc.cad_sketch_archive.is_empty() { return Err("草图库缺少当前已应用草图".into()); }
+                return Ok(());
+            }
+            let (active, changed) = load(&doc.cad_sketch)?;
+            let mut ids = std::collections::HashSet::from([active.id]);
+            let mut curve_ids: std::collections::HashSet<_> = active.curves.iter().map(|c|c.id).collect();
+            if doc.cad_sketch_archive.len() > 255 { return Err("草图库超过256个草图的当前上限".into()); }
+            let mut archive = Vec::new();
+            for raw in &doc.cad_sketch_archive {
+                let (sketch, normalized) = load(raw)?;
+                if normalized || !ids.insert(sketch.id) || sketch.curves.iter().any(|c| !curve_ids.insert(c.id)) {
+                    return Err("归档草图身份或数据不一致；禁止覆盖已有工程".into());
+                }
+                archive.push(sketch);
+            }
+            self.drawing = active.clone(); self.saved = active;
+            self.archive = archive;
+            self.needs_id_migration = changed;
+            Ok(())
+        })();
+        if let Err(e) = loaded { self.storage_error = Some(e.clone()); self.message = e; }
     }
     pub(super) fn from_recovery(doc: &ProjectDocument, value: serde_json::Value) -> Result<Self, String> {
         let mut restored = Self::default();
         restored.restore(doc);
+        if let Some(e) = &restored.storage_error { return Err(e.clone()); }
         let mut draft: Drawing = serde_json::from_value(value).map_err(|e| e.to_string())?;
-        if !draft.z.is_finite() { return Err("恢复草图标高无效".into()); }
         validate_drawing(&mut draft).map_err(str::to_string)?;
+        // Old single-sketch projects had no sketch id. They could only edit
+        // the active sketch until explicit migration, so adopt its recovery id
+        // when the recovered version matches the legacy applied version.
+        if !doc.cad_sketch.is_null() && doc.cad_sketch.get("id").and_then(|v|v.as_str()).and_then(|v|Uuid::parse_str(v).ok()).is_none_or(|id|id.is_nil()) && draft.version == restored.drawing.version {
+            restored.drawing.id = draft.id;
+            restored.saved.id = draft.id;
+        }
+        // A recovery draft belongs to the applied active sketch or is one new
+        // unapplied sketch. It may never silently replace a different archive.
+        if restored.archive.iter().any(|d| d.id == draft.id || d.curves.iter().any(|c|draft.curves.iter().any(|v|v.id == c.id)))
+            || (draft.id != restored.drawing.id && restored.drawing.curves.iter().any(|c|draft.curves.iter().any(|v|v.id == c.id)))
+            || (!doc.cad_sketch.is_null() && draft.id == restored.drawing.id && draft.version != restored.drawing.version)
+            || (draft.id != restored.drawing.id && !doc.cad_sketch.is_null() && draft.version != 0) {
+            return Err("恢复草稿与已应用草图身份或版本不一致".into());
+        }
         restored.start(Pick);
         restored.drawing = draft;
+        restored.sketch_name_draft = restored.drawing.name.clone();
         restored.fit = true;
         Ok(restored)
     }
     fn finish(&mut self, doc: &mut ProjectDocument) {
+        // A new sketch is a separate document object. Preserve the old applied
+        // active object, not its temporary edits, before committing the new one.
+        if self.editing && !doc.cad_sketch.is_null() && self.drawing.id != self.saved.id {
+            self.archive.push(self.saved.clone());
+        }
         self.drawing.version = self.drawing.version.saturating_add(1);
         self.write_sketch(doc);
         self.needs_id_migration = false;
@@ -1817,31 +1876,29 @@ impl Cad {
     }
     fn write_sketch(&self, doc: &mut ProjectDocument) {
         doc.cad_sketch = serde_json::to_value(&self.drawing).unwrap();
+        doc.cad_sketch_archive = self.archive.iter().map(|d| serde_json::to_value(d).unwrap()).collect();
         doc.sketches.retain(|s| !s.id.starts_with("profile-xy-"));
-        for (i, c) in self.drawing.curves.iter().enumerate() {
-            if c.construction || c.kind == Text {
-                continue;
-            }
-            if let Ok(mut pts) = c.sample() {
-                let closed = near(pts[0], *pts.last().unwrap());
-                if closed {
-                    pts.pop();
-                }
-                doc.sketches.push(Sketch2D {
-                    id: format!("profile-xy-{}-{}", self.drawing.id, c.id),
-                    name: format!("{} / {} {}", self.drawing.name, c.kind.title(), i + 1),
-                    plane: "XY".into(),
-                    elevation: FixedLength::from_nm((self.drawing.z * 1e6).round() as i128),
-                    points: pts
-                        .iter()
-                        .map(|q| eng_core::sketch::SketchPoint2D {
+        let mut all: Vec<_> = self.archive.iter().chain(std::iter::once(&self.drawing)).collect();
+        all.sort_by_key(|s| s.id);
+        for drawing in all {
+            for (i, c) in drawing.curves.iter().enumerate() {
+                if c.construction || c.kind == Text { continue; }
+                if let Ok(mut pts) = c.sample() {
+                    let closed = near(pts[0], *pts.last().unwrap());
+                    if closed { pts.pop(); }
+                    doc.sketches.push(Sketch2D {
+                        id: format!("profile-xy-{}-{}", drawing.id, c.id),
+                        name: format!("{} / {} {}", drawing.name, c.kind.title(), i + 1),
+                        plane: "XY".into(),
+                        elevation: FixedLength::from_nm((drawing.z * 1e6).round() as i128),
+                        points: pts.iter().map(|q| eng_core::sketch::SketchPoint2D {
                             x: FixedLength::from_nm((q.x * 1e6).round() as i128),
                             y: FixedLength::from_nm((q.y * 1e6).round() as i128),
-                        })
-                        .collect(),
-                    closed,
-                    constraints: vec![],
-                });
+                        }).collect(),
+                        closed,
+                        constraints: vec![],
+                    });
+                }
             }
         }
     }
@@ -2048,18 +2105,6 @@ impl Cad {
             }
             if ui.button("适配 F").clicked() {
                 self.fit = true
-            }
-            if ui
-                .button("新草图")
-                .on_hover_text("清空工作草图。可撤销，已拉伸实体保留")
-                .clicked()
-            {
-                self.push(self.drawing.clone());
-                self.drawing = Drawing { z: self.drawing.z, ..Default::default() };
-                self.sketch_name_draft = self.drawing.name.clone();
-                self.binding_target = None;
-                self.selected = None;
-                self.points.clear();
             }
         });
         ui.small(format!("草图 ID: {} · v{}", self.drawing.id, self.drawing.version));
@@ -2352,12 +2397,72 @@ impl EngCraftDesktopApp {
     pub(super) fn sketch_has_draft(&self) -> bool {
         self.cad.editing && (self.cad.drawing != self.cad.saved || self.cad.needs_id_migration)
     }
+    fn sketch_storage_ok(&mut self) -> bool {
+        if let Some(e) = self.cad.storage_error.clone() {
+            self.notify(format!("草图库无法安全读取：{e}；保留原工程，不允许修改草图"), true);
+            return false;
+        }
+        true
+    }
+    fn new_working_sketch(&mut self) {
+        if !self.sketch_storage_ok() || !self.can_leave_cad() { return; }
+        if self.cad.archive.len() >= 255 && !self.doc.cad_sketch.is_null() {
+            self.notify("草图库达到256项上限", true); return;
+        }
+        if self.active_module != ModuleId::Sketch { self.switch_module(ModuleId::Sketch); }
+        self.cad.start(Pick);
+        self.cad.push(self.cad.drawing.clone());
+        self.cad.drawing = Drawing { z: self.cad.saved.z,
+            name: format!("草图 {}", self.cad.archive.len() + if self.doc.cad_sketch.is_null() { 1 } else { 2 }),
+            ..Default::default() };
+        self.cad.sketch_name_draft = self.cad.drawing.name.clone();
+        self.cad.binding_target = None;
+        self.cad.selected = None;
+        self.cad.fit = true;
+        self.left(LeftTab::PropertyMgr);
+        self.notify("已新建独立工作草图；应用后保留已有草图，放弃则恢复原选择", false);
+    }
+    fn select_committed_sketch(&mut self, id: Uuid) {
+        if !self.sketch_storage_ok() || !self.can_leave_cad() { return; }
+        if self.cad.drawing.id == id { return; }
+        let Some(index) = self.cad.archive.iter().position(|d| d.id == id) else {
+            self.notify("所选草图不存在", true); return;
+        };
+        let wanted = self.cad.archive.remove(index);
+        let previous = std::mem::replace(&mut self.cad.drawing, wanted);
+        self.cad.archive.push(previous);
+        self.cad.saved = self.cad.drawing.clone();
+        self.cad.undo.clear(); self.cad.redo.clear();
+        self.cad.binding_target = None; self.cad.selected = None;
+        self.cad.sketch_name_draft = self.cad.drawing.name.clone();
+        self.cad.points.clear(); self.cad.drag = None;
+        self.cad.tool = Pick; self.cad.fit = true;
+        self.cad.region_index = None; self.cad.preview = None; self.cad.preview_key = None;
+        self.cad.write_sketch(&mut self.doc);
+        self.notify(format!("已选定 {} v{}；该选择不修改已应用几何或工程修订",self.cad.drawing.name,self.cad.drawing.version),false);
+    }
+    fn sketch_library_ui(&mut self, ui: &mut Ui) {
+        let in_draft = self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature();
+        if self.cad.storage_error.is_some() { ui.colored_label(SW_ERR,"草图库数据无法安全读取"); return; }
+        let active = if self.doc.cad_sketch.is_null() { None } else { Some(if in_draft { &self.cad.saved } else { &self.cad.drawing }) };
+        let mut entries: Vec<_> = self.cad.archive.iter().chain(active).map(|d| (d.id,format!("{} · v{} · XY {:.3}mm · {}",d.name,d.version,d.z,&d.id.to_string()[..8]))).collect();
+        entries.sort_by(|a,b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+        ui.label(format!("已应用草图库：{} 项", entries.len()));
+        if ui.add_enabled(!in_draft,egui::Button::new("新草图")).on_disabled_hover_text("先应用或放弃当前工作草图 / 取消预览").clicked() { self.new_working_sketch(); }
+        for (id,label) in entries {
+            if ui.add_enabled(!in_draft,egui::Button::new(label).selected(self.cad.drawing.id == id)).on_disabled_hover_text("先应用或放弃当前工作草图 / 取消预览").clicked() {
+                self.select_committed_sketch(id);
+            }
+        }
+    }
     fn apply_sketch(&mut self) {
+        if !self.sketch_storage_ok() { return; }
         if !self.cad.editing || self.pending_sketch_edit() {
             self.notify("请先结束当前草图编辑操作", true);
             return;
         }
         if self.sketch_has_draft() {
+            if self.cad.drawing.version == u64::MAX { self.notify("草图版本号已达上限",true); return; }
             let mut validated = self.cad.drawing.clone();
             if !validated.z.is_finite() {
                 self.notify("草图标高无效", true);
@@ -2392,7 +2497,7 @@ impl EngCraftDesktopApp {
         }
     }
     fn mark_source_sketch_stale(&mut self) -> usize {
-        if self.cad.drawing == self.cad.saved { return 0; }
+        if self.cad.drawing == self.cad.saved || self.cad.drawing.id != self.cad.saved.id { return 0; }
         let prior = self.cad.saved.id.to_string();
         let mut count = 0;
         for entity in &mut self.doc.entities {
@@ -2436,6 +2541,7 @@ impl EngCraftDesktopApp {
         self.notify("已放弃本次草图，保留上次应用版本", false);
     }
     fn cad_open(&mut self, tool: Tool) {
+        if !self.sketch_storage_ok() { return; }
         if self.active_module != ModuleId::Sketch {
             if !self.can_leave_cad() { return; }
             self.switch_module(ModuleId::Sketch);
@@ -2448,6 +2554,7 @@ impl EngCraftDesktopApp {
         self.left_tab = LeftTab::PropertyMgr;
     }
     fn cad_feature(&mut self, op: Op) {
+        if !self.sketch_storage_ok() { return; }
         if self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature() {
             self.notify("请先应用草图，或确认/取消已有特征预览；尚未提交任何修改", true);
             self.left_pane_visible = true;
@@ -2601,6 +2708,7 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn feature_ribbon(&mut self, ui: &mut Ui) {
+        sw_ribbon_flyout_btn(ui,"feature_sketch_library",SwIcon::SketchRect,"草图库",false,false,|ui| self.sketch_library_ui(ui));
         for (op, icon) in [
             (Op::Boss, SwIcon::ExtrudeBoss),
             (Op::Cut, SwIcon::ExtrudeCut),
@@ -2731,6 +2839,7 @@ impl EngCraftDesktopApp {
 
     pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
         if self.cad.editing {
+            ui.collapsing("草图库 / 独立草图选择", |ui| self.sketch_library_ui(ui));
             ui.label(if self.sketch_has_draft() { "工作草图：有未提交修改" } else { "工作草图：无未提交修改" });
             ui.horizontal_wrapped(|ui| {
                 if ui.button("应用草图").clicked() {
@@ -2755,7 +2864,7 @@ impl EngCraftDesktopApp {
         } else if self.cad.op != Op::None {
             let op = self.cad.op;
             ui.heading(op.title());
-            ui.label("预览 · 毫米");
+            ui.label(format!("预览 · 毫米 · 当前草图 {} v{} / XY {:.3}mm",self.cad.drawing.name,self.cad.drawing.version,self.cad.drawing.z));
             if ui
                 .checkbox(&mut self.cad.model.context, "同时显示周围构件")
                 .changed()
@@ -3066,7 +3175,7 @@ impl EngCraftDesktopApp {
 
 impl EngCraftDesktopApp {
     pub(super) fn start_cad_sketch(&mut self) {
-        self.cad.start(Pick);
+        if self.sketch_storage_ok() { self.cad.start(Pick); }
     }
 }
 
@@ -4068,6 +4177,115 @@ mod sketch_acceptance {
         assert!(project.drawing == previous);
         project.history(false); assert!(project.drawing.curves.is_empty());
         project.history(true); assert_eq!(project.drawing.z,600.);
+    }
+    #[test]
+    fn separate_sketches_persist_and_drive_real_feature_commits() {
+        let mut app = EngCraftDesktopApp::initial();
+        let ctx = egui::Context::default(); install_solidworks_theme(&ctx);
+        let draw = |app: &mut EngCraftDesktopApp, confirm: bool| {
+            let mut input=egui::RawInput::default();
+            if confirm { for pressed in [true,false] { input.events.push(egui::Event::Key { key:egui::Key::Enter, physical_key:None, pressed, repeat:false, modifiers:Default::default() }); } }
+            let _=ctx.run(input,|ctx| {egui::SidePanel::left("model-01e").show(ctx,|ui|app.cad_panel(ui));});
+        };
+        // Applied A: 100x60 with scoped parameter at XY500.
+        app.cad_open(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap();
+        let mut a=app.cad.drawing.clone(); a.name="Foundation A".into(); a.z=500.; app.cad.change(a).unwrap();
+        app.cad.set_sketch_parameter("width_mm","100").unwrap(); app.cad.bind_selected_dimension("width_mm").unwrap();
+        app.apply_sketch(); let a_id=app.cad.drawing.id; let a_curve=app.cad.drawing.curves[0].id;
+        app.cad_feature(Op::Boss); app.cad.depth=100.; draw(&mut app,false); let before=app.doc.entities.len(); draw(&mut app,true);
+        assert_eq!(app.doc.entities.len(),before+1); let eid_a=app.doc.entities.last().unwrap().id;
+        assert_eq!(eng_qto::measure_entity_exact(app.doc.entities.last().unwrap()).net_volume_m3,dec!(0.0006));
+        // A new sketch remains uncommitted; A is not removed or made stale.
+        app.new_working_sketch(); let b_id=app.cad.drawing.id; assert_ne!(a_id,b_id);
+        assert!(app.cad.drawing.curves.is_empty()); assert!(app.cad.drawing.params.get("width_mm").is_none());
+        app.select_committed_sketch(a_id); assert_eq!(app.cad.drawing.id,b_id);
+        app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(200.,80.)).unwrap();
+        let mut b=app.cad.drawing.clone(); b.name="Upper B".into(); b.z=800.; app.cad.change(b).unwrap();
+        app.cad.set_sketch_parameter("width_mm","200").unwrap(); app.cad.bind_selected_dimension("width_mm").unwrap();
+        app.apply_sketch(); assert_eq!(app.cad.archive.len(),1); assert_eq!(app.cad.archive[0].id,a_id);
+        assert_ne!(app.cad.drawing.curves[0].id,a_curve);
+        let a_entity=app.doc.entities.iter().find(|e|e.id==eid_a).unwrap();
+        assert_eq!(a_entity.property_overrides["cad.source_sketch_stale"],"false");
+        app.cad_feature(Op::Boss); app.cad.depth=50.; draw(&mut app,false); draw(&mut app,true);
+        let b_entity=app.doc.entities.last().unwrap(); let eid_b=b_entity.id;
+        assert_eq!(eng_qto::measure_entity_exact(b_entity).net_volume_m3,dec!(0.0008));
+        assert_eq!(mm(b_entity.origin.z),800.); assert_eq!(b_entity.property_overrides["cad.source_sketch_id"],b_id.to_string());
+        assert_eq!(b_entity.property_overrides["cad.source_sketch_version"],"1");
+        let rev=app.doc.revision;
+        app.select_committed_sketch(a_id); assert_eq!(app.doc.revision,rev); assert_eq!(app.cad.drawing.curves[0].id,a_curve);
+        assert_eq!(app.cad.drawing.params.get("width_mm"),Some(dec!(100)));
+        app.cad_feature(Op::Boss); app.cad.depth=200.; draw(&mut app,false); draw(&mut app,true);
+        let a2=app.doc.entities.last().unwrap(); assert_eq!(mm(a2.origin.z),500.);
+        assert_eq!(eng_qto::measure_entity_exact(a2).net_volume_m3,dec!(0.0012));
+        assert_eq!(a2.property_overrides["cad.source_sketch_id"],a_id.to_string());
+        app.cad_open(Pick); app.cad.set_sketch_parameter("width_mm","120").unwrap(); app.apply_sketch();
+        assert_eq!(app.cad.drawing.version,2);
+        assert_eq!(app.doc.entities.iter().find(|e|e.id==eid_a).unwrap().property_overrides["cad.source_sketch_stale"],"true");
+        assert_eq!(app.doc.entities.iter().find(|e|e.id==eid_b).unwrap().property_overrides["cad.source_sketch_stale"],"false");
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();
+        assert_eq!(doc.cad_sketch_archive.len(),1); assert_eq!(doc.sketches.iter().filter(|s|s.id.starts_with("profile-xy-")).count(),2);
+        app.replace_document(doc); assert_eq!(app.cad.drawing.id,a_id);
+        assert_eq!(app.cad.drawing.params.get("width_mm"),Some(dec!(120)));
+        app.select_committed_sketch(b_id); assert_eq!(app.cad.drawing.params.get("width_mm"),Some(dec!(200)));
+        assert_eq!(app.cad.drawing.z,800.); assert_eq!(app.cad.drawing.version,1);
+    }
+    #[test]
+    fn multisketch_recovery_and_corrupt_archive_never_replace_another_sketch() {
+        let mut app=EngCraftDesktopApp::initial(); app.cad_open(Rect);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap(); app.apply_sketch(); let a=app.cad.drawing.id;
+        app.new_working_sketch(); app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(200.,80.)).unwrap(); app.apply_sketch(); let b=app.cad.drawing.id;
+        app.new_working_sketch(); app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(300.,90.)).unwrap(); let c=app.cad.drawing.id;
+        let rev=app.doc.revision; let normal=app.export_snapshot(); let backup=app.recovery_snapshot();
+        assert_eq!(normal.cad_sketch["id"],b.to_string()); assert_eq!(normal.cad_sketch_archive.len(),1);
+        assert!(normal.recovery_cad_draft.is_null());
+        let dir=std::env::temp_dir().join(Uuid::new_v4().to_string());
+        recovery::backup(&dir,backup.clone()).unwrap();
+        let path=std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        let old_project=app.doc.project_id.clone();
+        assert!(app.recover(&path).unwrap());
+        assert_ne!(app.doc.project_id,old_project);
+        assert_eq!(app.doc.revision,rev);
+        assert_eq!(app.cad.saved.id,b); assert_eq!(app.cad.archive[0].id,a); assert_eq!(app.cad.drawing.id,c);
+        app.apply_sketch(); assert_eq!(app.doc.revision,rev+1); assert_eq!(app.cad.archive.len(),2);
+        std::fs::remove_dir_all(dir).unwrap();
+        let doc=app.export_snapshot(); let mut bad=doc.clone(); bad.cad_sketch_archive.push(bad.cad_sketch.clone());
+        let mut guard=Cad::default(); guard.restore(&bad); assert!(guard.storage_error.is_some());
+        assert!(Cad::from_recovery(&bad,backup.recovery_cad_draft.clone()).is_err());
+        assert!(Cad::from_recovery(&doc,doc.cad_sketch_archive[0].clone()).is_err());
+        app.replace_document(bad.clone()); app.cad_open(Rect); app.apply_sketch();
+        assert_eq!(app.doc.cad_sketch_archive,bad.cad_sketch_archive);
+        assert_eq!(app.doc.cad_sketch,bad.cad_sketch);
+        let mut legacy=normal.clone(); legacy.cad_sketch_archive.clear(); legacy.cad_sketch.as_object_mut().unwrap().remove("id");
+        let mut migrated=Cad::default(); migrated.restore(&legacy); assert!(migrated.needs_id_migration); assert!(migrated.archive.is_empty());
+    }
+    #[test]
+    fn rotated_ellipse_archive_round_trip_preserves_exact_applied_source() {
+        let mut app=EngCraftDesktopApp::initial(); app.cad_open(Ellipse);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(60.,80.)).unwrap(); app.cad.place(p(-40.,30.)).unwrap();
+        app.apply_sketch(); let ellipse_id=app.cad.drawing.id; let original=app.doc.cad_sketch.clone();
+        let expected=PI*100.*50.; assert!((app.cad.profile().unwrap().unsigned_area()-expected).abs()/expected<0.0002);
+        app.new_working_sketch(); app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,50.)).unwrap(); app.apply_sketch();
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();
+        assert_eq!(doc.cad_sketch_archive[0],original);
+        app.replace_document(doc); assert!(app.cad.storage_error.is_none());
+        app.select_committed_sketch(ellipse_id); assert_eq!(app.doc.cad_sketch,original);
+        assert!((app.cad.profile().unwrap().unsigned_area()-expected).abs()/expected<0.0002);
+    }
+    #[test]
+    fn sketch_library_buttons_create_and_select_applied_sketches() {
+        let mut app=EngCraftDesktopApp::initial(); app.cad_open(Rect);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap(); app.apply_sketch(); let a=app.cad.drawing.id;
+        let ctx=egui::Context::default(); install_solidworks_theme(&ctx);
+        let render=|app:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput {screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1500.,900.))),events,..Default::default()}, |ctx|{egui::CentralPanel::default().show(ctx,|ui|app.sketch_library_ui(ui));});
+        let click=|app:&mut EngCraftDesktopApp, needle:&str| {
+            let _=render(app,vec![]); let o=render(app,vec![]);
+            let pos=o.shapes.iter().find_map(|s|match &s.shape {egui::Shape::Text(t) if t.galley.text().contains(needle) && s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap();
+            let _=render(app,vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true,false] { let _=render(app,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]); }
+        };
+        click(&mut app,"新草图"); assert_ne!(app.cad.drawing.id,a);
+        app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(200.,60.)).unwrap(); app.apply_sketch();
+        click(&mut app,&a.to_string()[..8]); assert_eq!(app.cad.drawing.id,a); assert_eq!(app.cad.drawing.curves[0].measure(),100.);
     }
     #[test]
     fn named_parameters_drive_geometry_and_retained_model_snapshot() {
