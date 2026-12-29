@@ -1529,6 +1529,43 @@ impl Cad {
         let mut d = self.drawing.clone();
         let c = d.curves.get(i).ok_or("请重新选择对象")?.clone();
         match what {
+            "延伸实体" | "分割实体" => {
+                if c.kind != Line || c.rule != Rule::Free || c.dim || c.reference.is_some()
+                    || d.curves.iter().any(|other| other.reference == Some(i))
+                {
+                    return Err("仅支持未标注、未被约束引用的自由直线；请先解除相关约束");
+                }
+                let a = c.pts[0];
+                let b = c.pts[1];
+                let length = len(b - a);
+                if !self.size.is_finite() || self.size <= 0.001 || length <= 0.001 {
+                    return Err("请输入有效的正距离");
+                }
+                let direction = unit(b - a);
+                if what == "延伸实体" {
+                    // Do not silently relocate connected geometry or its constraints.
+                    let endpoint = if self.reverse { a } else { b };
+                    if d.curves.iter().enumerate().any(|(j, other)| {
+                        j != i && other.pts.iter().any(|point| near(*point, endpoint))
+                    }) {
+                        return Err("待延伸端点与其他对象连接；请先解除连接或选择另一端");
+                    }
+                    if self.reverse {
+                        d.curves[i].pts[0] = a - direction * self.size;
+                    } else {
+                        d.curves[i].pts[1] = b + direction * self.size;
+                    }
+                } else {
+                    if self.size >= length - 0.001 {
+                        return Err("分割距离须小于直线长度");
+                    }
+                    let split = a + direction * self.size;
+                    let mut second = c.clone();
+                    second.pts[0] = split;
+                    d.curves[i].pts[1] = split;
+                    d.curves.push(second);
+                }
+            }
             "镜像实体" | "草图阵列" => {
                 let count = if what == "镜像实体" {
                     2
@@ -1627,6 +1664,13 @@ impl Cad {
             match name {
                 "镜像实体" => {
                     ui.checkbox(&mut self.axis_y, "关于 X 轴镜像（默认 Y 轴）");
+                }
+                "延伸实体" => {
+                    number(ui, "延伸距离 mm", &mut self.size, 0.001);
+                    ui.checkbox(&mut self.reverse, "延伸起点（默认终点）");
+                }
+                "分割实体" => {
+                    number(ui, "距起点 mm", &mut self.size, 0.001);
                 }
                 "草图阵列" => {
                     ui.checkbox(&mut self.axis_y, "沿 Y 方向（默认 X）");
@@ -1873,11 +1917,25 @@ fn rule_name(r: Rule) -> &'static str {
 
 impl EngCraftDesktopApp {
     pub(super) fn export_snapshot(&self) -> ProjectDocument {
-        let mut d = self.doc.clone();
-        if self.cad.editing {
-            self.cad.write_sketch(&mut d);
+        // Saving/exporting a project must not silently commit a work-in-progress sketch.
+        self.doc.clone()
+    }
+    pub(super) fn sketch_has_draft(&self) -> bool {
+        self.cad.editing && self.cad.drawing != self.cad.saved
+    }
+    fn apply_sketch(&mut self) {
+        if !self.cad.editing || self.cad.pending_edit.is_some() {
+            self.notify("请先结束当前草图编辑操作", true);
+            return;
         }
-        d
+        if self.sketch_has_draft() {
+            self.cad.finish(&mut self.doc);
+            self.recompute_all();
+            self.cad.start(Pick);
+            self.notify("草图已提交，可保存工程或继续绘制", false);
+        } else {
+            self.notify("草图无未提交修改", false);
+        }
     }
     pub(super) fn cad_shortcut(&mut self, key: &str) {
         match key {
@@ -1921,6 +1979,12 @@ impl EngCraftDesktopApp {
         self.left_tab = LeftTab::PropertyMgr;
     }
     fn cad_feature(&mut self, op: Op) {
+        if self.sketch_has_draft() || self.pending_sketch_edit() {
+            self.notify("请先应用草图，再预览特征；尚未提交任何修改", true);
+            self.left_pane_visible = true;
+            self.left_tab = LeftTab::PropertyMgr;
+            return;
+        }
         if self.active_module != ModuleId::Features {
             self.switch_module(ModuleId::Features);
         }
@@ -2012,6 +2076,8 @@ impl EngCraftDesktopApp {
             (SwIcon::SketchFillet, "草图圆角"),
             (SwIcon::FeatureChamfer, "草图倒角"),
             (SwIcon::SketchOffset, "等距实体"),
+            (SwIcon::SketchLine, "延伸实体"),
+            (SwIcon::SketchTrim, "分割实体"),
             (SwIcon::SketchMirror, "镜像实体"),
             (SwIcon::SketchPattern, "草图阵列"),
         ] {
@@ -2022,6 +2088,7 @@ impl EngCraftDesktopApp {
                 self.cad_open(Pick);
                 self.cad.pending_edit = Some(name);
                 self.cad.axis_y = false;
+                self.cad.reverse = false;
             }
         }
         if sw_ribbon_btn(ui, SwIcon::SketchConvert, "转换实体", false)
@@ -2057,6 +2124,9 @@ impl EngCraftDesktopApp {
             } else {
                 self.cad.message = "请先选择实体".into()
             }
+        }
+        if sw_ribbon_btn(ui, SwIcon::CheckOk, "应用草图", false).clicked() {
+            self.apply_sketch();
         }
         if sw_ribbon_btn(ui, SwIcon::CheckOk, "完成草图", false).clicked() {
             self.mark_and_advance(eng_bundle::StepStatus::Done);
@@ -2195,6 +2265,9 @@ impl EngCraftDesktopApp {
     pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
         if self.cad.editing {
             ui.horizontal_wrapped(|ui| {
+                if ui.button("应用草图").clicked() {
+                    self.apply_sketch();
+                }
                 if ui.button("完成草图").clicked() {
                     self.mark_and_advance(eng_bundle::StepStatus::Done);
                 }
@@ -2767,8 +2840,24 @@ mod canvas_tests {
         d.curves[0].resize(120.);
         app.cad.change(d).unwrap();
         assert!((app.cad.profile().unwrap().unsigned_area() - 11000.).abs() < 0.001);
+        let rev = app.doc.revision;
         let snap = app.export_snapshot();
-        assert!(!snap.cad_sketch.is_null());
+        assert_eq!(snap.cad_sketch, app.doc.cad_sketch);
+        assert!(app.sketch_has_draft());
+        app.navigate(ModuleId::Features);
+        assert_eq!(app.active_module, ModuleId::Sketch);
+        app.cad_feature(Op::Boss);
+        assert!(app.cad.op == Op::None);
+        assert_eq!(app.doc.revision, rev);
+        app.apply_sketch();
+        assert_eq!(app.doc.revision, rev + 1);
+        assert!(!app.export_snapshot().cad_sketch.is_null());
+        let (_, reopened) = unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();
+        assert_eq!(reopened.revision, rev + 1);
+        assert_eq!(reopened.cad_sketch, app.doc.cad_sketch);
+        assert!(!app.sketch_has_draft());
+        app.apply_sketch();
+        assert_eq!(app.doc.revision, rev + 1);
         app.cad_leave();
         app.cad_open(Circle);
         assert!(app.cad.saved == app.cad.drawing);
@@ -3011,6 +3100,7 @@ mod feature_ui_tests {
         app.cad_open(Rect);
         app.cad.place(p(0., 0.)).unwrap();
         app.cad.place(p(500., 500.)).unwrap();
+        app.apply_sketch();
         app.cad_feature(Op::Boss);
         draw(&mut app, None);
         assert_eq!(app.doc.entities.len(), before);
@@ -3021,6 +3111,7 @@ mod feature_ui_tests {
         app.cad.drawing.curves.clear();
         app.cad.place(p(200., 200.)).unwrap();
         app.cad.place(p(300., 200.)).unwrap();
+        app.apply_sketch();
         app.cad_feature(Op::Cut);
         draw(&mut app, None);
         assert!(app.cad.preview.is_some());
@@ -3205,6 +3296,22 @@ mod sketch_acceptance {
             a.cad.modify(name).unwrap();
             assert!(a.cad.drawing.curves.len() > 1 || a.cad.drawing.curves[0].kind == Path);
         }
+        a.cad.drawing.curves = vec![Curve::new(Line, vec![p(0., 0.), p(100., 0.)])];
+        a.cad.selected = Some(0);
+        click(&mut a, "延伸实体");
+        assert_eq!(a.cad.pending_edit, Some("延伸实体"));
+        a.cad.size = 50.;
+        a.cad.modify("延伸实体").unwrap();
+        click(&mut a, "分割实体");
+        assert_eq!(a.cad.pending_edit, Some("分割实体"));
+        a.cad.size = 60.;
+        a.cad.modify("分割实体").unwrap();
+        a.cad.pending_edit = None;
+        assert_eq!(a.cad.drawing.curves.len(), 2);
+        let rev = a.doc.revision;
+        click(&mut a, "应用草图");
+        assert_eq!(a.doc.revision, rev + 1);
+        assert!(!a.sketch_has_draft());
         a.cad.drawing.curves.clear();
         a.selected_id = a
             .doc
@@ -3222,6 +3329,35 @@ mod sketch_acceptance {
         a.switch_module(ModuleId::Sketch);
         click(&mut a, "拉伸预览");
         assert!(a.cad.op == Op::Boss);
+    }
+
+    #[test]
+    fn extend_and_split_validate_and_preserve_undo() {
+        let mut cad = Cad::default();
+        cad.drawing.curves.push(Curve::new(Line, vec![p(0., 0.), p(100., 0.)]));
+        cad.selected = Some(0);
+        cad.size = 50.;
+        cad.modify("延伸实体").unwrap();
+        assert_eq!(cad.drawing.curves[0].measure(), 150.);
+        cad.history(false);
+        assert_eq!(cad.drawing.curves[0].measure(), 100.);
+        cad.history(true);
+        assert_eq!(cad.drawing.curves[0].measure(), 150.);
+        cad.selected = Some(0);
+        cad.size = 40.;
+        cad.modify("分割实体").unwrap();
+        assert_eq!(cad.drawing.curves.len(), 2);
+        assert_eq!(cad.drawing.curves[0].measure(), 40.);
+        assert_eq!(cad.drawing.curves[1].measure(), 110.);
+        assert_eq!(cad.drawing.curves[0].pts[1], cad.drawing.curves[1].pts[0]);
+        let before = cad.drawing.clone();
+        cad.selected = Some(0);
+        assert!(cad.modify("分割实体").is_err());
+        assert!(cad.modify("延伸实体").is_err());
+        assert!(before == cad.drawing);
+        cad.history(false);
+        assert_eq!(cad.drawing.curves.len(), 1);
+        assert_eq!(cad.drawing.curves[0].measure(), 150.);
     }
 
     #[test]
@@ -3311,8 +3447,8 @@ impl EngCraftDesktopApp{
         for (label,t) in [("智能尺寸",Dim),("几何关系",Pick),("剪裁实体",Trim)]{
             if ui.button(label).clicked(){self.cad_open(t);ui.close_menu();}
         }
-        for name in ["等距实体","镜像实体","草图阵列","草图圆角","草图倒角"]{
-            if ui.button(name).clicked(){self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.axis_y=false;ui.close_menu();}
+        for name in ["等距实体","镜像实体","草图阵列","草图圆角","草图倒角","延伸实体","分割实体"]{
+            if ui.button(name).clicked(){self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.axis_y=false;self.cad.reverse=false;ui.close_menu();}
         }
     }
 }
