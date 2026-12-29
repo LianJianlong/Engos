@@ -723,6 +723,7 @@ impl EngCraftDesktopApp {
         match recovery::write_complete(&path, bytes) {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
+            Ok(()) if filename.ends_with(".ecp") && self.unconfirmed_feature() => self.notify(format!("已保存已提交工程（未确认特征/重建预览未纳入）：{}",path.display()),true),
             Ok(()) => self.notify(format!("已成功导出至本地文件: {}", path.display()), false),
             Err(e) => self.notify(format!("写入文件失败: {e}"), true),
         }

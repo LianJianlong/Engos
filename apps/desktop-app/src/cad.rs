@@ -1250,6 +1250,7 @@ impl Cad {
             return Err("构件已锁定，请先解锁");
         }
         let mut body = Body::load(&e)?;
+        if matches!(self.op,Op::Cut|Op::Hole)&&!self.through&&self.depth>=body.height(){return Err("盲切/盲孔深度必须小于实体高度；贯穿须明确选择");}
         let depth = if self.through {
             body.height()
         } else {
@@ -2948,6 +2949,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
+        if self.cad.model.rebuild.is_some(){self.model_rebuild_panel(ui);return;}
         if self.cad.editing {
             ui.collapsing("草图库 / 独立草图选择", |ui| self.sketch_library_ui(ui));
             ui.label(if self.sketch_has_draft() { "工作草图：有未提交修改" } else { "工作草图：无未提交修改" });
@@ -3206,10 +3208,10 @@ impl EngCraftDesktopApp {
             || (self.cad.tool != Line && !self.cad.points.is_empty()) || self.cad.drag.is_some())
     }
     pub(super) fn unconfirmed_feature(&self) -> bool {
-        self.cad.op != Op::None
+        self.cad.op != Op::None || self.cad.model.rebuild.is_some()
     }
     pub(super) fn cad_active(&self) -> bool {
-        self.cad.editing || self.cad.op != Op::None
+        self.cad.editing || self.unconfirmed_feature()
     }
     pub(super) fn cad_canvas(&mut self, ui: &mut Ui) -> bool {
         if !self.cad.editing {
@@ -3224,6 +3226,7 @@ impl EngCraftDesktopApp {
         true
     }
     pub(super) fn cad_preview(&self) -> Option<&EngineeringEntity> {
+        if self.cad.model.rebuild.is_some(){return self.model_rebuild_preview_entity();}
         self.cad.preview.as_ref().filter(|_| {
             self.cad
                 .preview_key
@@ -4649,6 +4652,7 @@ mod sketch_acceptance {
 impl EngCraftDesktopApp{
     pub(super) fn discard_feature(&mut self){
         self.cad.op=Op::None;
+        self.cad.model.rebuild=None;
         self.cad.model.copies.clear();
         self.cad.preview=None;
         self.cad.preview_error=None;

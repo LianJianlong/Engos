@@ -69,21 +69,47 @@ pub struct ModelFeatureGeometry {
     pub dimensions_mm: [String;3],
     pub net_volume_m3: String,
 }
+fn feature_version_one()->u64{1}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelFeatureVersionRef {pub id:uuid::Uuid,pub version:u64}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelFeatureVersion {
+    pub version:u64,
+    pub parameters:serde_json::Value,
+    pub sketch:Option<ModelSketchSource>,
+    pub predecessor_versions:Vec<ModelFeatureVersionRef>,
+    pub inputs:Vec<ModelFeatureGeometry>,
+    pub outputs:Vec<ModelFeatureGeometry>,
+    pub committed_revision:u32,
+    pub committed_at:DateTime<Utc>,
+    pub review_reason:Option<String>,
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelFeatureRecord {
     pub id: uuid::Uuid,
+    #[serde(default="feature_version_one")]
+    pub version:u64,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub prior_versions:Vec<ModelFeatureVersion>,
     pub operation: String,
     pub title: String,
     pub geometry_engine: String,
     pub parameters: serde_json::Value,
     pub sketch: Option<ModelSketchSource>,
     pub predecessors: Vec<uuid::Uuid>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub predecessor_versions:Vec<ModelFeatureVersionRef>,
     pub inputs: Vec<ModelFeatureGeometry>,
     pub outputs: Vec<ModelFeatureGeometry>,
     pub committed_revision: u32,
     pub committed_at: DateTime<Utc>,
     pub applied: bool,
     pub review_reason: Option<String>,
+}
+impl ModelFeatureRecord {
+    pub fn version_snapshot(&self)->ModelFeatureVersion{
+        ModelFeatureVersion{version:self.version,parameters:self.parameters.clone(),sketch:self.sketch.clone(),predecessor_versions:self.predecessor_versions.clone(),inputs:self.inputs.clone(),outputs:self.outputs.clone(),committed_revision:self.committed_revision,committed_at:self.committed_at,review_reason:self.review_reason.clone()}
+    }
 }
 /// Stable geometric fingerprint excludes name, classification, material, locks,
 /// scheduling, and computed review flags; includes actual layer geometry and

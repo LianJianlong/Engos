@@ -1,4 +1,5 @@
 use super::*;
+mod rebuild;
 
 #[derive(Default)]
 pub(super) struct Model {
@@ -16,6 +17,7 @@ pub(super) struct Model {
     pub material: Option<String>,
     pub category: Option<EntityCategory>,
     pub context: bool,
+    pub(super) rebuild:Option<rebuild::RebuildDraft>,
     undo: Vec<Change>,
     redo: Vec<Change>,
 }
@@ -322,9 +324,10 @@ impl EngCraftDesktopApp {
         }
         let mut parameters=self.cad.feature_parameters();
         parameters["output_bim"]=serde_json::Value::Array(outputs.iter().map(|e|serde_json::json!({"entity_id":e.id,"name":e.name,"storey":e.storey,"group":e.assembly_group,"category":e.category,"material_id":e.property_id,"classification":e.classification})).collect());
+        let predecessor_versions=predecessors.iter().filter_map(|id|self.doc.model_features.iter().find(|f|f.id==*id).map(|f|eng_bundle::ModelFeatureVersionRef{id:*id,version:f.version})).collect();
         let record=eng_bundle::ModelFeatureRecord{
-            id,operation:op.code().into(),title:op.title().into(),geometry_engine:"Engos horizontal layered polygons v1 (sampled curves)".into(),
-            parameters,sketch,predecessors,inputs:target.iter().map(feature_geometry).collect(),outputs:outputs.iter().map(feature_geometry).collect(),
+            id,version:1,prior_versions:Vec::new(),operation:op.code().into(),title:op.title().into(),geometry_engine:"Engos horizontal layered polygons v1 (sampled curves)".into(),
+            parameters,sketch,predecessors,predecessor_versions,inputs:target.iter().map(feature_geometry).collect(),outputs:outputs.iter().map(feature_geometry).collect(),
             committed_revision:revision,committed_at:Utc::now(),applied:true,review_reason:None,
         };
         let selected=outputs[0].id;
@@ -353,7 +356,7 @@ impl EngCraftDesktopApp {
         // Only recorded outputs need a geometry digest; ordinary large projects
         // without feature history pay no per-entity serialization cost.
         let current:HashMap<_,_>=self.doc.entities.iter().filter(|e|latest.contains_key(&e.id)).map(|e|(e.id,(eng_bundle::model_geometry_sha256(e),e.property_overrides.get("cad.latest_feature_id").cloned()))).collect();
-        let mut prior:HashMap<Uuid,(bool,Option<String>,Vec<eng_bundle::ModelFeatureGeometry>)>=HashMap::new();
+        let mut prior:HashMap<Uuid,(bool,Option<String>,Vec<eng_bundle::ModelFeatureGeometry>,u64)>=HashMap::new();
         for f in &mut self.doc.model_features {
             let mut reason=if duplicate.contains(&f.id){Some("特征ID重复，历史不可信".into())}else{None};
             if reason.is_none(){if let Some(sk)=&f.sketch {
@@ -362,7 +365,8 @@ impl EngCraftDesktopApp {
             if reason.is_none(){for id in &f.predecessors {
                 match prior.get(id){
                     None=>{reason=Some(format!("前置特征 {id} 缺失或顺序无效"));break;}
-                    Some((active,issue,outputs))=>{
+                    Some((active,issue,outputs,version))=>{
+                        if !f.predecessor_versions.is_empty()&&!f.predecessor_versions.iter().any(|r|r.id==*id&&r.version==*version){reason=Some(format!("前置特征 {id} 版本不匹配"));break;}
                         if f.applied&&!*active{reason=Some(format!("前置特征 {id} 已撤销"));break;}
                         if issue.is_some(){reason=Some(format!("前置特征 {id} 待复核"));break;}
                         if !f.inputs.iter().any(|i|outputs.iter().any(|o|o.entity_id==i.entity_id&&o.geometry_sha256==i.geometry_sha256)){reason=Some(format!("输入几何与前置特征 {id} 输出不一致"));break;}
@@ -377,7 +381,7 @@ impl EngCraftDesktopApp {
                     None=>{reason=Some(format!("输出实体 {} 缺失",o.entity_id));break;},
                 }
             }}
-            f.review_reason=reason.clone();prior.insert(f.id,(f.applied,reason,f.outputs.clone()));
+            f.review_reason=reason.clone();prior.insert(f.id,(f.applied,reason,f.outputs.clone(),f.version));
         }
         for e in &mut self.doc.entities {
             if let Some(raw)=e.property_overrides.get("cad.source_sketch_id") {
@@ -387,7 +391,7 @@ impl EngCraftDesktopApp {
             }
             let link=e.property_overrides.get("cad.latest_feature_id");
             let stale=if let Some(id)=latest.get(&e.id) {
-                prior.get(id).is_none_or(|(active,reason,_)|!*active||reason.is_some())||link.is_none_or(|raw|Uuid::parse_str(raw).ok()!=Some(*id))
+                prior.get(id).is_none_or(|(active,reason,_,_)|!*active||reason.is_some())||link.is_none_or(|raw|Uuid::parse_str(raw).ok()!=Some(*id))
             }else{link.is_some()};
             if stale{e.property_overrides.insert("cad.feature_dependency_stale".into(),"true".into());}
             else{e.property_overrides.remove("cad.feature_dependency_stale");}
@@ -408,8 +412,10 @@ impl EngCraftDesktopApp {
         if rows.is_empty(){ui.small("没有已记录特征；旧构件不伪造历史");}
         egui::ScrollArea::vertical().max_height(380.).show(ui,|ui|{
             for f in rows.iter().rev(){
-                ui.collapsing(format!("{} · R{} · {}",f.title,f.committed_revision,if !f.applied{"已撤销"}else if f.review_reason.is_some(){"待复核"}else{"已提交"}),|ui|{
+                ui.collapsing(format!("{} · v{} · R{} · {}",f.title,f.version,f.committed_revision,if !f.applied{"已撤销"}else if f.review_reason.is_some(){"待复核"}else{"已提交"}),|ui|{
                     ui.small(format!("ID: {} · {}",f.id,f.geometry_engine));
+                    if f.applied&&matches!(f.operation.as_str(),"boss"|"cut"|"hole")&&ui.button("编辑参数 / 重建特征链").clicked(){self.start_model_rebuild(f.id);ui.close_menu();}
+                    if !f.prior_versions.is_empty(){ui.collapsing("历史版本（只读）",|ui|for v in &f.prior_versions{ui.label(format!("v{} · 工程R{} · 净量 {} m³",v.version,v.committed_revision,v.outputs.first().map(|o|o.net_volume_m3.as_str()).unwrap_or("—")));ui.small(v.parameters.to_string());});}
                     if let Some(ref r)=f.review_reason{ui.colored_label(SW_ERR,r);}
                     if let Some(ref sk)=f.sketch{ui.label(format!("来源草图 {} / v{}",sk.sketch_id,sk.version));if ui.button("定位此特征来源草图").clicked(){self.locate_feature_source(f.id);}}
                     ui.label(format!("前置特征：{}",f.predecessors.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
@@ -754,7 +760,7 @@ mod tests {
         let render=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1800.,1000.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.model_feature_history_ui(ui,None));});
         let out=render(&mut a,vec![]);assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("3 项持久特征记录"))));
         let click=|a:&mut EngCraftDesktopApp,label:&str| {let _=render(a,vec![]);let out=render(a,vec![]);let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing history control {label}"));let _=render(a,vec![egui::Event::PointerMoved(pos)]);for pressed in [true,false]{let _=render(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}};
-        click(&mut a,&format!("{} · R{} · 待复核",cut.title,cut.committed_revision));
+        click(&mut a,&format!("{} · v{} · R{} · 待复核",cut.title,cut.version,cut.committed_revision));
         click(&mut a,"定位此特征来源草图");assert_eq!(a.cad.drawing.id,sk_b);
     }
     #[test]
