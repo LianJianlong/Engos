@@ -1,5 +1,7 @@
 //! Model-linked A3 drawing. The screen, DXF and SVG use one list of paper-space primitives.
 use super::*;
+mod association;
+use association::{BoundVertex,ExactHit,ReviewDraft};
 use egui::{pos2, vec2, Align2, Pos2, Rect};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
@@ -115,6 +117,8 @@ struct Anchor {
     view: View,
     entity: Option<Uuid>,
     xy: [f32; 2],
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    binding:Option<BoundVertex>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Mark {
@@ -124,12 +128,24 @@ struct Mark {
     text: String,
     axis: usize,
 }
+/// Keep older authored drawings on their original paper coordinate layout;
+/// the cleaner frame is selected only for genuinely new sheets.
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+enum FrameStyle{LegacyA3,ProfessionalA3}
+fn legacy_frame_style()->FrameStyle{FrameStyle::LegacyA3}
+fn legacy_views_inserted()->bool{true}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Sheet {
     title: String,
     number: String,
     author: String,
+    checker:String,
+    date:String,
+    #[serde(default="legacy_frame_style")]
+    frame_style:FrameStyle,
+    #[serde(default="legacy_views_inserted")]
+    views_inserted:bool,
     first: bool,
     extra: View,
     detail: [f32; 2],
@@ -148,10 +164,14 @@ struct Sheet {
 impl Default for Sheet {
     fn default() -> Self {
         Self {
-            title: "总装布置图".into(),
-            number: "GA-001".into(),
-            author: String::new(),
-            first: false,
+            title:String::new(),
+            number:String::new(),
+            author:String::new(),
+            checker:String::new(),
+            date:String::new(),
+            frame_style:FrameStyle::ProfessionalA3,
+            views_inserted:false,
+            first:false,
             extra: View::Blank,
             detail: [0.; 2],
             magnify: 3.,
@@ -159,7 +179,7 @@ impl Default for Sheet {
             level: 2800.,
             scale: 0.,
             scope: None,
-            table: 0,
+            table: 3,
             page: 0,
             auto: false,
             hidden: true,
@@ -186,6 +206,9 @@ pub(super) struct Drawing {
     revision: String,
     message: String,
     group: usize,
+    manual_dimensions:bool,
+    review:Option<ReviewDraft>,
+    replace_dimension:Option<usize>,
 }
 #[derive(Clone)]
 enum Ink {
@@ -205,12 +228,15 @@ struct Scene {
     labels: Vec<(Rect, usize)>,
     missing: usize,
     cropped: bool,
+    source_revision:u32,
+    stale_dimensions:Vec<usize>,
 }
 struct Hit {
     view: View,
     id: Uuid,
     box_mm: Rect,
     lines: Vec<[Pos2; 2]>,
+    exact:Option<ExactHit>,
 }
 #[derive(Clone, Copy)]
 struct FrameView {
@@ -534,11 +560,13 @@ impl Scene {
             }
         }
         if !lines.is_empty() {
+            let exact=ExactHit::build(e,frame,&lines,s);
             self.hits.push(Hit {
                 view: v,
                 id: e.id,
                 box_mm: b,
                 lines,
+                exact,
             });
         }
     }
@@ -546,6 +574,7 @@ impl Scene {
         self.views.iter().copied().find(|f| f.kind == v)
     }
     fn point(&self, a: &Anchor) -> Option<Pos2> {
+        if a.binding.is_some(){return self.exact_paper_point(a);}
         let v = self.frame(a.view)?;
         let q = if let Some(id) = a.entity {
             let b = self
@@ -560,6 +589,7 @@ impl Scene {
         Some(v.paper(q))
     }
     fn anchor(&self, point: Pos2, exact: bool) -> Option<Anchor> {
+        if exact {return self.exact_anchor(point);}
         let f = self.views.iter().find(|v| v.window.contains(point))?;
         let mut best = None;
         let mut nearest = 3.0_f32;
@@ -597,6 +627,7 @@ impl Scene {
             view: f.kind,
             entity: best.map(|h| h.id),
             xy,
+            binding:None,
         })
     }
     fn balloon(&mut self, pt: Pos2, c: Pos2, idx: usize) {
@@ -636,19 +667,25 @@ impl Scene {
                         _ => d.normalized(),
                     };
                     let n = vec2(-u.y, u.x);
-                    let distance = d.dot(u).abs() / f.k;
+                    let distance=self.exact_distance(m).unwrap_or_else(||(d.dot(u).abs()/f.k) as f64);
                     if distance < 0.00001 {
                         return None;
                     }
                     let x = pt + n * (at - pt).dot(n);
                     let y = b + n * (at - b).dot(n);
+                    let label_at=x+(y-x)*0.5-n*2.7;
+                    if !f.window.expand(0.1).contains(x)||!f.window.expand(0.1).contains(y)||!f.window.expand(0.1).contains(label_at){return None;}
                     for (start, end) in [(pt, x), (b, y)] {
                         self.line(DIM, start, end);
                         self.line(DIM, end - (u + n) * 0.95, end + (u + n) * 0.95);
                     }
                     self.line(DIM, x, y);
                     at = x + (y - x) * 0.5 - n * 2.7;
-                    self.text(DIM, at, 2.7, format!("{distance:.2}"));
+                    let text=if m.anchors.iter().all(|a|a.binding.is_some()){format!("{distance:.2}")}
+                        else if m.anchors.iter().all(|a|a.entity.is_none()){format!("手工 {distance:.2}")}
+                        else{format!("~{distance:.2}")};
+                    self.text(DIM, at, 2.7,text);
+                    if self.stale_mark(m){self.text(TEXT,at+vec2(0.,-4.),2.5,"尺寸待复核");}
                     label = Rect::from_center_size(at, vec2(18., 6.));
                 }
                 Tool::Center => {
@@ -789,22 +826,56 @@ impl Scene {
             }
         }
     }
-    fn build(s: &Sheet, list: &[&EngineeringEntity], project: &str, rev: u32) -> Self {
-        let mut scene = Self::default();
-        let a = &mut scene;
-        a.border(BORDER, rect(7., 7., 406., 283.));
-        a.border(BORDER, rect(9., 9., 402., 279.));
-        let xmax = if s.table == 3 { 411. } else { 315. };
-        if s.table != 3 {
-            a.line(BORDER, pos2(xmax, 9.), pos2(xmax, 256.));
+    fn title_cell(&mut self,left:f32,top:f32,right:f32,bottom:f32,label:&str,value:&str,limit:usize){
+        let x=(left+right)*0.5;
+        self.text(TEXT,pos2(x,top+2.9),2.35,label);
+        if !value.trim().is_empty(){self.text(TEXT,pos2(x,(top+bottom)*0.5+2.25),3.1,short(value,limit));}
+    }
+    fn professional_title(&mut self,s:&Sheet,project:&str,rev:u32,denom:f32){
+        let (left,right,top,bottom)=(216.,410.,242.,287.);
+        self.border(BORDER,rect(left,top,right-left,bottom-top));
+        for y in [253.,264.,275.]{self.line(BORDER,pos2(left,y),pos2(right,y));}
+        for (x,y0,y1) in [(282.,242.,253.),(318.,253.,264.),(359.,253.,264.),
+                         (271.,264.,275.),(326.,264.,275.),(271.,275.,287.),(357.,275.,287.)]{
+            self.line(BORDER,pos2(x,y0),pos2(x,y1));
         }
-        let w = (xmax - 9.) / 2.;
-        let h = 123.5;
-        let cells = if s.first {
-            [View::Right, View::Front, s.extra, View::Top]
-        } else {
-            [View::Top, s.extra, View::Front, View::Right]
+        let has_views=s.views_inserted||s.extra!=View::Blank;
+        let has_content=has_views||s.table!=3||!s.marks.is_empty();
+        let project=if has_content{project}else{""};
+        self.title_cell(216.,242.,282.,253.,"项目编号 / PROJECT",project,38);
+        self.title_cell(282.,242.,410.,253.,"图名 / TITLE",&s.title,66);
+        self.title_cell(216.,253.,318.,264.,"图号 / DRAWING NO.",&s.number,52);
+        self.title_cell(318.,253.,359.,264.,"图幅 / SIZE","A3",14);
+        self.title_cell(359.,253.,410.,264.,"比例 / SCALE",&if has_views{format!("1:{denom:.2}")}else if s.scale>0.{format!("1:{:.2}",s.scale)}else{String::new()},24);
+        self.title_cell(216.,264.,271.,275.,"制图 / DRAWN",&s.author,26);
+        self.title_cell(271.,264.,326.,275.,"审核 / CHECKED",&s.checker,26);
+        self.title_cell(326.,264.,410.,275.,"日期 / DATE",&s.date,34);
+        self.title_cell(216.,275.,271.,287.,"模型修订 / REV",&if has_content{format!("R{rev}")}else{String::new()},26);
+        self.title_cell(271.,275.,357.,287.,"投影 / PROJECTION",if has_views{if s.first{"第一角投影"}else{"第三角投影"}}else{""},34);
+        self.title_cell(357.,275.,410.,287.,"页次 / SHEET","1 / 1 · mm",26);
+    }
+    fn build(s: &Sheet, list: &[&EngineeringEntity], project: &str, rev: u32) -> Self {
+        let mut scene = Self{source_revision:rev,..Default::default()};
+        let a = &mut scene;
+        let professional=s.frame_style==FrameStyle::ProfessionalA3;
+        let (xmin,ymin,xright,ybottom)=if professional{
+            // A3 landscape, ample filing margin and a compact lower-right title block.
+            a.border(BORDER,rect(20.,10.,390.,277.));
+            (20.,10.,410.,242.)
+        }else{
+            // Legacy authored drawings retain the exact historical paper layout.
+            a.border(BORDER,rect(7.,7.,406.,283.));
+            a.border(BORDER,rect(9.,9.,402.,279.));
+            (9.,9.,411.,256.)
         };
+        let xmax=if s.table==3{xright}else{315.};
+        if s.table!=3{a.line(BORDER,pos2(xmax,ymin),pos2(xmax,ybottom));}
+        let w=(xmax-xmin)/2.;
+        let h=(ybottom-ymin)/2.;
+        let cells=if !s.views_inserted{
+            if s.first{[View::Blank,View::Blank,s.extra,View::Blank]}else{[View::Blank,s.extra,View::Blank,View::Blank]}
+        }else if s.first{[View::Right,View::Front,s.extra,View::Top]}
+        else{[View::Top,s.extra,View::Front,View::Right]};
         let bounds_for = |v: View| {
             list.iter()
                 .fold(Rect::NOTHING, |r, e| r.union(bounds(e, v)))
@@ -830,8 +901,8 @@ impl Scene {
             if v == View::Blank {
                 continue;
             }
-            let x = 9. + w * (idx % 2) as f32;
-            let y = 9. + h * (idx / 2) as f32;
+            let x=xmin+w*(idx%2) as f32;
+            let y=ymin+h*(idx/2) as f32;
             let win = rect(x + 5., y + 6., w - 10., h - 19.);
             let full = bounds_for(v);
             let detail = v == View::Detail || (v == View::Section && s.local);
@@ -971,10 +1042,17 @@ impl Scene {
         }
         a.table(s, list);
         for (i, m) in s.marks.iter().enumerate() {
+            if a.stale_mark(m){a.stale_dimensions.push(i);}
             if a.draw_mark(m, i, list).is_none() {
                 a.missing += 1;
             }
         }
+        if professional {
+            a.professional_title(s,project,rev,denom);
+            if s.marks.iter().any(|m|m.kind==Tool::Dim&&m.anchors.iter().any(|a|a.entity.is_some()&&a.binding.is_none())){
+                a.text(TEXT,pos2(116.,283.),2.2,"~：旧式近似尺寸，请核对");
+            }
+        }else{
         a.border(BORDER, rect(9., 256., 402., 32.));
         for x in [193., 315.] {
             a.line(BORDER, pos2(x, 256.), pos2(x, 288.));
@@ -1004,6 +1082,9 @@ impl Scene {
             3.4,
             format!("A3   ·   1:{denom:.2}   ·   mm"),
         );
+        if s.marks.iter().any(|m|m.kind==Tool::Dim&&m.anchors.iter().any(|a|a.entity.is_some()&&a.binding.is_none())){
+            a.text(TEXT,pos2(101.,287.),1.8,"~：旧式近似尺寸，请核对");
+        }
         a.text(
             TEXT,
             pos2(363., 280.),
@@ -1014,6 +1095,7 @@ impl Scene {
                 "第三角投影"
             },
         );
+        }
         scene
     }
 }
@@ -1084,6 +1166,8 @@ impl Scene {
     }
 }
 impl Drawing {
+    pub(super) fn has_inserted_view(&self)->bool{self.sheet.views_inserted||self.sheet.extra!=View::Blank}
+    pub(super) fn is_blank_sheet(&self)->bool{!self.has_inserted_view()&&self.sheet.table==3&&self.sheet.marks.is_empty()}
     pub(super) fn cancel_tool(&mut self) {
         self.set_tool(Tool::Select);
     }
@@ -1099,6 +1183,8 @@ impl Drawing {
     }
     fn set_tool(&mut self, t: Tool) {
         self.tool = t;
+        self.review=None;
+        self.replace_dimension=None;
         self.anchors.clear();
         self.message.clear();
         if t != Tool::Move {
@@ -1206,9 +1292,9 @@ impl Drawing {
             _ => 1,
         };
         if self.anchors.len() < need {
-            let a = scene
-                .anchor(p, self.tool == Tool::Dim)
-                .ok_or("请在视图内取点")?;
+            let a=if self.tool==Tool::Dim&&self.manual_dimensions{scene.manual_anchor(p)}
+                else{scene.anchor(p,self.tool==Tool::Dim)}
+                .ok_or(if self.tool==Tool::Dim{"请选择实际可见轮廓顶点；重叠时限制范围，任意位置须明确选手工尺寸"}else{"请在视图内取点"})?;
             if self.tool != Tool::Dim && a.entity.is_none() {
                 return Err("请点击构件的轮廓线");
             }
@@ -1252,19 +1338,21 @@ impl Drawing {
         if matches!(self.tool, Tool::Note | Tool::Datum) && text.is_empty() {
             return Err("请填写标注内容");
         }
+        if self.tool==Tool::Dim&&self.anchors.first().and_then(|a|scene.frame(a.view)).is_none_or(|f|!f.window.contains(p)){
+            return Err("尺寸线位置须在同一视图内");
+        }
         let at = match self.anchors.first().and_then(|a| scene.frame(a.view)) {
             Some(f) => (p - f.window.center()).into(),
             None => [p.x, p.y],
         };
-        self.sheet.marks.push(Mark {
-            kind: self.tool,
-            anchors: std::mem::take(&mut self.anchors),
-            at,
-            text,
-            axis: self.axis,
-        });
+        let mark=Mark{kind:self.tool,anchors:std::mem::take(&mut self.anchors),at,text,axis:self.axis};
+        let index=if let Some(i)=self.replace_dimension.take(){
+            let slot=self.sheet.marks.get_mut(i).ok_or("原尺寸已不存在")?;
+            if slot.kind!=Tool::Dim||mark.kind!=Tool::Dim{return Err("原尺寸已变化");}
+            *slot=mark;i
+        }else{self.sheet.marks.push(mark);self.sheet.marks.len()-1};
         self.set_tool(Tool::Select);
-        self.selected = Some(self.sheet.marks.len() - 1);
+        self.selected=Some(index);
         Ok(id)
     }
     fn reset_camera(&mut self) {
@@ -1308,6 +1396,8 @@ impl Drawing {
         });
         let hint = if !self.message.is_empty() {
             self.message.clone()
+        } else if self.tool==Tool::Select&&self.is_blank_sheet(){
+            "空白 A3 图框 · 点击「标准三视图」插入模型视图，或打开视图调色板编辑标题栏".into()
         } else if self.tool == Tool::Dim {
             ["1/3 · 选取起点", "2/3 · 选取终点", "3/3 · 点击放置尺寸线"][self.anchors.len().min(2)]
                 .into()
@@ -1315,6 +1405,7 @@ impl Drawing {
             self.tool.hint().to_string()
         };
         ui.label(RichText::new(hint).color(SW_BLUE).size(12.));
+        if !scene.stale_dimensions.is_empty(){ui.colored_label(SW_ERR,format!("{} 条关联尺寸来源变更 · 当前为复核预览，禁止正式出图",scene.stale_dimensions.len()));}
         if scene.cropped || scene.missing > 0 {
             ui.colored_label(
                 SW_ERR,
@@ -1420,7 +1511,7 @@ impl Drawing {
         }
         if let Some(mouse) = response.hover_pos().filter(|m| page.contains(*m)) {
             let pt = ((mouse - page.min) / k).to_pos2();
-            let snap = scene.anchor(pt, self.tool == Tool::Dim);
+            let snap=if self.tool==Tool::Dim&&self.manual_dimensions{scene.manual_anchor(pt)}else{scene.anchor(pt,self.tool==Tool::Dim)};
             if self.tool != Tool::Select {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
@@ -1464,12 +1555,39 @@ impl EngCraftDesktopApp {
         self.drawing.set_tool(tool);
         self.task_tab = TaskTab::ViewPalette;
     }
-    pub(super) fn enable_balloons(&mut self) {
-        self.drawing.sheet.auto = true;
-        self.drawing.sync(&mut self.doc);
+    pub(super) fn insert_standard_views(&mut self)->bool{
+        if self.drawing.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty(){
+            self.drawing.message="没有可见模型可插入。请先建模或选择图纸范围。".into();
+            self.notify("没有可见模型可插入，空白图框保持不变",true);
+            return false;
+        }
+        let old=self.drawing.sheet.clone();
+        self.sheet_edit(0,Tool::Select);
+        self.drawing.sheet.views_inserted=true;
+        self.drawing.sheet.extra=View::Blank;
+        self.drawing.sheet.scale=0.;
+        self.drawing.reset_camera();
+        self.drawing.save_change(old,&mut self.doc);
+        true
+    }
+    fn new_blank_sheet(&mut self){
+        let old=self.drawing.sheet.clone();
+        self.drawing.sheet=Sheet::default();
+        self.drawing.group=0;
+        self.drawing.reset_camera();
+        self.drawing.set_tool(Tool::Select);
+        self.drawing.save_change(old,&mut self.doc);
+        self.task_tab=TaskTab::None;
+        self.drawing.message="已新建空白图框；原图纸可撤销恢复，模型不变。".into();
     }
     pub(super) fn drawing_ribbon(&mut self, ui: &mut Ui) {
-        let old = self.drawing.sheet.clone();
+        let mut reset=false;
+        sw_ribbon_flyout_btn(ui,"drawing_new",SwIcon::NewDoc,"新建图纸",false,false,|ui|{
+            ui.label("当前仅一张活动图纸；替换前可另存工程，撤销可恢复原图纸。");
+            if ui.button("确认新建空白图框").clicked(){reset=true;ui.close_menu();}
+        });
+        if reset{self.new_blank_sheet();}
+        let mut old=self.drawing.sheet.clone();
         let mut btn = |i, title: &str, active, tip: &str| {
             sw_ribbon_btn(ui, i, title, active)
                 .on_hover_text(tip)
@@ -1478,13 +1596,11 @@ impl EngCraftDesktopApp {
         if btn(
             SwIcon::DrawingSheet,
             "标准三视图",
-            self.vp.mode == ViewportMode::Drawing2D && self.drawing.sheet.extra == View::Blank,
-            "恢复三视图与自动比例，保留标注",
+            self.vp.mode == ViewportMode::Drawing2D && self.drawing.sheet.views_inserted && self.drawing.sheet.extra==View::Blank,
+            "显式插入/恢复标准三视图与自动比例，保留标注",
         ) {
-            self.sheet_edit(0, Tool::Select);
-            self.drawing.sheet.extra = View::Blank;
-            self.drawing.sheet.scale = 0.;
-            self.drawing.reset_camera();
+            self.insert_standard_views();
+            old=self.drawing.sheet.clone(); // Already recorded the explicit insertion.
         }
         if btn(
             SwIcon::ProjectedView,
@@ -1578,6 +1694,7 @@ impl EngCraftDesktopApp {
             .scene(&self.doc, &self.hidden_ids, self.rollback_limit);
         let issues=self.check_sheet_scene(&scene);
         if !issues.is_empty(){
+            self.drawing.message="出图检查未通过，未写入文件。请先复核标注或来源。".into();
             self.show_report("工程图导出前检查",format!("未写入文件。请修复后重新导出。\n{}",issues.join("\n")));
             return;
         }
@@ -1597,6 +1714,7 @@ impl EngCraftDesktopApp {
     pub(super) fn drawing_palette(&mut self, ui: &mut Ui) {
         let old = self.drawing.sheet.clone();
         let mut repair=None;
+        let mut review_action=None;
         let mut inspect=false;
         let mut export = None;
         let mut save = false;
@@ -1629,6 +1747,15 @@ impl EngCraftDesktopApp {
                             .hint_text("制图人"),
                     );
                 });
+                if d.sheet.frame_style==FrameStyle::ProfessionalA3{
+                    ui.horizontal(|ui|{
+                        ui.label("审核");
+                        ui.add(egui::TextEdit::singleline(&mut d.sheet.checker).desired_width(85.).char_limit(24));
+                        ui.label("日期");
+                        ui.add(egui::TextEdit::singleline(&mut d.sheet.date).desired_width(90.).char_limit(20));
+                    });
+                }
+                ui.small(if d.sheet.views_inserted{"已插入标准三视图"}else{"尚未插入三视图；选择范围本身不生成视图。"});
                 ui.separator();
                 let scope = d
                     .sheet
@@ -1675,37 +1802,42 @@ impl EngCraftDesktopApp {
                 ui.small("0 为自动。滚轮只改变屏幕显示比例。");
                 ui.checkbox(&mut d.sheet.hidden, "显示内部轮廓虚线");
                 ui.label("辅助投影");
+                let visible_model=!d.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty();
                 ui.horizontal_wrapped(|ui| {
                     for v in [View::Left, View::Back, View::Bottom, View::Blank] {
-                        ui.selectable_value(&mut d.sheet.extra, v, v.label());
+                        if ui.add_enabled(visible_model||v==View::Blank,egui::SelectableLabel::new(d.sheet.extra==v,v.label())).clicked(){d.sheet.extra=v;}
                     }
                 });
+                if !visible_model{ui.small("无可见模型，需先建模或选择可见范围。");}
             }
             1 => {
+                let visible_model=!d.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty();
+                let has_top=d.sheet.views_inserted&&visible_model;
                 ui.strong("水平剖视 A-A");
                 ui.horizontal(|ui| {
                     ui.label("Z / mm");
                     ui.add(egui::DragValue::new(&mut d.sheet.level).speed(5.));
                 });
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("按高度生成").clicked() {
+                    if ui.add_enabled(visible_model,egui::Button::new("按高度生成")).clicked() {
                         d.sheet.extra = View::Section;
                         d.sheet.local = false;
                         d.set_tool(Tool::Select);
                     }
-                    if ui.button("主视图取高度").clicked() {
+                    if ui.add_enabled(has_top,egui::Button::new("主视图取高度")).clicked() {
                         d.set_tool(Tool::Section);
                     }
-                    if ui.button("局部剖面").clicked() {
+                    if ui.add_enabled(has_top,egui::Button::new("局部剖面")).clicked() {
                         d.set_tool(Tool::Local);
                     }
                 });
                 ui.separator();
                 ui.strong("局部放大 B");
                 ui.add(egui::Slider::new(&mut d.sheet.magnify, 1.25..=12.).text("放大倍数"));
-                if ui.button("点选放大中心").clicked() {
+                if ui.add_enabled(has_top,egui::Button::new("点选放大中心")).clicked() {
                     d.set_tool(Tool::Detail);
                 }
+                if !has_top{ui.small("取点剖面/局部放大须先插入标准三视图。");}
                 ui.small("局部图与剖面共用第四个视图位置，切换后原视图标注会暂时隐藏。");
                 if ui.button("移除辅助视图").clicked() {
                     d.sheet.extra = View::Blank;
@@ -1714,6 +1846,9 @@ impl EngCraftDesktopApp {
             }
             2 => {
                 ui.strong("放置标注");
+                if ui.checkbox(&mut d.manual_dimensions,"手工尺寸（不关联模型）").changed(){d.set_tool(Tool::Dim);}
+                ui.small("关联尺寸默认吸附真实可见轮廓顶点；手工尺寸不会跟随模型。");
+                let dimension_scene=d.scene(&self.doc,&self.hidden_ids,self.rollback_limit);
                 ui.horizontal_wrapped(|ui| {
                     for (i, name) in ["对齐", "水平", "竖直"].iter().enumerate() {
                         if ui.selectable_value(&mut d.axis, i, *name).clicked() {
@@ -1773,6 +1908,7 @@ impl EngCraftDesktopApp {
                 });
                 ui.separator();
                 ui.label(format!("已放置 {} 条", d.sheet.marks.len()));
+                let mut picked_mark=None;
                 for (i, m) in d.sheet.marks.iter().enumerate() {
                     let name = match m.kind {
                         Tool::Dim => "尺寸",
@@ -1785,19 +1921,38 @@ impl EngCraftDesktopApp {
                     if ui
                         .selectable_label(
                             d.selected == Some(i),
-                            format!("{}  {}  {}", i + 1, name, short(&m.text, 21)),
+                            format!("{}  {}  {}",i+1,name,if m.kind==Tool::Dim{
+                                if dimension_scene.stale_mark(m){"待复核".into()}else if m.anchors.iter().all(|a|a.binding.is_some()){"关联".into()}else if m.anchors.iter().all(|a|a.entity.is_none()){"手工".into()}else{"旧式近似".into()}
+                            }else{short(&m.text,21)}),
                         )
                         .clicked()
                     {
-                        d.selected = Some(i);
-                        d.tool = Tool::Select;
-                        d.anchors.clear();
+                        picked_mark=Some(i);
                     }
                 }
+                if let Some(i)=picked_mark{d.set_tool(Tool::Select);d.selected=Some(i);}
                 if let Some(i) = d.selected.filter(|i| *i < d.sheet.marks.len()) {
-                    let m = &mut d.sheet.marks[i];
-                    if matches!(m.kind, Tool::Note | Tool::Datum | Tool::Tolerance) {
-                        ui.add(egui::TextEdit::singleline(&mut m.text).char_limit(60));
+                    let m=d.sheet.marks[i].clone();
+                    if matches!(m.kind,Tool::Note|Tool::Datum|Tool::Tolerance){ui.add(egui::TextEdit::singleline(&mut d.sheet.marks[i].text).char_limit(60));}
+                    if m.kind==Tool::Dim {
+                        for (k,a) in m.anchors.iter().enumerate(){if let Some(b)=&a.binding{
+                            let name=a.entity.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)).map_or("缺失构件",|e|e.name.as_str());
+                            ui.small(format!("锚点{} · {} · 来源R{}",k+1,short(name,24),b.revision()));
+                        }}
+                        if dimension_scene.stale_mark(&m){
+                            ui.colored_label(SW_ERR,"来源几何/剖切位置已变，须明确复核");
+                            if let Some(old)=Scene::stored_distance(&m){ui.label(format!("原已确认尺寸 {old:.2} mm"));}
+                            if let Some(current)=dimension_scene.exact_distance(&m){ui.label(format!("当前候选尺寸 {current:.2} mm"));}
+                            if ui.button("预览尺寸复核").clicked(){review_action=Some((i,false));}
+                            if let Some((old,new))=d.dimension_review_values(){
+                                ui.colored_label(SW_BLUE,format!("确认候选：{old:.2} → {new:.2} mm"));
+                                if ui.button("确认复核尺寸").clicked(){review_action=Some((i,true));}
+                            }
+                        }
+                        if ui.button("重新取点 · 保留原尺寸直到确认").clicked(){
+                            d.axis=m.axis;d.manual_dimensions=false;d.set_tool(Tool::Dim);d.replace_dimension=Some(i);
+                            d.message="依次选取两个真实顶点及尺寸线位置；取消不改变原尺寸".into();
+                        }
                     }
                     let movable = m.kind != Tool::Center;
                     for (n,anchor) in m.anchors.iter().enumerate(){
@@ -1892,6 +2047,11 @@ impl EngCraftDesktopApp {
                 Err(e)=>self.notify(e,true),
             }
         }
+        if let Some((i,confirm))=review_action{
+            let scene=self.drawing.scene(&self.doc,&self.hidden_ids,self.rollback_limit);
+            let result=if confirm{self.drawing.confirm_dimension_review(&scene,&mut self.doc)}else{self.drawing.prepare_dimension_review(&scene,i)};
+            match result{Ok(())=>self.notify(if confirm{"关联尺寸已明确复核并更新"}else{"已预览复核，请确认候选尺寸"},false),Err(e)=>self.notify(e,true)}
+        }
         if inspect{self.inspect_sheet();}
         if save {
             self.export_format("ecp");
@@ -1921,6 +2081,11 @@ mod tests {
     fn app() -> EngCraftDesktopApp {
         let mut a = EngCraftDesktopApp::initial();
         a.switch_module(ModuleId::Drawing2D);
+        assert!(a.insert_standard_views());
+        a.drawing.sheet.number="GA-001".into();
+        a.drawing.sheet.title="总装布置图".into();
+        a.drawing.sheet.table=0;
+        a.drawing.sync(&mut a.doc);
         a
     }
     #[test]
@@ -2186,12 +2351,14 @@ impl EngCraftDesktopApp {
                 notes.push(format!("{} · {reason}", e.name));
             }
         }
-        if visible.is_empty() {
-            notes.push("图纸未包含可见构件，请检查图纸范围、隐藏状态和回滚位置".into());
+        if scene.views.is_empty(){
+            notes.push("当前只有空白图框，未插入模型视图；请先明确插入三视图或辅助视图".into());
+        }else if visible.is_empty()||scene.hits.is_empty(){
+            notes.push("图纸未包含可见构件轮廓，请检查图纸范围、隐藏状态和剖切位置".into());
         }
-        if scene.cropped {
-            notes.push("投影视图超出图框，请切换自动比例或缩小比例".into())
-        }
+        if scene.cropped { notes.push("投影视图超出图框，请切换自动比例或缩小比例".into()); }
+        for i in &scene.stale_dimensions{notes.push(format!("第 {} 条关联尺寸来源几何或剖切位置已变化，请复核或重新取点",i+1));}
+        for e in &visible{if ["cad.feature_dependency_stale","cad.source_sketch_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true")){notes.push(format!("{} · 来源特征待复核，禁止正式出图",e.name));}}
         if scene.missing > 0 {
             let drawn: HashSet<_> = scene.labels.iter().map(|(_, i)| *i).collect();
             for (i, m) in self.drawing.sheet.marks.iter().enumerate() {
@@ -2217,6 +2384,8 @@ impl EngCraftDesktopApp {
             self.rollback_limit,
         ))
     }
+    pub(super) fn has_visible_drawing_geometry(&self)->bool{!self.drawing.scene(&self.doc,&self.hidden_ids,self.rollback_limit).hits.is_empty()}
+    pub(super) fn has_stale_drawing_dimensions(&self)->bool{!self.drawing.scene(&self.doc,&self.hidden_ids,self.rollback_limit).stale_dimensions.is_empty()}
     pub(super) fn inspect_sheet(&mut self) {
         let notes = self.sheet_issues();
         self.show_report(
@@ -2241,6 +2410,7 @@ impl EngCraftDesktopApp {
         }
         let previous = self.drawing.sheet.clone();
         let mark = self.drawing.sheet.marks.get_mut(i).ok_or("标注不存在")?;
+        if mark.anchors.iter().any(|a|a.entity==Some(old_id)&&a.binding.is_some()){return Err("旧关联顶点不能自动转接至不同实体，请重新取点");}
         if !mark.anchors.iter().any(|a| a.entity == Some(old_id)) {
             return Err("标注不包含此关联");
         }
@@ -2280,6 +2450,8 @@ fn repair_and_undo_orphan_dimension() {
     let mut a = EngCraftDesktopApp::initial();
     let old = Uuid::new_v4();
     let new = a.doc.entities[0].id;
+    a.drawing.sheet.views_inserted=true;
+    a.drawing.sheet.number="GA-001".into();
     a.drawing.sheet.scope = Some(old);
     a.drawing.sheet.marks.push(Mark {
         kind: Tool::Dim,
@@ -2288,11 +2460,13 @@ fn repair_and_undo_orphan_dimension() {
                 view: View::Top,
                 entity: Some(old),
                 xy: [0., 0.],
+                binding:None,
             },
             Anchor {
                 view: View::Top,
                 entity: Some(old),
                 xy: [1., 0.],
+                binding:None,
             },
         ],
         at: [0., 0.],

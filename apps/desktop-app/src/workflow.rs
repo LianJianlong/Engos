@@ -57,6 +57,8 @@ impl EngCraftDesktopApp {
             self.notify("模型存在待复核特征，请先检查来源或前置几何，不能标记完成",true);
             return;
         }
+        if i==2 && mark==Done && !self.has_visible_drawing_geometry(){self.notify("空白图框尚无可见模型视图，不能标记工程图完成",true);return;}
+        if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}
         self.doc.workflow.steps[i] = mark;
         self.doc.workflow.needs_review[i] = false;
         self.doc.updated_at = Utc::now();
@@ -188,6 +190,7 @@ mod tests {
         assert_eq!(other.active_module, ModuleId::Features);
         for j in 1..12 {
             assert_eq!(other.step_index(), j);
+            if j==2{assert!(other.insert_standard_views());}
             other.mark_and_advance(if j == 8 { Skipped } else { Done });
         }
         assert!(other.doc.workflow.steps.iter().all(|m| *m != Pending));

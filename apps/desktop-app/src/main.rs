@@ -568,7 +568,7 @@ impl EngCraftDesktopApp {
             ModuleId::Drawing2D => {
                 self.left_pane_visible=false;
                 self.vp.mode = ViewportMode::Drawing2D;
-                self.task_tab = TaskTab::ViewPalette;
+                self.task_tab=if self.drawing.is_blank_sheet(){TaskTab::None}else{TaskTab::ViewPalette};
             }
             ModuleId::Props => {
                 self.active_command = ActiveCommand::EditDualTags;
@@ -3003,7 +3003,6 @@ fn main() -> eframe::Result<()> {
             }
             if start_drawing {
                 app.switch_module(ModuleId::Drawing2D);
-                app.enable_balloons();
             } else if start_props {
                 app.switch_module(ModuleId::Props);
                 app.props_state.active_tab = props::PropDimTab::Physical;
