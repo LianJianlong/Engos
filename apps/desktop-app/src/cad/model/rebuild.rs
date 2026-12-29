@@ -10,6 +10,7 @@ struct ReplayRequest {
     feature: Uuid,
     parameters: Value,
     latest_sources: bool,
+    restore_version:Option<u64>,
 }
 #[derive(Clone)]
 struct ReplayPreview {
@@ -92,6 +93,16 @@ fn current_source(doc:&ProjectDocument,old:&ModelSketchSource,latest:bool)->Resu
     if version==old.version&&raw!=&old.snapshot{return Err("来源草图相同版本的内容不一致，须复核".into());}
     Ok(ModelSketchSource{sketch_id:old.sketch_id,version,snapshot:raw.clone()})
 }
+fn historical_version(record:&ModelFeatureRecord,version:u64)->Result<&eng_bundle::ModelFeatureVersion,String>{
+    let mut found=record.prior_versions.iter().filter(|v|v.version==version);
+    let v=found.next().ok_or("历史特征版本不存在")?;
+    if v.version>=record.version||found.next().is_some(){return Err("历史版本重复或无效，不能还原".into());}
+    Ok(v)
+}
+fn require_current_historical_source(doc:&ProjectDocument,source:&ModelSketchSource)->Result<(),String>{
+    if current_source(doc,source,true)?!=*source{return Err(format!("历史来源草图 {} v{} 已不是当前已应用版本；不允许冒充精确历史还原，请先明确恢复来源或使用普通参数重建",source.sketch_id,source.version));}
+    Ok(())
+}
 fn preserve_business(old:&EngineeringEntity,generated:&EngineeringEntity)->EngineeringEntity{
     let mut e=old.clone();
     e.origin=generated.origin;e.dims=generated.dims;e.cylinder=generated.cylinder.clone();e.openings=generated.openings.clone();
@@ -133,18 +144,36 @@ impl EngCraftDesktopApp {
     }
     fn generate_rebuild(&self,request:&ReplayRequest)->Result<ReplayPreview,String>{
         let (target,chain)=self.rebuild_chain(request.feature)?;
+        if request.restore_version.is_some()&&request.latest_sources{return Err("历史还原必须固定原历史来源，不可同时采用最新来源".into());}
         let revision=self.doc.revision.checked_add(1).ok_or("工程修订已达上限")?;
         let old=self.doc.entities.iter().find(|e|e.id==target).unwrap().clone();
         let before_records:Vec<_>=chain.iter().map(|i|(*i,self.doc.model_features[*i].clone())).collect();
         let mut changed_records=Vec::new();let mut regenerated:Option<EngineeringEntity>=None;
         let mut previous:Option<(Uuid,u64)>=None;let mut affected=false;
         for (idx,record) in &before_records {
-            let parameters=if record.id==request.feature {validate_request_parameters(record,&request.parameters)?;request.parameters.clone()}else{record.parameters.clone()};
-            let source=record.sketch.as_ref().map(|s|current_source(&self.doc,s,request.latest_sources)).transpose()?;
+            let historical=if record.id==request.feature {request.restore_version.map(|v|historical_version(record,v)).transpose()?}else{None};
+            let (mut parameters,source)=if let Some(v)=historical{
+                if request.parameters!=v.parameters{return Err("历史还原参数不可改写；请改用普通参数重建".into());}
+                // A historical geometry claim is valid only on the exact historical input geometry.
+                let actual:Vec<_>=regenerated.iter().map(feature_geometry).collect();
+                if actual.len()!=v.inputs.len()||actual.iter().zip(&v.inputs).any(|(a,b)|a.entity_id!=b.entity_id||a.geometry_sha256!=b.geometry_sha256){return Err(format!("{} v{} 的历史输入几何与当前前置几何不同；请先明确还原前置版本，禁止冒充精确历史还原",record.title,v.version));}
+                (v.parameters.clone(),v.sketch.clone())
+            }else{
+                let params=if record.id==request.feature {validate_request_parameters(record,&request.parameters)?;request.parameters.clone()}else{record.parameters.clone()};
+                (params,record.sketch.as_ref().map(|s|current_source(&self.doc,s,request.latest_sources)).transpose()?)
+            };
+            if request.restore_version.is_some(){
+                if let Some(source)=&source{require_current_historical_source(&self.doc,source)?;}
+                // Historical restore changes geometry recipe only; never restores old BIM business metadata.
+                if let Some(bim)=record.parameters.get("output_bim"){parameters["output_bim"]=bim.clone();}
+            }
             affected|=parameters!=record.parameters||source!=record.sketch;
             let mut out=replay_cad(record,&parameters,source.as_ref(),regenerated.as_ref()).map_err(|e|format!("{} v{} 重建失败：{e}",record.title,record.version))?;
             out.id=target;out.property_overrides.insert("cad.latest_feature_id".into(),record.id.to_string());
             let geometry=feature_geometry(&out);
+            if let Some(v)=historical{
+                if v.outputs.len()!=1||v.outputs[0].entity_id!=geometry.entity_id||v.outputs[0].geometry_sha256!=geometry.geometry_sha256||v.outputs[0].net_volume_m3!=geometry.net_volume_m3{return Err(format!("{} v{} 未能逐位重现原历史几何及净量；拒绝还原",record.title,v.version));}
+            }
             if !affected {
                 if geometry.geometry_sha256!=record.outputs[0].geometry_sha256{return Err(format!("{} v{} 无法逐位复现原几何；拒绝重建下游",record.title,record.version));}
                 previous=Some((record.id,record.version));
@@ -153,6 +182,7 @@ impl EngCraftDesktopApp {
                 next.version=record.version.checked_add(1).ok_or("特征版本已达上限")?;
                 if record.prior_versions.len()>=128{return Err("历史版本已达128项，不能在不保留历史的情况下重建".into());}
                 next.prior_versions.push(record.version_snapshot());
+                next.replay_audit=Some(eng_bundle::ModelFeatureReplayAudit{action:if request.restore_version.is_some(){if record.id==request.feature{"restore_historical_version".into()}else{"dependency_replay_after_restore".into()}}else{"parameter_or_source_rebuild".into()},trigger_feature_id:request.feature,restored_from_version:request.restore_version});
                 next.parameters=parameters;
                 next.parameters["output_bim"]=json!([{"entity_id":old.id,"name":old.name,"storey":old.storey,"group":old.assembly_group,"category":old.category,"material_id":old.property_id,"classification":old.classification}]);
                 next.sketch=source;
@@ -172,11 +202,22 @@ impl EngCraftDesktopApp {
         if !self.can_leave_cad(){return;}
         if let Err(e)=self.rebuild_chain(feature){self.notify(e,true);return;}
         let Some(f)=self.doc.model_features.iter().find(|f|f.id==feature&&f.applied)else{return;};
-        let request=ReplayRequest{feature,parameters:f.parameters.clone(),latest_sources:false};
+        let request=ReplayRequest{feature,parameters:f.parameters.clone(),latest_sources:false,restore_version:None};
         if self.active_module!=ModuleId::Features{self.switch_module(ModuleId::Features);}
         self.cad.model.rebuild=Some(RebuildDraft{request,preview:None,error:None});
         self.cad.model.copies.clear();self.cad.preview=None;self.cad.preview_key=None;
         self.left(LeftTab::PropertyMgr);self.notify("编辑已记录的特征参数；生成全链预览后才可提交",false);
+    }
+    pub(super) fn start_historical_restore(&mut self,feature:Uuid,version:u64){
+        if !self.can_leave_cad(){return;}
+        if let Err(e)=self.rebuild_chain(feature){self.notify(e,true);return;}
+        let Some(f)=self.doc.model_features.iter().find(|f|f.id==feature&&f.applied)else{return;};
+        let v=match historical_version(f,version){Ok(v)=>v,Err(e)=>{self.notify(e,true);return;}};
+        let request=ReplayRequest{feature,parameters:v.parameters.clone(),latest_sources:false,restore_version:Some(version)};
+        if self.active_module!=ModuleId::Features{self.switch_module(ModuleId::Features);}
+        self.cad.model.rebuild=Some(RebuildDraft{request,preview:None,error:None});
+        self.cad.model.copies.clear();self.cad.preview=None;self.cad.preview_key=None;
+        self.left(LeftTab::PropertyMgr);self.notify(format!("历史 v{version} 还原将创建新版本，不覆盖历史。必须验证历史输入、输出与下游。"),false);
     }
     fn preview_model_rebuild(&mut self){
         let Some(request)=self.cad.model.rebuild.as_ref().map(|d|d.request.clone())else{return;};
@@ -195,7 +236,7 @@ impl EngCraftDesktopApp {
         // previous persistent revisions, clear only obsolete session history.
         self.cad.model.undo.clear();self.cad.model.redo.clear();
         self.invalidate_model_reports();self.recompute_all();self.vp.fit_next=true;self.left_tab=LeftTab::FeaturePbs;
-        self.notify("整链重建已提交一次工程修订；旧特征版本保留，旧会话撤销栈已清除",false);
+        let msg=if p.request.restore_version.is_some(){"历史版本已还原为新的工程修订；旧版本完整保留，旧会话撤销栈已清除"}else{"整链重建已提交一次工程修订；旧特征版本保留，旧会话撤销栈已清除"};self.notify(msg,false);
         Ok(())
     }
     pub(crate) fn model_rebuild_preview_entity(&self)->Option<&EngineeringEntity>{
@@ -205,11 +246,15 @@ impl EngCraftDesktopApp {
     pub(crate) fn model_rebuild_panel(&mut self,ui:&mut Ui){
         let Some(d)=self.cad.model.rebuild.as_mut()else{return;};
         let op=self.doc.model_features.iter().find(|f|f.id==d.request.feature).map(|f|f.operation.as_str()).unwrap_or("");
-        ui.heading("受控特征链重建");ui.label(format!("特征 {} · {}",d.request.feature,op));
+        ui.heading(if d.request.restore_version.is_some(){"受控历史版本还原"}else{"受控特征链重建"});ui.label(format!("特征 {} · {}",d.request.feature,op));
         ui.small("只允许独立拉伸→同体切除/孔的无分支链。预览失败不改工程。提交保留旧特征版本、清除过期会话撤销栈。");
         let original=d.request.clone();
         fn field(ui:&mut Ui,p:&mut Value,key:&str,label:&str,min:f64,default:f64){let mut v=p.get(key).and_then(Value::as_f64).unwrap_or(default);if number(ui,label,&mut v,min){p[key]=json!(v);}}
         fn flag(ui:&mut Ui,p:&mut Value,key:&str,label:&str)->bool{let mut v=p.get(key).and_then(Value::as_bool).unwrap_or(false);if ui.checkbox(&mut v,label).changed(){p[key]=json!(v);}v}
+        if let Some(version)=d.request.restore_version{
+            ui.label(format!("还原历史 v{version} 的几何参数与确切来源；当前下游参数保持不变并重新计算。为真值校验，来源版本、前置几何及还原结果须与历史一致。"));
+            ui.small(d.request.parameters.to_string());
+        }else{
         let p=&mut d.request.parameters;
         match op{
             "boss"=>{field(ui,p,"depth_mm","拉伸深度 mm",0.01,100.);field(ui,p,"elevation_mm","起始标高 mm",-1e7,0.);let mid=flag(ui,p,"midpoint","中面拉伸");if !mid{flag(ui,p,"reverse","反向拉伸");}else{p["reverse"]=json!(false);}},
@@ -224,6 +269,7 @@ impl EngCraftDesktopApp {
             },_=>{ui.colored_label(SW_ERR,"不支持的特征");}
         }
         ui.checkbox(&mut d.request.latest_sources,"同时采用此链全部来源草图的最新已应用版本");ui.small("不勾选则使用历史草图快照；显式拉伸起始标高不自动随草图标高变化。");
+        }
         if d.request!=original{d.preview=None;d.error=None;}
         if let Some(error)=&d.error{ui.colored_label(SW_ERR,error);}
         if let Some(preview)=&d.preview{
@@ -232,7 +278,7 @@ impl EngCraftDesktopApp {
             for (_,r) in &preview.changed_records{ui.small(format!("{} v{} → v{} / 来源 v{}",r.title,r.version-1,r.version,r.sketch.as_ref().map(|s|s.version).unwrap_or(0)));}
         }
         let generate=ui.button("生成重建预览").clicked();
-        let confirm=ui.add_enabled(d.preview.is_some(),egui::Button::new("应用重建（一次提交）")).clicked();
+        let confirm=ui.add_enabled(d.preview.is_some(),egui::Button::new(if d.request.restore_version.is_some(){"应用还原（新版本，一次提交）"}else{"应用重建（一次提交）"})).clicked();
         let cancel=ui.button("取消重建").clicked()||(!ui.ctx().wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::Escape)));
         if cancel{self.discard_feature();self.left_tab=LeftTab::FeaturePbs;return;}
         if generate{self.preview_model_rebuild();}
@@ -310,6 +356,81 @@ mod tests {
         // History and latest versions survive actual ECP encoding, including old measured output hashes.
         let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();assert_eq!(doc.model_features,app.doc.model_features);assert_eq!(doc.entities,app.doc.entities);
         app.replace_document(doc);assert_eq!(app.doc.model_features[2].prior_versions.len(),3);
+    }
+    #[test]
+    fn audited_historical_restore_replays_exact_geometry_as_new_version(){
+        let (mut app,ctx,target,boss,cut,hole)=model_chain();
+        let original=app.doc.entities.iter().find(|e|e.id==target).unwrap().clone();let original_hash=eng_bundle::model_geometry_sha256(&original);let original_v=volume(&app,target);let first=app.doc.model_features.clone();
+        app.start_model_rebuild(boss);app.cad.model.rebuild.as_mut().unwrap().request.parameters["depth_mm"]=json!(120.);app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();
+        let current=app.doc.model_features.clone();let current_rev=app.doc.revision;let current_vol=volume(&app,target);
+        assert_eq!(current_vol-original_v,dec!(0.00012));
+        // A cut's historical result is only exact on its historical input body;
+        // restoring cut v1 on boss v2 must refuse, rather than mislabel volume.
+        app.start_historical_restore(cut,1);app.preview_model_rebuild();assert!(app.cad.model.rebuild.as_ref().unwrap().error.as_ref().unwrap().contains("历史输入几何"));
+        assert_eq!(app.doc.model_features,current);assert_eq!(app.doc.revision,current_rev);assert_eq!(volume(&app,target),current_vol);app.discard_feature();
+        // Real UI history-v1 restore entry, then preview and explicit confirmation.
+        let boss_now=&app.doc.model_features[0];let label=format!("{} · v{} · R{} · 已提交",boss_now.title,boss_now.version,boss_now.committed_revision);
+        history_click(&mut app,&ctx,&label);history_click(&mut app,&ctx,"历史版本（保留，受控还原）");history_click(&mut app,&ctx,"预览还原 v1");
+        assert_eq!(app.cad.model.rebuild.as_ref().unwrap().request.restore_version,Some(1));render_click(&mut app,&ctx,"生成重建预览");
+        let preview=app.model_rebuild_preview_entity().unwrap();assert_eq!(eng_bundle::model_geometry_sha256(preview),original_hash);assert_eq!(eng_qto::measure_entity_exact(preview).net_volume_m3,original_v);
+        assert_eq!(app.doc.model_features,current);assert_eq!(app.doc.revision,current_rev);assert_eq!(volume(&app,target),current_vol);
+        app.doc.revision+=1;assert!(app.confirm_model_rebuild().is_err());app.doc.revision=current_rev;
+        render_click(&mut app,&ctx,"生成重建预览");render_click(&mut app,&ctx,"应用还原（新版本，一次提交）");
+        assert_eq!(app.doc.revision,current_rev+1);assert_eq!(volume(&app,target),original_v);assert_eq!(eng_bundle::model_geometry_sha256(app.doc.entities.iter().find(|e|e.id==target).unwrap()),original_hash);
+        assert_eq!(app.doc.model_features.iter().map(|r|r.id).collect::<Vec<_>>(),vec![boss,cut,hole]);
+        assert!(app.doc.model_features.iter().all(|f|f.version==3&&f.prior_versions.len()==2&&f.review_reason.is_none()));
+        for (f,old) in app.doc.model_features.iter().zip(&first){assert_eq!(f.prior_versions[0],old.version_snapshot());assert_eq!(f.replay_audit.as_ref().unwrap().restored_from_version,Some(1));assert_eq!(f.replay_audit.as_ref().unwrap().trigger_feature_id,boss);}
+        assert_eq!(app.doc.model_features[0].replay_audit.as_ref().unwrap().action,"restore_historical_version");assert_eq!(app.doc.model_features[1].replay_audit.as_ref().unwrap().action,"dependency_replay_after_restore");
+        assert_eq!(app.doc.model_features[1].predecessor_versions,vec![ModelFeatureVersionRef{id:boss,version:3}]);
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();assert_eq!(doc.model_features,app.doc.model_features);app.replace_document(doc);
+        assert_eq!(app.doc.model_features[0].prior_versions[1].parameters["depth_mm"],120.);assert_eq!(app.doc.model_features[0].parameters["depth_mm"],100.);
+        let audit=app.audit_html();assert!(audit.contains("特征重建与历史还原记录")&&audit.contains("restore_historical_version")&&audit.contains("dependency_replay_after_restore")&&audit.contains("parameter_or_source_rebuild"));
+    }
+    #[test]
+    fn historical_restore_rejects_downstream_failure_and_stale_sketch_without_partial_revision(){
+        let (mut app,_ctx,target,boss,cut,_)=model_chain();
+        app.start_model_rebuild(boss);app.cad.model.rebuild.as_mut().unwrap().request.parameters["depth_mm"]=json!(120.);app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();
+        app.start_model_rebuild(cut);app.cad.model.rebuild.as_mut().unwrap().request.parameters["depth_mm"]=json!(110.);app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();
+        let records=app.doc.model_features.clone();let entities=app.doc.entities.clone();let rev=app.doc.revision;let v=volume(&app,target);
+        app.start_historical_restore(boss,1);app.preview_model_rebuild();assert!(app.cad.model.rebuild.as_ref().unwrap().error.as_ref().unwrap().contains("盲切"));
+        assert_eq!(app.doc.model_features,records);assert_eq!(app.doc.entities,entities);assert_eq!(app.doc.revision,rev);assert_eq!(volume(&app,target),v);app.discard_feature();
+        // Historical geometry must not masquerade as current after source changes.
+        app.locate_feature_source(boss);let mut d=app.cad.drawing.clone();d.curves[0].resize(120.);app.cad.change(d).unwrap();app.apply_sketch();
+        let records=app.doc.model_features.clone();let entities=app.doc.entities.clone();let rev=app.doc.revision;
+        app.start_historical_restore(boss,1);app.preview_model_rebuild();assert!(app.cad.model.rebuild.as_ref().unwrap().error.as_ref().unwrap().contains("历史来源草图"));
+        assert_eq!(app.doc.model_features,records);assert_eq!(app.doc.entities,entities);assert_eq!(app.doc.revision,rev);
+    }
+    #[test]
+    fn midplane_and_bottom_through_counterbore_rebuild_and_exact_restore(){
+        let mut app=EngCraftDesktopApp::initial();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        app.cad_open(Rect);app.cad.place(p(0.,0.)).unwrap();app.cad.place(p(100.,60.)).unwrap();let mut d=app.cad.drawing.clone();d.z=500.;app.cad.change(d).unwrap();app.apply_sketch();
+        app.cad_feature(Op::Boss);app.cad.depth=100.;app.cad.elevation=500.;app.cad.model.midpoint=true;confirm_feature(&mut app,&ctx);
+        let target=app.doc.entities.last().unwrap().id;let boss=app.doc.model_features[0].id;assert_eq!(mm(app.doc.entities.last().unwrap().origin.z),450.);
+        app.cad_feature(Op::Hole);app.cad.hole=p(70.,40.);app.cad.size=10.;app.cad.through=true;app.cad.reverse=true;app.cad.model.counterbore=true;app.cad.model.bore_d=20.;app.cad.model.bore_h=5.;confirm_feature(&mut app,&ctx);
+        let hole=app.doc.model_features[1].id;let original=app.doc.entities.last().unwrap().clone();let original_v=volume(&app,target);let original_hash=eng_bundle::model_geometry_sha256(&original);
+        let expected=dec!(0.0006)-Decimal::try_from(std::f64::consts::PI*(25.*100.+75.*5.)/1e9).unwrap();assert!((original_v-expected).abs()<dec!(0.00000001));
+        assert_eq!(Body::load(&original).unwrap().0[0].hi,5.);
+        // Actual bottom counterbore depth change; bore remains through.
+        app.start_model_rebuild(hole);app.cad.model.rebuild.as_mut().unwrap().request.parameters["counterbore_depth_mm"]=json!(10.);app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();
+        let after=volume(&app,target);let delta=Decimal::try_from(std::f64::consts::PI*75.*5./1e9).unwrap();assert!((original_v-after-delta).abs()<dec!(0.00000001));
+        assert_eq!(Body::load(app.doc.entities.last().unwrap()).unwrap().0[0].hi,10.);
+        let rev=app.doc.revision;let entities=app.doc.entities.clone();let records=app.doc.model_features.clone();
+        app.start_model_rebuild(hole);app.cad.model.rebuild.as_mut().unwrap().request.parameters["counterbore_diameter_mm"]=json!(8.);app.preview_model_rebuild();assert!(app.cad.model.rebuild.as_ref().unwrap().error.is_some());assert_eq!(app.doc.entities,entities);assert_eq!(app.doc.model_features,records);assert_eq!(app.doc.revision,rev);app.discard_feature();
+        app.start_historical_restore(hole,1);app.preview_model_rebuild();assert_eq!(eng_bundle::model_geometry_sha256(app.model_rebuild_preview_entity().unwrap()),original_hash);app.confirm_model_rebuild().unwrap();assert_eq!(volume(&app,target),original_v);assert_eq!(app.doc.model_features[0].version,1);assert_eq!(app.doc.model_features[1].version,3);
+        // Convert through bore to 40 mm blind; bottom recess remains 5 mm.
+        app.start_model_rebuild(hole);{let p=&mut app.cad.model.rebuild.as_mut().unwrap().request.parameters;p["through"]=json!(false);p["depth_mm"]=json!(40.);}
+        app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();let blind=dec!(0.0006)-Decimal::try_from(std::f64::consts::PI*(25.*40.+75.*5.)/1e9).unwrap();assert!((volume(&app,target)-blind).abs()<dec!(0.00000001));
+        let rev=app.doc.revision;app.start_model_rebuild(hole);app.cad.model.rebuild.as_mut().unwrap().request.parameters["counterbore_depth_mm"]=json!(40.);app.preview_model_rebuild();assert!(app.cad.model.rebuild.as_ref().unwrap().error.is_some());assert_eq!(app.doc.revision,rev);app.discard_feature();
+        app.start_historical_restore(hole,1);app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();assert_eq!(volume(&app,target),original_v);
+        // Change centred extrusion depth without moving its midplane, then
+        // restore v1 with the current through-hole recipe.
+        app.start_model_rebuild(boss);app.cad.model.rebuild.as_mut().unwrap().request.parameters["depth_mm"]=json!(120.);app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();
+        let e=app.doc.entities.last().unwrap();assert_eq!(mm(e.origin.z),440.);assert_eq!(mm(e.dims.height),120.);
+        let v=dec!(0.00072)-Decimal::try_from(std::f64::consts::PI*(25.*120.+75.*5.)/1e9).unwrap();assert!((volume(&app,target)-v).abs()<dec!(0.00000001));
+        app.start_historical_restore(boss,1);app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();assert_eq!(volume(&app,target),original_v);assert_eq!(mm(app.doc.entities.last().unwrap().origin.z),450.);
+        // Reverse extrusion with the same depth preserves volume but changes start.
+        app.start_model_rebuild(boss);{let p=&mut app.cad.model.rebuild.as_mut().unwrap().request.parameters;p["midpoint"]=json!(false);p["reverse"]=json!(true);}
+        app.preview_model_rebuild();app.confirm_model_rebuild().unwrap();assert_eq!(mm(app.doc.entities.last().unwrap().origin.z),400.);assert_eq!(volume(&app,target),original_v);
     }
     #[test]
     fn latest_source_rebuild_clears_review_and_rejects_branch_or_stale_preview(){

@@ -72,9 +72,17 @@ pub struct ModelFeatureGeometry {
 fn feature_version_one()->u64{1}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelFeatureVersionRef {pub id:uuid::Uuid,pub version:u64}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelFeatureReplayAudit {
+    pub action:String,
+    pub trigger_feature_id:uuid::Uuid,
+    pub restored_from_version:Option<u64>,
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelFeatureVersion {
     pub version:u64,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub replay_audit:Option<ModelFeatureReplayAudit>,
     pub parameters:serde_json::Value,
     pub sketch:Option<ModelSketchSource>,
     pub predecessor_versions:Vec<ModelFeatureVersionRef>,
@@ -91,6 +99,8 @@ pub struct ModelFeatureRecord {
     pub version:u64,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub prior_versions:Vec<ModelFeatureVersion>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub replay_audit:Option<ModelFeatureReplayAudit>,
     pub operation: String,
     pub title: String,
     pub geometry_engine: String,
@@ -108,7 +118,7 @@ pub struct ModelFeatureRecord {
 }
 impl ModelFeatureRecord {
     pub fn version_snapshot(&self)->ModelFeatureVersion{
-        ModelFeatureVersion{version:self.version,parameters:self.parameters.clone(),sketch:self.sketch.clone(),predecessor_versions:self.predecessor_versions.clone(),inputs:self.inputs.clone(),outputs:self.outputs.clone(),committed_revision:self.committed_revision,committed_at:self.committed_at,review_reason:self.review_reason.clone()}
+        ModelFeatureVersion{version:self.version,replay_audit:self.replay_audit.clone(),parameters:self.parameters.clone(),sketch:self.sketch.clone(),predecessor_versions:self.predecessor_versions.clone(),inputs:self.inputs.clone(),outputs:self.outputs.clone(),committed_revision:self.committed_revision,committed_at:self.committed_at,review_reason:self.review_reason.clone()}
     }
 }
 /// Stable geometric fingerprint excludes name, classification, material, locks,

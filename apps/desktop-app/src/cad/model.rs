@@ -326,7 +326,7 @@ impl EngCraftDesktopApp {
         parameters["output_bim"]=serde_json::Value::Array(outputs.iter().map(|e|serde_json::json!({"entity_id":e.id,"name":e.name,"storey":e.storey,"group":e.assembly_group,"category":e.category,"material_id":e.property_id,"classification":e.classification})).collect());
         let predecessor_versions=predecessors.iter().filter_map(|id|self.doc.model_features.iter().find(|f|f.id==*id).map(|f|eng_bundle::ModelFeatureVersionRef{id:*id,version:f.version})).collect();
         let record=eng_bundle::ModelFeatureRecord{
-            id,version:1,prior_versions:Vec::new(),operation:op.code().into(),title:op.title().into(),geometry_engine:"Engos horizontal layered polygons v1 (sampled curves)".into(),
+            id,version:1,prior_versions:Vec::new(),replay_audit:None,operation:op.code().into(),title:op.title().into(),geometry_engine:"Engos horizontal layered polygons v1 (sampled curves)".into(),
             parameters,sketch,predecessors,predecessor_versions,inputs:target.iter().map(feature_geometry).collect(),outputs:outputs.iter().map(feature_geometry).collect(),
             committed_revision:revision,committed_at:Utc::now(),applied:true,review_reason:None,
         };
@@ -414,8 +414,9 @@ impl EngCraftDesktopApp {
             for f in rows.iter().rev(){
                 ui.collapsing(format!("{} · v{} · R{} · {}",f.title,f.version,f.committed_revision,if !f.applied{"已撤销"}else if f.review_reason.is_some(){"待复核"}else{"已提交"}),|ui|{
                     ui.small(format!("ID: {} · {}",f.id,f.geometry_engine));
+                    if let Some(a)=&f.replay_audit{ui.small(format!("版本操作 {} · 触发特征 {} · 历史源版本 {:?}",a.action,a.trigger_feature_id,a.restored_from_version));}
                     if f.applied&&matches!(f.operation.as_str(),"boss"|"cut"|"hole")&&ui.button("编辑参数 / 重建特征链").clicked(){self.start_model_rebuild(f.id);ui.close_menu();}
-                    if !f.prior_versions.is_empty(){ui.collapsing("历史版本（只读）",|ui|for v in &f.prior_versions{ui.label(format!("v{} · 工程R{} · 净量 {} m³",v.version,v.committed_revision,v.outputs.first().map(|o|o.net_volume_m3.as_str()).unwrap_or("—")));ui.small(v.parameters.to_string());});}
+                    if !f.prior_versions.is_empty(){ui.collapsing("历史版本（保留，受控还原）",|ui|for v in &f.prior_versions{ui.label(format!("v{} · 工程R{} · 净量 {} m³",v.version,v.committed_revision,v.outputs.first().map(|o|o.net_volume_m3.as_str()).unwrap_or("—")));if let Some(source)=&v.sketch{ui.small(format!("来源 {} v{}",source.sketch_id,source.version));}if let Some(a)=&v.replay_audit{ui.small(format!("版本操作 {} · 历史源 {:?}",a.action,a.restored_from_version));}ui.small(v.parameters.to_string());if f.applied&&matches!(f.operation.as_str(),"boss"|"cut"|"hole")&&ui.button(format!("预览还原 v{}",v.version)).clicked(){self.start_historical_restore(f.id,v.version);ui.close_menu();}});}
                     if let Some(ref r)=f.review_reason{ui.colored_label(SW_ERR,r);}
                     if let Some(ref sk)=f.sketch{ui.label(format!("来源草图 {} / v{}",sk.sketch_id,sk.version));if ui.button("定位此特征来源草图").clicked(){self.locate_feature_source(f.id);}}
                     ui.label(format!("前置特征：{}",f.predecessors.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
