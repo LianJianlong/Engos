@@ -34,6 +34,8 @@ pub enum BundleError {
     Serde(#[from] serde_json::Error),
     #[error("missing archive entry: {0}")]
     MissingEntry(String),
+    #[error("ECP integrity check failed: {0}")]
+    Integrity(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -49,6 +51,48 @@ pub struct Workflow {
     pub current: usize,
     pub industry: Option<usize>,
     pub steps: [StepStatus; 12],
+}
+
+/// A confirmed model command and its immutable engineering inputs / outputs.
+/// The snapshot keeps the actual source geometry version; review state is derived.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelSketchSource {
+    pub sketch_id: uuid::Uuid,
+    pub version: u64,
+    pub snapshot: serde_json::Value,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelFeatureGeometry {
+    pub entity_id: uuid::Uuid,
+    pub geometry_sha256: String,
+    pub origin_mm: [String;3],
+    pub dimensions_mm: [String;3],
+    pub net_volume_m3: String,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelFeatureRecord {
+    pub id: uuid::Uuid,
+    pub operation: String,
+    pub title: String,
+    pub geometry_engine: String,
+    pub parameters: serde_json::Value,
+    pub sketch: Option<ModelSketchSource>,
+    pub predecessors: Vec<uuid::Uuid>,
+    pub inputs: Vec<ModelFeatureGeometry>,
+    pub outputs: Vec<ModelFeatureGeometry>,
+    pub committed_revision: u32,
+    pub committed_at: DateTime<Utc>,
+    pub applied: bool,
+    pub review_reason: Option<String>,
+}
+/// Stable geometric fingerprint excludes name, classification, material, locks,
+/// scheduling, and computed review flags; includes actual layer geometry and
+/// exact dimensions/origin/openings. A property-only edit must not invalidate it.
+pub fn model_geometry_sha256(e:&EngineeringEntity) -> String {
+    let keys=["engcraft.profile.v1","engos.reference.mesh","cad.volume_m3","cad.area_m2","cad.surface_m2"];
+    let payload: Vec<_>=keys.into_iter().map(|k|(k,e.property_overrides.get(k))).collect();
+    let bytes=serde_json::to_vec(&(&e.origin,&e.dims,&e.cylinder,&e.openings,payload)).expect("serializable geometry");
+    hex::encode(Sha256::digest(bytes))
 }
 
 /// Complete Engineering Project State stored inside `.ecp` or served by Web API.
@@ -75,6 +119,8 @@ pub struct ProjectDocument {
     #[serde(default)]
     pub workflow: Workflow,
     pub entities: Vec<EngineeringEntity>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub model_features: Vec<ModelFeatureRecord>,
     pub earthworks: SiteEarthworksGrid,
     pub property_library: PropertyLibrary,
     pub costing_config: CostingConfig,
@@ -131,6 +177,14 @@ CREATE TABLE IF NOT EXISTS engineering_entities (
         OR
         (classification_st = 'CLASSIFIED' AND pbs_full_code IS NOT NULL AND cbs_code IS NOT NULL)
     )
+);
+CREATE TABLE IF NOT EXISTS model_features (
+    feature_uid TEXT PRIMARY KEY,
+    operation TEXT NOT NULL,
+    committed_revision INTEGER NOT NULL,
+    applied INTEGER NOT NULL CHECK (applied IN (0,1)),
+    review_reason TEXT,
+    payload_json TEXT NOT NULL
 );
 "#;
 
@@ -193,6 +247,9 @@ pub fn pack_ecp_bundle(doc: &ProjectDocument) -> Result<Vec<u8>, BundleError> {
                     serde_json::to_string(ent)?,
                 ],
             )?;
+        }
+        for f in &doc.model_features {
+            conn.execute("INSERT INTO model_features (feature_uid,operation,committed_revision,applied,review_reason,payload_json) VALUES (?1,?2,?3,?4,?5,?6)",params![f.id.to_string(),f.operation,f.committed_revision,f.applied,f.review_reason,serde_json::to_string(f)?])?;
         }
     }
     let sqlite_bytes = std::fs::read(&tmp_path)?;
@@ -267,8 +324,13 @@ pub fn unpack_ecp_bundle(bytes: &[u8]) -> Result<(BundleManifest, ProjectDocumen
         .by_name("domain/project_state.json")
         .map_err(|_| BundleError::MissingEntry("domain/project_state.json".into()))?
         .read_to_string(&mut state_str)?;
+    if hex::encode(Sha256::digest(state_str.as_bytes())) != manifest.state_sha256 {
+        return Err(BundleError::Integrity("project_state.json SHA-256 mismatch".into()));
+    }
     let doc: ProjectDocument = serde_json::from_str(&state_str)?;
-
+    if manifest.project_id!=doc.project_id||manifest.revision!=doc.revision||manifest.entity_count!=doc.entities.len() {
+        return Err(BundleError::Integrity("manifest project identity, revision or entity count mismatch".into()));
+    }
     Ok((manifest, doc))
 }
 
@@ -276,6 +338,20 @@ pub fn unpack_ecp_bundle(bytes: &[u8]) -> Result<(BundleManifest, ProjectDocumen
 mod tests {
     use super::*;
 
+    #[test]
+    fn rejects_tampered_state_before_deserialization_and_feature_sidecar_duplicate() {
+        let manifest=BundleManifest{format:"ecp/1.0".into(),engcraft_version:"0.9.0".into(),project_id:"p".into(),project_name:"p".into(),revision:1,exported_at:Utc::now(),solidcraft_compat:"test".into(),zero_float_verified:true,state_sha256:hex::encode(Sha256::digest(b"{}")),entity_count:0,classified_count:0};
+        let mut bytes=Cursor::new(Vec::new());{
+            let mut z=ZipWriter::new(&mut bytes);let opt=SimpleFileOptions::default();
+            z.start_file("manifest.json",opt).unwrap();z.write_all(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+            z.start_file("domain/project_state.json",opt).unwrap();z.write_all(b"{\"tampered\":true}").unwrap();z.finish().unwrap();
+        }
+        assert!(matches!(unpack_ecp_bundle(bytes.get_ref()),Err(BundleError::Integrity(_))));
+        let c=Connection::open_in_memory().unwrap();c.execute_batch(SQLITE_SCHEMA_DDL).unwrap();
+        c.execute("INSERT INTO model_features (feature_uid,operation,committed_revision,applied,payload_json) VALUES ('f','boss',3,1,'{}')",[]).unwrap();
+        assert!(c.execute("INSERT INTO model_features (feature_uid,operation,committed_revision,applied,payload_json) VALUES ('f','cut',4,1,'{}')",[]).is_err());
+        assert!(c.execute("INSERT INTO model_features (feature_uid,operation,committed_revision,applied,payload_json) VALUES ('g','cut',4,3,'{}')",[]).is_err());
+    }
     #[test]
     fn sqlite_check_rejects_half_tagged_row() {
         let conn = Connection::open_in_memory().unwrap();

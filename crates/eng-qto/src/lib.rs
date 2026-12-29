@@ -349,9 +349,9 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
                 _ => {}
             }
         }
-        if ent.property_overrides.get("cad.source_sketch_stale").is_some_and(|v| v == "true") {
+        if ent.property_overrides.get("cad.source_sketch_stale").is_some_and(|v| v == "true") || ent.property_overrides.get("cad.feature_dependency_stale").is_some_and(|v| v == "true") {
             for line in &mut lines[line_start..] {
-                line.formula_audit.push_str(" | REVIEW: source sketch changed; quantity is committed model, not rebuilt geometry");
+                line.formula_audit.push_str(" | REVIEW: source sketch changed or model feature dependency requires review; quantity is committed model, not rebuilt geometry");
             }
         }
     }
@@ -443,7 +443,11 @@ mod tests {
         let baseline = run_qto(&[wall.clone()], &PropertyLibrary::default());
         let mut stale = wall;
         stale.property_overrides.insert("cad.source_sketch_stale".into(), "true".into());
-        let reviewed = run_qto(&[stale], &PropertyLibrary::default());
+        let reviewed = run_qto(&[stale.clone()], &PropertyLibrary::default());
+        stale.property_overrides.remove("cad.source_sketch_stale");stale.property_overrides.insert("cad.feature_dependency_stale".into(),"true".into());
+        let dependent=run_qto(&[stale],&PropertyLibrary::default());
+        assert_eq!(reviewed.lines.len(),dependent.lines.len());
+        for (old,new) in reviewed.lines.iter().zip(&dependent.lines){assert_eq!(old.raw_quantity,new.raw_quantity);assert_eq!(old.formula_audit,new.formula_audit);}
         assert!(!baseline.lines.is_empty());
         assert_eq!(baseline.lines.len(), reviewed.lines.len());
         for (old, new) in baseline.lines.iter().zip(&reviewed.lines) {

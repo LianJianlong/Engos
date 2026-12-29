@@ -488,6 +488,7 @@ pub fn build_seed_project() -> ProjectDocument {
         drawing: Default::default(),
         workflow: Default::default(),
         entities,
+        model_features: Vec::new(),
         earthworks: SiteEarthworksGrid::sample_site(),
         property_library: PropertyLibrary::default(),
         costing_config: CostingConfig::for_standard("rics-nrm-intl", Currency::USD, 165),

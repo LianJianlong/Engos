@@ -75,8 +75,8 @@ impl EngCraftDesktopApp {
                 });
             });
         ui.add_space(4.0);
-        let stale = self.doc.entities.iter().filter(|e| e.property_overrides.get("cad.source_sketch_stale").is_some_and(|v| v == "true")).count();
-        if stale > 0 { ui.colored_label(SW_ERR, format!("{stale} 件实体的来源草图已修改：当前工程量仅对应已提交实体，请重建后复核。")); }
+        let stale = self.doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).count();
+        if stale > 0 { ui.colored_label(SW_ERR, format!("{stale} 件实体的草图来源或特征依赖待复核：当前工程量仅对应已提交实体，不是重新生成量。")); }
 
         Self::group_box(ui, "1. 工程量汇总 (Zero-Float Exact)", |ui| {
             ui.label(

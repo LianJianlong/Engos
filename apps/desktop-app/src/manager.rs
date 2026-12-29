@@ -539,7 +539,7 @@ impl EngCraftDesktopApp {
                                 }).body(|ui|{
                                     let ent=self.doc.entities[idx].clone();
                                     self.component_properties(ui,&ent);
-                                    ui.collapsing("特征",|ui|{ui.label(format!("{} · 开洞 {}",ent.category.as_str(),ent.openings.len()));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知")));if ui.button("编辑来源草图").clicked(){self.edit_entity_source_sketch(id);}}if ui.button("编辑特征").clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}});
+                                    ui.collapsing("特征",|ui|{ui.label(format!("{} · 开洞 {}",ent.category.as_str(),ent.openings.len()));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知")));if ui.button("编辑来源草图").clicked(){self.edit_entity_source_sketch(id);}}if ui.button("编辑特征").clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}ui.collapsing("持久特征历史",|ui|self.model_feature_history_ui(ui,Some(id)));});
                                     if ui.button("关联清单与碰撞").clicked(){self.scope_report(&[id]);}
                                 });
                             }

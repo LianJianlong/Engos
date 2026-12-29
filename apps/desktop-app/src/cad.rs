@@ -586,7 +586,9 @@ impl Body {
             return Err("参照网格无法编辑实体特征");
         }
         if let Some(data) = e.property_overrides.get(KEY) {
-            return serde_json::from_str(data).map_err(|_| "轮廓数据损坏");
+            let body:Body=serde_json::from_str(data).map_err(|_| "轮廓数据损坏")?;
+            if body.0.is_empty() || body.0.iter().any(|l|!l.lo.is_finite()||!l.hi.is_finite()||l.hi<=l.lo||l.area.bounding_rect().is_none()) {return Err("轮廓体缺少有效层或边界");}
+            return Ok(body);
         }
         if e.cylinder.is_some() || !e.openings.is_empty() {
             return Err("请选择拉伸体或无洞口的长方体");
@@ -643,11 +645,8 @@ impl Body {
         Ok(result)
     }
     fn store(&self, e: &mut EngineeringEntity) -> Res<()> {
-        let bounds = self
-            .0
-            .iter()
-            .map(|l| l.area.bounding_rect().unwrap())
-            .collect::<Vec<_>>();
+        if self.0.is_empty() || self.0.iter().any(|l|!l.lo.is_finite()||!l.hi.is_finite()||l.hi<=l.lo) {return Err("实体层厚无效");}
+        let bounds = self.0.iter().map(|l|l.area.bounding_rect().ok_or("实体缺少有效轮廓")).collect::<Res<Vec<_>>>()?;
         let low = p(
             bounds
                 .iter()
@@ -975,6 +974,7 @@ fn validate_drawing(d: &mut Drawing) -> Res<()> {
     solve(&mut d.curves)?;
     Ok(())
 }
+type FeaturePreviewKey=(Op,Option<Uuid>,u32,[u64;15],bool,bool,Uuid,u64);
 pub(super) struct Cad {
     drawing: Drawing,
     saved: Drawing,
@@ -1013,7 +1013,8 @@ pub(super) struct Cad {
     count: usize,
     message: String,
     preview: Option<EngineeringEntity>,
-    preview_key: Option<(Op, Option<Uuid>, u32, [u64; 15], bool, bool)>,
+    preview_error: Option<String>,
+    preview_key: Option<FeaturePreviewKey>,
     model: model::Model,
 }
 impl Default for Cad {
@@ -1056,6 +1057,7 @@ impl Default for Cad {
             count: 3,
             message: String::new(),
             preview: None,
+            preview_error: None,
             preview_key: None,
             model: model::Model::new(),
         }
@@ -1149,6 +1151,7 @@ impl Cad {
         self.editing = true;
         self.op = Op::None;
         self.preview = None;
+        self.preview_error = None;
         self.pending_edit = None;
         self.tool = t;
         self.points.clear();
@@ -1219,6 +1222,7 @@ impl Cad {
         }
     }
     fn operation(&self, target: Option<&EngineeringEntity>) -> Res<EngineeringEntity> {
+        self.validate_feature_parameters()?;
         if !self.drawing.frame.valid() { return Err("工作平面坐标无效"); }
         let mut e = if self.adds_body() {
             EngineeringEntity {
@@ -1592,8 +1596,8 @@ impl Cad {
             };
             if c.kind == RefPoint {
                 let a=sc(c.pts[0]);
-                paint.line_segment([a-egui::vec2(6.,0.),a+egui::vec2(6.,0.)],Stroke::new(1.5,col));
-                paint.line_segment([a-egui::vec2(0.,6.),a+egui::vec2(0.,6.)],Stroke::new(1.5,col));
+                paint.line_segment([a-egui::vec2(6.,0.),a+egui::vec2(6.,0.)],Stroke::new(1.5_f32,col));
+                paint.line_segment([a-egui::vec2(0.,6.),a+egui::vec2(0.,6.)],Stroke::new(1.5_f32,col));
                 let d=len(raw-c.pts[0]);if d<dist{dist=d;nearest=Some(i);}
             }
             if c.kind == Text {
@@ -2689,6 +2693,7 @@ impl EngCraftDesktopApp {
             self.cad.drawing.z
         };
         self.cad.preview = None;
+        self.cad.preview_error = None;
         self.cad.preview_key = None;
         self.cad.message.clear();
         self.left_pane_visible = true;
@@ -2811,6 +2816,7 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn feature_ribbon(&mut self, ui: &mut Ui) {
         sw_ribbon_flyout_btn(ui,"feature_sketch_library",SwIcon::SketchRect,"草图库",false,false,|ui| self.sketch_library_ui(ui));
+        sw_ribbon_flyout_btn(ui,"feature_history",SwIcon::TreePart,"特征历史",false,false,|ui| self.model_feature_history_ui(ui,None));
         for (op, icon) in [
             (Op::Boss, SwIcon::ExtrudeBoss),
             (Op::Cut, SwIcon::ExtrudeCut),
@@ -3124,31 +3130,8 @@ impl EngCraftDesktopApp {
                 .entities
                 .iter()
                 .find(|e| Some(e.id) == self.selected_id);
-            let key = (
-                op,
-                self.selected_id,
-                self.doc.revision,
-                [
-                    self.cad.size,
-                    self.cad.depth,
-                    self.cad.hole.x,
-                    self.cad.hole.y,
-                    self.cad.elevation,
-                    self.cad.region_index.map_or(-1., |i| i as f64),
-                    self.cad.model.midpoint as u8 as f64,
-                    self.cad.model.counterbore as u8 as f64,
-                    self.cad.model.bore_d,
-                    self.cad.model.bore_h,
-                    self.cad.model.axis as f64,
-                    self.cad.spacing,
-                    self.cad.count as f64,
-                    self.cad.model.merge as u8 as f64,
-                    self.cad.model.angle,
-                ]
-                .map(f64::to_bits),
-                self.cad.reverse,
-                self.cad.through,
-            );
+            let key=self.cad.feature_preview_key(self.selected_id,self.doc.revision);
+            let preview_ready_before=self.cad.preview_key==Some(key)&&self.cad.preview.is_some();
             if self.cad.preview_key != Some(key) || self.cad.preview.is_none() {
                 self.cad.model.copies.clear();
                 let result = if op.copies() {
@@ -3163,11 +3146,14 @@ impl EngCraftDesktopApp {
                 match result {
                     Ok(e) => {
                         self.cad.preview_key = Some(key);
+                        self.cad.preview_error = None;
                         self.cad.preview = Some(e);
                         self.vp.fit_next = true;
                     }
                     Err(err) => {
                         ui.colored_label(SW_ERR, err);
+                        self.cad.preview_error = Some(err.into());
+                        self.cad.preview_key = None;
                         self.cad.preview = None;
                     }
                 }
@@ -3195,35 +3181,14 @@ impl EngCraftDesktopApp {
             let keys = !ui.ctx().wants_keyboard_input();
             if ui
                 .add_enabled(
-                    self.cad.preview.is_some(),
+                    preview_ready_before && self.cad.preview.is_some(),
                     egui::Button::new("✓ 确认特征  Enter"),
                 )
                 .clicked()
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
-                if let Some(e) = self.cad.preview.take() {
-                    let previous = self.selected_id;
-                    let id = e.id;
-                    let (start, before) = if adds_body || op.copies() {
-                        let start = self.doc.entities.len();
-                        self.doc.entities.push(e);
-                        self.doc.entities.append(&mut self.cad.model.copies);
-                        (start, vec![])
-                    } else {
-                        let Some(i) = self.doc.entities.iter().position(|v| v.id == id) else {
-                            return;
-                        };
-                        (i, vec![std::mem::replace(&mut self.doc.entities[i], e)])
-                    };
-                    self.selected_id = Some(id);
-                    self.hidden_ids.remove(&id);
-                    self.remember_model(start, before, previous);
-                    self.cad.op = Op::None;
-                    self.left_tab = LeftTab::FeaturePbs;
-                    self.recompute_all();
-                    self.vp.fit_next = true;
-                    self.notify(format!("已完成{}", op.title()), false);
-                }
+                if !preview_ready_before && self.cad.preview.is_some(){self.notify("参数或输入已更新；请先查看新预览，再确认特征",true);}
+                else if let Err(e)=self.confirm_model_feature(key) { self.notify(e,true); }
             }
             if ui.button("取消  Esc").clicked()
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Escape))
@@ -3263,7 +3228,7 @@ impl EngCraftDesktopApp {
             self.cad
                 .preview_key
                 .as_ref()
-                .is_some_and(|k| k.1 == self.selected_id && k.2 == self.doc.revision)
+                .is_some_and(|k| *k == self.cad.feature_preview_key(self.selected_id,self.doc.revision))
         })
     }
     pub(super) fn mirror_profile(copy: &mut EngineeringEntity) {
@@ -3814,6 +3779,9 @@ mod feature_ui_tests {
         };
         assert!((volume(&app) - 250000000.).abs() < 1.);
         app.cad_feature(Op::Cut);
+        draw(&mut app, Some(egui::Key::Enter));
+        assert!((volume(&app)-250000000.).abs()<1.);
+        draw(&mut app,None);
         draw(&mut app, Some(egui::Key::Enter));
         assert!(volume(&app) < 220000000.);
         assert_eq!(app.doc.entities.len(), before + 1);
@@ -4683,6 +4651,7 @@ impl EngCraftDesktopApp{
         self.cad.op=Op::None;
         self.cad.model.copies.clear();
         self.cad.preview=None;
+        self.cad.preview_error=None;
         self.cad.preview_key=None;
         self.cad.pending_edit=None;
         self.cad.points.clear();

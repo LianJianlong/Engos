@@ -618,6 +618,7 @@ impl EngCraftDesktopApp {
     }
 
     fn refresh_document(&mut self) {
+        self.refresh_model_feature_reviews();
         if self.vp.changes.is_some(){self.vp.changes=Some(self.changed_ids());}
         self.rollback_limit = self.doc.entities.len();
         self.qto = run_qto(&self.doc.entities, &self.doc.property_library);

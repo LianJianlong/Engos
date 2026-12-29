@@ -33,11 +33,76 @@ struct Change {
     after: Vec<EngineeringEntity>,
     previous: Option<Uuid>,
     selected: Option<Uuid>,
+    feature_id: Option<Uuid>,
 }
 impl Op {
     pub(super) fn copies(self) -> bool {
         matches!(self, Op::Pattern | Op::Mirror)
     }
+}
+impl Op {
+    fn code(self)->&'static str { match self {
+        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::Mirror=>"mirror",
+    }}
+    fn uses_sketch(self)->bool {matches!(self,Self::Boss|Self::Revolve|Self::Sweep|Self::Loft|Self::Rib|Self::Cut)}
+}
+impl Cad {
+    pub(super) fn feature_preview_key(&self,target:Option<Uuid>,revision:u32)->FeaturePreviewKey {
+        (self.op,target,revision,[self.size,self.depth,self.hole.x,self.hole.y,self.elevation,self.region_index.map_or(-1.,|i|i as f64),self.model.midpoint as u8 as f64,self.model.counterbore as u8 as f64,self.model.bore_d,self.model.bore_h,self.model.axis as f64,self.spacing,self.count as f64,self.model.merge as u8 as f64,self.model.angle].map(f64::to_bits),self.reverse,self.through,self.drawing.id,self.drawing.version)
+    }
+    pub(super) fn validate_feature_parameters(&self)->Res<()> {
+        let pos=|n:f64|n.is_finite()&&(0.01..=1e7).contains(&n);
+        let coord=|n:f64|n.is_finite()&&n.abs()<=1e7;
+        match self.op {
+            Op::None=>return Err("请选择特征"),
+            Op::Boss if !pos(self.depth)||!coord(self.elevation)=>return Err("拉伸距离须为有效正值，起始标高须在范围内"),
+            Op::Revolve if !self.size.is_finite()||self.size<0.||self.size>1e7||!self.model.angle.is_finite()||!(1. ..=360.).contains(&self.model.angle)=>return Err("旋转轴距须有效，角度须在1–360°"),
+            Op::Sweep if !pos(self.size)=>return Err("扫掠直径须为有效正值"),
+            Op::Loft if !pos(self.depth)=>return Err("放样截面间距须为有效正值"),
+            Op::Rib if !pos(self.depth)||!pos(self.size)=>return Err("筋宽与高度须为有效正值"),
+            Op::Cut if !self.through&&!pos(self.depth)=>return Err("盲切深度须为有效正值"),
+            Op::Hole if !pos(self.size)||!coord(self.hole.x)||!coord(self.hole.y)||(!self.through&&!pos(self.depth))||(self.model.counterbore&&(!pos(self.model.bore_d)||!pos(self.model.bore_h)))=>return Err("孔径、坐标、孔深或沉孔参数无效"),
+            Op::Shell|Op::Fillet|Op::Chamfer if !pos(self.size)=>return Err("壁厚、圆角或倒角尺寸须为有效正值"),
+            Op::Draft if !self.size.is_finite()||!(0.01..80.).contains(&self.size)=>return Err("拔模角须大于零且小于80°"),
+            Op::Pattern if self.model.axis>2||!(2..=64).contains(&self.count)||!pos(self.spacing)=>return Err("阵列轴、数量或间距无效"),
+            Op::Mirror if self.model.axis>2||!coord(self.elevation)=>return Err("镜像轴或平面坐标无效"),
+            _=>{}
+        }
+        Ok(())
+    }
+    fn feature_parameters(&self)->serde_json::Value {
+        use serde_json::json;
+        let axis=["X","Y","Z"].get(self.model.axis).copied().unwrap_or("invalid");
+        match self.op {
+            Op::Boss=>json!({"depth_mm":self.depth,"elevation_mm":self.elevation,"midpoint":self.model.midpoint,"reverse":self.reverse&&!self.model.midpoint,"merge":self.model.merge,"region_index":self.region_index}),
+            Op::Cut=>json!({"through":self.through,"depth_mm":if self.through {None}else{Some(self.depth)},"from_bottom":self.reverse,"region_index":self.region_index,"projection":"world_Z_to_target_face"}),
+            Op::Hole=>json!({"diameter_mm":self.size,"center_local_mm":[self.hole.x,self.hole.y],"through":self.through,"depth_mm":if self.through{None}else{Some(self.depth)},"from_bottom":self.reverse,"counterbore":self.model.counterbore,"counterbore_diameter_mm":if self.model.counterbore{Some(self.model.bore_d)}else{None},"counterbore_depth_mm":if self.model.counterbore{Some(self.model.bore_h)}else{None}}),
+            Op::Revolve=>json!({"axis_offset_mm":self.size,"angle_deg":self.model.angle,"reverse":self.reverse}),
+            Op::Sweep=>json!({"diameter_mm":self.size}),
+            Op::Loft=>json!({"section_spacing_mm":self.depth,"reverse_sections":self.reverse}),
+            Op::Rib=>json!({"width_mm":self.size,"height_mm":self.depth}),
+            Op::Shell=>json!({"wall_thickness_mm":self.size,"open_bottom":self.reverse}),
+            Op::Fillet=>json!({"radius_mm":self.size}),
+            Op::Chamfer=>json!({"distance_mm":self.size}),
+            Op::Draft=>json!({"angle_deg":self.size,"outward":self.reverse}),
+            Op::Pattern=>json!({"axis":axis,"spacing_mm":self.spacing,"count_including_source":self.count,"reverse":self.reverse}),
+            Op::Mirror=>json!({"normal_axis":axis,"plane_coordinate_mm":self.elevation}),
+            Op::None=>serde_json::Value::Null,
+        }
+    }
+}
+fn feature_geometry(e:&EngineeringEntity)->eng_bundle::ModelFeatureGeometry {
+    eng_bundle::ModelFeatureGeometry {
+        entity_id:e.id,geometry_sha256:eng_bundle::model_geometry_sha256(e),
+        origin_mm:[e.origin.x,e.origin.y,e.origin.z].map(|v|v.to_decimal_mm().to_string()),
+        dimensions_mm:[e.dims.length,e.dims.width,e.dims.height].map(|v|v.to_decimal_mm().to_string()),
+        net_volume_m3:eng_qto::measure_entity_exact(e).net_volume_m3.to_string(),
+    }
+}
+fn same_model_history_geometry(a:&EngineeringEntity,b:&EngineeringEntity)->bool {
+    let mut a=a.clone();let mut b=b.clone();
+    for key in ["cad.source_sketch_stale","cad.feature_dependency_stale"] {a.property_overrides.remove(key);b.property_overrides.remove(key);}
+    a==b
 }
 impl Body {
     fn flip_z(&mut self) {
@@ -60,6 +125,7 @@ impl Body {
 }
 impl Cad {
     pub(super) fn copies(&self, source: Option<&EngineeringEntity>) -> Res<Vec<EngineeringEntity>> {
+        self.validate_feature_parameters()?;
         let src = source.ok_or("请选择要复制的构件")?;
         let axis = self.model.axis;
         let mirror = self.op == Op::Mirror;
@@ -215,12 +281,153 @@ impl EngCraftDesktopApp {
         items.extend(self.cad.model.copies.iter().cloned());
         Some(items)
     }
+    pub(super) fn confirm_model_feature(&mut self, key:FeaturePreviewKey)->Result<(),String> {
+        if self.cad.preview_key!=Some(key)||key!=self.cad.feature_preview_key(self.selected_id,self.doc.revision) {
+            return Err(self.cad.preview_error.clone().unwrap_or_else(||"预览无效或输入已变，请重新预览".into()));
+        }
+        self.cad.validate_feature_parameters().map_err(str::to_string)?;
+        if self.sketch_has_draft()||self.pending_sketch_edit(){return Err("草图有未应用修改".into());}
+        let preview=self.cad.preview.clone().ok_or_else(||self.cad.preview_error.clone().unwrap_or_else(||"没有可提交的有效预览".into()))?;
+        let op=self.cad.op;let adds=self.cad.adds_body();let copies=op.copies();
+        let mut outputs=vec![preview]; if copies {outputs.extend(self.cad.model.copies.iter().cloned());}
+        let previous=self.selected_id;
+        let target=if adds {None}else{Some(self.doc.entities.iter().find(|e|Some(e.id)==previous).ok_or("请选择有效目标构件")?.clone())};
+        let mut predecessors=Vec::new();
+        if let Some(t)=&target {
+            if !copies && (outputs.len()!=1||outputs[0].id!=t.id){return Err("预览目标身份已变化，禁止覆盖".into());}
+            if let Some(raw)=t.property_overrides.get("cad.latest_feature_id") {
+                let id=Uuid::parse_str(raw).map_err(|_|"目标特征ID无效")?;
+                let record=self.doc.model_features.iter().find(|f|f.id==id&&f.applied&&f.outputs.iter().any(|o|o.entity_id==t.id)).ok_or("目标特征历史缺失或不匹配，禁止误绑定")?;
+                let expected=record.outputs.iter().find(|o|o.entity_id==t.id).unwrap();
+                if expected.geometry_sha256!=eng_bundle::model_geometry_sha256(t){return Err("目标几何已在特征记录之外变更；请先复核，禁止错误建立依赖".into());}
+                predecessors.push(record.id);
+            }
+        }
+        if adds||copies {
+            let mut ids=std::collections::HashSet::new();
+            if outputs.iter().any(|e|!ids.insert(e.id)||self.doc.entities.iter().any(|v|v.id==e.id)){return Err("新增实体ID冲突，禁止重复提交".into());}
+        }
+        let sketch=if op.uses_sketch() {
+            if self.doc.cad_sketch.is_null() || self.cad.needs_id_migration || self.doc.cad_sketch.get("id").and_then(|v|v.as_str())!=Some(self.cad.drawing.id.to_string().as_str()) || self.doc.cad_sketch.get("version").and_then(|v|v.as_u64())!=Some(self.cad.drawing.version) {
+                return Err("特征必须使用已应用的草图及其确切版本".into());
+            }
+            Some(eng_bundle::ModelSketchSource{sketch_id:self.cad.drawing.id,version:self.cad.drawing.version,snapshot:self.doc.cad_sketch.clone()})
+        }else{None};
+        if adds && outputs.iter().any(|e|e.name.trim().is_empty()||e.storey.trim().is_empty()||e.assembly_group.trim().is_empty()){return Err("构件名称、楼层和分组不能为空".into());}
+        let revision=self.doc.revision.checked_add(1).ok_or("工程修订已达上限")?;
+        let id=Uuid::new_v4();
+        for entity in &mut outputs {
+            entity.property_overrides.insert("cad.latest_feature_id".into(),id.to_string());
+            entity.property_overrides.remove("cad.feature_dependency_stale");
+        }
+        let mut parameters=self.cad.feature_parameters();
+        parameters["output_bim"]=serde_json::Value::Array(outputs.iter().map(|e|serde_json::json!({"entity_id":e.id,"name":e.name,"storey":e.storey,"group":e.assembly_group,"category":e.category,"material_id":e.property_id,"classification":e.classification})).collect());
+        let record=eng_bundle::ModelFeatureRecord{
+            id,operation:op.code().into(),title:op.title().into(),geometry_engine:"Engos horizontal layered polygons v1 (sampled curves)".into(),
+            parameters,sketch,predecessors,inputs:target.iter().map(feature_geometry).collect(),outputs:outputs.iter().map(feature_geometry).collect(),
+            committed_revision:revision,committed_at:Utc::now(),applied:true,review_reason:None,
+        };
+        let selected=outputs[0].id;
+        let (start,before)=if adds||copies {
+            let start=self.doc.entities.len();self.doc.entities.extend(outputs);(start,vec![])
+        }else{
+            let Some(i)=self.doc.entities.iter().position(|v|v.id==selected)else{return Err("目标实体不存在".into());};
+            (i,vec![std::mem::replace(&mut self.doc.entities[i],outputs.remove(0))])
+        };
+        self.doc.model_features.push(record);
+        self.selected_id=Some(selected);self.hidden_ids.remove(&selected);
+        self.remember_model_record(start,before,previous,Some(id));
+        self.cad.op=Op::None;self.cad.preview=None;self.cad.preview_error=None;self.cad.preview_key=None;self.cad.model.copies.clear();
+        self.left_tab=LeftTab::FeaturePbs;self.recompute_all();self.vp.fit_next=true;
+        self.notify(format!("已完成{} · 特征 {}",op.title(),id),false);
+        Ok(())
+    }
+    pub(crate) fn refresh_model_feature_reviews(&mut self) {
+        use std::collections::{HashMap,HashSet};
+        let versions:HashMap<Uuid,u64>=std::iter::once(&self.doc.cad_sketch).chain(self.doc.cad_sketch_archive.iter()).filter_map(|v|Some((Uuid::parse_str(v.get("id")?.as_str()?).ok()?,v.get("version")?.as_u64()?))).collect();
+        let mut latest=HashMap::new();let mut unique=HashSet::new();let mut duplicate=HashSet::new();
+        for f in &self.doc.model_features {
+            if !unique.insert(f.id){duplicate.insert(f.id);}
+            if f.applied {for o in &f.outputs{latest.insert(o.entity_id,f.id);}}
+        }
+        // Only recorded outputs need a geometry digest; ordinary large projects
+        // without feature history pay no per-entity serialization cost.
+        let current:HashMap<_,_>=self.doc.entities.iter().filter(|e|latest.contains_key(&e.id)).map(|e|(e.id,(eng_bundle::model_geometry_sha256(e),e.property_overrides.get("cad.latest_feature_id").cloned()))).collect();
+        let mut prior:HashMap<Uuid,(bool,Option<String>,Vec<eng_bundle::ModelFeatureGeometry>)>=HashMap::new();
+        for f in &mut self.doc.model_features {
+            let mut reason=if duplicate.contains(&f.id){Some("特征ID重复，历史不可信".into())}else{None};
+            if reason.is_none(){if let Some(sk)=&f.sketch {
+                if versions.get(&sk.sketch_id)!=Some(&sk.version){reason=Some(format!("来源草图 {} v{} 已变更或缺失",sk.sketch_id,sk.version));}
+            }}
+            if reason.is_none(){for id in &f.predecessors {
+                match prior.get(id){
+                    None=>{reason=Some(format!("前置特征 {id} 缺失或顺序无效"));break;}
+                    Some((active,issue,outputs))=>{
+                        if f.applied&&!*active{reason=Some(format!("前置特征 {id} 已撤销"));break;}
+                        if issue.is_some(){reason=Some(format!("前置特征 {id} 待复核"));break;}
+                        if !f.inputs.iter().any(|i|outputs.iter().any(|o|o.entity_id==i.entity_id&&o.geometry_sha256==i.geometry_sha256)){reason=Some(format!("输入几何与前置特征 {id} 输出不一致"));break;}
+                    }
+                }
+            }}
+            if f.applied&&reason.is_none(){for o in &f.outputs{
+                if latest.get(&o.entity_id)!=Some(&f.id){continue;}
+                match current.get(&o.entity_id){
+                    Some((digest,link)) if digest==&o.geometry_sha256&&link.as_deref()==Some(f.id.to_string().as_str())=>{},
+                    Some(_)=>{reason=Some(format!("输出实体 {} 在特征记录之外变化",o.entity_id));break;},
+                    None=>{reason=Some(format!("输出实体 {} 缺失",o.entity_id));break;},
+                }
+            }}
+            f.review_reason=reason.clone();prior.insert(f.id,(f.applied,reason,f.outputs.clone()));
+        }
+        for e in &mut self.doc.entities {
+            if let Some(raw)=e.property_overrides.get("cad.source_sketch_id") {
+                if let (Ok(id),Some(version))=(Uuid::parse_str(raw),e.property_overrides.get("cad.source_sketch_version").and_then(|v|v.parse::<u64>().ok())){
+                    e.property_overrides.insert("cad.source_sketch_stale".into(),(versions.get(&id)!=Some(&version)).to_string());
+                }
+            }
+            let link=e.property_overrides.get("cad.latest_feature_id");
+            let stale=if let Some(id)=latest.get(&e.id) {
+                prior.get(id).is_none_or(|(active,reason,_)|!*active||reason.is_some())||link.is_none_or(|raw|Uuid::parse_str(raw).ok()!=Some(*id))
+            }else{link.is_some()};
+            if stale{e.property_overrides.insert("cad.feature_dependency_stale".into(),"true".into());}
+            else{e.property_overrides.remove("cad.feature_dependency_stale");}
+        }
+    }
+    fn locate_feature_source(&mut self,feature:Uuid){
+        if !self.can_leave_cad(){return;}
+        let source=self.doc.model_features.iter().find(|f|f.id==feature).and_then(|f|f.sketch.clone());
+        let Some(source)=source else{self.notify("该特征没有独立来源草图",true);return;};
+        if self.cad.drawing.id!=source.sketch_id{self.select_committed_sketch(source.sketch_id);}
+        if self.cad.drawing.id!=source.sketch_id||self.doc.cad_sketch.is_null(){self.notify("来源草图不存在，不会替换为其他草图",true);return;}
+        self.cad_open(Pick);
+        self.notify(format!("当前草图 v{}；历史特征使用 v{}，不自动覆盖历史几何",self.cad.drawing.version,source.version),self.cad.drawing.version!=source.version);
+    }
+    pub(crate) fn model_feature_history_ui(&mut self,ui:&mut Ui,entity:Option<Uuid>) {
+        let rows:Vec<_>=self.doc.model_features.iter().filter(|r|entity.is_none_or(|id|r.outputs.iter().any(|o|o.entity_id==id)||r.inputs.iter().any(|v|v.entity_id==id))).cloned().collect();
+        ui.label(format!("{} 项持久特征记录；历史未自动重建",rows.len()));
+        if rows.is_empty(){ui.small("没有已记录特征；旧构件不伪造历史");}
+        egui::ScrollArea::vertical().max_height(380.).show(ui,|ui|{
+            for f in rows.iter().rev(){
+                ui.collapsing(format!("{} · R{} · {}",f.title,f.committed_revision,if !f.applied{"已撤销"}else if f.review_reason.is_some(){"待复核"}else{"已提交"}),|ui|{
+                    ui.small(format!("ID: {} · {}",f.id,f.geometry_engine));
+                    if let Some(ref r)=f.review_reason{ui.colored_label(SW_ERR,r);}
+                    if let Some(ref sk)=f.sketch{ui.label(format!("来源草图 {} / v{}",sk.sketch_id,sk.version));if ui.button("定位此特征来源草图").clicked(){self.locate_feature_source(f.id);}}
+                    ui.label(format!("前置特征：{}",f.predecessors.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
+                    if let Some(params)=f.parameters.as_object(){for(k,v)in params{ui.small(format!("{k}: {v}"));}}
+                    for o in &f.outputs{ui.small(format!("输出 {} · 体积 {} m³",o.entity_id,o.net_volume_m3));}
+                });
+            }
+        });
+    }
     pub(super) fn remember_model(
         &mut self,
         start: usize,
         before: Vec<EngineeringEntity>,
         previous: Option<Uuid>,
     ) {
+        self.remember_model_record(start,before,previous,None);
+    }
+    fn remember_model_record(&mut self,start:usize,before:Vec<EngineeringEntity>,previous:Option<Uuid>,feature_id:Option<Uuid>) {
         let end = if before.is_empty() {
             self.doc.entities.len()
         } else {
@@ -236,6 +443,7 @@ impl EngCraftDesktopApp {
             after: self.doc.entities[start..end].to_vec(),
             previous,
             selected: self.selected_id,
+            feature_id,
         });
         if m.undo.len() > 20 {
             m.undo.remove(0);
@@ -279,7 +487,7 @@ impl EngCraftDesktopApp {
             (&change.after, &change.before, change.previous)
         };
         let range = change.start..change.start + expected.len();
-        if self.doc.entities.get(range.clone()) != Some(expected.as_slice())
+        if self.doc.entities.get(range.clone()).is_none_or(|current|current.len()!=expected.len()||current.iter().zip(expected).any(|(a,b)|!same_model_history_geometry(a,b)))
             || (expected.is_empty()
                 && (change.start != self.doc.entities.len()
                     || replace
@@ -288,6 +496,10 @@ impl EngCraftDesktopApp {
         {
             self.notify("构件已经变更，无法覆盖后续修改", true);
             return;
+        }
+        if let Some(id)=change.feature_id {
+            let Some(feature)=self.doc.model_features.iter_mut().find(|f|f.id==id&&f.applied!=redo)else{self.notify("特征历史状态不一致，撤销/重做被拒绝",true);return;};
+            feature.applied=redo;
         }
         self.doc.entities.splice(range, replace.iter().cloned());
         self.selected_id = sel.filter(|id| self.doc.entities.iter().any(|e| e.id == *id));
@@ -437,9 +649,8 @@ mod tests {
     #[test]
     fn confirm_pattern_history_and_bim_bundle() {
         let mut a = EngCraftDesktopApp::initial();
-        a.switch_module(ModuleId::Features);
-        a.cad = base();
-        a.cad_feature(Op::Boss);
+        a.cad_open(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(200.,100.)).unwrap();a.apply_sketch();
+        a.cad_feature(Op::Boss);a.cad.depth=100.;
         let ctx = egui::Context::default();
         let frame = |a: &mut EngCraftDesktopApp, key: Option<egui::Key>| {
             let mut input = egui::RawInput::default();
@@ -463,6 +674,7 @@ mod tests {
         a.cad.model.level = "L02".into();
         a.cad.model.material = Some("mat-ss316l".into());
         a.cad.model.category = Some(EntityCategory::BimBeam);
+        frame(&mut a,None);
         frame(&mut a, Some(egui::Key::Enter));
         assert_eq!(a.doc.entities.len(), n + 1);
         a.cad_feature(Op::Pattern);
@@ -492,6 +704,69 @@ mod tests {
         a.doc.entities.last_mut().unwrap().name = "edited".into();
         a.model_history(false);
         assert_eq!(a.doc.entities.len(), n + 4);
+    }
+    #[test]
+    fn persistent_feature_transactions_capture_dependency_and_stale_chain() {
+        let mut a=EngCraftDesktopApp::initial();
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let frame=|a:&mut EngCraftDesktopApp,key:Option<egui::Key>|{
+            let mut input=egui::RawInput::default();
+            if let Some(key)=key{for pressed in [true,false]{input.events.push(egui::Event::Key{key,physical_key:None,pressed,repeat:false,modifiers:Default::default()});}}
+            let _=ctx.run(input,|ctx|{egui::SidePanel::left("model-02A").show(ctx,|ui|a.cad_panel(ui));});
+        };
+        let confirm=|a:&mut EngCraftDesktopApp|{frame(a,None);assert!(a.cad.preview.is_some(),"{:?}",a.cad.preview_error);frame(a,Some(egui::Key::Enter));};
+        a.cad_open(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(100.,60.)).unwrap();a.apply_sketch();let sk_a=a.cad.drawing.id;
+        let rev=a.doc.revision;let n=a.doc.entities.len();
+        a.cad_feature(Op::Boss);a.cad.depth=90.;frame(&mut a,None);let old_key=a.cad.preview_key.unwrap();
+        a.cad.depth=100.;assert!(a.confirm_model_feature(old_key).is_err());
+        frame(&mut a,Some(egui::Key::Enter));assert!(a.doc.model_features.is_empty());
+        frame(&mut a,None);
+        assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.entities.len(),n);assert!(a.doc.model_features.is_empty());
+        frame(&mut a,Some(egui::Key::Enter));assert_eq!(a.doc.revision,rev+1);assert_eq!(a.doc.entities.len(),n+1);
+        let boss=a.doc.model_features[0].clone();let target=a.doc.entities.last().unwrap().id;
+        assert_eq!(boss.committed_revision,rev+1);assert_eq!(boss.parameters["depth_mm"],100.);assert_eq!(boss.sketch.as_ref().unwrap().sketch_id,sk_a);
+        assert_eq!(boss.outputs[0].net_volume_m3.parse::<Decimal>().unwrap(),dec!(0.0006));assert!(boss.review_reason.is_none());
+        a.new_working_sketch();a.cad.start(Rect);a.cad.place(p(20.,10.)).unwrap();a.cad.place(p(40.,30.)).unwrap();a.apply_sketch();let sk_b=a.cad.drawing.id;
+        a.selected_id=Some(target);a.cad_feature(Op::Cut);a.cad.through=true;confirm(&mut a);
+        let cut=a.doc.model_features[1].clone();assert_eq!(cut.predecessors,vec![boss.id]);assert_eq!(cut.sketch.as_ref().unwrap().sketch_id,sk_b);
+        assert_eq!(cut.inputs[0].geometry_sha256,boss.outputs[0].geometry_sha256);assert_ne!(cut.inputs[0].geometry_sha256,cut.outputs[0].geometry_sha256);
+        assert_eq!(cut.outputs[0].entity_id,target);assert_eq!(cut.outputs[0].net_volume_m3.parse::<Decimal>().unwrap(),dec!(0.00056));assert!(cut.review_reason.is_none());
+        a.cad_feature(Op::Pattern);a.cad.model.axis=0;a.cad.spacing=250.;a.cad.count=3;confirm(&mut a);
+        let pattern=a.doc.model_features[2].clone();assert_eq!(pattern.predecessors,vec![cut.id]);assert!(pattern.sketch.is_none());assert_eq!(pattern.outputs.len(),2);assert_ne!(pattern.outputs[0].entity_id,pattern.outputs[1].entity_id);
+        assert!(pattern.outputs.iter().all(|o|o.net_volume_m3.parse::<Decimal>().unwrap()==dec!(0.00056)));
+        let feature_count=a.doc.model_features.len();let count=a.doc.entities.len();let rev=a.doc.revision;
+        a.selected_id=Some(target);a.cad_feature(Op::Cut);a.cad.through=true;frame(&mut a,None);assert!(a.cad.preview.is_none());assert!(a.cad.preview_error.is_some());
+        frame(&mut a,Some(egui::Key::Enter));assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.entities.len(),count);assert_eq!(a.doc.model_features.len(),feature_count);a.discard_feature();
+        a.model_history(false);assert!(!a.doc.model_features[2].applied);assert_eq!(a.doc.entities.len(),count-2);
+        a.model_history(true);assert!(a.doc.model_features[2].applied);assert_eq!(a.doc.entities.len(),count);assert_eq!(a.doc.model_features.len(),feature_count);
+        // Metadata-only edit is not geometric invalidation.
+        a.doc.entities.iter_mut().find(|e|e.id==target).unwrap().name="Renamed only".into();a.recompute_all();
+        assert!(a.doc.model_features.iter().all(|f|f.review_reason.is_none()));
+        // Locate cut source, not the base sketch currently carried by the entity.
+        a.locate_feature_source(cut.id);assert_eq!(a.cad.drawing.id,sk_b);let mut b=a.cad.drawing.clone();b.curves[0].resize(30.);a.cad.change(b).unwrap();a.apply_sketch();
+        assert!(a.doc.model_features[0].review_reason.is_none());assert!(a.doc.model_features[1].review_reason.is_some());assert!(a.doc.model_features[2].review_reason.is_some());
+        assert!(pattern.outputs.iter().all(|o|a.doc.entities.iter().find(|e|e.id==o.entity_id).unwrap().property_overrides.get("cad.feature_dependency_stale").is_some_and(|v|v=="true")));
+        assert_eq!(eng_qto::measure_entity_exact(a.doc.entities.iter().find(|e|e.id==target).unwrap()).net_volume_m3,dec!(0.00056));
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();assert_eq!(doc.model_features,a.doc.model_features);
+        a.replace_document(doc);assert_eq!(a.doc.model_features[0].id,boss.id);assert_eq!(a.doc.model_features[1].id,cut.id);assert!(a.doc.model_features[2].review_reason.is_some());
+        // Old feature record is inspectable after reopen, not a fake replay.
+        a.select_committed_sketch(sk_a);
+        let render=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1800.,1000.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.model_feature_history_ui(ui,None));});
+        let out=render(&mut a,vec![]);assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("3 项持久特征记录"))));
+        let click=|a:&mut EngCraftDesktopApp,label:&str| {let _=render(a,vec![]);let out=render(a,vec![]);let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing history control {label}"));let _=render(a,vec![egui::Event::PointerMoved(pos)]);for pressed in [true,false]{let _=render(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}};
+        click(&mut a,&format!("{} · R{} · 待复核",cut.title,cut.committed_revision));
+        click(&mut a,"定位此特征来源草图");assert_eq!(a.cad.drawing.id,sk_b);
+    }
+    #[test]
+    fn external_geometry_mutation_blocks_false_predecessor_and_bounds_failures() {
+        let mut a=EngCraftDesktopApp::initial();a.cad_open(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(100.,60.)).unwrap();a.apply_sketch();a.cad_feature(Op::Boss);a.cad.depth=100.;
+        let ctx=egui::Context::default();let draw=|a:&mut EngCraftDesktopApp,confirm:bool|{let mut input=egui::RawInput::default();if confirm{for pressed in [true,false]{input.events.push(egui::Event::Key{key:egui::Key::Enter,physical_key:None,pressed,repeat:false,modifiers:Default::default()});}}let _=ctx.run(input,|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.cad_panel(ui));});};
+        draw(&mut a,false);draw(&mut a,true);let id=a.doc.entities.last().unwrap().id;
+        let entity=a.doc.entities.iter_mut().find(|e|e.id==id).unwrap();entity.origin.x=FixedLength::from_mm(999);a.recompute_all();
+        assert!(a.doc.model_features[0].review_reason.as_ref().unwrap().contains("记录之外变化"));
+        a.selected_id=Some(id);a.cad_feature(Op::Pattern);a.cad.count=2;draw(&mut a,false);assert!(a.cad.preview.is_some());let rev=a.doc.revision;draw(&mut a,true);assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.model_features.len(),1);
+        a.discard_feature();let mut c=base();c.depth=0.;assert!(c.operation(None).is_err());c.depth=f64::NAN;assert!(c.operation(None).is_err());
+        let mut malformed=a.doc.entities.last().unwrap().clone();malformed.property_overrides.insert(KEY.into(),"[]".into());assert!(Body::load(&malformed).is_err());
     }
     #[test]
     fn click_21_feature_entries_and_flyouts() {
