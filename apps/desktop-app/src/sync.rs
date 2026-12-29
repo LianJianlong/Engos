@@ -348,6 +348,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn sync_panel(&mut self, ctx: &egui::Context) {
+        let cad_pending = self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature();
         let s = &mut self.sync;
         let key = &self.doc.project_id;
         let mut loaded = None;
@@ -404,7 +405,7 @@ impl EngCraftDesktopApp {
                     if s.page!=Page::History {
                         if s.head>s.version(key){ui.colored_label(SW_BLUE,"有新版本，请先拉取再签出。");}
                         ui.horizontal_wrapped(|ui|{
-                            if ui.add_enabled(s.head>0,egui::Button::new("拉取最新")).clicked(){s.confirm=true;}
+                            if ui.add_enabled(s.head>0 && !cad_pending,egui::Button::new("拉取最新")).on_disabled_hover_text("请先处理未提交草图或特征预览").clicked(){s.confirm=true;}
                             if ui.button(if s.mine{"续期 30 分钟"}else{"签出编辑"}).clicked(){s.run(&self.doc,Action::Checkout);}
                             if ui.add_enabled(s.mine,egui::Button::new("释放锁")).clicked(){s.run(&self.doc,Action::Release);}
                         });
@@ -412,7 +413,7 @@ impl EngCraftDesktopApp {
                             ui.group(|ui|{
                                 ui.label("将备份当前工程并替换为最新共享版本。未确认的草图参数不包含在工程包中。");
                                 ui.horizontal(|ui|{
-                                    if ui.button("确认拉取").clicked(){
+                                    if ui.add_enabled(!cad_pending,egui::Button::new("确认拉取")).on_disabled_hover_text("请先处理未提交草图或特征预览").clicked(){
                                         match s.pull(&self.doc){ Ok(d)=>loaded=Some(d),Err(e)=>s.message=e.to_string() }
                                         s.confirm=false;
                                     }
@@ -424,7 +425,7 @@ impl EngCraftDesktopApp {
                     }
                     ui.add(egui::TextEdit::multiline(&mut s.note).desired_rows(3).char_limit(500).hint_text("填写修改说明或协作留言"));
                     ui.horizontal(|ui|{
-                        if ui.add_enabled(s.mine,egui::Button::new("签入并释放锁")).clicked(){s.run(&self.doc,Action::Publish);}
+                        if ui.add_enabled(s.mine && !cad_pending,egui::Button::new("签入并释放锁")).on_disabled_hover_text("请先处理未提交草图或特征预览").clicked(){s.run(&self.doc,Action::Publish);}
                         if ui.button("发送留言").clicked(){s.run(&self.doc,Action::Comment);}
                     });
                 }

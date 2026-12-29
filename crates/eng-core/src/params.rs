@@ -20,6 +20,8 @@ pub enum ParamError {
     ParseError(String),
     #[error("division by zero in expression: {0}")]
     DivisionByZero(String),
+    #[error("decimal arithmetic overflow in expression: {0}")]
+    Overflow(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +34,7 @@ pub struct ParameterDef {
     pub max_value: Option<Decimal>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExactParamStore {
     pub defs: BTreeMap<String, ParameterDef>,
     pub evaluated: BTreeMap<String, Decimal>,
@@ -45,9 +47,20 @@ impl ExactParamStore {
 
     pub fn set(&mut self, def: ParameterDef) -> Result<Decimal, ParamError> {
         let name = def.name.clone();
-        self.defs.insert(name.clone(), def);
-        self.evaluate_all()?;
-        Ok(*self.evaluated.get(&name).unwrap_or(&Decimal::ZERO))
+        let mut chars = name.chars();
+        if !chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+        {
+            return Err(ParamError::ParseError("invalid parameter name".into()));
+        }
+        // Evaluate an independent copy: a failed cycle, missing reference,
+        // invalid expression or overflow must not replace a valid definition.
+        let mut staged = self.clone();
+        staged.defs.insert(name.clone(), def);
+        staged.evaluate_all()?;
+        let value = staged.get(&name).ok_or_else(|| ParamError::UnknownParam(name.clone()))?;
+        *self = staged;
+        Ok(value)
     }
 
     pub fn set_value(&mut self, name: &str, value: Decimal, unit: &str, description: &str) -> Result<Decimal, ParamError> {
@@ -162,6 +175,7 @@ enum Token {
 }
 
 fn tokenize(input: &str) -> Result<Vec<Token>, ParamError> {
+    if input.len() > 512 { return Err(ParamError::ParseError("expression too long (512 bytes max)".into())); }
     let mut tokens = Vec::new();
     let chars: Vec<char> = input.chars().collect();
     let mut i = 0;
@@ -245,12 +259,12 @@ impl<'a> ExprParser<'a> {
                 Token::Plus => {
                     self.pos += 1;
                     let right = self.parse_term()?;
-                    left += right;
+                    left = left.checked_add(right).ok_or_else(|| ParamError::Overflow(self.raw.into()))?;
                 }
                 Token::Minus => {
                     self.pos += 1;
                     let right = self.parse_term()?;
-                    left -= right;
+                    left = left.checked_sub(right).ok_or_else(|| ParamError::Overflow(self.raw.into()))?;
                 }
                 _ => break,
             }
@@ -265,7 +279,7 @@ impl<'a> ExprParser<'a> {
                 Token::Star => {
                     self.pos += 1;
                     let right = self.parse_unary()?;
-                    left *= right;
+                    left = left.checked_mul(right).ok_or_else(|| ParamError::Overflow(self.raw.into()))?;
                 }
                 Token::Slash => {
                     self.pos += 1;
@@ -273,7 +287,7 @@ impl<'a> ExprParser<'a> {
                     if right.is_zero() {
                         return Err(ParamError::DivisionByZero(self.raw.to_string()));
                     }
-                    left /= right;
+                    left = left.checked_div(right).ok_or_else(|| ParamError::Overflow(self.raw.into()))?;
                 }
                 _ => break,
             }

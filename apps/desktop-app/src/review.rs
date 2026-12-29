@@ -47,7 +47,7 @@ impl EngCraftDesktopApp {
         if snapshot.sketches.is_empty() {
             rows[0].push((None, "无已保存草图，请确认是否直接使用导入模型".into()))
         }
-        if self.pending_sketch_edit() {
+        if self.pending_sketch_edit() || self.sketch_has_draft() {
             rows[0].push((None, "有未提交草图操作".into()))
         }
         for s in &snapshot.sketches {
@@ -60,6 +60,15 @@ impl EngCraftDesktopApp {
         }
         if self.unconfirmed_feature() {
             rows[1].push((None, "有未确认特征".into()))
+        }
+        // The current net quantity may still be measurable, but a stale
+        // source or historical predecessor is not an accepted model.
+        for f in &self.doc.model_features {
+            if f.applied {
+                if let Some(reason)=&f.review_reason {
+                    rows[1].push((f.outputs.first().map(|o|o.entity_id),format!("{} · v{} · {}",f.title,f.version,reason)));
+                }
+            }
         }
         if items.is_empty() {
             for i in [1, 2, 3, 5] {

@@ -496,7 +496,7 @@ impl EngCraftDesktopApp {
     }
 
     fn switch_industry(&mut self, ind: IndustrySector) {
-        if ind == self.active_industry {
+        if ind == self.active_industry || !self.can_leave_cad() {
             return;
         }
         self.industry_drafts.insert(self.active_industry, IndustryDraft {
@@ -531,6 +531,7 @@ impl EngCraftDesktopApp {
     }
 
     fn switch_module(&mut self, m: ModuleId) {
+        if !self.can_leave_cad() { return; }
         self.vp.end_rectangle();
         self.drawing.cancel_tool();
         self.cad_leave();
@@ -630,6 +631,7 @@ impl EngCraftDesktopApp {
     }
 
     fn refresh_document(&mut self) {
+        self.refresh_model_feature_reviews();
         self.review_geometry_changes();
         if self.vp.changes.is_some(){self.vp.changes=Some(self.changed_ids());}
         self.rollback_limit = self.doc.entities.len();
@@ -733,6 +735,9 @@ impl EngCraftDesktopApp {
         }
         let path = self.export_dir.join(filename);
         match recovery::write_complete(&path, bytes) {
+            Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
+                format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
+            Ok(()) if filename.ends_with(".ecp") && self.unconfirmed_feature() => self.notify(format!("已保存已提交工程（未确认特征/重建预览未纳入）：{}",path.display()),true),
             Ok(()) => self.notify(format!("已成功导出至本地文件: {}", path.display()), false),
             Err(e) => self.notify(format!("写入文件失败: {e}"), true),
         }
@@ -811,10 +816,15 @@ impl EngCraftDesktopApp {
         self.open_project(self.project_file.clone());
     }
     fn open_project(&mut self,file:String){
+        if !self.can_leave_cad() { return; }
         let path = self.export_dir.join(&file);
         match std::fs::read(&path) {
             Ok(bytes) => match unpack_ecp_bundle(&bytes) {
                 Ok((manifest, loaded_doc)) => {
+                    if !loaded_doc.recovery_cad_draft.is_null() {
+                        self.notify("该文件包含恢复草稿，请通过自动备份与恢复菜单打开为独立副本", true);
+                        return;
+                    }
                     self.sync.detach();
                     self.replace_document(loaded_doc);
                     self.project_file=file;

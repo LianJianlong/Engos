@@ -397,6 +397,8 @@ impl EngCraftDesktopApp {
             let id = ids[0];
             ui.menu_button("几何与特征", |ui| {
                 self.selected_id = Some(id);
+                let traced=self.doc.entities.iter().any(|e|e.id==id && e.property_overrides.contains_key("cad.source_sketch_id"));
+                if ui.add_enabled(traced,egui::Button::new("编辑来源草图")).on_disabled_hover_text("该构件没有可追溯的来源草图记录").clicked(){self.edit_entity_source_sketch(id);ui.close_menu();}
                 self.feature_menu(ui);
             });
             ui.menu_button("跨模块定位", |ui| {
@@ -554,7 +556,7 @@ impl EngCraftDesktopApp {
             });
             ui.collapsing("参考几何",|ui|{
                 ui.label(&self.doc.world_origin.crs_code);
-                for (name,dir) in [("前视基准面",[0,-1,0]),("上视基准面",[0,0,1]),("右视基准面",[1,0,0])]{if ui.button(name).clicked(){self.vp.show_ref_planes=true;self.orient_view(dir);}}
+                for (name,dir) in [("前视基准面",[0,-1,0]),("上视基准面",[0,0,1]),("右视基准面",[1,0,0])]{if ui.button(name).on_hover_text("仅切换观察方向，不改变CAD工作平面").clicked(){self.vp.show_ref_planes=true;self.orient_view(dir);}}
                 ui.checkbox(&mut self.vp.show_origin,"显示原点");
             });
             if groups.is_empty(){ui.label(if q.is_empty(){"暂无构件"}else{"未找到匹配构件"});}
@@ -589,7 +591,7 @@ impl EngCraftDesktopApp {
                                 }).body(|ui|{
                                     let ent=self.doc.entities[idx].clone();
                                     self.component_properties(ui,&ent);
-                                    ui.collapsing("特征",|ui|{ui.label(format!("{} · 开洞 {}",ent.category.as_str(),ent.openings.len()));if ui.button("编辑特征").clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}});
+                                    ui.collapsing("特征",|ui|{ui.label(format!("{} · 开洞 {}",ent.category.as_str(),ent.openings.len()));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知")));if ui.button("编辑来源草图").clicked(){self.edit_entity_source_sketch(id);}}if ui.button("编辑特征").clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}ui.collapsing("持久特征历史",|ui|self.model_feature_history_ui(ui,Some(id)));});
                                     if ui.button("关联清单与碰撞").clicked(){self.scope_report(&[id]);}
                                 });
                             }

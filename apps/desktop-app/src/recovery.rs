@@ -28,7 +28,7 @@ fn files(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
-fn backup(dir: &Path, doc: ProjectDocument) -> Result<(), String> {
+pub(super) fn backup(dir: &Path, doc: ProjectDocument) -> Result<(), String> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     doc.project_id.hash(&mut h);
@@ -78,7 +78,7 @@ impl EngCraftDesktopApp {
         if self.recovery.worker.is_some() {
             return;
         }
-        let doc = self.export_snapshot();
+        let doc = self.recovery_snapshot();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let Ok(payload) = serde_json::to_vec(&doc) else {
             self.notify("恢复副本序列化失败", true);
@@ -121,16 +121,28 @@ impl EngCraftDesktopApp {
         }
     }
 
-    fn recover(&mut self, path: &Path) -> Result<(), String> {
+    pub(super) fn recover(&mut self, path: &Path) -> Result<bool, String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let (_, mut doc) = unpack_ecp_bundle(&bytes).map_err(|e| e.to_string())?;
+        let draft = std::mem::take(&mut doc.recovery_cad_draft);
+        // Validate the working draft before replacing the current workspace.
+        let recovered = if draft.is_null() { None } else {
+            Some(crate::cad::Cad::from_recovery(&doc, draft)?)
+        };
+        let had_draft = recovered.is_some();
         let id = Uuid::new_v4();
         doc.project_id = id.to_string();
         self.sync.detach();
         self.replace_document(doc);
+        if let Some(cad) = recovered {
+            if self.active_module != ModuleId::Sketch { self.switch_module(ModuleId::Sketch); }
+            self.cad = cad;
+            self.left_pane_visible = true;
+            self.left_tab = LeftTab::PropertyMgr;
+        }
         self.project_file = format!("recovered-{id}.ecp");
         self.welcome_open = false;
-        Ok(())
+        Ok(had_draft)
     }
 
     pub(super) fn recovery_menu(&mut self, ui: &mut Ui) {
@@ -156,7 +168,8 @@ impl EngCraftDesktopApp {
                     ui.menu_button(name.to_string(), |ui| {
                         if ui.button("确认恢复为独立副本").clicked() {
                             match self.recover(&path) {
-                                Ok(()) => self.notify("已恢复，请保存新文件", false),
+                                Ok(true) => self.notify("已恢复未提交工作草图；工程修订未变，请先应用草图再保存新文件", false),
+                                Ok(false) => self.notify("已恢复，请保存新文件", false),
                                 Err(e) => self.notify(e, true),
                             }
                             ui.close_menu();

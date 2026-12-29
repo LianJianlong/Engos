@@ -9,7 +9,7 @@ fn escape(s: &str) -> String {
 }
 
 impl EngCraftDesktopApp {
-    fn audit_html(&self) -> String {
+    pub(crate) fn audit_html(&self) -> String {
         let mut html = String::from(
             r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Engos 工程审计</title>
 <style>body{font:15px/1.6 system-ui,sans-serif;color:#142c41;max-width:980px;margin:32px auto;padding:0 16px}
@@ -34,6 +34,25 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
         )
         .unwrap();
         writeln!(html,"<p>构件 {} 件　清单 {} 行　排期 {} 天　计费 {} 天　{}计费</p><h2>含税总价　{} {}</h2><p>直接费 {}　间接及附加费 {}　税额 {}</p><p>清单合计与直接费差额 {}　现金流与含税总价差额 {}</p>",doc.entities.len(),c.boq_lines.len(),self.qto.schedule_days,doc.costing_config.billing_days(&self.qto),if doc.costing_config.follow_schedule{"按排期"}else{"固定天数"},currency,c.grand_total_incl_tax,c.direct_cost_total,c.indirect_and_fees_total,c.tax_total,sum-c.direct_cost_total,cash-c.grand_total_incl_tax).unwrap();
+        let stale: Vec<_> = doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).collect();
+        if !stale.is_empty() {
+            html.push_str("<h2 class=warn>草图或特征依赖待复核 · 工程量需复核</h2><p>下列构件仍为已提交实体，未自动按新来源或依赖重建。</p><ul>");
+            for e in stale { writeln!(html, "<li>{} · {}</li>", escape(&e.name), e.id).unwrap(); }
+            html.push_str("</ul>");
+        }
+        let feature_reviews:Vec<_>=doc.model_features.iter().filter(|f|f.applied&&f.review_reason.is_some()).collect();
+        if !feature_reviews.is_empty(){html.push_str("<h2 class=warn>特征历史待复核</h2><ul>");for f in feature_reviews{writeln!(html,"<li>{} · {} · {}</li>",escape(&f.title),f.id,escape(f.review_reason.as_deref().unwrap_or(""))).unwrap();}html.push_str("</ul>");}
+        let mut replay_events=Vec::new();
+        for f in &doc.model_features {
+            for v in &f.prior_versions{if let Some(a)=&v.replay_audit{replay_events.push((v.committed_revision,f.id,v.version,a,v.outputs.first().map(|o|o.net_volume_m3.as_str()).unwrap_or("—")));}}
+            if let Some(a)=&f.replay_audit{replay_events.push((f.committed_revision,f.id,f.version,a,f.outputs.first().map(|o|o.net_volume_m3.as_str()).unwrap_or("—")));}
+        }
+        if !replay_events.is_empty(){
+            replay_events.sort_by_key(|e|(e.0,e.1,e.2));
+            html.push_str("<h2>特征重建与历史还原记录</h2><table><thead><tr><th>工程修订<th>特征/版本<th>操作<th>触发特征<th>还原源版本<th>该版本净量 m³<tbody>");
+            for (rev,id,version,a,volume) in replay_events{writeln!(html,"<tr><td>R{}<td>{} / v{}<td>{}<td>{}<td>{}<td>{}</tr>",rev,id,version,escape(&a.action),a.trigger_feature_id,a.restored_from_version.map(|v|format!("v{v}")).unwrap_or_else(||"—".into()),escape(volume)).unwrap();}
+            html.push_str("</tbody></table><p>上述为历史版本计量，不代表当前QTO；还原形成新版本，不覆盖旧记录。</p>");
+        }
         html.push_str("<h2>规则检查</h2><table><thead><tr><th>结果<th>规则<th>实际值<th>阈值<th>说明</thead><tbody>");
         for r in &rule.checks {
             writeln!(

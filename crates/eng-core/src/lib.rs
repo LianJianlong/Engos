@@ -63,6 +63,15 @@ mod tests {
             max_value: None,
         });
         assert!(matches!(cycle, Err(ParamError::CycleDetected(_))));
+        assert_eq!(store.get("bay_span_mm"), Some(dec!(6000)));
+        assert_eq!(store.defs["bay_span_mm"].expression, "6000");
+        let before = store.clone();
+        for expr in ["1/0", "missing + 1", "79228162514264337593543950335 * 2", "(1+2"] {
+            let mut def = store.defs["bay_span_mm"].clone();
+            def.expression = expr.into();
+            assert!(store.set(def).is_err());
+            assert_eq!(store, before);
+        }
     }
 
     #[test]

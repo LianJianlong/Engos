@@ -104,7 +104,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn lock_vo_baseline(&mut self) {
-        if self.pending_sketch_edit() || self.unconfirmed_feature() {
+        if self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature() {
             self.notify("请先确认或取消当前编辑", true);
             return;
         }

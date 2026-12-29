@@ -30,7 +30,9 @@ impl EngCraftDesktopApp {
                 match result {
                     Ok(()) => {
                         self.project_file = file.clone();
-                        self.notify("已另存为新工程文件", false);
+                        if self.sketch_has_draft() {
+                            self.notify("已另存已提交工程；未提交草图未纳入，请先应用草图再保存", true);
+                        } else if self.unconfirmed_feature(){self.notify("已另存已提交工程；未确认特征/重建预览未纳入",true);} else { self.notify("已另存为新工程文件", false); }
                     }
                     Err(e) => self.notify(e, true),
                 }
@@ -83,8 +85,8 @@ impl EngCraftDesktopApp {
         if self.active_module == m {
             return;
         }
-        if self.unconfirmed_feature() || self.pending_sketch_edit() {
-            self.notify("请先确认或取消当前预览", true);
+        if self.unconfirmed_feature() || self.pending_sketch_edit() || self.sketch_has_draft() {
+            self.notify("请先应用或取消当前草图/特征预览", true);
             return;
         }
         self.switch_module(m);

@@ -52,16 +52,9 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn mark_and_advance(&mut self, mark: StepStatus) {
         let i = self.step_index();
-        if mark == Done && self.pending_sketch_edit() {
-            self.left_tab = LeftTab::PropertyMgr;
-            self.left_pane_visible = true;
-            self.notify("请先应用或取消草图编辑操作", true);
-            return;
-        }
-        if mark == Done && self.unconfirmed_feature() {
-            self.left_tab = LeftTab::PropertyMgr;
-            self.left_pane_visible = true;
-            self.notify("请先确认或取消当前特征预览，再完成本步", true);
+        if !self.can_leave_cad() { return; }
+        if i==1 && mark==Done && self.doc.model_features.iter().any(|f|f.applied&&f.review_reason.is_some()) {
+            self.notify("模型存在待复核特征，请先检查来源或前置几何，不能标记完成",true);
             return;
         }
         self.doc.workflow.steps[i] = mark;
@@ -209,6 +202,9 @@ mod tests {
         app.mark_and_advance(Done);
         assert_eq!(app.active_module, ModuleId::Features);
         app.mark_and_advance(Skipped);
+        assert_eq!(app.active_module, ModuleId::Features);
+        app.discard_feature();
+        app.mark_and_advance(Skipped);
         assert_eq!(app.active_module, ModuleId::Drawing2D);
         assert_eq!(n, app.doc.entities.len());
     }
@@ -246,9 +242,21 @@ pub(super) fn geometry(doc: &ProjectDocument) -> Geometry {
 impl EngCraftDesktopApp {
     pub(super) fn review_geometry_changes(&mut self) {
         let now = geometry(&self.doc);
-        if self.geometry == now {
-            return;
+        let stale=self.doc.model_features.iter().any(|f|f.applied&&f.review_reason.is_some());
+        // A changed source sketch can invalidate feature history and
+        // downstream engineering checks without changing the solid bbox.
+        if stale {
+            for i in [1,2,4,5,6,7,8,9,10] {
+                if self.doc.workflow.steps[i]==Done {
+                    self.doc.workflow.steps[i]=Pending;
+                    self.doc.workflow.needs_review[i]=true;
+                }
+            }
+            self.vo_report=None;
+            self.sim_result=None;
+            self.pareto_report=None;
         }
+        if self.geometry == now { return; }
         self.geometry = now;
         self.vo_report = None;
         self.sim_result = None;

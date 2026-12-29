@@ -1,7 +1,7 @@
 mod model;
 use super::*;
 use geo::{
-    Area, BooleanOps, BoundingRect, Buffer, Coord, LineString, MapCoords, MultiPolygon, Polygon,
+    Area, BooleanOps, BoundingRect, Buffer, Coord, Intersects, LineString, MapCoords, MultiPolygon, Polygon,
     TriangulateEarcut, Validation,
 };
 use serde::{Deserialize, Serialize};
@@ -35,11 +35,16 @@ fn circle(c: P, r: f64, start: f64, span: f64, n: usize) -> Vec<P> {
 fn arc(a: P, b: P, c: P) -> Res<(P, f64, f64, f64)> {
     let (u, v) = (b - a, c - a);
     let det = 2. * (u.x * v.y - u.y * v.x);
-    if det.abs() < 1e-6 {
-        return Err("三点共线，无法确定圆弧");
+    if !det.is_finite() || len(u) < 0.001 || len(v) < 0.001 || len(c - b) < 0.001
+        || det.abs() <= 1e-10 * len(u) * len(v)
+    {
+        return Err("三点重复、共线或近共线，无法稳定确定圆弧");
     }
     let center = a + (rot(u) * len(v).powi(2) - rot(v) * len(u).powi(2)) * (1. / det);
     let angle = |q: P| (q.y - center.y).atan2(q.x - center.x);
+    if !center.x.is_finite() || !center.y.is_finite() || !len(a - center).is_finite() {
+        return Err("圆弧半径超出可计算范围");
+    }
     let start = angle(a);
     let sweep = (angle(c) - start).rem_euclid(TAU);
     Ok((
@@ -49,6 +54,50 @@ fn arc(a: P, b: P, c: P) -> Res<(P, f64, f64, f64)> {
         if det < 0. { sweep - TAU } else { sweep },
     ))
 }
+// Both ellipse axes are orthogonal; the third control point specifies the
+// signed perpendicular distance, not a second arbitrary axis direction.
+fn ellipse_axes(center: P, axis: P, width: P) -> Res<(P, f64, f64)> {
+    let a = len(axis - center);
+    if !a.is_finite() || a < 0.001 {
+        return Err("椭圆第一半轴必须大于零");
+    }
+    let u = (axis - center) * (1. / a);
+    let n = rot(u);
+    let w = width - center;
+    let b = w.x * n.x + w.y * n.y;
+    if !b.is_finite() || b.abs() < 0.001 {
+        return Err("椭圆第二半轴必须大于零");
+    }
+    Ok((u, a, b))
+}
+
+// A curved slot is a constant-width annular segment with round end caps.
+// This is an analytical 2D definition sampled for the existing polygon kernel.
+fn curved_slot(a: P, b: P, c: P, width: P) -> Res<Vec<P>> {
+    let (center, radius, start, span) = arc(a, b, c)?;
+    let half = len(width - c);
+    if !half.is_finite() || half < 0.001 || half >= radius - 0.001 {
+        return Err("弧槽半宽须大于零且小于中心线半径");
+    }
+    if span.abs() > PI && len(c - a) <= 2. * half + 0.001 {
+        return Err("弧槽端部相交，请减小槽宽或圆弧角度");
+    }
+    let sign = span.signum();
+    let end = start + span;
+    let n = (128. * span.abs() / TAU).ceil().max(16.) as usize;
+    let mut outline = circle(center, radius + half, start, span, n);
+    outline.extend(circle(c, half, end, sign * PI, 64).into_iter().skip(1));
+    outline.extend(circle(center, radius - half, end, -span, n).into_iter().skip(1));
+    outline.extend(circle(a, half, start + sign * PI, sign * PI, 64).into_iter().skip(1));
+    // Remove floating-point seam differences, then validate the closed polygon.
+    *outline.last_mut().unwrap() = outline[0];
+    let poly = Polygon::new(LineString(outline.clone()), vec![]);
+    if !poly.is_valid() || poly.unsigned_area() <= 0.0001 {
+        return Err("弧槽轮廓自交或退化");
+    }
+    Ok(outline)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 enum Tool {
     #[default]
@@ -57,11 +106,15 @@ enum Tool {
     Rect,
     Center,
     Circle,
+    Circle3,
+    Ellipse,
     Arc,
     Slot,
+    ArcSlot,
     Poly,
     Spline,
     Text,
+    RefPoint,
     Dim,
     Trim,
     Path,
@@ -70,8 +123,9 @@ use Tool::*;
 impl Tool {
     fn count(self) -> usize {
         match self {
-            Arc | Spline | Slot => 3,
-            Text => 1,
+            Arc | Spline | Slot | Circle3 | Ellipse => 3,
+            ArcSlot => 4,
+            Text | RefPoint => 1,
             _ => 2,
         }
     }
@@ -82,11 +136,15 @@ impl Tool {
             Rect => "矩形",
             Center => "中心矩形",
             Circle => "圆",
+            Circle3 => "三点圆",
+            Ellipse => "椭圆",
             Arc => "圆弧",
             Slot => "直槽口",
+            ArcSlot => "弧槽口",
             Poly => "多边形",
             Spline => "样条曲线",
             Text => "文字",
+            RefPoint => "参考点",
             Dim => "智能尺寸",
             Trim => "剪裁实体",
             Path => "轮廓",
@@ -99,11 +157,15 @@ impl Tool {
             Rect => "指定两个对角点",
             Center => "指定中心和角点",
             Circle => "指定圆心和圆周点",
+            Circle3 => "指定圆周上三个非共线点",
+            Ellipse => "指定中心、第一半轴端点、第二半轴宽度控制点",
             Arc => "依次选择起点、弧上点、终点",
             Slot => "依次选择两端圆心、槽宽控制点",
+            ArcSlot => "指定中心线起点、弧上点、终点、槽宽控制点",
             Poly => "指定中心与首个顶点",
             Spline => "依次指定起点、控制点和终点",
             Text => "单击放置文字",
+            RefPoint => "单击放置独立捕捉参考点；不参与面积/实体",
             Dim => "点击对象标注，在左侧修改尺寸",
             Trim => "点击线段，剪去相邻交点间的部分",
             Path => "",
@@ -125,6 +187,12 @@ enum Rule {
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Curve {
+    #[serde(default)]
+    id: Uuid,
+    #[serde(default)]
+    reference_id: Option<Uuid>,
+    #[serde(default)]
+    dimension_expr: Option<String>,
     kind: Tool,
     pts: Vec<P>,
     sides: usize,
@@ -137,6 +205,7 @@ struct Curve {
 impl Curve {
     fn new(kind: Tool, pts: Vec<P>) -> Self {
         Self {
+            id: Uuid::new_v4(), reference_id: None, dimension_expr: None,
             kind,
             pts,
             sides: 6,
@@ -144,7 +213,7 @@ impl Curve {
             dim: false,
             rule: Rule::Free,
             reference: None,
-            construction: false,
+            construction: kind == RefPoint,
         }
     }
     fn sample(&self) -> Res<Vec<P>> {
@@ -158,7 +227,7 @@ impl Curve {
         }
 
         let a = self.pts[0];
-        if self.kind == Text {
+        if matches!(self.kind,Text|RefPoint) {
             return Ok(vec![a]);
         }
         let b = self.pts[1];
@@ -176,6 +245,9 @@ impl Curve {
                 vec![s, p(b.x, s.y), b, p(s.x, b.y), s]
             }
             Circle | Poly => {
+                if self.kind == Poly && !(3..=128).contains(&self.sides) {
+                    return Err("多边形边数超出范围");
+                }
                 let mut v = circle(
                     a,
                     r,
@@ -187,6 +259,24 @@ impl Curve {
                 v[0] = b;
                 v
             }
+            Circle3 => {
+                let (center, radius, start, _) = arc(a, b, self.pts[2])?;
+                let mut v = circle(center, radius, start, TAU, 128);
+                v[0] = a;
+                *v.last_mut().unwrap() = a;
+                v
+            }
+            Ellipse => {
+                let (u, ra, rb) = ellipse_axes(a, b, self.pts[2])?;
+                let mut v: Vec<_> = (0..=256).map(|i| {
+                    let t = TAU * i as f64 / 256.;
+                    a + u * (ra * t.cos()) + rot(u) * (rb * t.sin())
+                }).collect();
+                v[0] = b;
+                *v.last_mut().unwrap() = b;
+                v
+            }
+            ArcSlot => curved_slot(a, b, self.pts[2], self.pts[3])?,
             Arc => {
                 let (c, r, start, span) = arc(a, b, self.pts[2])?;
                 let mut v = circle(c, r, start, span, 64);
@@ -236,7 +326,24 @@ impl Curve {
                     offer(center + delta, "象限点");
                 }
             }
-            Arc => {
+            Ellipse => {
+                if let Ok((u, a, b)) = ellipse_axes(self.pts[0], self.pts[1], self.pts[2]) {
+                    let center = self.pts[0];
+                    offer(center, "中心");
+                    for d in [u * a, u * -a, rot(u) * b, rot(u) * -b] {
+                        offer(center + d, "轴端点");
+                    }
+                }
+            }
+            Circle3 => {
+                if let Ok((center, r, _, _)) = arc(self.pts[0], self.pts[1], self.pts[2]) {
+                    offer(center, "圆心");
+                    for delta in [p(r, 0.), p(-r, 0.), p(0., r), p(0., -r)] {
+                        offer(center + delta, "象限点");
+                    }
+                }
+            }
+            Arc | ArcSlot => {
                 if let Ok((center, r, start, span)) = arc(self.pts[0], self.pts[1], self.pts[2]) {
                     offer(center, "圆心");
                     offer(center + polar(start + span * 0.5) * r, "弧中点");
@@ -247,23 +354,47 @@ impl Curve {
     }
 
     fn measure(&self) -> f64 {
+        if self.pts.len() < self.kind.count() || self.pts.len() < 2 { return 0.; }
         let a = self.pts[0];
         let b = self.pts[1];
         match self.kind {
-            Arc => arc(a, b, self.pts[2]).map_or(0., |t| t.1),
-            Circle => 2. * len(b - a),
+            Arc | ArcSlot => arc(a, b, self.pts[2]).map_or(0., |t| t.1),
+            Circle3 => arc(a, b, self.pts[2]).map_or(0., |t| 2. * t.1),
+            Circle | Ellipse => 2. * len(b - a),
             Rect | Center => (b.x - a.x).abs() * if self.kind == Center { 2. } else { 1. },
             _ => len(b - a),
         }
     }
+    fn set_line_angle(&mut self, degrees:f64) -> Res<()> {
+        if self.kind != Line || !matches!(self.rule,Rule::Free|Rule::Equal|Rule::Coincident) {
+            return Err("该对象方向受几何关系控制；请先解除方向关系");
+        }
+        if !degrees.is_finite() || degrees.abs()>360. {return Err("直线角度须在±360°");}
+        self.pts[1]=self.pts[0]+polar(degrees.to_radians())*self.measure();
+        Ok(())
+    }
     fn resize(&mut self, n: f64) {
         let a = self.pts[0];
         let ratio = n / self.measure().max(0.001);
-        if matches!(self.kind, Rect | Center) {
-            self.pts[1].x = a.x + (self.pts[1].x - a.x) * ratio;
+        if self.kind == Ellipse {
+            // Diameter A may be changed without scaling diameter B.
+            self.pts[1] = a + (self.pts[1] - a) * ratio;
             return;
         }
-        let origin = if self.kind == Arc {
+        if self.kind == ArcSlot {
+            if let Ok((center, _, _, _)) = arc(a, self.pts[1], self.pts[2]) {
+                let width_offset = self.pts[3] - self.pts[2];
+                for pt in &mut self.pts[..3] { *pt = center + (*pt - center) * ratio; }
+                self.pts[3] = self.pts[2] + width_offset;
+            }
+            return;
+        }
+        if matches!(self.kind, Rect | Center) {
+            let scale = if self.kind == Center { 2. } else { 1. };
+            self.pts[1].x = a.x + (self.pts[1].x - a.x).signum() * n / scale;
+            return;
+        }
+        let origin = if matches!(self.kind, Arc | Circle3) {
             arc(a, self.pts[1], self.pts[2]).map_or(a, |v| v.0)
         } else {
             a
@@ -273,20 +404,82 @@ impl Curve {
         }
     }
 }
+// Independent local geometric freedom with earlier references held fixed.
+// This is not a global Jacobian rank: implicit wire contacts and unknown
+// curve families make a whole-sketch sum misleading.
+fn local_freedom(c: &Curve) -> Option<usize> {
+    if c.kind == Text { return None; }
+    if c.rule == Rule::Fixed { return Some(0); }
+    let base: usize = match c.kind {
+        Line | Rect | Center => 4,
+        Circle => 3,
+        RefPoint => 2,
+        Ellipse => 5,
+        _ => return None,
+    };
+    let relation = match c.rule {
+        Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Equal => 1,
+        Rule::Coincident | Rule::Concentric => 2,
+        _ => 0,
+    };
+    Some(base.saturating_sub(relation + usize::from(c.dimension_expr.is_some())))
+}
+
+fn enforce_fixed_points(old: &Drawing, next: &Drawing) -> Res<()> {
+    for c in &next.curves {
+        if c.rule == Rule::Fixed {
+            if let Some(previous) = old.curves.iter().find(|v| v.id == c.id && v.rule == Rule::Fixed) {
+                if previous.pts != c.pts || previous.kind != c.kind {
+                    return Err("固定约束冲突：请先解除固定关系再改变几何");
+                }
+            }
+        }
+    }
+    Ok(())
+}
 fn solve(cs: &mut [Curve]) -> Res<()> {
+    let mut ids = std::collections::HashSet::new();
+    for c in cs.iter_mut() {
+        if c.id.is_nil() { c.id = Uuid::new_v4(); }
+        if !ids.insert(c.id) { return Err("草图图元 ID 重复"); }
+    }
     for i in 0..cs.len() {
         let (prior, rest) = cs.split_at_mut(i);
         let c = &mut rest[0];
-        if c.kind == Text {
+        // Validate loaded or edited control points before indexing or referencing.
+        c.sample()?;
+        if matches!(c.kind,Text|RefPoint) {
+            if c.kind == Text && c.rule != Rule::Free { return Err("文字不支持几何约束"); }
+            if c.kind == RefPoint {
+                if !matches!(c.rule,Rule::Free|Rule::Fixed) {return Err("参考点只支持自由或固定关系");}
+                c.construction=true;c.dim=false;c.reference=None;c.reference_id=None;
+            }
             continue;
         }
         let a = c.pts[0];
         let d = c.pts[1] - a;
-        let reference = || {
-            c.reference
-                .and_then(|j| prior.get(j))
-                .ok_or("请先选择较早创建的参考对象")
+        let requires_ref = matches!(c.rule, Rule::Equal | Rule::Coincident | Rule::Concentric | Rule::Parallel | Rule::Perp);
+        let target = if requires_ref {
+            let index = if let Some(id) = c.reference_id { prior.iter().position(|v| v.id == id) } else { c.reference };
+            let index = index.ok_or("几何约束引用对象不存在或顺序无效")?;
+            let target = prior.get(index).filter(|target| target.kind == c.kind)
+                .ok_or("请先选择较早创建且类型兼容的参考对象")?;
+            c.reference = Some(index);
+            c.reference_id = Some(target.id);
+            Some(target)
+        } else {
+            c.reference = None;
+            c.reference_id = None;
+            None
         };
+        let reference = || target.ok_or("未选择参考对象");
+        let compatible = match c.rule {
+            Rule::Free | Rule::Fixed => true,
+            Rule::Equal => matches!(c.kind, Line | Circle),
+            Rule::Concentric => c.kind == Circle,
+            _ => c.kind == Line,
+        };
+        if !compatible { return Err("该对象不支持选定的几何约束"); }
         match c.rule {
             Rule::Horizontal => c.pts[1] = a + p(len(d) * d.x.signum(), 0.),
             Rule::Vertical => c.pts[1] = a + p(0., len(d) * d.y.signum()),
@@ -318,6 +511,10 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
             }
             _ => {}
         }
+        if c.kind == Ellipse {
+            let (axis, _, b) = ellipse_axes(c.pts[0], c.pts[1], c.pts[2])?;
+            c.pts[2] = c.pts[0] + rot(axis) * b;
+        }
         c.sample()?;
     }
     Ok(())
@@ -325,17 +522,19 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
 
 fn region(cs: &[Curve]) -> Res<Region> {
     let mut paths = Vec::new();
-    for c in cs.iter().filter(|c| !c.construction && c.kind != Text) {
+    for c in cs.iter().filter(|c| !c.construction && !matches!(c.kind,Text|RefPoint)) {
         paths.push(c.sample()?);
     }
     let mut area = MultiPolygon(vec![]);
+    let mut boundaries: Vec<LineString<f64>> = vec![];
     while let Some(mut ring) = paths.pop() {
         while !near(ring[0], *ring.last().unwrap()) {
             let end = *ring.last().unwrap();
-            let i = paths
-                .iter()
-                .position(|v| near(v[0], end) || near(*v.last().unwrap(), end))
-                .ok_or("轮廓未闭合。请连接端点，或将辅助线设为构造线")?;
+            let candidates: Vec<usize> = paths.iter().enumerate()
+                .filter(|(_,v)| near(v[0], end) || near(*v.last().unwrap(), end))
+                .map(|(i,_)| i).collect();
+            if candidates.len() > 1 { return Err("轮廓端点有多个分支，请明确闭合边界"); }
+            let i = *candidates.first().ok_or("轮廓未闭合。请连接端点，或将辅助线设为构造线")?;
             let mut v = paths.remove(i);
             if !near(v[0], end) {
                 v.reverse()
@@ -350,6 +549,12 @@ fn region(cs: &[Curve]) -> Res<Region> {
         if !poly.is_valid() || poly.unsigned_area() < 0.0001 {
             return Err("轮廓自交或面积为零，请检查草图");
         }
+        // Even-odd nested loops define holes; touching or crossing boundaries
+        // are ambiguous instead of silently cancelling area through XOR.
+        if boundaries.iter().any(|b| b.intersects(poly.exterior())) {
+            return Err("闭合轮廓互相接触、相交或重复；请明确裁剪后再生成实体");
+        }
+        boundaries.push(poly.exterior().clone());
         area = area.xor(&poly);
     }
     if area.unsigned_area() < 0.0001 {
@@ -446,7 +651,7 @@ impl Body {
             if !l.lo.is_finite() || !l.hi.is_finite() || l.hi<=l.lo || last.is_some_and(|z:f64|z-l.lo>1e-6){
                 return Err("轮廓层高度无效或相互重叠");
             }
-            if l.area.0.is_empty() || l.area.0.iter().any(|poly|poly.exterior().0.len()<4) || l.area.unsigned_area()<=0. {
+            if l.area.bounding_rect().is_none() || l.area.0.is_empty() || l.area.0.iter().any(|poly|poly.exterior().0.len()<4) || !l.area.unsigned_area().is_finite() || l.area.unsigned_area()<=0. {
                 return Err("轮廓层缺少有效截面");
             }
             last=Some(l.hi);
@@ -455,11 +660,7 @@ impl Body {
     }
     fn store(&self, e: &mut EngineeringEntity) -> Res<()> {
         self.validate_layers()?;
-        let bounds = self
-            .0
-            .iter()
-            .map(|l| l.area.bounding_rect().unwrap())
-            .collect::<Vec<_>>();
+        let bounds = self.0.iter().map(|l|l.area.bounding_rect().ok_or("实体缺少有效轮廓")).collect::<Res<Vec<_>>>()?;
         let low = p(
             bounds
                 .iter()
@@ -704,14 +905,101 @@ impl Op {
         }
     }
 }
-#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+/// Rigid transform in the horizontal workplane. The layered geometry kernel
+/// represents world-Z slices only; this deliberately does not pretend to
+/// support a vertical or tilted extrusion plane.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct XYFrame {
+    origin_x_mm: f64,
+    origin_y_mm: f64,
+    rotation_deg: f64,
+}
+impl XYFrame {
+    fn is_identity(&self) -> bool { *self == Self::default() }
+    fn valid(&self) -> bool {
+        self.origin_x_mm.is_finite() && self.origin_y_mm.is_finite()
+            && self.origin_x_mm.abs() <= 1e7 && self.origin_y_mm.abs() <= 1e7
+            && self.rotation_deg.is_finite() && self.rotation_deg.abs() <= 360.
+    }
+    fn basis(&self) -> (f64,f64) {
+        let (sin,cos) = self.rotation_deg.to_radians().sin_cos();
+        let snap=|v:f64| if v.abs()<1e-12 {0.} else if (v.abs()-1.).abs()<1e-12 {v.signum()} else {v};
+        (snap(sin),snap(cos))
+    }
+    fn to_world(&self, q:P) -> P {
+        if self.is_identity() { return q; }
+        let (sin,cos)=self.basis();
+        p(self.origin_x_mm+cos*q.x-sin*q.y,self.origin_y_mm+sin*q.x+cos*q.y)
+    }
+    fn to_local(&self, q:P) -> P {
+        if self.is_identity() { return q; }
+        let (sin,cos)=self.basis(); let d=q-p(self.origin_x_mm,self.origin_y_mm);
+        p(cos*d.x+sin*d.y,-sin*d.x+cos*d.y)
+    }
+    fn region_to_world(&self, area:Region) -> Region {
+        if self.is_identity() { area } else { area.map_coords(|q|self.to_world(q)) }
+    }
+}
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Drawing {
+    #[serde(default)]
+    id: Uuid,
+    #[serde(default = "default_sketch_name")]
+    name: String,
+    #[serde(default)]
+    version: u64,
+    #[serde(default)]
+    params: eng_core::ExactParamStore,
     curves: Vec<Curve>,
     z: f64,
+    #[serde(default, skip_serializing_if = "XYFrame::is_identity")]
+    frame: XYFrame,
 }
+fn default_sketch_name() -> String { "工作草图".into() }
+impl Default for Drawing {
+    fn default() -> Self {
+        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., frame: Default::default() }
+    }
+}
+fn supports_dimension_expression(c: &Curve) -> bool {
+    matches!(c.kind, Line | Rect | Center | Circle | Ellipse)
+        && matches!(c.rule, Rule::Free | Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Coincident | Rule::Concentric)
+}
+fn validate_drawing(d: &mut Drawing) -> Res<()> {
+    if d.id.is_nil() { d.id = Uuid::new_v4(); }
+    if d.name.trim().is_empty() || d.name.len() > 200 || !d.z.is_finite() || d.z.abs() > 1e7 {
+        return Err("草图名称或 XY 标高无效");
+    }
+    if !d.frame.valid() { return Err("工作平面坐标无效：XY偏移须在±10000000mm，旋转角须在±360°"); }
+    if d.params.defs.len() > 128 || d.params.defs.values().any(|p| p.unit != "mm") {
+        return Err("当前草图最多128个毫米参数，不支持混合单位");
+    }
+    d.params.evaluate_all().map_err(|_| "草图参数表达式、引用或计算无效")?;
+    for c in &mut d.curves {
+        if let Some(expr) = &c.dimension_expr {
+            if !supports_dimension_expression(c) { return Err("当前图元或约束不支持尺寸表达式"); }
+            c.sample()?;
+            let value = d.params.eval_expr(expr).map_err(|_| "尺寸表达式引用或计算无效")?;
+            let value: f64 = value.to_string().parse().map_err(|_| "尺寸数值超出范围")?;
+            if !value.is_finite() || !(0.01..=1e7).contains(&value) { return Err("表达式尺寸必须在 0.01–10000000 mm"); }
+            if (c.measure() - value).abs() > 1e-8 { c.resize(value); }
+        }
+    }
+    solve(&mut d.curves)?;
+    Ok(())
+}
+type FeaturePreviewKey=(Op,Option<Uuid>,u32,[u64;15],bool,bool,Uuid,u64);
 pub(super) struct Cad {
     drawing: Drawing,
     saved: Drawing,
+    archive: Vec<Drawing>,
+    storage_error: Option<String>,
+    needs_id_migration: bool,
+    parameter_name: String,
+    parameter_expression: String,
+    binding_expression: String,
+    binding_target: Option<Uuid>,
+    sketch_name_draft: String,
     undo: Vec<Drawing>,
     redo: Vec<Drawing>,
     editing: bool,
@@ -739,7 +1027,8 @@ pub(super) struct Cad {
     count: usize,
     message: String,
     preview: Option<EngineeringEntity>,
-    preview_key: Option<(Op, Option<Uuid>, u32, [u64; 15], bool, bool)>,
+    preview_error: Option<String>,
+    preview_key: Option<FeaturePreviewKey>,
     model: model::Model,
 }
 impl Default for Cad {
@@ -750,6 +1039,11 @@ impl Default for Cad {
                 ..Default::default()
             },
             saved: Default::default(),
+            archive: Vec::new(),
+            storage_error: None,
+            needs_id_migration: false,
+            parameter_name: String::new(), parameter_expression: String::new(), binding_expression: String::new(),
+            binding_target: None, sketch_name_draft: default_sketch_name(),
             undo: vec![],
             redo: vec![],
             editing: false,
@@ -777,6 +1071,7 @@ impl Default for Cad {
             count: 3,
             message: String::new(),
             preview: None,
+            preview_error: None,
             preview_key: None,
             model: model::Model::new(),
         }
@@ -791,11 +1086,13 @@ impl Cad {
         self.redo.clear();
     }
     fn change(&mut self, mut new: Drawing) -> Res<()> {
-        solve(&mut new.curves)?;
+        enforce_fixed_points(&self.drawing, &new)?;
+        validate_drawing(&mut new)?;
         // Keep shared wire endpoints attached after a driving dimension changes.
         if self.drawing.curves.len() == new.curves.len() {
             let mut moves = vec![];
-            for (prev, next) in self.drawing.curves.iter().zip(&new.curves) {
+            for next in &new.curves {
+                let Some(prev) = self.drawing.curves.iter().find(|c| c.id == next.id) else { continue; };
                 if prev.kind == next.kind && matches!(prev.kind, Line | Arc | Spline) {
                     for j in [0, prev.pts.len() - 1] {
                         if !near(prev.pts[j], next.pts[j]) {
@@ -813,12 +1110,34 @@ impl Cad {
                     }
                 }
             }
-            solve(&mut new.curves)?;
+            validate_drawing(&mut new)?;
         }
+        if self.drawing == new { return Ok(()); }
         let old = std::mem::replace(&mut self.drawing, new);
         self.push(old);
         self.message.clear();
         Ok(())
+    }
+    fn set_sketch_parameter(&mut self, name: &str, expression: &str) -> Result<(), String> {
+        let mut d = self.drawing.clone();
+        d.params.set(eng_core::ParameterDef {
+            name: name.trim().into(), expression: expression.trim().into(), unit: "mm".into(),
+            description: "草图局部参数".into(), min_value: None, max_value: None,
+        }).map_err(|e| e.to_string())?;
+        self.change(d).map_err(str::to_string)
+    }
+    fn delete_sketch_parameter(&mut self, name: &str) -> Res<()> {
+        let mut d = self.drawing.clone();
+        if d.params.defs.remove(name.trim()).is_none() { return Err("参数不存在"); }
+        self.change(d)
+    }
+    fn bind_selected_dimension(&mut self, expression: &str) -> Res<()> {
+        let mut d = self.drawing.clone();
+        let c = d.curves.get_mut(self.selected.ok_or("请选择草图对象")?).ok_or("请选择草图对象")?;
+        let expression = expression.trim();
+        c.dimension_expr = if expression.is_empty() { None } else { Some(expression.into()) };
+        if c.dimension_expr.is_some() { c.dim = true; }
+        self.change(d)
     }
     fn history(&mut self, redo: bool) {
         let (src, dst) = if redo {
@@ -831,11 +1150,14 @@ impl Cad {
             self.selected = None;
             self.drag = None;
             self.points.clear();
+            self.binding_target = None;
+            self.sketch_name_draft = self.drawing.name.clone();
         }
     }
     fn start(&mut self, t: Tool) {
         if !self.editing {
             self.saved = self.drawing.clone();
+            self.sketch_name_draft = self.drawing.name.clone();
             self.undo.clear();
             self.redo.clear();
             self.fit = true;
@@ -843,6 +1165,7 @@ impl Cad {
         self.editing = true;
         self.op = Op::None;
         self.preview = None;
+        self.preview_error = None;
         self.pending_edit = None;
         self.tool = t;
         self.points.clear();
@@ -852,19 +1175,19 @@ impl Cad {
     fn remove(&mut self, i: usize) {
         let mut d = self.drawing.clone();
         self.drag = None;
+        let Some(curve) = d.curves.get(i) else { return; };
+        if d.curves.iter().any(|c| c.reference_id == Some(curve.id) || (c.reference_id.is_none() && c.reference == Some(i))) {
+            self.message = "对象仍被几何约束引用，先解除引用再删除".into();
+            return;
+        }
         d.curves.remove(i);
         for c in &mut d.curves {
-            if let Some(k) = c.reference {
-                if k == i {
-                    c.rule = Rule::Free;
-                    c.reference = None
-                } else if k > i {
-                    c.reference = Some(k - 1)
-                }
-            }
+            if c.reference_id.is_none() && c.reference.is_some_and(|k| k > i) { c.reference = c.reference.map(|k| k - 1); }
         }
-        self.selected = None;
-        let _ = self.change(d);
+        match self.change(d) {
+            Ok(()) => self.selected = None,
+            Err(e) => self.message = e.into(),
+        }
     }
     fn append(&mut self, c: Curve) -> Res<()> {
         let mut d = self.drawing.clone();
@@ -872,6 +1195,29 @@ impl Cad {
         d.curves.push(c);
         self.change(d)?;
         self.selected = Some(i);
+        Ok(())
+    }
+    fn project_top_face(&mut self, e: &EngineeringEntity) -> Res<()> {
+        let body = Body::load(e)?;
+        let top = body.0.last().ok_or("实体没有可投影顶面")?;
+        let z = mm(e.origin.z) + top.hi;
+        let mut d = self.drawing.clone();
+        if !d.curves.is_empty() && (d.z - z).abs() > 0.001 {
+            return Err("顶面与当前 XY 草图标高不同；请先新建空草图或明确调整工作标高");
+        }
+        d.z = z;
+        let frame=d.frame;
+        for poly in &top.area.0 {
+            for line in rings(poly) {
+                d.curves.push(Curve::new(Path, line.0.iter().map(|q| frame.to_local(*q + origin(e))).collect()));
+            }
+        }
+        if d.curves.len() == self.drawing.curves.len() {
+            return Err("顶面没有有效边界");
+        }
+        self.change(d)?;
+        self.fit = true;
+        self.message = format!("已复制顶面边界至 XY 标高 {:.3}mm（静态投影，不自动追随源实体）",z);
         Ok(())
     }
     fn profile(&self) -> Res<Region> {
@@ -890,6 +1236,8 @@ impl Cad {
         }
     }
     fn operation(&self, target: Option<&EngineeringEntity>) -> Res<EngineeringEntity> {
+        self.validate_feature_parameters()?;
+        if !self.drawing.frame.valid() { return Err("工作平面坐标无效"); }
         let mut e = if self.adds_body() {
             EngineeringEntity {
                 id: Uuid::new_v4(),
@@ -916,6 +1264,7 @@ impl Cad {
             return Err("构件已锁定，请先解锁");
         }
         let mut body = Body::load(&e)?;
+        if matches!(self.op,Op::Cut|Op::Hole)&&!self.through&&self.depth>=body.height(){return Err("盲切/盲孔深度必须小于实体高度；贯穿须明确选择");}
         let depth = if self.through {
             body.height()
         } else {
@@ -931,7 +1280,7 @@ impl Cad {
                     } else {
                         0.
                     };
-                let profile = self.selected_profile()?;
+                let profile = self.drawing.frame.region_to_world(self.selected_profile()?);
                 if self.model.merge {
                     let local = profile.map_coords(|q| q - origin(&e));
                     body = body.fuse(&local, start - mm(e.origin.z), self.depth)?;
@@ -945,11 +1294,14 @@ impl Cad {
             }
             Op::Revolve | Op::Loft | Op::Rib | Op::Sweep => {
                 body = self.build_sections()?;
+                // Section generators use local XY or a dedicated radial/height
+                // convention. Move the finished horizontal layers rigidly.
+                for layer in &mut body.0 { layer.area = self.drawing.frame.region_to_world(layer.area.clone()); }
                 e.name = format!("{} · {:.2} mm", self.op.title(), body.height());
                 e.origin.z = FixedLength::from_nm((self.drawing.z * 1e6).round() as i128);
             }
             Op::Cut => {
-                let cutter = self.selected_profile()?.map_coords(|q| q - origin(&e));
+                let cutter = self.drawing.frame.region_to_world(self.selected_profile()?).map_coords(|q| q - origin(&e));
                 body = body.directed_cut(&cutter, depth, self.reverse)?;
             }
             Op::Hole => {
@@ -1021,6 +1373,16 @@ impl Cad {
             Op::None | Op::Mirror | Op::Pattern => return Err("请选择特征"),
         }
         body.store(&mut e)?;
+        if self.adds_body() && matches!(self.op, Op::Boss | Op::Revolve | Op::Sweep | Op::Loft | Op::Rib) {
+            e.property_overrides.insert("cad.source_sketch_id".into(), self.drawing.id.to_string());
+            e.property_overrides.insert("cad.source_sketch_version".into(), self.drawing.version.to_string());
+            e.property_overrides.insert("cad.source_sketch_name".into(), self.drawing.name.clone());
+            e.property_overrides.insert("cad.source_sketch_elevation_mm".into(), self.drawing.z.to_string());
+            e.property_overrides.insert("cad.source_sketch_xy_frame".into(),serde_json::to_string(&self.drawing.frame).unwrap());
+            let ids: Vec<_> = self.drawing.curves.iter().filter(|c| !c.construction && !matches!(c.kind,Text|RefPoint)).map(|c| c.id).collect();
+            e.property_overrides.insert("cad.source_sketch_curve_ids".into(), serde_json::to_string(&ids).unwrap());
+            e.property_overrides.insert("cad.source_sketch_stale".into(), "false".into());
+        }
         Ok(e)
     }
 }
@@ -1033,8 +1395,9 @@ fn segment_distance(q: P, a: P, b: P) -> f64 {
 impl Cad {
     fn trim(&mut self, i: usize, q: P) -> Res<()> {
         let curve = &self.drawing.curves[i];
-        if curve.kind != Line || curve.rule == Rule::Fixed {
-            return Err("剪裁支持未固定的直线，先选择直线段");
+        if curve.kind != Line || curve.rule != Rule::Free || curve.dimension_expr.is_some()
+            || self.drawing.curves.iter().any(|c| c.reference_id == Some(curve.id) || c.reference == Some(i)) {
+            return Err("剪裁支持没有尺寸表达式或约束引用的自由直线");
         }
         let (a, b) = (curve.pts[0], curve.pts[1]);
         let d = b - a;
@@ -1072,6 +1435,8 @@ impl Cad {
         if j < hits.len() - 1 {
             parts.push(Curve::new(Line, vec![a + d * hits[j], b]));
         }
+        if parts.is_empty() { return Err("剪裁后没有剩余线段"); }
+        parts[0].id = curve.id;
         doc.curves[i] = parts.remove(0);
         doc.curves.extend(parts);
         self.change(doc)
@@ -1082,6 +1447,12 @@ impl Cad {
             return Ok(());
         }
         let mut c = Curve::new(self.tool, self.points.clone());
+        if self.tool == Circle3 {
+            match arc(c.pts[0], c.pts[1], c.pts[2]) {
+                Ok((center, _, _, _)) => c = Curve::new(Circle, vec![center, c.pts[0]]),
+                Err(err) => { self.points.pop(); return Err(err); }
+            }
+        }
         c.sides = self.sides;
         c.text = self.text.clone();
         if let Err(e) = self.append(c) {
@@ -1120,9 +1491,10 @@ impl Cad {
         let paint = ui.painter_at(r);
         paint.rect_filled(r, 0., Color32::from_rgb(241, 246, 251));
         let center = r.center();
+        let frame=self.drawing.frame;
         let target = entity.map(|e| {
-            let a = origin(e);
-            (a, p(mm(e.dims.length), mm(e.dims.width)))
+            let a = origin(e); let d=p(mm(e.dims.length),mm(e.dims.width));
+            [a,a+p(d.x,0.),a+d,a+p(0.,d.y)].map(|q|frame.to_local(q))
         });
         if self.fit && r.width() > 1. && r.height() > 1. {
             let mut bounds = egui::Rect::NOTHING;
@@ -1132,11 +1504,8 @@ impl Cad {
                 }
             }
             if !bounds.is_finite() {
-                if let Some((a, d)) = target {
-                    bounds = egui::Rect::from_two_pos(
-                        egui::pos2(a.x as f32, -a.y as f32),
-                        egui::pos2((a.x + d.x) as f32, -(a.y + d.y) as f32),
-                    );
+                if let Some(corners) = target {
+                    for q in corners { bounds.extend_with(egui::pos2(q.x as f32,-q.y as f32)); }
                 }
             }
             if bounds.is_finite() {
@@ -1189,7 +1558,7 @@ impl Cad {
                 for poly in &body.0.last().unwrap().area.0 {
                     for line in rings(poly) {
                         paint.add(egui::Shape::line(
-                            line.0.iter().map(|q| sc(*q + origin(e))).collect(),
+                            line.0.iter().map(|q| sc(frame.to_local(*q + origin(e)))).collect(),
                             Stroke::new(2.0_f32, Color32::from_rgb(167, 178, 188)),
                         ));
                     }
@@ -1240,6 +1609,12 @@ impl Cad {
             } else {
                 SW_BLUE
             };
+            if c.kind == RefPoint {
+                let a=sc(c.pts[0]);
+                paint.line_segment([a-egui::vec2(6.,0.),a+egui::vec2(6.,0.)],Stroke::new(1.5_f32,col));
+                paint.line_segment([a-egui::vec2(0.,6.),a+egui::vec2(0.,6.)],Stroke::new(1.5_f32,col));
+                let d=len(raw-c.pts[0]);if d<dist{dist=d;nearest=Some(i);}
+            }
             if c.kind == Text {
                 paint.text(
                     sc(c.pts[0]),
@@ -1295,7 +1670,9 @@ impl Cad {
                 let offset = egui::vec2(0., -23.);
                 let pen = Stroke::new(1.0_f32, SW_TEXT);
                 let (b, label) = match c.kind {
-                    Circle => (b, format!("Ø {:.2}", c.measure())),
+                    Circle | Circle3 => (b, format!("Ø {:.2}", c.measure())),
+                    Ellipse => (b, format!("A {:.2} × B {:.2}", c.measure(), len(c.pts[2] - c.pts[0]) * 2.)),
+                    ArcSlot => (b, format!("R {:.2} · W {:.2}", c.measure(), len(c.pts[3] - c.pts[2]) * 2.)),
                     Arc => (b, format!("R {:.2}", c.measure())),
                     Rect | Center => (
                         egui::pos2(b.x, a.y),
@@ -1389,8 +1766,9 @@ impl Cad {
         if let Some((i, j)) = self.drag.filter(|(i, _)| *i < self.drawing.curves.len()) {
             let mut d = self.drawing.clone();
             let old = d.curves[i].pts[j];
+            let point_only=d.curves[i].kind==RefPoint;
             for t in &mut d.curves {
-                if matches!(t.kind, Line | Arc | Spline | Path) && t.rule == Rule::Free {
+                if !point_only && matches!(t.kind, Line | Arc | Spline | Path) && t.rule == Rule::Free {
                     for v in &mut t.pts {
                         if near(*v, old) {
                             *v = q;
@@ -1399,7 +1777,7 @@ impl Cad {
                 }
             }
             d.curves[i].pts[j] = q;
-            if solve(&mut d.curves).is_ok() {
+            if validate_drawing(&mut d).is_ok() {
                 self.drawing = d;
             }
         }
@@ -1412,8 +1790,8 @@ impl Cad {
                 Dim => {
                     self.selected = nearest;
                     if let Some(i) = nearest {
-                        if self.drawing.curves[i].kind == Text {
-                            self.message = "文字没有可标注尺寸".into();
+                        if matches!(self.drawing.curves[i].kind,Text|RefPoint) {
+                            self.message = "文字或参考点没有可标注长度；在控制点坐标编辑位置".into();
                             return;
                         }
                         let mut d = self.drawing.clone();
@@ -1474,8 +1852,8 @@ impl Cad {
             r.left_bottom() + egui::vec2(12., -10.),
             egui::Align2::LEFT_BOTTOM,
             format!(
-                "X {:.2}   Y {:.2} mm    网格 {} mm    F 适配    滚轮缩放    中键平移",
-                q.x, q.y, grid
+                "局部 X {:.2} Y {:.2}  / 工程 X {:.2} Y {:.2} mm · 网格 {}mm · F适配",
+                q.x,q.y,frame.to_world(q).x,frame.to_world(q).y,grid
             ),
             egui::FontId::proportional(12.),
             SW_MUTED,
@@ -1499,13 +1877,82 @@ fn number(ui: &mut Ui, label: &str, n: &mut f64, min: f64) -> bool {
 impl Cad {
     pub(super) fn restore(&mut self, doc: &ProjectDocument) {
         *self = Self::default();
-        self.drawing = serde_json::from_value(doc.cad_sketch.clone()).unwrap_or_else(|_| Drawing {
-            z: 300.,
-            ..Default::default()
-        });
+        let load = |value: &serde_json::Value| -> Result<(Drawing, bool), String> {
+            let original: Drawing = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            let mut normalized = original.clone();
+            validate_drawing(&mut normalized).map_err(str::to_string)?;
+            // Coordinates can move by roundoff during an idempotent solve (e.g.
+            // rotated ellipse). Do not turn harmless floating-point noise into
+            // a false migration or a corrupt-archive error.
+            let mut comparable = original.clone();
+            for (old, new) in comparable.curves.iter_mut().zip(&normalized.curves) {
+                if old.pts.len() == new.pts.len() && old.pts.iter().zip(&new.pts).all(|(a,b)| len(*a-*b) <= 1e-8) {
+                    old.pts = new.pts.clone();
+                }
+            }
+            let changed = normalized != comparable;
+            Ok((if changed { normalized } else { original }, changed))
+        };
+        let loaded = (|| -> Result<(), String> {
+            if doc.cad_sketch.is_null() {
+                if !doc.cad_sketch_archive.is_empty() { return Err("草图库缺少当前已应用草图".into()); }
+                return Ok(());
+            }
+            let (active, changed) = load(&doc.cad_sketch)?;
+            let mut ids = std::collections::HashSet::from([active.id]);
+            let mut curve_ids: std::collections::HashSet<_> = active.curves.iter().map(|c|c.id).collect();
+            if doc.cad_sketch_archive.len() > 255 { return Err("草图库超过256个草图的当前上限".into()); }
+            let mut archive = Vec::new();
+            for raw in &doc.cad_sketch_archive {
+                let (sketch, normalized) = load(raw)?;
+                if normalized || !ids.insert(sketch.id) || sketch.curves.iter().any(|c| !curve_ids.insert(c.id)) {
+                    return Err("归档草图身份或数据不一致；禁止覆盖已有工程".into());
+                }
+                archive.push(sketch);
+            }
+            self.drawing = active.clone(); self.saved = active;
+            self.archive = archive;
+            self.needs_id_migration = changed;
+            Ok(())
+        })();
+        if let Err(e) = loaded { self.storage_error = Some(e.clone()); self.message = e; }
+    }
+    pub(super) fn from_recovery(doc: &ProjectDocument, value: serde_json::Value) -> Result<Self, String> {
+        let mut restored = Self::default();
+        restored.restore(doc);
+        if let Some(e) = &restored.storage_error { return Err(e.clone()); }
+        let mut draft: Drawing = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        validate_drawing(&mut draft).map_err(str::to_string)?;
+        // Old single-sketch projects had no sketch id. They could only edit
+        // the active sketch until explicit migration, so adopt its recovery id
+        // when the recovered version matches the legacy applied version.
+        if !doc.cad_sketch.is_null() && doc.cad_sketch.get("id").and_then(|v|v.as_str()).and_then(|v|Uuid::parse_str(v).ok()).is_none_or(|id|id.is_nil()) && draft.version == restored.drawing.version {
+            restored.drawing.id = draft.id;
+            restored.saved.id = draft.id;
+        }
+        // A recovery draft belongs to the applied active sketch or is one new
+        // unapplied sketch. It may never silently replace a different archive.
+        if restored.archive.iter().any(|d| d.id == draft.id || d.curves.iter().any(|c|draft.curves.iter().any(|v|v.id == c.id)))
+            || (draft.id != restored.drawing.id && restored.drawing.curves.iter().any(|c|draft.curves.iter().any(|v|v.id == c.id)))
+            || (!doc.cad_sketch.is_null() && draft.id == restored.drawing.id && draft.version != restored.drawing.version)
+            || (draft.id != restored.drawing.id && !doc.cad_sketch.is_null() && draft.version != 0) {
+            return Err("恢复草稿与已应用草图身份或版本不一致".into());
+        }
+        restored.start(Pick);
+        restored.drawing = draft;
+        restored.sketch_name_draft = restored.drawing.name.clone();
+        restored.fit = true;
+        Ok(restored)
     }
     fn finish(&mut self, doc: &mut ProjectDocument) {
+        // A new sketch is a separate document object. Preserve the old applied
+        // active object, not its temporary edits, before committing the new one.
+        if self.editing && !doc.cad_sketch.is_null() && self.drawing.id != self.saved.id {
+            self.archive.push(self.saved.clone());
+        }
+        self.drawing.version = self.drawing.version.saturating_add(1);
         self.write_sketch(doc);
+        self.needs_id_migration = false;
         self.editing = false;
         self.selected = None;
         self.points.clear();
@@ -1513,31 +1960,32 @@ impl Cad {
     }
     fn write_sketch(&self, doc: &mut ProjectDocument) {
         doc.cad_sketch = serde_json::to_value(&self.drawing).unwrap();
+        doc.cad_sketch_archive = self.archive.iter().map(|d| serde_json::to_value(d).unwrap()).collect();
         doc.sketches.retain(|s| !s.id.starts_with("profile-xy-"));
-        for (i, c) in self.drawing.curves.iter().enumerate() {
-            if c.construction || c.kind == Text {
-                continue;
-            }
-            if let Ok(mut pts) = c.sample() {
-                let closed = near(pts[0], *pts.last().unwrap());
-                if closed {
-                    pts.pop();
+        let mut all: Vec<_> = self.archive.iter().chain(std::iter::once(&self.drawing)).collect();
+        all.sort_by_key(|s| s.id);
+        for drawing in all {
+            for (i, c) in drawing.curves.iter().enumerate() {
+                if c.construction || matches!(c.kind,Text|RefPoint) { continue; }
+                if let Ok(mut pts) = c.sample() {
+                    let closed = near(pts[0], *pts.last().unwrap());
+                    if closed { pts.pop(); }
+                    doc.sketches.push(Sketch2D {
+                        id: format!("profile-xy-{}-{}", drawing.id, c.id),
+                        name: format!("{} / {} {}", drawing.name, c.kind.title(), i + 1),
+                        plane: "XY".into(),
+                        elevation: FixedLength::from_nm((drawing.z * 1e6).round() as i128),
+                        points: pts.iter().map(|q| {
+                            let world=drawing.frame.to_world(*q);
+                            eng_core::sketch::SketchPoint2D {
+                                x: FixedLength::from_nm((world.x * 1e6).round() as i128),
+                                y: FixedLength::from_nm((world.y * 1e6).round() as i128),
+                            }
+                        }).collect(),
+                        closed,
+                        constraints: vec![],
+                    });
                 }
-                doc.sketches.push(Sketch2D {
-                    id: format!("profile-xy-{i}"),
-                    name: format!("{} {}", c.kind.title(), i + 1),
-                    plane: "XY".into(),
-                    elevation: FixedLength::from_nm((self.drawing.z * 1e6).round() as i128),
-                    points: pts
-                        .iter()
-                        .map(|q| eng_core::sketch::SketchPoint2D {
-                            x: FixedLength::from_nm((q.x * 1e6).round() as i128),
-                            y: FixedLength::from_nm((q.y * 1e6).round() as i128),
-                        })
-                        .collect(),
-                    closed,
-                    constraints: vec![],
-                });
             }
         }
     }
@@ -1545,7 +1993,46 @@ impl Cad {
         let i = self.selected.ok_or("请先在画布或列表中选择对象")?;
         let mut d = self.drawing.clone();
         let c = d.curves.get(i).ok_or("请重新选择对象")?.clone();
+        if c.kind == RefPoint { return Err("参考点只支持坐标调整、固定、删除或捕捉，不支持轮廓修改"); }
         match what {
+            "延伸实体" | "分割实体" => {
+                if c.kind != Line || c.rule != Rule::Free || c.dim || c.reference.is_some() || c.dimension_expr.is_some()
+                    || d.curves.iter().any(|other| other.reference == Some(i))
+                {
+                    return Err("仅支持未标注、未被约束引用的自由直线；请先解除相关约束");
+                }
+                let a = c.pts[0];
+                let b = c.pts[1];
+                let length = len(b - a);
+                if !self.size.is_finite() || self.size <= 0.001 || length <= 0.001 {
+                    return Err("请输入有效的正距离");
+                }
+                let direction = unit(b - a);
+                if what == "延伸实体" {
+                    // Do not silently relocate connected geometry or its constraints.
+                    let endpoint = if self.reverse { a } else { b };
+                    if d.curves.iter().enumerate().any(|(j, other)| {
+                        j != i && other.pts.iter().any(|point| near(*point, endpoint))
+                    }) {
+                        return Err("待延伸端点与其他对象连接；请先解除连接或选择另一端");
+                    }
+                    if self.reverse {
+                        d.curves[i].pts[0] = a - direction * self.size;
+                    } else {
+                        d.curves[i].pts[1] = b + direction * self.size;
+                    }
+                } else {
+                    if self.size >= length - 0.001 {
+                        return Err("分割距离须小于直线长度");
+                    }
+                    let split = a + direction * self.size;
+                    let mut second = c.clone();
+                    second.id = Uuid::new_v4();
+                    second.pts[0] = split;
+                    d.curves[i].pts[1] = split;
+                    d.curves.push(second);
+                }
+            }
             "镜像实体" | "草图阵列" => {
                 let count = if what == "镜像实体" {
                     2
@@ -1554,6 +2041,8 @@ impl Cad {
                 };
                 for k in 1..count {
                     let mut copy = c.clone();
+                    copy.id = Uuid::new_v4();
+                    copy.reference_id = None;
                     copy.rule = Rule::Free;
                     copy.reference = None;
                     for v in &mut copy.pts {
@@ -1575,11 +2064,14 @@ impl Cad {
                 }
             }
             "等距实体" | "草图圆角" | "草图倒角" => {
+                if c.dimension_expr.is_some() { return Err("先解除尺寸表达式再修改轮廓"); }
                 if c.rule == Rule::Fixed && what != "等距实体" {
                     return Err("请先解除固定约束");
                 }
                 if what == "等距实体" && matches!(c.kind, Line | Circle | Arc) {
                     let mut copy = c.clone();
+                    copy.id = Uuid::new_v4();
+                    copy.reference_id = None;
                     copy.rule = Rule::Free;
                     copy.reference = None;
                     let delta = if self.reverse { -self.size } else { self.size };
@@ -1610,7 +2102,7 @@ impl Cad {
                 if matches!(c.kind, Circle | Arc) {
                     return Err("请选择带直边的闭合轮廓");
                 }
-                let area = region(&[c])?;
+                let area = region(std::slice::from_ref(&c))?;
                 let result = if what == "等距实体" {
                     area.buffer(if self.reverse { -self.size } else { self.size })
                 } else {
@@ -1620,10 +2112,11 @@ impl Cad {
                     return Err("等距后分为多个区域，请减小距离");
                 }
                 let poly = result.0.first().ok_or("尺寸过大")?;
-                let path = Curve::new(Path, poly.exterior().0.clone());
+                let mut path = Curve::new(Path, poly.exterior().0.clone());
                 if what == "等距实体" {
                     d.curves.push(path)
                 } else {
+                    path.id = c.id;
                     d.curves[i] = path;
                 }
             }
@@ -1644,6 +2137,13 @@ impl Cad {
             match name {
                 "镜像实体" => {
                     ui.checkbox(&mut self.axis_y, "关于 X 轴镜像（默认 Y 轴）");
+                }
+                "延伸实体" => {
+                    number(ui, "延伸距离 mm", &mut self.size, 0.001);
+                    ui.checkbox(&mut self.reverse, "延伸起点（默认终点）");
+                }
+                "分割实体" => {
+                    number(ui, "距起点 mm", &mut self.size, 0.001);
                 }
                 "草图阵列" => {
                     ui.checkbox(&mut self.axis_y, "沿 Y 方向（默认 X）");
@@ -1678,6 +2178,12 @@ impl Cad {
             ui.separator();
         }
         ui.small("所有尺寸均为毫米 · 拖动数值或单击输入");
+        if ui.button("检查闭合轮廓与面积").clicked() {
+            self.message = match self.profile() {
+                Ok(r) => format!("{} 个闭合区域，净面积 {:.3} mm²（离散轮廓；构造线除外）", r.0.len(), r.unsigned_area()),
+                Err(e) => format!("轮廓待修正：{e}"),
+            };
+        }
         ui.horizontal_wrapped(|ui| {
             if ui.button("撤销").clicked() {
                 self.history(false)
@@ -1688,18 +2194,57 @@ impl Cad {
             if ui.button("适配 F").clicked() {
                 self.fit = true
             }
-            if ui
-                .button("新草图")
-                .on_hover_text("清空工作草图。可撤销，已拉伸实体保留")
-                .clicked()
-            {
-                self.push(self.drawing.clone());
-                self.drawing.curves.clear();
-                self.selected = None;
-                self.points.clear();
+        });
+        ui.small(format!("草图 ID: {} · v{}", self.drawing.id, self.drawing.version));
+        ui.label("工作平面：水平 XY / 工程Z轴向上");
+        ui.small("画布、固定关系与尺寸为局部坐标；原点和绕Z角度控制工程布置。前视/右视仅为观察方向，暂不支持竖直或倾斜层实体工作面。");
+        ui.collapsing("工作平面坐标与旋转",|ui| {
+            let mut f=self.drawing.frame;
+            let mut changed=number(ui,"原点 X（工程mm）",&mut f.origin_x_mm,-1e7);
+            changed|=number(ui,"原点 Y（工程mm）",&mut f.origin_y_mm,-1e7);
+            changed|=ui.horizontal(|ui|{ui.label("绕Z旋转角（°，逆时针为正）");ui.add(egui::DragValue::new(&mut f.rotation_deg).range(-360.0..=360.0).max_decimals(3)).changed()}).inner;
+            if ui.button("重置工作平面XY坐标").clicked() { f=XYFrame::default(); changed=true; }
+            if changed { let mut d=self.drawing.clone();d.frame=f;if let Err(e)=self.change(d){self.message=e.into();}else{self.fit=true;} }
+        });
+        ui.horizontal(|ui| {
+            ui.label("草图名称");
+            ui.text_edit_singleline(&mut self.sketch_name_draft);
+            if ui.button("设置名称").clicked() {
+                let mut d = self.drawing.clone(); d.name = self.sketch_name_draft.trim().into();
+                if let Err(e) = self.change(d) { self.message = e.into(); }
             }
         });
-        number(ui, "标高", &mut self.drawing.z, -1e7);
+        let mut z = self.drawing.z;
+        if number(ui, "XY 标高", &mut z, -1e7) {
+            let mut d = self.drawing.clone(); d.z = z;
+            if let Err(e) = self.change(d) { self.message = e.into(); }
+        }
+        ui.collapsing("草图参数与方程式（mm）", |ui| {
+            let defs: Vec<_> = self.drawing.params.defs.values().cloned().collect();
+            for param in defs {
+                if ui.button(format!("{} = {} → {} mm", param.name, param.expression, self.drawing.params.get(&param.name).unwrap_or_default())).clicked() {
+                    self.parameter_name = param.name;
+                    self.parameter_expression = param.expression;
+                }
+            }
+            ui.label("参数名称（英文/数字/下划线）");
+            ui.text_edit_singleline(&mut self.parameter_name);
+            ui.label("表达式，如 span_mm * 2 + 20");
+            ui.text_edit_singleline(&mut self.parameter_expression);
+            ui.horizontal(|ui| {
+                if ui.button("保存草图参数").clicked() {
+                    let name = self.parameter_name.clone(); let expr = self.parameter_expression.clone();
+                    match self.set_sketch_parameter(&name, &expr) {
+                        Ok(()) => self.message = "草图参数已重算；应用草图后才写入工程".into(),
+                        Err(e) => self.message = e,
+                    }
+                }
+                if ui.button("删除草图参数").clicked() {
+                    let name = self.parameter_name.clone();
+                    if let Err(e) = self.delete_sketch_parameter(&name) { self.message = e.into(); }
+                }
+            });
+        });
         number(ui, "捕捉步长（0 关闭）", &mut self.snap, 0.);
         if self.tool == Poly {
             ui.add(egui::Slider::new(&mut self.sides, 3..=32).text("边数"));
@@ -1739,10 +2284,14 @@ impl Cad {
             let mut changed = false;
             ui.separator();
             ui.strong(format!("{} · {}", i + 1, c.kind.title()));
+            ui.small(format!("图元 ID: {}", c.id));
+            ui.small(match local_freedom(c) {
+                Some(n) => format!("局部自由度 {n}（参考对象固定；不代表整个草图）"),
+                None => "该曲线的局部自由度尚未建模".to_string(),
+            });
             if c.kind != Text {
-                changed |= ui
-                    .checkbox(&mut c.construction, "构造线（不参与拉伸）")
-                    .changed();
+                if c.kind==RefPoint { ui.small("参考点用于捕捉定位，不参与拉伸或算量"); }
+                else { changed |= ui.checkbox(&mut c.construction,"构造线（不参与拉伸）").changed(); }
                 let old = c.rule;
                 egui::ComboBox::from_id_salt("constraint")
                     .selected_text(rule_name(old))
@@ -1782,41 +2331,48 @@ impl Cad {
                 ) {
                     if old != c.rule {
                         c.reference = prior.iter().rposition(|r| r.kind == c.kind);
+                        c.reference_id = c.reference.map(|j| prior[j].id);
                     }
                     egui::ComboBox::from_id_salt("constraint-target")
                         .selected_text(format!("参考 #{}", c.reference.unwrap_or(0) + 1))
                         .show_ui(ui, |ui| {
                             for (j, t) in prior.iter().enumerate().filter(|(_, r)| r.kind == c.kind)
                             {
-                                changed |= ui
-                                    .selectable_value(
-                                        &mut c.reference,
-                                        Some(j),
-                                        format!("#{} {}", j + 1, t.kind.title()),
-                                    )
-                                    .changed();
+                                if ui.selectable_value(&mut c.reference, Some(j), format!("#{} {}", j + 1, t.kind.title())).changed() {
+                                    c.reference_id = Some(t.id); changed = true;
+                                }
                             }
                         });
                 }
-                changed |= ui.checkbox(&mut c.dim, "显示尺寸标注").changed();
+                if c.kind!=RefPoint { changed |= ui.checkbox(&mut c.dim, "显示尺寸标注").changed(); }
             }
             ui.add_enabled_ui(c.rule != Rule::Fixed, |ui| {
                 if c.kind == Text {
                     changed |= ui.text_edit_singleline(&mut c.text).changed();
-                } else if c.kind != Path {
+                } else if !matches!(c.kind,Path|RefPoint) {
                     let mut n = c.measure();
                     let title = match c.kind {
-                        Circle => "直径 Ø",
+                        Circle | Circle3 => "直径 Ø",
+                        Ellipse => "第一轴直径 A",
+                        ArcSlot => "中心线半径 R",
                         Arc => "半径 R",
                         Rect | Center => "宽度",
                         Poly => "外接半径",
                         Spline => "控制边长",
                         _ => "长度",
                     };
-                    if c.rule != Rule::Equal && number(ui, title, &mut n, 0.01) {
+                    if c.rule != Rule::Equal && c.dimension_expr.is_none() && number(ui, title, &mut n, 0.01) {
                         c.resize(n);
                         c.dim = true;
                         changed = true;
+                    }
+                    if c.kind==Line {
+                        let v=c.pts[1]-c.pts[0];let mut angle=v.y.atan2(v.x).to_degrees();
+                        ui.add_enabled_ui(matches!(c.rule,Rule::Free|Rule::Equal|Rule::Coincident),|ui| {
+                            if ui.horizontal(|ui|{ui.label("局部方向角（°）");ui.add(egui::DragValue::new(&mut angle).range(-180.0..=180.0).max_decimals(3)).changed()}).inner {
+                                if c.set_line_angle(angle).is_ok(){changed=true;}
+                            }
+                        });
                     }
                     if matches!(c.kind, Rect | Center) {
                         let scale = if c.kind == Center { 2. } else { 1. };
@@ -1824,6 +2380,22 @@ impl Cad {
                         let mut h = dy.abs() * scale;
                         if number(ui, "高度", &mut h, 0.01) {
                             c.pts[1].y = c.pts[0].y + dy.signum() * h / scale;
+                            c.dim = true;
+                            changed = true;
+                        }
+                    }
+                    if c.kind == Ellipse {
+                        let mut b = 2. * len(c.pts[2] - c.pts[0]);
+                        if number(ui, "第二轴直径 B", &mut b, 0.01) {
+                            c.pts[2] = c.pts[0] + unit(c.pts[2] - c.pts[0]) * (b / 2.);
+                            c.dim = true;
+                            changed = true;
+                        }
+                    }
+                    if c.kind == ArcSlot {
+                        let mut w = 2. * len(c.pts[3] - c.pts[2]);
+                        if number(ui, "弧槽总宽", &mut w, 0.01) {
+                            c.pts[3] = c.pts[2] + unit(c.pts[3] - c.pts[2]) * (w / 2.);
                             c.dim = true;
                             changed = true;
                         }
@@ -1854,6 +2426,29 @@ impl Cad {
             if changed {
                 if let Err(err) = self.change(d) {
                     self.message = err.into();
+                }
+            }
+            if let Some(c) = self.drawing.curves.get(i) {
+                if self.binding_target != Some(c.id) {
+                    self.binding_target = Some(c.id);
+                    self.binding_expression = c.dimension_expr.clone().unwrap_or_default();
+                }
+                if supports_dimension_expression(c) || c.dimension_expr.is_some() {
+                    ui.label("主尺寸表达式（长度/宽度/直径 A，mm）");
+                    ui.text_edit_singleline(&mut self.binding_expression);
+                    ui.horizontal(|ui| {
+                        if ui.button("应用尺寸表达式").clicked() {
+                            let expr = self.binding_expression.clone();
+                            match self.bind_selected_dimension(&expr) {
+                                Ok(()) => self.message = "尺寸表达式已重算".into(),
+                                Err(e) => self.message = e.into(),
+                            }
+                        }
+                        if ui.button("解除尺寸表达式").clicked() {
+                            self.binding_expression.clear();
+                            if let Err(e) = self.bind_selected_dimension("") { self.message = e.into(); }
+                        }
+                    });
                 }
             }
             if ui.button("删除对象  Del").clicked() {
@@ -1890,11 +2485,124 @@ fn rule_name(r: Rule) -> &'static str {
 
 impl EngCraftDesktopApp {
     pub(super) fn export_snapshot(&self) -> ProjectDocument {
-        let mut d = self.doc.clone();
-        if self.cad.editing {
-            self.cad.write_sketch(&mut d);
+        // Saving/exporting a project must not silently commit a work-in-progress sketch.
+        let mut snapshot = self.doc.clone();
+        snapshot.recovery_cad_draft = serde_json::Value::Null;
+        snapshot
+    }
+    pub(super) fn recovery_snapshot(&self) -> ProjectDocument {
+        let mut snapshot = self.export_snapshot();
+        if self.sketch_has_draft() {
+            snapshot.recovery_cad_draft = serde_json::to_value(&self.cad.drawing)
+                .expect("validated drawing is serializable");
         }
-        d
+        snapshot
+    }
+    pub(super) fn sketch_has_draft(&self) -> bool {
+        self.cad.editing && (self.cad.drawing != self.cad.saved || self.cad.needs_id_migration)
+    }
+    fn sketch_storage_ok(&mut self) -> bool {
+        if let Some(e) = self.cad.storage_error.clone() {
+            self.notify(format!("草图库无法安全读取：{e}；保留原工程，不允许修改草图"), true);
+            return false;
+        }
+        true
+    }
+    fn new_working_sketch(&mut self) {
+        if !self.sketch_storage_ok() || !self.can_leave_cad() { return; }
+        if self.cad.archive.len() >= 255 && !self.doc.cad_sketch.is_null() {
+            self.notify("草图库达到256项上限", true); return;
+        }
+        if self.active_module != ModuleId::Sketch { self.switch_module(ModuleId::Sketch); }
+        self.cad.start(Pick);
+        self.cad.push(self.cad.drawing.clone());
+        self.cad.drawing = Drawing { z: self.cad.saved.z, frame: self.cad.saved.frame,
+            name: format!("草图 {}", self.cad.archive.len() + if self.doc.cad_sketch.is_null() { 1 } else { 2 }),
+            ..Default::default() };
+        self.cad.sketch_name_draft = self.cad.drawing.name.clone();
+        self.cad.binding_target = None;
+        self.cad.selected = None;
+        self.cad.fit = true;
+        self.left(LeftTab::PropertyMgr);
+        self.notify("已新建独立工作草图；应用后保留已有草图，放弃则恢复原选择", false);
+    }
+    fn select_committed_sketch(&mut self, id: Uuid) {
+        if !self.sketch_storage_ok() || !self.can_leave_cad() { return; }
+        if self.cad.drawing.id == id { return; }
+        let Some(index) = self.cad.archive.iter().position(|d| d.id == id) else {
+            self.notify("所选草图不存在", true); return;
+        };
+        let wanted = self.cad.archive.remove(index);
+        let previous = std::mem::replace(&mut self.cad.drawing, wanted);
+        self.cad.archive.push(previous);
+        self.cad.saved = self.cad.drawing.clone();
+        self.cad.undo.clear(); self.cad.redo.clear();
+        self.cad.binding_target = None; self.cad.selected = None;
+        self.cad.sketch_name_draft = self.cad.drawing.name.clone();
+        self.cad.points.clear(); self.cad.drag = None;
+        self.cad.tool = Pick; self.cad.fit = true;
+        self.cad.region_index = None; self.cad.preview = None; self.cad.preview_key = None;
+        self.cad.write_sketch(&mut self.doc);
+        self.notify(format!("已选定 {} v{}；该选择不修改已应用几何或工程修订",self.cad.drawing.name,self.cad.drawing.version),false);
+    }
+    pub(super) fn edit_entity_source_sketch(&mut self, entity_id: Uuid) {
+        if !self.sketch_storage_ok() || !self.can_leave_cad() { return; }
+        let source=self.doc.entities.iter().find(|e|e.id==entity_id).and_then(|e| {
+            let id=Uuid::parse_str(e.property_overrides.get("cad.source_sketch_id")?).ok()?;
+            let version=e.property_overrides.get("cad.source_sketch_version").cloned().unwrap_or_else(||"未知".into());
+            Some((id,version))
+        });
+        let Some((id,version))=source else { self.notify("该构件没有可追溯的来源草图记录",true); return; };
+        if id != self.cad.drawing.id { self.select_committed_sketch(id); }
+        if self.cad.drawing.id != id || self.doc.cad_sketch.is_null() {
+            self.notify("来源草图不存在；不会打开另一个草图冒充来源",true); return;
+        }
+        self.selected_id=Some(entity_id);
+        self.cad_open(Pick);
+        self.notify(format!("当前来源草图 {} v{}；实体记录源版本 v{}。编辑当前版本，不覆盖历史实体。",self.cad.drawing.name,self.cad.drawing.version,version),self.cad.drawing.version.to_string()!=version);
+    }
+    fn sketch_library_ui(&mut self, ui: &mut Ui) {
+        let in_draft = self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature();
+        if self.cad.storage_error.is_some() { ui.colored_label(SW_ERR,"草图库数据无法安全读取"); return; }
+        let active = if self.doc.cad_sketch.is_null() { None } else { Some(if in_draft { &self.cad.saved } else { &self.cad.drawing }) };
+        let mut entries: Vec<_> = self.cad.archive.iter().chain(active).map(|d| (d.id,format!("{} · v{} · XY {:.3}mm · {}",d.name,d.version,d.z,&d.id.to_string()[..8]))).collect();
+        entries.sort_by(|a,b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+        ui.label(format!("已应用草图库：{} 项", entries.len()));
+        if ui.add_enabled(!in_draft,egui::Button::new("新草图")).on_disabled_hover_text("先应用或放弃当前工作草图 / 取消预览").clicked() { self.new_working_sketch(); }
+        for (id,label) in entries {
+            if ui.add_enabled(!in_draft,egui::Button::new(label).selected(self.cad.drawing.id == id)).on_disabled_hover_text("先应用或放弃当前工作草图 / 取消预览").clicked() {
+                self.select_committed_sketch(id);
+            }
+        }
+    }
+    fn apply_sketch(&mut self) {
+        if !self.sketch_storage_ok() { return; }
+        if !self.cad.editing || self.pending_sketch_edit() {
+            self.notify("请先结束当前草图编辑操作", true);
+            return;
+        }
+        if self.sketch_has_draft() {
+            if self.cad.drawing.version == u64::MAX { self.notify("草图版本号已达上限",true); return; }
+            let mut validated = self.cad.drawing.clone();
+            if !validated.z.is_finite() {
+                self.notify("草图标高无效", true);
+                return;
+            }
+            if let Err(err) = validate_drawing(&mut validated) {
+                self.notify(err, true);
+                return;
+            }
+            self.cad.drawing = validated;
+            let stale = self.mark_source_sketch_stale();
+            self.cad.finish(&mut self.doc);
+            self.recompute_all();
+            self.cad.start(Pick);
+            if stale > 0 {
+                self.notify(format!("草图已提交；{stale} 件旧实体标记草图已变更，请重建后复核工程量"), true);
+            } else { self.notify("草图已提交，可保存工程或继续绘制", false); }
+        } else {
+            self.notify("草图无未提交修改", false);
+        }
     }
     pub(super) fn cad_shortcut(&mut self, key: &str) {
         match key {
@@ -1908,26 +2616,54 @@ impl EngCraftDesktopApp {
             _ => {}
         }
     }
-    pub(super) fn cad_leave(&mut self) {
-        if self.cad.editing {
-            let changed = self.cad.drawing != self.cad.saved;
-            if changed {
-                self.cad.finish(&mut self.doc);
-                self.recompute_all();
-            } else {
-                self.cad.editing = false;
-                self.cad.selected = None;
-                self.cad.points.clear();
-                self.cad.drag = None;
+    fn mark_source_sketch_stale(&mut self) -> usize {
+        if self.cad.drawing == self.cad.saved || self.cad.drawing.id != self.cad.saved.id { return 0; }
+        let prior = self.cad.saved.id.to_string();
+        let mut count = 0;
+        for entity in &mut self.doc.entities {
+            if entity.property_overrides.get("cad.source_sketch_id") == Some(&prior) {
+                entity.property_overrides.insert("cad.source_sketch_stale".into(), "true".into());
+                count += 1;
             }
         }
+        count
+    }
+    pub(super) fn can_leave_cad(&mut self) -> bool {
+        if self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature() {
+            self.left_pane_visible = true;
+            self.left_tab = LeftTab::PropertyMgr;
+            self.notify("请先应用或放弃草图 / 确认或取消特征，未经确认不会提交", true);
+            return false;
+        }
+        true
+    }
+    pub(super) fn cad_leave(&mut self) {
+        if !self.can_leave_cad() { return; }
+        self.cad.editing = false;
+        self.cad.selected = None;
+        self.cad.points.clear();
+        self.cad.drag = None;
         self.cad.op = Op::None;
         self.cad.model.copies.clear();
         self.cad.region_index = None;
         self.cad.preview = None;
+        self.cad.preview_key = None;
+    }
+    fn discard_sketch(&mut self) {
+        self.cad.drawing = self.cad.saved.clone();
+        self.cad.selected = None;
+        self.cad.drag = None;
+        self.cad.editing = false;
+        self.cad.undo.clear();
+        self.cad.redo.clear();
+        self.discard_feature();
+        self.left(LeftTab::FeaturePbs);
+        self.notify("已放弃本次草图，保留上次应用版本", false);
     }
     fn cad_open(&mut self, tool: Tool) {
+        if !self.sketch_storage_ok() { return; }
         if self.active_module != ModuleId::Sketch {
+            if !self.can_leave_cad() { return; }
             self.switch_module(ModuleId::Sketch);
         }
         self.active_command = ActiveCommand::None;
@@ -1938,7 +2674,15 @@ impl EngCraftDesktopApp {
         self.left_tab = LeftTab::PropertyMgr;
     }
     fn cad_feature(&mut self, op: Op) {
+        if !self.sketch_storage_ok() { return; }
+        if self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature() {
+            self.notify("请先应用草图，或确认/取消已有特征预览；尚未提交任何修改", true);
+            self.left_pane_visible = true;
+            self.left_tab = LeftTab::PropertyMgr;
+            return;
+        }
         if self.active_module != ModuleId::Features {
+            if !self.can_leave_cad() { return; }
             self.switch_module(ModuleId::Features);
         }
         self.active_command = ActiveCommand::None;
@@ -1964,6 +2708,7 @@ impl EngCraftDesktopApp {
             self.cad.drawing.z
         };
         self.cad.preview = None;
+        self.cad.preview_error = None;
         self.cad.preview_key = None;
         self.cad.message.clear();
         self.left_pane_visible = true;
@@ -2003,6 +2748,7 @@ impl EngCraftDesktopApp {
             (Poly, SwIcon::SketchPolygon, "多边形"),
             (Spline, SwIcon::SketchSpline, "样条曲线"),
             (Text, SwIcon::SketchText, "文字"),
+            (RefPoint, SwIcon::TreeOrigin, "参考点"),
             (Trim, SwIcon::SketchTrim, "剪裁实体"),
         ] {
             if sw_ribbon_btn(
@@ -2017,6 +2763,14 @@ impl EngCraftDesktopApp {
                 self.cad_open(tool);
             }
         }
+        sw_ribbon_flyout_btn(ui, "sketch_curves_01b", SwIcon::SketchCircle, "高级曲线", false, false, |ui| {
+            for tool in [Circle3, Ellipse, ArcSlot] {
+                if ui.button(tool.title()).on_hover_text(tool.hint()).clicked() {
+                    self.cad_open(tool);
+                    ui.close_menu();
+                }
+            }
+        });
         ui.separator();
         if sw_ribbon_btn(ui, SwIcon::SketchRelations, "几何关系", false)
             .on_hover_text("选择对象，在左栏指定约束和参考对象")
@@ -2029,6 +2783,8 @@ impl EngCraftDesktopApp {
             (SwIcon::SketchFillet, "草图圆角"),
             (SwIcon::FeatureChamfer, "草图倒角"),
             (SwIcon::SketchOffset, "等距实体"),
+            (SwIcon::SketchLine, "延伸实体"),
+            (SwIcon::SketchTrim, "分割实体"),
             (SwIcon::SketchMirror, "镜像实体"),
             (SwIcon::SketchPattern, "草图阵列"),
         ] {
@@ -2039,6 +2795,7 @@ impl EngCraftDesktopApp {
                 self.cad_open(Pick);
                 self.cad.pending_edit = Some(name);
                 self.cad.axis_y = false;
+                self.cad.reverse = false;
             }
         }
         if sw_ribbon_btn(ui, SwIcon::SketchConvert, "转换实体", false)
@@ -2052,28 +2809,15 @@ impl EngCraftDesktopApp {
                 .iter()
                 .find(|e| Some(e.id) == self.selected_id)
             {
-                if let Ok(body) = Body::load(e) {
-                    let mut d = self.cad.drawing.clone();
-                    for poly in &body.0.last().unwrap().area.0 {
-                        for line in rings(poly) {
-                            d.curves.push(Curve::new(
-                                Path,
-                                line.0.iter().map(|q| *q + origin(e)).collect(),
-                            ));
-                        }
-                    }
-                    if let Err(e) = self.cad.change(d) {
-                        self.cad.message = e.into();
-                    } else {
-                        self.cad.message = "已投影顶面轮廓".into();
-                    }
-                    self.cad.fit = true;
-                } else {
-                    self.cad.message = "当前目标不支持平面投影".into()
+                if let Err(e) = self.cad.project_top_face(e) {
+                    self.cad.message = e.into();
                 }
             } else {
                 self.cad.message = "请先选择实体".into()
             }
+        }
+        if sw_ribbon_btn(ui, SwIcon::CheckOk, "应用草图", false).clicked() {
+            self.apply_sketch();
         }
         if sw_ribbon_btn(ui, SwIcon::CheckOk, "完成草图", false).clicked() {
             self.mark_and_advance(eng_bundle::StepStatus::Done);
@@ -2086,6 +2830,8 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn feature_ribbon(&mut self, ui: &mut Ui) {
+        sw_ribbon_flyout_btn(ui,"feature_sketch_library",SwIcon::SketchRect,"草图库",false,false,|ui| self.sketch_library_ui(ui));
+        sw_ribbon_flyout_btn(ui,"feature_history",SwIcon::TreePart,"特征历史",false,false,|ui| self.model_feature_history_ui(ui,None));
         for (op, icon) in [
             (Op::Boss, SwIcon::ExtrudeBoss),
             (Op::Cut, SwIcon::ExtrudeCut),
@@ -2103,8 +2849,10 @@ impl EngCraftDesktopApp {
                 self.cad_feature(op);
             }
         }
-        if sw_ribbon_btn(ui, SwIcon::SketchRect, "编辑草图", false).clicked() {
-            self.cad_open(Pick);
+        if sw_ribbon_btn(ui, SwIcon::SketchRect, "编辑草图", false).on_hover_text("优先定位所选构件的可追溯来源；无来源记录时打开当前草图").clicked() {
+            if let Some(id)=self.selected_id.filter(|id|self.doc.entities.iter().any(|e|e.id==*id && e.property_overrides.contains_key("cad.source_sketch_id"))) {
+                self.edit_entity_source_sketch(id);
+            } else { self.cad_open(Pick); }
         }
         for (redo, name) in [(false, "撤销特征"), (true, "重做特征")] {
             if sw_ribbon_btn(ui, SwIcon::ClearX, name, false)
@@ -2132,6 +2880,7 @@ impl EngCraftDesktopApp {
             |ui| {
                 ui.label("固定参数示例构件");
                 if ui.button("旋转 · 压力容器").clicked() {
+                    if !self.can_leave_cad() { return; }
                     self.cad_leave();
                     let start = self.doc.entities.len();
                     let previous = self.selected_id;
@@ -2140,6 +2889,7 @@ impl EngCraftDesktopApp {
                     self.vp.fit_next = true;
                 }
                 if ui.button("扫描 · DN200 管道").clicked() {
+                    if !self.can_leave_cad() { return; }
                     self.cad_leave();
                     let start = self.doc.entities.len();
                     let previous = self.selected_id;
@@ -2148,6 +2898,7 @@ impl EngCraftDesktopApp {
                     self.vp.fit_next = true;
                 }
                 if ui.button("放样 · 风管").clicked() {
+                    if !self.can_leave_cad() { return; }
                     self.cad_leave();
                     let start = self.doc.entities.len();
                     let previous = self.selected_id;
@@ -2156,6 +2907,7 @@ impl EngCraftDesktopApp {
                     self.vp.fit_next = true;
                 }
                 if ui.button("筋 · 斜撑").clicked() {
+                    if !self.can_leave_cad() { return; }
                     self.cad_leave();
                     let start = self.doc.entities.len();
                     let previous = self.selected_id;
@@ -2182,6 +2934,7 @@ impl EngCraftDesktopApp {
             self.cad_open(Spline);
         }
         if sw_ribbon_btn(ui, SwIcon::Equations, "方程式", false).clicked() {
+            if !self.can_leave_cad() { return; }
             self.cad_leave();
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
@@ -2210,9 +2963,15 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
+        if self.cad.model.rebuild.is_some(){self.model_rebuild_panel(ui);return;}
         if self.cad.editing {
+            ui.collapsing("草图库 / 独立草图选择", |ui| self.sketch_library_ui(ui));
+            ui.label(if self.sketch_has_draft() { "工作草图：有未提交修改" } else { "工作草图：无未提交修改" });
             ui.horizontal_wrapped(|ui| {
                 if ui.button("轮廓诊断").clicked(){self.profile_report();}
+                if ui.button("应用草图").clicked() {
+                    self.apply_sketch();
+                }
                 if ui.button("完成草图").clicked() {
                     self.mark_and_advance(eng_bundle::StepStatus::Done);
                 }
@@ -2223,12 +2982,7 @@ impl EngCraftDesktopApp {
                     self.cad_feature(Op::Cut);
                 }
                 if ui.button("放弃本次草图").clicked() {
-                    self.cad.selected = None;
-                    self.cad.points.clear();
-                    self.cad.drag = None;
-                    self.cad.drawing = self.cad.saved.clone();
-                    self.cad.editing = false;
-                    self.switch_module(ModuleId::Features);
+                    self.discard_sketch();
                 }
             });
             if self.cad.editing {
@@ -2237,7 +2991,7 @@ impl EngCraftDesktopApp {
         } else if self.cad.op != Op::None {
             let op = self.cad.op;
             ui.heading(op.title());
-            ui.label("预览 · 毫米");
+            ui.label(format!("预览 · 毫米 · 当前草图 {} v{} / XY {:.3}mm",self.cad.drawing.name,self.cad.drawing.version,self.cad.drawing.z));
             if ui
                 .checkbox(&mut self.cad.model.context, "同时显示周围构件")
                 .changed()
@@ -2306,6 +3060,7 @@ impl EngCraftDesktopApp {
                 }
                 Op::Mirror | Op::Pattern => self.cad.copy_controls(ui),
                 Op::Hole | Op::Cut => {
+                    if op == Op::Cut { ui.small("草图轮廓沿Z方向投影到选定目标端面；切深从端面起算，不从草图标高起算。"); }
                     ui.checkbox(&mut self.cad.reverse, "从底面向上");
                     if op == Op::Hole {
                         number(ui, "孔径 Ø", &mut self.cad.size, 0.01);
@@ -2382,7 +3137,8 @@ impl EngCraftDesktopApp {
                     }
                 }
             }
-            if ui.button("返回编辑草图").clicked() {
+            if ui.button("取消特征预览并返回编辑草图").clicked() {
+                self.discard_feature();
                 self.cad_open(Pick);
                 return;
             }
@@ -2391,31 +3147,8 @@ impl EngCraftDesktopApp {
                 .entities
                 .iter()
                 .find(|e| Some(e.id) == self.selected_id);
-            let key = (
-                op,
-                self.selected_id,
-                self.doc.revision,
-                [
-                    self.cad.size,
-                    self.cad.depth,
-                    self.cad.hole.x,
-                    self.cad.hole.y,
-                    self.cad.elevation,
-                    self.cad.region_index.map_or(-1., |i| i as f64),
-                    self.cad.model.midpoint as u8 as f64,
-                    self.cad.model.counterbore as u8 as f64,
-                    self.cad.model.bore_d,
-                    self.cad.model.bore_h,
-                    self.cad.model.axis as f64,
-                    self.cad.spacing,
-                    self.cad.count as f64,
-                    self.cad.model.merge as u8 as f64,
-                    self.cad.model.angle,
-                ]
-                .map(f64::to_bits),
-                self.cad.reverse,
-                self.cad.through,
-            );
+            let key=self.cad.feature_preview_key(self.selected_id,self.doc.revision);
+            let preview_ready_before=self.cad.preview_key==Some(key)&&self.cad.preview.is_some();
             if self.cad.preview_key != Some(key) || self.cad.preview.is_none() {
                 self.cad.model.copies.clear();
                 let result = if op.copies() {
@@ -2430,11 +3163,14 @@ impl EngCraftDesktopApp {
                 match result {
                     Ok(e) => {
                         self.cad.preview_key = Some(key);
+                        self.cad.preview_error = None;
                         self.cad.preview = Some(e);
                         self.vp.fit_next = true;
                     }
                     Err(err) => {
                         ui.colored_label(SW_ERR, err);
+                        self.cad.preview_error = Some(err.into());
+                        self.cad.preview_key = None;
                         self.cad.preview = None;
                     }
                 }
@@ -2462,40 +3198,19 @@ impl EngCraftDesktopApp {
             let keys = !ui.ctx().wants_keyboard_input();
             if ui
                 .add_enabled(
-                    self.cad.preview.is_some(),
+                    preview_ready_before && self.cad.preview.is_some(),
                     egui::Button::new("✓ 确认特征  Enter"),
                 )
                 .clicked()
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
-                if let Some(e) = self.cad.preview.take() {
-                    let previous = self.selected_id;
-                    let id = e.id;
-                    let (start, before) = if adds_body || op.copies() {
-                        let start = self.doc.entities.len();
-                        self.doc.entities.push(e);
-                        self.doc.entities.append(&mut self.cad.model.copies);
-                        (start, vec![])
-                    } else {
-                        let Some(i) = self.doc.entities.iter().position(|v| v.id == id) else {
-                            return;
-                        };
-                        (i, vec![std::mem::replace(&mut self.doc.entities[i], e)])
-                    };
-                    self.selected_id = Some(id);
-                    self.hidden_ids.remove(&id);
-                    self.remember_model(start, before, previous);
-                    self.cad.op = Op::None;
-                    self.left_tab = LeftTab::FeaturePbs;
-                    self.recompute_all();
-                    self.vp.fit_next = true;
-                    self.notify(format!("已完成{}", op.title()), false);
-                }
+                if !preview_ready_before && self.cad.preview.is_some(){self.notify("参数或输入已更新；请先查看新预览，再确认特征",true);}
+                else if let Err(e)=self.confirm_model_feature(key) { self.notify(e,true); }
             }
             if ui.button("取消  Esc").clicked()
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Escape))
             {
-                self.cad_leave();
+                self.discard_feature();
                 self.left_tab = LeftTab::FeaturePbs;
             }
         }
@@ -2504,13 +3219,14 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn pending_sketch_edit(&self) -> bool {
-        self.cad.editing && self.cad.pending_edit.is_some()
+        self.cad.editing && (self.cad.pending_edit.is_some()
+            || (self.cad.tool != Line && !self.cad.points.is_empty()) || self.cad.drag.is_some())
     }
     pub(super) fn unconfirmed_feature(&self) -> bool {
-        self.cad.op != Op::None
+        self.cad.op != Op::None || self.cad.model.rebuild.is_some()
     }
     pub(super) fn cad_active(&self) -> bool {
-        self.cad.editing || self.cad.op != Op::None
+        self.cad.editing || self.unconfirmed_feature()
     }
     pub(super) fn cad_canvas(&mut self, ui: &mut Ui) -> bool {
         if !self.cad.editing {
@@ -2525,11 +3241,12 @@ impl EngCraftDesktopApp {
         true
     }
     pub(super) fn cad_preview(&self) -> Option<&EngineeringEntity> {
+        if self.cad.model.rebuild.is_some(){return self.model_rebuild_preview_entity();}
         self.cad.preview.as_ref().filter(|_| {
             self.cad
                 .preview_key
                 .as_ref()
-                .is_some_and(|k| k.1 == self.selected_id && k.2 == self.doc.revision)
+                .is_some_and(|k| *k == self.cad.feature_preview_key(self.selected_id,self.doc.revision))
         })
     }
     pub(super) fn mirror_profile(copy: &mut EngineeringEntity) {
@@ -2547,7 +3264,7 @@ impl EngCraftDesktopApp {
 
 impl EngCraftDesktopApp {
     pub(super) fn start_cad_sketch(&mut self) {
-        self.cad.start(Pick);
+        if self.sketch_storage_ok() { self.cad.start(Pick); }
     }
 }
 
@@ -2668,6 +3385,11 @@ mod tests {
             Rule::Equal,
         ] {
             cs[1].rule = rule;
+            if matches!(rule, Rule::Perp | Rule::Parallel | Rule::Coincident | Rule::Equal) {
+                // The UI explicitly selects a new reference when changing rule type.
+                cs[1].reference = Some(0);
+                cs[1].reference_id = Some(cs[0].id);
+            }
             cs[0].resize(30.);
             solve(&mut cs).unwrap();
             let v = cs[1].pts[1] - cs[1].pts[0];
@@ -2750,23 +3472,30 @@ mod canvas_tests {
     }
     #[test]
     fn mouse_draws_all_sketch_primitives() {
-        for tool in [Line, Rect, Center, Circle, Arc, Slot, Poly, Spline, Text] {
+        for tool in [Line, Rect, Center, Circle, Circle3, Ellipse, Arc, Slot, ArcSlot, Poly, Spline, Text, RefPoint] {
             let mut c = Cad::default();
             c.start(tool);
             c.zoom = 1.;
             let ctx = Context::default();
             frame(&mut c, &ctx, vec![]);
-            for &(x, y) in &[(200., 200.), (320., 300.), (400., 200.)][..tool.count()] {
+            for &(x, y) in &[(200., 200.), (320., 300.), (400., 200.), (400., 220.)][..tool.count()] {
                 click(&mut c, &ctx, x, y);
             }
             assert_eq!(c.drawing.curves.len(), 1, "{tool:?}");
-            assert_eq!(c.drawing.curves[0].kind, tool);
-            if tool != Text {
+            assert_eq!(c.drawing.curves[0].kind, if tool == Circle3 { Circle } else { tool });
+            if !matches!(tool,Text|RefPoint) {
                 c.start(Dim);
                 click(&mut c, &ctx, 200., 200.);
                 assert!(c.drawing.curves[0].dim, "{tool:?}");
             }
         }
+    }
+    #[test]
+    fn mouse_snaps_new_line_to_independent_reference_point() {
+        let mut c=Cad::default();c.start(RefPoint);c.zoom=1.;let ctx=Context::default();
+        frame(&mut c,&ctx,vec![]);click(&mut c,&ctx,200.,200.);let reference=c.drawing.curves[0].pts[0];
+        c.start(Line);click(&mut c,&ctx,204.,203.);click(&mut c,&ctx,320.,250.);
+        assert_eq!(c.drawing.curves.len(),2);assert_eq!(c.drawing.curves[1].pts[0],reference);
     }
     #[test]
     fn resized_edges_remain_connected_and_cancel_restores_previous_drawing() {
@@ -2785,8 +3514,24 @@ mod canvas_tests {
         d.curves[0].resize(120.);
         app.cad.change(d).unwrap();
         assert!((app.cad.profile().unwrap().unsigned_area() - 11000.).abs() < 0.001);
+        let rev = app.doc.revision;
         let snap = app.export_snapshot();
-        assert!(!snap.cad_sketch.is_null());
+        assert_eq!(snap.cad_sketch, app.doc.cad_sketch);
+        assert!(app.sketch_has_draft());
+        app.navigate(ModuleId::Features);
+        assert_eq!(app.active_module, ModuleId::Sketch);
+        app.cad_feature(Op::Boss);
+        assert!(app.cad.op == Op::None);
+        assert_eq!(app.doc.revision, rev);
+        app.apply_sketch();
+        assert_eq!(app.doc.revision, rev + 1);
+        assert!(!app.export_snapshot().cad_sketch.is_null());
+        let (_, reopened) = unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();
+        assert_eq!(reopened.revision, rev + 1);
+        assert_eq!(reopened.cad_sketch, app.doc.cad_sketch);
+        assert!(!app.sketch_has_draft());
+        app.apply_sketch();
+        assert_eq!(app.doc.revision, rev + 1);
         app.cad_leave();
         app.cad_open(Circle);
         assert!(app.cad.saved == app.cad.drawing);
@@ -2857,7 +3602,7 @@ impl Cad {
             .drawing
             .curves
             .iter()
-            .filter(|c| !c.construction && c.kind != Text)
+            .filter(|c| !c.construction && !matches!(c.kind,Text|RefPoint))
             .collect();
         match self.op {
             Op::Rib | Op::Sweep => {
@@ -3029,6 +3774,7 @@ mod feature_ui_tests {
         app.cad_open(Rect);
         app.cad.place(p(0., 0.)).unwrap();
         app.cad.place(p(500., 500.)).unwrap();
+        app.apply_sketch();
         app.cad_feature(Op::Boss);
         draw(&mut app, None);
         assert_eq!(app.doc.entities.len(), before);
@@ -3039,6 +3785,7 @@ mod feature_ui_tests {
         app.cad.drawing.curves.clear();
         app.cad.place(p(200., 200.)).unwrap();
         app.cad.place(p(300., 200.)).unwrap();
+        app.apply_sketch();
         app.cad_feature(Op::Cut);
         draw(&mut app, None);
         assert!(app.cad.preview.is_some());
@@ -3050,6 +3797,9 @@ mod feature_ui_tests {
         };
         assert!((volume(&app) - 250000000.).abs() < 1.);
         app.cad_feature(Op::Cut);
+        draw(&mut app, Some(egui::Key::Enter));
+        assert!((volume(&app)-250000000.).abs()<1.);
+        draw(&mut app,None);
         draw(&mut app, Some(egui::Key::Enter));
         assert!(volume(&app) < 220000000.);
         assert_eq!(app.doc.entities.len(), before + 1);
@@ -3206,11 +3956,17 @@ mod sketch_acceptance {
             ("多边形", Poly),
             ("样条曲线", Spline),
             ("文字", Text),
+            ("参考点", RefPoint),
             ("剪裁实体", Trim),
             ("几何关系", Pick),
         ] {
             click(&mut a, label);
             assert!(a.cad.editing && a.cad.tool == t, "{label}");
+        }
+        for tool in [Circle3, Ellipse, ArcSlot] {
+            click(&mut a, "高级曲线");
+            click(&mut a, tool.title());
+            assert_eq!(a.cad.tool, tool);
         }
         for name in ["草图圆角", "草图倒角", "等距实体", "镜像实体", "草图阵列"]
         {
@@ -3223,6 +3979,22 @@ mod sketch_acceptance {
             a.cad.modify(name).unwrap();
             assert!(a.cad.drawing.curves.len() > 1 || a.cad.drawing.curves[0].kind == Path);
         }
+        a.cad.drawing.curves = vec![Curve::new(Line, vec![p(0., 0.), p(100., 0.)])];
+        a.cad.selected = Some(0);
+        click(&mut a, "延伸实体");
+        assert_eq!(a.cad.pending_edit, Some("延伸实体"));
+        a.cad.size = 50.;
+        a.cad.modify("延伸实体").unwrap();
+        click(&mut a, "分割实体");
+        assert_eq!(a.cad.pending_edit, Some("分割实体"));
+        a.cad.size = 60.;
+        a.cad.modify("分割实体").unwrap();
+        a.cad.pending_edit = None;
+        assert_eq!(a.cad.drawing.curves.len(), 2);
+        let rev = a.doc.revision;
+        click(&mut a, "应用草图");
+        assert_eq!(a.doc.revision, rev + 1);
+        assert!(!a.sketch_has_draft());
         a.cad.drawing.curves.clear();
         a.selected_id = a
             .doc
@@ -3235,11 +4007,630 @@ mod sketch_acceptance {
         click(&mut a, "DXF转3D");
         assert!(a.task_tab == TaskTab::Dxf);
         click(&mut a, "完成草图");
+        assert_ne!(a.doc.workflow.steps[0], eng_bundle::StepStatus::Done);
+        assert_eq!(a.active_module, ModuleId::Sketch);
+        click(&mut a, "应用草图");
+        click(&mut a, "完成草图");
         assert_eq!(a.doc.workflow.steps[0], eng_bundle::StepStatus::Done);
         assert!(a.active_module == ModuleId::Features);
         a.switch_module(ModuleId::Sketch);
         click(&mut a, "拉伸预览");
         assert!(a.cad.op == Op::Boss);
+    }
+
+    fn area(curve: &Curve) -> f64 {
+        region(&[curve.clone()]).unwrap().unsigned_area()
+    }
+    fn relative_close(actual: f64, expected: f64, tolerance: f64) {
+        assert!((actual - expected).abs() <= expected.abs() * tolerance, "{actual} vs {expected}");
+    }
+    #[test]
+    fn three_point_circle_canonical_geometry_and_failure_are_atomic() {
+        let mut cad = Cad::default();
+        cad.start(Circle3);
+        cad.place(p(50., 0.)).unwrap();
+        cad.place(p(0., 50.)).unwrap();
+        cad.place(p(-50., 0.)).unwrap();
+        let curve = &cad.drawing.curves[0];
+        assert_eq!(curve.kind, Circle);
+        assert!(near(curve.pts[0], p(0., 0.)));
+        relative_close(curve.measure(), 100., 1e-10);
+        relative_close(area(curve), PI * 50_f64.powi(2), 0.0005);
+        let before = cad.drawing.clone();
+        cad.start(Circle3);
+        cad.place(p(0., 0.)).unwrap();
+        cad.place(p(50., 0.)).unwrap();
+        assert!(cad.place(p(100., 0.)).is_err());
+        assert!(cad.drawing == before);
+        assert_eq!(cad.points.len(), 2);
+        assert!(cad.place(p(50., 0.)).is_err());
+        assert!(cad.drawing == before);
+        cad.place(p(25., 25.)).unwrap();
+        assert_eq!(cad.drawing.curves.len(), 2);
+        cad.history(false);
+        assert!(cad.drawing == before);
+    }
+    #[test]
+    fn rotated_ellipse_dimensions_area_and_bundle_roundtrip() {
+        let center = p(100., 200.);
+        let u = p(0.6, 0.8);
+        let mut c = Curve::new(Ellipse, vec![center, center + u * 80., center + u * 25. + rot(u) * 40.]);
+        let mut cs = vec![c];
+        solve(&mut cs).unwrap();
+        c = cs.remove(0);
+        assert!(near(c.pts[2], center + rot(u) * 40.));
+        relative_close(c.measure(), 160., 1e-10);
+        relative_close(area(&c), PI * 80. * 40., 0.0002);
+        c.resize(200.);
+        relative_close(len(c.pts[2] - center), 40., 1e-10);
+        relative_close(area(&c), PI * 100. * 40., 0.0002);
+        let mut cad = Cad::default();
+        cad.drawing.curves = vec![c.clone()];
+        let mut doc = seed::build_seed_project();
+        cad.finish(&mut doc);
+        let (_, reloaded) = unpack_ecp_bundle(&pack_ecp_bundle(&doc).unwrap()).unwrap();
+        cad.restore(&reloaded);
+        assert!(cad.drawing.curves[0] == c);
+        relative_close(area(&cad.drawing.curves[0]), PI * 100. * 40., 0.0002);
+        let invalid = Curve::new(Ellipse, vec![center, center + u * 80., center + u * 40.]);
+        assert!(invalid.sample().is_err());
+    }
+    #[test]
+    fn curved_slot_quarter_arc_width_area_and_direction() {
+        for sign in [1., -1.] {
+            let end = p(0., sign * 100.);
+            let diagonal = 100. / 2_f64.sqrt();
+            let mut slot = Curve::new(ArcSlot, vec![p(100., 0.), p(diagonal, sign * diagonal), end, end + p(10., 0.)]);
+            relative_close(slot.measure(), 100., 1e-10);
+            relative_close(area(&slot), 20. * 100. * PI / 2. + PI * 100., 0.002);
+            slot.resize(150.);
+            relative_close(slot.measure(), 150., 1e-10);
+            relative_close(len(slot.pts[3] - slot.pts[2]), 10., 1e-10);
+            relative_close(area(&slot), 20. * 150. * PI / 2. + PI * 100., 0.002);
+            slot.pts[3] = slot.pts[2] + p(150., 0.);
+            assert!(slot.sample().is_err());
+        }
+        let near_full = Curve::new(ArcSlot, vec![p(100., 0.), p(-100., 0.), p(99.9, -4.47), p(109.9, -4.47)]);
+        assert!(near_full.sample().is_err());
+    }
+    #[test]
+    fn advanced_curve_profiles_extrude_and_measure_after_ecp_roundtrip() {
+        let d = 100. / 2_f64.sqrt();
+        let cases = [
+            (Curve::new(Ellipse, vec![p(0., 0.), p(100., 0.), p(0., 40.)]), PI * 100. * 40.),
+            (Curve::new(ArcSlot, vec![p(100., 0.), p(d, d), p(0., 100.), p(10., 100.)]), 20. * 100. * PI / 2. + PI * 100.),
+        ];
+        for (curve, analytic_area) in cases {
+            let mut cad = Cad::default();
+            cad.drawing.curves = vec![curve.clone()];
+            cad.op = Op::Boss;
+            cad.depth = 100.;
+            let entity = cad.operation(None).unwrap();
+            let expected_mm3 = analytic_area * 100.;
+            relative_close(Body::load(&entity).unwrap().volume(), expected_mm3, 0.002);
+            let mut doc = seed::build_seed_project();
+            let id = entity.id;
+            doc.entities.push(entity);
+            cad.finish(&mut doc);
+            let (_, restored) = unpack_ecp_bundle(&pack_ecp_bundle(&doc).unwrap()).unwrap();
+            cad.restore(&restored);
+            assert!(cad.drawing.curves[0] == curve);
+            let restored_entity = restored.entities.iter().find(|e| e.id == id).unwrap();
+            relative_close(Body::load(restored_entity).unwrap().volume(), expected_mm3, 0.002);
+            let quantity = eng_qto::measure_entity_exact(restored_entity).net_volume_m3;
+            let q: f64 = quantity.to_string().parse().unwrap();
+            relative_close(q, expected_mm3 / 1e9, 0.002);
+        }
+    }
+    #[test]
+    fn solver_rejects_bad_handles_and_incompatible_reference_without_mutating_draft() {
+        let mut c = Cad::default();
+        let line = Curve::new(Line, vec![p(0., 0.), p(100., 0.)]);
+        let mut second = Curve::new(Line, vec![p(0., 10.), p(10., 12.)]);
+        second.rule = Rule::Parallel;
+        second.reference = Some(0);
+        c.drawing.curves = vec![line.clone()];
+        c.append(second).unwrap();
+        relative_close(c.drawing.curves[1].pts[1].y, 10., 1e-10);
+        let before = c.drawing.clone();
+        let mut bad = before.clone();
+        bad.curves[0].pts.truncate(1);
+        assert!(c.change(bad).is_err());
+        assert!(c.drawing == before);
+        let mut bad = before.clone();
+        bad.curves[0] = Curve::new(Circle, vec![p(0., 0.), p(30., 0.)]);
+        assert!(c.change(bad).is_err());
+        assert!(c.drawing == before);
+        let mut bad = before.clone();
+        bad.curves[1].reference = Some(1);
+        bad.curves[1].reference_id = Some(bad.curves[1].id);
+        assert!(c.change(bad).is_err());
+        assert!(c.drawing == before);
+    }
+
+    #[test]
+    fn stable_ids_survive_deletion_reorder_undo_and_legacy_migration() {
+        let mut cad = Cad::default();
+        let a = Curve::new(Line, vec![p(0., 0.), p(50., 0.)]);
+        let b = Curve::new(Line, vec![p(0., 20.), p(100., 20.)]);
+        let mut c = Curve::new(Line, vec![p(0., 40.), p(20., 40.)]);
+        c.rule = Rule::Equal;
+        c.reference = Some(1);
+        let (b_id, c_id) = (b.id, c.id);
+        let mut d = cad.drawing.clone(); d.curves = vec![a, b, c];
+        cad.change(d).unwrap();
+        assert_eq!(cad.drawing.curves[2].reference_id, Some(b_id));
+        assert_eq!(cad.drawing.curves[2].measure(), 100.);
+        let mut reordered = cad.drawing.clone(); reordered.curves.swap(0, 1);
+        cad.change(reordered).unwrap();
+        assert_eq!(cad.drawing.curves[2].reference_id, Some(b_id));
+        assert_eq!(cad.drawing.curves[2].reference, Some(0));
+        assert_eq!(cad.drawing.curves[2].measure(), 100.);
+        cad.history(false);
+        cad.remove(0);
+        assert_eq!(cad.drawing.curves[1].id, c_id);
+        assert_eq!(cad.drawing.curves[1].reference, Some(0));
+        assert_eq!(cad.drawing.curves[1].reference_id, Some(b_id));
+        let before = cad.drawing.clone();
+        cad.remove(0); // target still referenced; must reject, not bind to next object
+        assert!(cad.drawing == before);
+        let mut wrong_order = before.clone(); wrong_order.curves.swap(0, 1);
+        assert!(cad.change(wrong_order).is_err());
+        assert!(cad.drawing == before);
+        cad.history(false);
+        assert_eq!(cad.drawing.curves[2].id, c_id);
+        cad.history(true);
+        assert_eq!(cad.drawing.curves[1].reference_id, Some(b_id));
+        let mut doc = seed::build_seed_project();
+        cad.finish(&mut doc);
+        let ids: Vec<_> = doc.sketches.iter().filter(|s| s.id.starts_with("profile-xy-")).map(|s| s.id.clone()).collect();
+        let (_, reloaded) = unpack_ecp_bundle(&pack_ecp_bundle(&doc).unwrap()).unwrap();
+        cad.restore(&reloaded);
+        assert_eq!(cad.drawing.curves[1].reference_id, Some(b_id));
+        cad.finish(&mut doc);
+        assert_eq!(doc.sketches.iter().filter(|s| s.id.starts_with("profile-xy-")).map(|s| s.id.clone()).collect::<Vec<_>>(), ids);
+        // Legacy document has only positional references. Migrate once, then persist UUIDs.
+        let mut legacy = doc.cad_sketch.clone();
+        legacy.as_object_mut().unwrap().remove("id");
+        for c in legacy["curves"].as_array_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("id"); c.as_object_mut().unwrap().remove("reference_id");
+        }
+        doc.cad_sketch = legacy;
+        cad.restore(&doc);
+        assert!(cad.needs_id_migration && !cad.drawing.id.is_nil());
+        assert_eq!(cad.drawing.curves[1].reference_id, Some(cad.drawing.curves[0].id));
+        cad.finish(&mut doc);
+        cad.restore(&doc);
+        assert!(!cad.needs_id_migration);
+    }
+    #[test]
+    fn profile_area_rejects_branch_crossing_and_duplicate_boundaries() {
+        let rect=|a,b| Curve::new(Rect,vec![a,b]);
+        let outer=rect(p(0.,0.),p(100.,60.));
+        let inner=rect(p(20.,20.),p(40.,40.));
+        let disjoint=rect(p(200.,0.),p(210.,10.));
+        assert!((region(&[outer.clone(),inner,disjoint]).unwrap().unsigned_area()-5700.).abs()<1e-8);
+        assert!(region(&[outer.clone(),outer.clone()]).is_err());
+        assert!(region(&[outer.clone(),rect(p(50.,30.),p(150.,70.))]).is_err());
+        assert!(region(&[outer,rect(p(100.,0.),p(150.,60.))]).is_err());
+        let branch=vec![Curve::new(Line,vec![p(0.,0.),p(10.,0.)]),Curve::new(Line,vec![p(10.,0.),p(0.,10.)]),Curve::new(Line,vec![p(10.,0.),p(20.,0.)]),Curve::new(Line,vec![p(0.,10.),p(0.,0.)])];
+        assert!(region(&branch).is_err());
+    }
+    #[test]
+    fn local_constraint_diagnostics_and_fixed_conflict_are_transactional() {
+        let mut c = Cad::default();
+        c.start(Line);
+        c.place(p(0.,0.)).unwrap(); c.place(p(100.,0.)).unwrap();
+        let mut d = c.drawing.clone(); d.curves[0].rule = Rule::Horizontal;
+        c.change(d).unwrap();
+        assert_eq!(local_freedom(&c.drawing.curves[0]), Some(3));
+        c.selected = Some(0); c.bind_selected_dimension("150").unwrap();
+        assert_eq!(local_freedom(&c.drawing.curves[0]), Some(2));
+        assert_eq!(c.drawing.curves[0].measure(),150.);
+        c.bind_selected_dimension("").unwrap();
+        let mut d = c.drawing.clone(); d.curves[0].rule = Rule::Fixed; c.change(d).unwrap();
+        assert_eq!(local_freedom(&c.drawing.curves[0]), Some(0));
+        let before = c.drawing.clone();
+        let mut bad = before.clone(); bad.curves[0].pts[1] = p(170.,0.);
+        assert!(c.change(bad).is_err());
+        assert!(c.drawing == before);
+        assert!(c.bind_selected_dimension("200").is_err());
+        assert!(c.drawing == before);
+        let mut unlock = before.clone(); unlock.curves[0].rule = Rule::Free; c.change(unlock).unwrap();
+        c.bind_selected_dimension("200").unwrap();
+        assert_eq!(c.drawing.curves[0].measure(),200.);
+    }
+    #[test]
+    fn explicit_navigation_cannot_commit_or_discard_unreviewed_work() {
+        let mut app = EngCraftDesktopApp::initial();
+        app.cad_open(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap();
+        let rev=app.doc.revision; let saved=app.doc.cad_sketch.clone();
+        let draft=app.cad.drawing.clone(); let workflow=app.doc.workflow.steps;
+        app.switch_module(ModuleId::Features);
+        app.mark_and_advance(eng_bundle::StepStatus::Done);
+        app.mark_and_advance(eng_bundle::StepStatus::Skipped);
+        app.cad_leave(); app.start_project(); app.open_project("invalid.ecp".into());
+        assert_eq!(app.active_module,ModuleId::Sketch);
+        assert_eq!(app.doc.workflow.steps,workflow);
+        assert_eq!(app.doc.revision,rev); assert_eq!(app.doc.cad_sketch,saved);
+        assert!(app.cad.drawing == draft && app.sketch_has_draft());
+        app.apply_sketch(); assert_eq!(app.doc.revision,rev+1);
+        app.cad_feature(Op::Boss); assert!(app.unconfirmed_feature());
+        app.switch_module(ModuleId::Drawing2D); assert_eq!(app.active_module,ModuleId::Features);
+        app.discard_feature(); app.switch_module(ModuleId::Drawing2D);
+        assert_eq!(app.active_module,ModuleId::Drawing2D);
+        app.cad_open(Pick); let mut second=app.cad.drawing.clone(); second.curves[0].resize(120.); app.cad.change(second).unwrap();
+        app.discard_sketch(); assert_eq!(app.cad.drawing.curves[0].measure(),100.);
+        assert!(!app.sketch_has_draft()); assert_eq!(app.doc.revision,rev+1);
+    }
+    #[test]
+    fn projection_uses_actual_top_elevation_and_rejects_mixed_workplanes() {
+        let mut app = EngCraftDesktopApp::initial(); app.cad_open(Rect);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap();
+        let mut d=app.cad.drawing.clone(); d.z=500.; app.cad.change(d).unwrap(); app.apply_sketch();
+        app.cad_feature(Op::Boss); app.cad.depth=100.; let solid=app.cad.operation(None).unwrap();
+        let mut project=Cad::default(); project.start(Pick);
+        project.project_top_face(&solid).unwrap(); assert_eq!(project.drawing.z,600.);
+        assert!((project.profile().unwrap().unsigned_area()-6000.).abs()<1e-6);
+        let mut other=solid.clone(); other.origin.z=FixedLength::from_mm(700);
+        let previous=project.drawing.clone(); assert!(project.project_top_face(&other).is_err());
+        assert!(project.drawing == previous);
+        project.history(false); assert!(project.drawing.curves.is_empty());
+        project.history(true); assert_eq!(project.drawing.z,600.);
+    }
+    #[test]
+    fn independent_reference_point_and_line_direction_preserve_engineering_area() {
+        let mut c=Cad::default();c.start(Rect);c.place(p(0.,0.)).unwrap();c.place(p(100.,60.)).unwrap();
+        c.start(RefPoint);c.place(p(20.,40.)).unwrap();let id=c.drawing.curves[1].id;
+        assert_eq!(local_freedom(&c.drawing.curves[1]),Some(2));assert!(c.drawing.curves[1].construction);
+        assert_eq!(c.profile().unwrap().unsigned_area(),6000.);c.selected=Some(1);c.size=10.;assert!(c.modify("等距实体").is_err());
+        let mut changed=c.drawing.clone();changed.curves[1].rule=Rule::Fixed;c.change(changed).unwrap();
+        let mut bad=c.drawing.clone();bad.curves[1].pts[0]=p(30.,40.);assert!(c.change(bad).is_err());
+        assert_eq!(local_freedom(&c.drawing.curves[1]),Some(0));
+        let mut doc=seed::build_seed_project();c.finish(&mut doc);let mut reopened=Cad::default();reopened.restore(&doc);
+        assert_eq!(reopened.drawing.curves[1].id,id);assert_eq!(reopened.drawing.curves[1].pts[0],p(20.,40.));assert_eq!(reopened.profile().unwrap().unsigned_area(),6000.);
+        assert_eq!(doc.sketches.iter().filter(|s|s.id.starts_with("profile-xy-")).count(),1);
+        let mut line=Curve::new(Line,vec![p(10.,20.),p(110.,20.)]);line.set_line_angle(30.).unwrap();
+        assert!((line.pts[1].x-(10.+50.*3_f64.sqrt())).abs()<1e-8);assert!((line.pts[1].y-70.).abs()<1e-8);assert!((line.measure()-100.).abs()<1e-8);
+        line.rule=Rule::Horizontal;assert!(line.set_line_angle(45.).is_err());
+    }
+    #[test]
+    fn rigid_xy_workplane_drives_global_geometry_projection_cut_and_export() {
+        let mut app=EngCraftDesktopApp::initial(); app.cad_open(Rect);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap();
+        let mut d=app.cad.drawing.clone(); d.z=500.; d.frame=XYFrame{origin_x_mm:1000.,origin_y_mm:2000.,rotation_deg:90.};
+        app.cad.change(d).unwrap(); app.apply_sketch(); let source=app.cad.drawing.id;
+        let f=app.cad.drawing.frame; assert_eq!(f.to_world(p(100.,60.)),p(940.,2100.)); assert_eq!(f.to_local(p(940.,2100.)),p(100.,60.));
+        let exported=app.doc.sketches.iter().find(|s|s.id.starts_with(&format!("profile-xy-{source}-"))).unwrap();
+        assert!(exported.points.iter().any(|p|mm(p.x)==940. && mm(p.y)==2100.));
+        assert_eq!(mm(exported.elevation),500.);
+        let dxf=eng_interop::export_dxf_plan(&[],&[exported.clone()]); assert!(dxf.contains("10\n940\n20\n2100"));
+        app.cad_feature(Op::Boss); app.cad.depth=100.;
+        let solid=app.cad.operation(None).unwrap();
+        assert_eq!(mm(solid.origin.x),940.); assert_eq!(mm(solid.origin.y),2000.); assert_eq!(mm(solid.origin.z),500.);
+        assert_eq!(mm(solid.dims.length),60.); assert_eq!(mm(solid.dims.width),100.);
+        assert_eq!(eng_qto::measure_entity_exact(&solid).net_volume_m3,dec!(0.0006));
+        assert_eq!(serde_json::from_str::<XYFrame>(&solid.property_overrides["cad.source_sketch_xy_frame"]).unwrap(),f);
+        let mut projection=Cad::default(); projection.start(Pick); projection.drawing.frame=f;
+        projection.project_top_face(&solid).unwrap(); assert_eq!(projection.drawing.z,600.);
+        let bounds=projection.profile().unwrap().bounding_rect().unwrap();
+        assert!((bounds.min().x).abs()<1e-8 && (bounds.min().y).abs()<1e-8);
+        assert!((bounds.max().x-100.).abs()<1e-8 && (bounds.max().y-60.).abs()<1e-8);
+        assert!((projection.profile().unwrap().unsigned_area()-6000.).abs()<1e-6);
+        let mut cutter=Cad::default(); cutter.drawing.frame=f;cutter.drawing.z=600.;cutter.op=Op::Cut;
+        cutter.drawing.curves=vec![Curve::new(Rect,vec![p(20.,10.),p(40.,30.)])];
+        let cut=cutter.operation(Some(&solid)).unwrap(); assert_eq!(eng_qto::measure_entity_exact(&cut).net_volume_m3,dec!(0.00056));
+        let mut tilt=app.cad.drawing.clone(); tilt.frame.rotation_deg=361.; assert!(app.cad.change(tilt).is_err());
+        let mut invalid=app.cad.drawing.clone(); invalid.frame.origin_x_mm=f64::NAN; assert!(app.cad.change(invalid).is_err());
+        assert_eq!(app.cad.drawing.frame,f);
+        // Non-cardinal yaw: rigid transform and exact-inverse engineering checks.
+        app.cad.op=Op::None; app.cad_open(Pick); let mut next=app.cad.drawing.clone();next.frame.rotation_deg=30.;app.cad.change(next).unwrap();
+        let f30=app.cad.drawing.frame;assert!(len(f30.to_local(f30.to_world(p(23.,-19.)))-p(23.,-19.))<1e-8);
+        let old_rev=app.doc.revision;let old=app.export_snapshot();assert_eq!(old.cad_sketch["frame"]["rotation_deg"],90.);
+        let recovery=app.recovery_snapshot();let recovered=Cad::from_recovery(&recovery,recovery.recovery_cad_draft.clone()).unwrap();assert_eq!(recovered.saved.frame,f);assert_eq!(recovered.drawing.frame,f30);
+        app.apply_sketch();assert_eq!(app.doc.revision,old_rev+1);
+        app.cad_feature(Op::Boss);app.cad.depth=100.;let rotated=app.cad.operation(None).unwrap();
+        assert!((mm(rotated.origin.x)-970.).abs()<1e-6);assert!((mm(rotated.dims.length)-(50.*3_f64.sqrt()+30.)).abs()<1e-6);
+        assert!((mm(rotated.dims.width)-(50.+30.*3_f64.sqrt())).abs()<1e-6);
+        assert_eq!(eng_qto::measure_entity_exact(&rotated).net_volume_m3,dec!(0.0006));
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();let mut reopened=Cad::default();reopened.restore(&doc);assert_eq!(reopened.drawing.frame,f30);
+    }
+    #[test]
+    fn rigid_transform_preserves_section_feature_volume_and_bounds() {
+        for (op,curves,size,depth) in [
+            (Op::Revolve,vec![Curve::new(Rect,vec![p(0.,0.),p(10.,20.)])],0.,30.),
+            (Op::Loft,vec![Curve::new(Rect,vec![p(0.,0.),p(10.,20.)]),Curve::new(Circle,vec![p(5.,10.),p(15.,10.)])],0.,30.),
+            (Op::Rib,vec![Curve::new(Line,vec![p(0.,0.),p(100.,0.)])],10.,30.),
+            (Op::Sweep,vec![Curve::new(Line,vec![p(0.,0.),p(100.,0.)])],10.,30.),
+        ] {
+            let mut c=Cad::default();c.op=op;c.drawing.curves=curves;c.depth=depth;c.size=size;
+            let base=c.operation(None).unwrap();c.drawing.frame=XYFrame{origin_x_mm:1000.,origin_y_mm:2000.,rotation_deg:90.};
+            let turned=c.operation(None).unwrap();
+            assert!((mm(turned.dims.length)-mm(base.dims.width)).abs()<1e-5);
+            assert!((mm(turned.dims.width)-mm(base.dims.length)).abs()<1e-5);
+            assert!((mm(turned.origin.x)-(1000.-mm(base.origin.y)-mm(base.dims.width))).abs()<1e-5);
+            assert!((mm(turned.origin.y)-(2000.+mm(base.origin.x))).abs()<1e-5);
+            let v=Body::load(&base).unwrap().volume();assert!((Body::load(&turned).unwrap().volume()-v).abs()/v<1e-6);
+        }
+    }
+    #[test]
+    fn entity_source_navigation_resolves_stable_sketch_not_current_index() {
+        let mut app=EngCraftDesktopApp::initial();app.cad_open(Rect);app.cad.place(p(0.,0.)).unwrap();app.cad.place(p(100.,60.)).unwrap();app.apply_sketch();let a=app.cad.drawing.id;
+        app.cad_feature(Op::Boss);let entity=app.cad.operation(None).unwrap();let eid=entity.id;app.doc.entities.push(entity);app.discard_feature();
+        app.new_working_sketch();app.cad.start(Rect);app.cad.place(p(0.,0.)).unwrap();app.cad.place(p(200.,80.)).unwrap();app.apply_sketch();let b=app.cad.drawing.id;
+        let rev=app.doc.revision;app.edit_entity_source_sketch(eid);assert_eq!(app.cad.drawing.id,a);assert_eq!(app.active_module,ModuleId::Sketch);assert_eq!(app.doc.revision,rev);
+        app.select_committed_sketch(b);let mut invalid=app.doc.entities.iter().find(|e|e.id==eid).unwrap().clone();invalid.id=Uuid::new_v4();invalid.property_overrides.insert("cad.source_sketch_id".into(),Uuid::new_v4().to_string());let bad_id=invalid.id;app.doc.entities.push(invalid);
+        app.edit_entity_source_sketch(bad_id);assert_eq!(app.cad.drawing.id,b);assert_eq!(app.doc.revision,rev);
+    }
+    #[test]
+    fn separate_sketches_persist_and_drive_real_feature_commits() {
+        let mut app = EngCraftDesktopApp::initial();
+        let ctx = egui::Context::default(); install_solidworks_theme(&ctx);
+        let draw = |app: &mut EngCraftDesktopApp, confirm: bool| {
+            let mut input=egui::RawInput::default();
+            if confirm { for pressed in [true,false] { input.events.push(egui::Event::Key { key:egui::Key::Enter, physical_key:None, pressed, repeat:false, modifiers:Default::default() }); } }
+            let _=ctx.run(input,|ctx| {egui::SidePanel::left("model-01e").show(ctx,|ui|app.cad_panel(ui));});
+        };
+        // Applied A: 100x60 with scoped parameter at XY500.
+        app.cad_open(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap();
+        let mut a=app.cad.drawing.clone(); a.name="Foundation A".into(); a.z=500.; app.cad.change(a).unwrap();
+        app.cad.set_sketch_parameter("width_mm","100").unwrap(); app.cad.bind_selected_dimension("width_mm").unwrap();
+        app.apply_sketch(); let a_id=app.cad.drawing.id; let a_curve=app.cad.drawing.curves[0].id;
+        app.cad_feature(Op::Boss); app.cad.depth=100.; draw(&mut app,false); let before=app.doc.entities.len(); draw(&mut app,true);
+        assert_eq!(app.doc.entities.len(),before+1); let eid_a=app.doc.entities.last().unwrap().id;
+        assert_eq!(eng_qto::measure_entity_exact(app.doc.entities.last().unwrap()).net_volume_m3,dec!(0.0006));
+        // A new sketch remains uncommitted; A is not removed or made stale.
+        app.new_working_sketch(); let b_id=app.cad.drawing.id; assert_ne!(a_id,b_id);
+        assert!(app.cad.drawing.curves.is_empty()); assert!(app.cad.drawing.params.get("width_mm").is_none());
+        app.select_committed_sketch(a_id); assert_eq!(app.cad.drawing.id,b_id);
+        app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(200.,80.)).unwrap();
+        let mut b=app.cad.drawing.clone(); b.name="Upper B".into(); b.z=800.; app.cad.change(b).unwrap();
+        app.cad.set_sketch_parameter("width_mm","200").unwrap(); app.cad.bind_selected_dimension("width_mm").unwrap();
+        app.apply_sketch(); assert_eq!(app.cad.archive.len(),1); assert_eq!(app.cad.archive[0].id,a_id);
+        assert_ne!(app.cad.drawing.curves[0].id,a_curve);
+        let a_entity=app.doc.entities.iter().find(|e|e.id==eid_a).unwrap();
+        assert_eq!(a_entity.property_overrides["cad.source_sketch_stale"],"false");
+        app.cad_feature(Op::Boss); app.cad.depth=50.; draw(&mut app,false); draw(&mut app,true);
+        let b_entity=app.doc.entities.last().unwrap(); let eid_b=b_entity.id;
+        assert_eq!(eng_qto::measure_entity_exact(b_entity).net_volume_m3,dec!(0.0008));
+        assert_eq!(mm(b_entity.origin.z),800.); assert_eq!(b_entity.property_overrides["cad.source_sketch_id"],b_id.to_string());
+        assert_eq!(b_entity.property_overrides["cad.source_sketch_version"],"1");
+        let rev=app.doc.revision;
+        app.select_committed_sketch(a_id); assert_eq!(app.doc.revision,rev); assert_eq!(app.cad.drawing.curves[0].id,a_curve);
+        assert_eq!(app.cad.drawing.params.get("width_mm"),Some(dec!(100)));
+        app.cad_feature(Op::Boss); app.cad.depth=200.; draw(&mut app,false); draw(&mut app,true);
+        let a2=app.doc.entities.last().unwrap(); assert_eq!(mm(a2.origin.z),500.);
+        assert_eq!(eng_qto::measure_entity_exact(a2).net_volume_m3,dec!(0.0012));
+        assert_eq!(a2.property_overrides["cad.source_sketch_id"],a_id.to_string());
+        app.cad_open(Pick); app.cad.set_sketch_parameter("width_mm","120").unwrap(); app.apply_sketch();
+        assert_eq!(app.cad.drawing.version,2);
+        assert_eq!(app.doc.entities.iter().find(|e|e.id==eid_a).unwrap().property_overrides["cad.source_sketch_stale"],"true");
+        assert_eq!(app.doc.entities.iter().find(|e|e.id==eid_b).unwrap().property_overrides["cad.source_sketch_stale"],"false");
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();
+        assert_eq!(doc.cad_sketch_archive.len(),1); assert_eq!(doc.sketches.iter().filter(|s|s.id.starts_with("profile-xy-")).count(),2);
+        app.replace_document(doc); assert_eq!(app.cad.drawing.id,a_id);
+        assert_eq!(app.cad.drawing.params.get("width_mm"),Some(dec!(120)));
+        app.select_committed_sketch(b_id); assert_eq!(app.cad.drawing.params.get("width_mm"),Some(dec!(200)));
+        assert_eq!(app.cad.drawing.z,800.); assert_eq!(app.cad.drawing.version,1);
+    }
+    #[test]
+    fn multisketch_recovery_and_corrupt_archive_never_replace_another_sketch() {
+        let mut app=EngCraftDesktopApp::initial(); app.cad_open(Rect);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap(); app.apply_sketch(); let a=app.cad.drawing.id;
+        app.new_working_sketch(); app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(200.,80.)).unwrap(); app.apply_sketch(); let b=app.cad.drawing.id;
+        app.new_working_sketch(); app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(300.,90.)).unwrap(); let c=app.cad.drawing.id;
+        let rev=app.doc.revision; let normal=app.export_snapshot(); let backup=app.recovery_snapshot();
+        assert_eq!(normal.cad_sketch["id"],b.to_string()); assert_eq!(normal.cad_sketch_archive.len(),1);
+        assert!(normal.recovery_cad_draft.is_null());
+        let dir=std::env::temp_dir().join(Uuid::new_v4().to_string());
+        recovery::backup(&dir,backup.clone()).unwrap();
+        let path=std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        let old_project=app.doc.project_id.clone();
+        assert!(app.recover(&path).unwrap());
+        assert_ne!(app.doc.project_id,old_project);
+        assert_eq!(app.doc.revision,rev);
+        assert_eq!(app.cad.saved.id,b); assert_eq!(app.cad.archive[0].id,a); assert_eq!(app.cad.drawing.id,c);
+        app.apply_sketch(); assert_eq!(app.doc.revision,rev+1); assert_eq!(app.cad.archive.len(),2);
+        std::fs::remove_dir_all(dir).unwrap();
+        let doc=app.export_snapshot(); let mut bad=doc.clone(); bad.cad_sketch_archive.push(bad.cad_sketch.clone());
+        let mut guard=Cad::default(); guard.restore(&bad); assert!(guard.storage_error.is_some());
+        assert!(Cad::from_recovery(&bad,backup.recovery_cad_draft.clone()).is_err());
+        assert!(Cad::from_recovery(&doc,doc.cad_sketch_archive[0].clone()).is_err());
+        app.replace_document(bad.clone()); app.cad_open(Rect); app.apply_sketch();
+        assert_eq!(app.doc.cad_sketch_archive,bad.cad_sketch_archive);
+        assert_eq!(app.doc.cad_sketch,bad.cad_sketch);
+        let mut legacy=normal.clone(); legacy.cad_sketch_archive.clear(); legacy.cad_sketch.as_object_mut().unwrap().remove("id");
+        let mut migrated=Cad::default(); migrated.restore(&legacy); assert!(migrated.needs_id_migration); assert!(migrated.archive.is_empty());
+    }
+    #[test]
+    fn rotated_ellipse_archive_round_trip_preserves_exact_applied_source() {
+        let mut app=EngCraftDesktopApp::initial(); app.cad_open(Ellipse);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(60.,80.)).unwrap(); app.cad.place(p(-40.,30.)).unwrap();
+        app.apply_sketch(); let ellipse_id=app.cad.drawing.id; let original=app.doc.cad_sketch.clone();
+        let expected=PI*100.*50.; assert!((app.cad.profile().unwrap().unsigned_area()-expected).abs()/expected<0.0002);
+        app.new_working_sketch(); app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,50.)).unwrap(); app.apply_sketch();
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();
+        assert_eq!(doc.cad_sketch_archive[0],original);
+        app.replace_document(doc); assert!(app.cad.storage_error.is_none());
+        app.select_committed_sketch(ellipse_id); assert_eq!(app.doc.cad_sketch,original);
+        assert!((app.cad.profile().unwrap().unsigned_area()-expected).abs()/expected<0.0002);
+    }
+    #[test]
+    fn sketch_library_buttons_create_and_select_applied_sketches() {
+        let mut app=EngCraftDesktopApp::initial(); app.cad_open(Rect);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap(); app.apply_sketch(); let a=app.cad.drawing.id;
+        let ctx=egui::Context::default(); install_solidworks_theme(&ctx);
+        let render=|app:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput {screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1500.,900.))),events,..Default::default()}, |ctx|{egui::CentralPanel::default().show(ctx,|ui|app.sketch_library_ui(ui));});
+        let click=|app:&mut EngCraftDesktopApp, needle:&str| {
+            let _=render(app,vec![]); let o=render(app,vec![]);
+            let pos=o.shapes.iter().find_map(|s|match &s.shape {egui::Shape::Text(t) if t.galley.text().contains(needle) && s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap();
+            let _=render(app,vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true,false] { let _=render(app,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]); }
+        };
+        click(&mut app,"新草图"); assert_ne!(app.cad.drawing.id,a);
+        app.cad.start(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(200.,60.)).unwrap(); app.apply_sketch();
+        click(&mut app,&a.to_string()[..8]); assert_eq!(app.cad.drawing.id,a); assert_eq!(app.cad.drawing.curves[0].measure(),100.);
+    }
+    #[test]
+    fn named_parameters_drive_geometry_and_retained_model_snapshot() {
+        let mut app = EngCraftDesktopApp::initial();
+        app.cad_open(Rect);
+        app.cad.place(p(0., 0.)).unwrap();
+        app.cad.place(p(100., 60.)).unwrap();
+        app.cad.set_sketch_parameter("span_mm", "100").unwrap();
+        app.cad.set_sketch_parameter("width_mm", "span_mm * 2 + 20").unwrap();
+        app.cad.bind_selected_dimension("width_mm").unwrap();
+        assert_eq!(app.cad.drawing.curves[0].measure(), 220.);
+        let original = app.cad.drawing.clone();
+        assert!(app.cad.set_sketch_parameter("span_mm", "width_mm / 2").is_err());
+        assert!(app.cad.set_sketch_parameter("span_mm", "-20").is_err());
+        assert!(app.cad.bind_selected_dimension("unknown_mm").is_err());
+        assert!(app.cad.delete_sketch_parameter("span_mm").is_err());
+        assert!(app.cad.drawing == original);
+        app.cad.set_sketch_parameter("span_mm", "150").unwrap();
+        assert_eq!(app.cad.drawing.curves[0].measure(), 320.);
+        let mut elevated = app.cad.drawing.clone();
+        elevated.z = 500.;
+        elevated.name = "Level 500".into();
+        app.cad.change(elevated).unwrap();
+        app.apply_sketch();
+        let rev = app.doc.revision;
+        app.cad_feature(Op::Boss);
+        app.cad.depth = 100.;
+        let entity = app.cad.operation(None).unwrap();
+        assert_eq!(mm(entity.origin.z), 500.);
+        assert_eq!(eng_qto::measure_entity_exact(&entity).net_volume_m3, dec!(0.00192));
+        let id = entity.id;
+        app.doc.entities.push(entity);
+        app.cad.op = Op::None;
+        app.cad_open(Pick);
+        app.cad.set_sketch_parameter("span_mm", "200").unwrap();
+        app.apply_sketch();
+        assert_eq!(app.doc.revision, rev + 1);
+        let prior = app.doc.entities.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(prior.property_overrides.get("cad.source_sketch_stale").map(String::as_str), Some("true"));
+        assert_eq!(eng_qto::measure_entity_exact(prior).net_volume_m3, dec!(0.00192));
+        assert_eq!(app.cad.drawing.curves[0].measure(), 420.);
+        let (_, reloaded) = unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();
+        app.replace_document(reloaded);
+        assert_eq!(app.cad.drawing.z, 500.);
+        assert_eq!(app.cad.drawing.name, "Level 500");
+        assert_eq!(app.cad.drawing.params.get("width_mm"), Some(dec!(420)));
+        assert_eq!(app.cad.drawing.curves[0].dimension_expr.as_deref(), Some("width_mm"));
+        assert_eq!(app.cad.drawing.curves[0].measure(), 420.);
+    }
+    #[test]
+    fn sketch_parameter_ui_buttons_apply_and_unbind() {
+        let ctx = egui::Context::default();
+        install_solidworks_theme(&ctx);
+        let mut cad = Cad::default();
+        cad.start(Rect);
+        cad.place(p(0., 0.)).unwrap(); cad.place(p(100., 60.)).unwrap();
+        let render = |cad: &mut Cad, events: Vec<egui::Event>| ctx.run(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1800., 1800.))),
+            events, ..Default::default()
+        }, |ctx| { egui::CentralPanel::default().show(ctx, |ui| cad.properties(ui)); });
+        let click = |cad: &mut Cad, label: &str| {
+            let _ = render(cad, vec![]);
+            let output = render(cad, vec![]);
+            let pos = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label && s.clip_rect.contains(t.pos) => Some(t.pos + t.galley.size()*0.5),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing UI button {label}"));
+            let _ = render(cad, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                let _ = render(cad, vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);
+            }
+        };
+        click(&mut cad, "草图参数与方程式（mm）");
+        cad.parameter_name = "span_mm".into(); cad.parameter_expression = "180".into();
+        click(&mut cad, "保存草图参数");
+        assert_eq!(cad.drawing.params.get("span_mm"), Some(dec!(180)));
+        let _ = render(&mut cad, vec![]);
+        cad.binding_expression = "span_mm + 20".into();
+        click(&mut cad, "应用尺寸表达式");
+        assert_eq!(cad.drawing.curves[0].measure(), 200.);
+        click(&mut cad, "解除尺寸表达式");
+        assert!(cad.drawing.curves[0].dimension_expr.is_none());
+        assert_eq!(cad.drawing.curves[0].measure(), 200.);
+        click(&mut cad, "检查闭合轮廓与面积");
+        assert!(cad.message.contains("12000.000"), "{}", cad.message);
+        let mut framed=cad.drawing.clone();framed.frame=XYFrame{origin_x_mm:500.,origin_y_mm:200.,rotation_deg:45.};cad.change(framed).unwrap();
+        click(&mut cad,"工作平面坐标与旋转");click(&mut cad,"重置工作平面XY坐标");
+        assert!(cad.drawing.frame.is_identity());assert_eq!(cad.drawing.curves[0].measure(),200.);
+        cad.history(false);assert_eq!(cad.drawing.frame.rotation_deg,45.);
+    }
+
+    #[test]
+    fn formal_save_excludes_working_draft_but_recovery_retains_it_at_same_revision() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let mut app = EngCraftDesktopApp::initial();
+        app.export_dir = dir.clone();
+        app.project_file = "normal.ecp".into();
+        app.cad_open(Rect);
+        app.cad.place(p(0., 0.)).unwrap();
+        app.cad.place(p(100., 60.)).unwrap();
+        app.apply_sketch();
+        let rev = app.doc.revision;
+        let saved = app.recovery_snapshot();
+        let mut draft = app.cad.drawing.clone(); draft.curves[0].resize(120.);
+        app.cad.change(draft).unwrap();
+        assert!(app.sketch_has_draft());
+        app.export_format("ecp");
+        let normal = std::fs::read(dir.join("normal.ecp")).unwrap();
+        let (_, normal) = unpack_ecp_bundle(&normal).unwrap();
+        let mut check = Cad::default(); check.restore(&normal);
+        assert_eq!(check.drawing.curves[0].measure(), 100.);
+        assert!(normal.recovery_cad_draft.is_null());
+        assert_eq!(normal.revision, rev);
+        let recovered = app.recovery_snapshot();
+        assert_ne!(serde_json::to_vec(&saved).unwrap(), serde_json::to_vec(&recovered).unwrap());
+        assert!(!recovered.recovery_cad_draft.is_null());
+        recovery::backup(&dir.join(".engos-recovery"), recovered).unwrap();
+        let path = std::fs::read_dir(dir.join(".engos-recovery")).unwrap().next().unwrap().unwrap().path();
+        assert!(app.recover(&path).unwrap());
+        assert_eq!(app.doc.revision, rev);
+        assert!(app.sketch_has_draft());
+        assert_eq!(app.cad.drawing.curves[0].measure(), 120.);
+        assert_eq!(app.cad.saved.curves[0].measure(), 100.);
+        app.apply_sketch();
+        assert_eq!(app.doc.revision, rev + 1);
+        app.export_format("ecp");
+        let (_, saved) = unpack_ecp_bundle(&std::fs::read(dir.join(&app.project_file)).unwrap()).unwrap();
+        check.restore(&saved);
+        assert_eq!(check.drawing.curves[0].measure(), 120.);
+        assert!(saved.recovery_cad_draft.is_null());
+        assert_eq!(saved.revision, rev + 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn extend_and_split_validate_and_preserve_undo() {
+        let mut cad = Cad::default();
+        cad.drawing.curves.push(Curve::new(Line, vec![p(0., 0.), p(100., 0.)]));
+        cad.selected = Some(0);
+        cad.size = 50.;
+        cad.modify("延伸实体").unwrap();
+        assert_eq!(cad.drawing.curves[0].measure(), 150.);
+        cad.history(false);
+        assert_eq!(cad.drawing.curves[0].measure(), 100.);
+        cad.history(true);
+        assert_eq!(cad.drawing.curves[0].measure(), 150.);
+        cad.selected = Some(0);
+        cad.size = 40.;
+        cad.modify("分割实体").unwrap();
+        assert_eq!(cad.drawing.curves.len(), 2);
+        assert_eq!(cad.drawing.curves[0].measure(), 40.);
+        assert_eq!(cad.drawing.curves[1].measure(), 110.);
+        assert_eq!(cad.drawing.curves[0].pts[1], cad.drawing.curves[1].pts[0]);
+        let before = cad.drawing.clone();
+        cad.selected = Some(0);
+        assert!(cad.modify("分割实体").is_err());
+        assert!(cad.modify("延伸实体").is_err());
+        assert!(before == cad.drawing);
+        cad.history(false);
+        assert_eq!(cad.drawing.curves.len(), 1);
+        assert_eq!(cad.drawing.curves[0].measure(), 150.);
     }
 
     #[test]
@@ -3276,8 +4667,10 @@ mod sketch_acceptance {
 impl EngCraftDesktopApp{
     pub(super) fn discard_feature(&mut self){
         self.cad.op=Op::None;
+        self.cad.model.rebuild=None;
         self.cad.model.copies.clear();
         self.cad.preview=None;
+        self.cad.preview_error=None;
         self.cad.preview_key=None;
         self.cad.pending_edit=None;
         self.cad.points.clear();
@@ -3301,12 +4694,7 @@ impl EngCraftDesktopApp{
             if ui.add_enabled(!self.cad_active(),egui::Button::new(name)).on_disabled_hover_text("请先结束草图或特征预览").clicked(){self.model_history(redo);ui.close_menu();}
         }
         if ui.add_enabled(self.cad.editing,egui::Button::new("取消草图并恢复初始状态")).clicked(){
-            self.cad.drawing=self.cad.saved.clone();
-            self.cad.editing=false;
-            self.cad.selected=None;
-            self.cad.drag=None;
-            self.discard_feature();
-            self.left(LeftTab::FeaturePbs);
+            self.discard_sketch();
             ui.close_menu();
         }
     }
@@ -3317,7 +4705,7 @@ impl EngCraftDesktopApp{
     }
     pub(super) fn cad_insert_menu(&mut self,ui:&mut Ui){
         ui.menu_button("草图元素",|ui|{
-            for tool in [Line,Rect,Center,Circle,Arc,Slot,Poly,Spline,Text]{
+            for tool in [Line,Rect,Center,Circle,Circle3,Ellipse,Arc,Slot,ArcSlot,Poly,Spline,Text,RefPoint]{
                 if ui.button(tool.title()).on_hover_text(tool.hint()).clicked(){self.cad_open(tool);ui.close_menu();}
             }
         });
@@ -3330,8 +4718,8 @@ impl EngCraftDesktopApp{
         for (label,t) in [("智能尺寸",Dim),("几何关系",Pick),("剪裁实体",Trim)]{
             if ui.button(label).clicked(){self.cad_open(t);ui.close_menu();}
         }
-        for name in ["等距实体","镜像实体","草图阵列","草图圆角","草图倒角"]{
-            if ui.button(name).clicked(){self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.axis_y=false;ui.close_menu();}
+        for name in ["等距实体","镜像实体","草图阵列","草图圆角","草图倒角","延伸实体","分割实体"]{
+            if ui.button(name).clicked(){self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.axis_y=false;self.cad.reverse=false;ui.close_menu();}
         }
     }
 }
@@ -3366,7 +4754,7 @@ impl EngCraftDesktopApp {
             .drawing
             .curves
             .iter()
-            .all(|c| c.construction || c.kind == Text)
+            .all(|c| c.construction || matches!(c.kind, Text | RefPoint))
         {
             return None;
         }
@@ -3379,7 +4767,7 @@ impl EngCraftDesktopApp {
         let mut lines = Vec::new();
         let mut ends = Vec::new();
         for (i, c) in self.cad.drawing.curves.iter().enumerate() {
-            if c.construction || c.kind == Text {
+            if c.construction || matches!(c.kind, Text | RefPoint) {
                 continue;
             }
             match c.sample() {
@@ -3435,7 +4823,7 @@ impl EngCraftDesktopApp {
             Err(e) => lines.insert(0, e.into()),
         }
         lines.push(
-            "按当前草图采样，端点容差 0.001 mm。构造线和文本不参与，开放路径可用于扫掠。".into(),
+            "按当前草图采样，端点容差 0.001 mm。构造线、文本及参照点不参与，开放路径可用于扫掠。".into(),
         );
         self.show_report("草图轮廓诊断", lines.join("\n"));
     }
@@ -3497,4 +4885,57 @@ fn invalid_layer_data_prevents_fallback_export() {
     body.0.push(body.0[0].clone());
     assert!(body.store(&mut target).is_err());
     assert_eq!(saved, target);
+}
+
+#[test]
+fn fusion_blank_to_model_to_schedule_assembly_simulation_vo_and_review_roundtrip(){
+    let mut a=EngCraftDesktopApp::blank();
+    assert!(a.doc.entities.is_empty()&&a.doc.model_features.is_empty()&&a.doc.cad_sketch_archive.is_empty());
+    assert!(a.doc.mates.is_empty()&&a.doc.simulation_cases.is_empty()&&a.doc.vo_baseline.is_none());
+    let ctx=egui::Context::default();
+    let frame=|a:&mut EngCraftDesktopApp,key:Option<egui::Key>|{
+        let mut input=egui::RawInput::default();
+        if let Some(key)=key{for pressed in [true,false]{input.events.push(egui::Event::Key{key,physical_key:None,pressed,repeat:false,modifiers:Default::default()});}}
+        let _=ctx.run(input,|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.cad_panel(ui));});
+    };
+    a.cad_open(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(4000.,200.)).unwrap();
+    let blank_id=a.doc.project_id.clone();a.start_project();assert_eq!(a.doc.project_id,blank_id);
+    a.lock_vo_baseline();assert!(a.doc.vo_baseline.is_none());
+    assert!(a.export_snapshot().cad_sketch.is_null() && !a.recovery_snapshot().recovery_cad_draft.is_null());
+    a.apply_sketch();
+    a.cad_feature(Op::Boss);a.cad.depth=200.;a.cad.model.material=Some("mat-steel-s355".into());a.cad.model.category=Some(EntityCategory::BimBeam);
+    frame(&mut a,None);frame(&mut a,Some(egui::Key::Enter));
+    assert_eq!(a.doc.entities.len(),1);let source=a.doc.entities[0].id;
+    assert_eq!(eng_qto::measure_entity_exact(&a.doc.entities[0]).net_volume_m3,dec!(0.16));
+    a.cad_feature(Op::Pattern);a.cad.model.axis=1;a.cad.spacing=500.;a.cad.count=2;
+    frame(&mut a,None);frame(&mut a,Some(egui::Key::Enter));
+    assert_eq!(a.doc.entities.len(),2);let next=a.doc.entities[1].id;
+    let first=a.doc.entities[0].clone();let second=a.doc.entities[1].clone();
+    assembly::AssemblyState::add_mate(&mut a.doc.mates,&first,&second,eng_bim::MateKind::Distance,"100").unwrap();
+    a.doc.entities[0].time.start_day=1;a.doc.entities[0].time.end_day=5;
+    a.doc.entities[1].time.start_day=1;a.doc.entities[1].time.end_day=5;a.doc.entities[1].time.predecessors=vec![source];a.doc.entities[1].time.lag_days=2;
+    a.schedule_action(true);
+    assert_eq!((a.doc.entities[1].time.start_day,a.doc.entities[1].time.end_day),(7,11));
+    a.selected_id=Some(source);a.sim_state.gravity_enabled=false;a.sim_state.load_input="10".into();
+    a.sim_run_with_state(SimulationDomain::PhysicalStructural);
+    assert!(a.sim_result.is_some());assert_eq!(a.doc.simulation_cases.len(),1);
+    a.lock_vo_baseline();assert_eq!(a.doc.vo_baseline.as_ref().unwrap().entities.len(),2);
+    a.doc.workflow.steps=[eng_bundle::StepStatus::Done;12];
+    a.cad_open(Pick);let mut changed=a.cad.drawing.clone();changed.curves[0].resize(4500.);a.cad.change(changed).unwrap();a.apply_sketch();
+    assert_eq!(a.doc.entities[0].id,source);assert_eq!(a.doc.entities[1].id,next);
+    assert_eq!(eng_qto::measure_entity_exact(&a.doc.entities[0]).net_volume_m3,dec!(0.16));
+    assert!(a.doc.model_features.iter().all(|f|f.review_reason.is_some()));
+    assert!(a.doc.workflow.needs_review[1]&&a.doc.workflow.needs_review[7]);
+    assert!(a.sim_result.is_none());
+    a.run_review();assert!(a.manager.review.as_ref().unwrap().csv().contains("来源草图"));
+    a.switch_module(ModuleId::Features);a.mark_and_advance(eng_bundle::StepStatus::Done);assert_eq!(a.active_module,ModuleId::Features);
+    let doc=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap().1;
+    let records=doc.model_features.clone();let cases=doc.simulation_cases.clone();
+    a.replace_document(doc);
+    assert_eq!(a.doc.model_features,records);assert_eq!(a.doc.simulation_cases,cases);
+    assert_eq!(a.doc.mates.len(),1);assert_eq!(a.doc.entities[1].time.predecessors,vec![source]);
+    assert_eq!(a.doc.vo_baseline.as_ref().unwrap().entities.len(),2);assert!(a.doc.workflow.needs_review[1]);
+    a.start_project();
+    assert!(a.doc.entities.is_empty()&&a.doc.model_features.is_empty()&&a.doc.cad_sketch_archive.is_empty()&&a.doc.mates.is_empty()&&a.doc.simulation_cases.is_empty()&&a.doc.vo_baseline.is_none());
+    assert_ne!(a.doc.project_id,blank_id);assert!(a.baseline.entities.is_empty());assert!(a.doc.sketches.is_empty());
 }

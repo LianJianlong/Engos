@@ -152,6 +152,7 @@ impl EngCraftDesktopApp {
 
 impl EngCraftDesktopApp {
     pub(super) fn start_project(&mut self) {
+        if !self.can_leave_cad() { return; }
         let doc=blank_document();
         self.project_file=format!("{}.ecp",doc.project_code);
         self.sync.detach();
@@ -182,6 +183,9 @@ pub(super) fn blank_document()->ProjectDocument{
         params:Default::default(),
         sketches:Vec::new(),
         cad_sketch:Default::default(),
+        cad_sketch_archive:Vec::new(),
+        recovery_cad_draft:Default::default(),
+        model_features:Vec::new(),
         drawing:Default::default(),
         workflow:eng_bundle::Workflow{current:1,..Default::default()},
         mates:Vec::new(),
