@@ -23,7 +23,7 @@ impl EngCraftDesktopApp {
             .position(|m| *m == self.active_module)
             .unwrap()
     }
-    fn step_context(&self) -> String {
+    pub(super) fn step_context(&self) -> String {
         match self.active_module {
             ModuleId::Sketch => format!("工程内已有 {} 条草图记录", self.doc.sketches.len()),
             ModuleId::Features => format!("{} 个构件", self.doc.entities.len()),

@@ -717,6 +717,10 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
 pub fn sw_ribbon_btn(ui: &mut Ui, icon: SwIcon, label: &str, active: bool) -> egui::Response {
     let desired = Vec2::new(56.0, 52.0);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    #[cfg(test)]
+    if ui.is_enabled() && ui.clip_rect().contains(rect.center()) {
+        super::toolbar_tests::record_button(label,rect.center(),resp.clicked());
+    }
     let hovered = resp.hovered();
     if active || hovered {
         let fill = if active {
@@ -760,6 +764,10 @@ pub fn sw_ribbon_flyout_btn(
     let is_open = ui.memory(|m| m.is_popup_open(popup_id));
     let desired = Vec2::new(60.0, 52.0);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    #[cfg(test)]
+    if ui.is_enabled() && ui.clip_rect().contains(rect.center()) {
+        super::toolbar_tests::record_button(label,rect.center(),resp.clicked());
+    }
     if active || is_open || resp.hovered() {
         let fill = if active || is_open {
             Color32::from_rgb(204, 228, 250)

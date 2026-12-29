@@ -187,12 +187,7 @@ impl EngCraftDesktopApp {
             );
         }
         if sw_ribbon_btn(ui, SwIcon::ClearanceCheck, "间隙验证", false).clicked() {
-            self.assembly_state.draft_kind = MateKind::Distance;
-            self.left_pane_visible = true;
-            self.left_tab = LeftTab::PropertyMgr;
-            self.drawer_open = true;
-            self.drawer_mode = DrawerMode::Assembly;
-            self.notify("间隙验证 (Clearance): 管廊检修最小净距校验已就绪", false);
+            self.measure_clearance();
         }
         sw_ribbon_flyout_btn(
             ui,

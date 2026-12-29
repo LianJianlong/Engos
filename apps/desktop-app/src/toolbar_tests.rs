@@ -214,3 +214,130 @@ fn workflow_bar_clicks_advance_skip_and_return_at_1024px() {
     app.switch_module(ModuleId::SyncOperation);
     assert_eq!(app.active_module, ModuleId::SyncOperation);
 }
+
+#[test]
+fn menus_open_at_minimum_width() {
+    for (name, child) in [
+        ("文件", "新建"),
+        ("编辑", "撤销"),
+        ("视图", "视图方向"),
+        ("插入", "插入 DXF 图形"),
+        ("工具", "草图辅助"),
+        ("模块", "完成并继续"),
+        ("行业", IndustrySector::ALL[1].label()),
+        ("协同", "进入协同工作区"),
+        ("窗口", "显示构件树"),
+        ("帮助", "操作指南"),
+    ] {
+        let ctx = Context::default();
+        install_solidworks_theme(&ctx);
+        let mut app = EngCraftDesktopApp::initial();
+        click(&mut app, &ctx, name);
+        let labels = frame(&mut app, &ctx, vec![]);
+        assert!(labels.iter().any(|(s, _)| s == child), "{name} -> {child}");
+    }
+}
+
+#[test]
+fn numbered_tabs_and_qto_output() {
+    let ctx = Context::default();
+    install_solidworks_theme(&ctx);
+    let mut app = EngCraftDesktopApp::initial();
+    for (m, name) in ModuleId::ALL.into_iter().zip([
+        "01 草图",
+        "02 模型",
+        "03 工程图",
+        "04 属性",
+        "05 仿真",
+        "06 装配",
+        "07 4D",
+        "08 算量",
+        "09 算价",
+        "10 审计",
+        "11 变更",
+        "12 协同",
+    ]) {
+        click(&mut app, &ctx, name);
+        assert_eq!(app.active_module, m);
+    }
+    app.export_dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    click(&mut app, &ctx, "08 算量");
+    click(&mut app, &ctx, "导出QTO");
+    let file = app.export_dir.join("qto_exact_report.csv");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        qto_cost::QtoCostState::export_qto_csv(&app.qto)
+    );
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(&app.export_dir).unwrap();
+}
+
+thread_local! {
+    static BUTTONS: std::cell::RefCell<Vec<(String,Pos2,bool)>> = const {std::cell::RefCell::new(Vec::new())};
+}
+pub(super) fn record_button(label: &str, pos: Pos2, clicked: bool) {
+    BUTTONS.with(|buttons| buttons.borrow_mut().push((label.to_owned(), pos, clicked)));
+}
+fn ribbon_frame(
+    app: &mut EngCraftDesktopApp,
+    ctx: &Context,
+    events: Vec<Event>,
+) -> Vec<(String, Pos2, bool)> {
+    BUTTONS.with(|buttons| buttons.borrow_mut().clear());
+    let _ = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(3600., 900.))),
+            events,
+            ..Default::default()
+        },
+        |ctx| app.top_bar(ctx),
+    );
+    BUTTONS.with(|buttons| buttons.take())
+}
+#[test]
+fn enabled_ribbon_buttons_receive_clicks() {
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut total = 0;
+    for m in ModuleId::ALL {
+        let init = || {
+            let ctx = Context::default();
+            install_solidworks_theme(&ctx);
+            let mut app = EngCraftDesktopApp::initial();
+            app.export_dir = dir.clone();
+            app.switch_module(m);
+            ribbon_frame(&mut app, &ctx, vec![]);
+            (app, ctx)
+        };
+        let (mut app, ctx) = init();
+        let buttons = ribbon_frame(&mut app, &ctx, vec![]);
+        assert!(!buttons.is_empty(), "{m:?}");
+        for (name, pos, _) in buttons {
+            let (mut app, ctx) = init();
+            ribbon_frame(&mut app, &ctx, vec![]);
+            ribbon_frame(&mut app, &ctx, vec![Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                let result = ribbon_frame(
+                    &mut app,
+                    &ctx,
+                    vec![Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    }],
+                );
+                if !pressed {
+                    assert!(
+                        result.iter().any(|(s, p, c)| *c && s == &name && *p == pos),
+                        "{m:?} {name}"
+                    );
+                }
+            }
+            total += 1;
+        }
+    }
+    if dir.exists() {
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    eprintln!("Verified {total} ribbon click targets");
+}

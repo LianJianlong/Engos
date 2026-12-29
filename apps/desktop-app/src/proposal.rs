@@ -325,3 +325,8 @@ mod tests {
         assert!(cfg.follow_schedule);
     }
 }
+impl EngCraftDesktopApp{
+    pub(super) fn batch_available(&self,redo:bool)->bool{
+        self.proposals.revision==self.doc.revision && !self.unconfirmed_feature() && !(if redo{&self.proposals.redo}else{&self.proposals.undo}).is_empty()
+    }
+}

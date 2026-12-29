@@ -10,6 +10,8 @@ mod qto_cost;
 mod sim;
 mod workflow;
 mod project;
+mod commands;
+mod manager;
 mod proposal;
 mod audit;
 mod exchange;
@@ -310,6 +312,7 @@ struct EngCraftDesktopApp {
     ui_lang: UiLang,
     welcome_open: bool,
     task_pinned: bool,
+    manager: manager::Manager,
     tree_filter: String,
     cmd_search: String,
     drawer_open: bool,
@@ -438,6 +441,7 @@ impl EngCraftDesktopApp {
             ui_lang: UiLang::ZhCn,
             welcome_open: false,
             task_pinned: false,
+            manager: Default::default(),
             tree_filter: String::new(),
             cmd_search: String::new(),
             drawer_open: false,
@@ -604,12 +608,16 @@ impl EngCraftDesktopApp {
     }
 
     fn recompute_all(&mut self) {
+        self.sim_result=None;
+        self.vo_report=None;
+        self.pareto_report=None;
         self.doc.revision += 1;
         self.doc.updated_at = Utc::now();
         self.refresh_document();
     }
 
     fn refresh_document(&mut self) {
+        if self.vp.changes.is_some(){self.vp.changes=Some(self.changed_ids());}
         self.rollback_limit = self.doc.entities.len();
         self.qto = run_qto(&self.doc.entities, &self.doc.property_library);
         self.cost = evaluate_costing(
@@ -744,24 +752,29 @@ impl EngCraftDesktopApp {
                 let s = export_mujoco_mjcf(&self.doc.project_code, &self.doc.entities);
                 self.save_export_file("dynamics_mujoco.xml", s.as_bytes());
             }
+            "qto-csv" => self.save_export_file("qto_exact_report.csv",qto_cost::QtoCostState::export_qto_csv(&self.qto).as_bytes()),
+            "4d-csv" => self.save_export_file("schedule_4d_gantt.csv",motion4d::Motion4DState::export_schedule_csv(&self.doc.entities).as_bytes()),
             "boq-csv" => {
                 let s = self.project_csv();
                 self.save_export_file("boq_costing.csv", s.as_bytes());
             }
-            _ => {}
+            _ => self.notify(format!("不支持的格式 {fmt}"),true)
         }
     }
 
     fn replace_document(&mut self, doc: ProjectDocument) {
         self.vp.end_rectangle();
         self.vp.fit_next = true;
+        self.manager.clear_project();
+        self.assembly_state=Default::default();
+        self.motion4d_state=Default::default();
         self.proposals=Default::default();
         self.cad.restore(&doc);
         self.drawing.restore(&doc);
         self.doc = doc;
         self.param_drafts = self.doc.params.defs.iter()
             .map(|(k, v)| (k.clone(), v.expression.clone())).collect();
-        self.baseline_entities = self.doc.entities.clone();
+        self.baseline_entities = self.doc.entities.clone(); self.vp.changes=None; self.vo_report=None;
         self.baseline_rev = self.doc.revision;
         self.selected_id = self.doc.entities.first().map(|e| e.id);
         self.hidden_ids.clear();
@@ -841,6 +854,23 @@ impl EngCraftDesktopApp {
             self.run_sim_for_entity(id, domain);
         } else {
             self.notify("请先选中一个构件再运行仿真", true);
+        }
+    }
+
+    fn changed_ids(&self) -> HashSet<Uuid> {
+        let baseline:BTreeMap<_,_>=self.baseline_entities.iter().map(|e|(e.id,e)).collect();
+        self.doc.entities.iter().filter(|e|baseline.get(&e.id).copied()!=Some(*e)).map(|e|e.id).collect()
+    }
+
+    fn rank_options(&mut self, carbon: Option<bool>) {
+        let Some(id) = self.selected_id.filter(|id|self.doc.entities.iter().any(|e|e.id==*id)) else {
+            self.notify("请先在构件树中选择构件",true);
+            return;
+        };
+        self.run_pareto_for_entity(id);
+        if let (Some(carbon),Some(report))=(carbon,self.pareto_report.as_mut()){
+            report.candidates.sort_by_key(|c| (!c.feasible, if carbon {c.embodied_carbon_kgco2e} else {c.direct_cost}));
+            self.notify(if carbon {"可行方案按碳排升序排列"} else {"可行方案按成本升序排列"},false);
         }
     }
 
@@ -1256,100 +1286,7 @@ impl EngCraftDesktopApp {
                             ui.label(RichText::new("Engos").strong().color(Color32::from_rgb(28, 34, 42)).size(12.0));
 
                             // Classic SOLIDWORKS Menu Bar (File / Edit / View / Insert / Tools / Window / Help)
-                            let en = self.ui_lang == UiLang::EnUs;
-                            ui.menu_button(if en { "File" } else { "文件" }, |ui| {
-                                if ui.button(if en { "Welcome / New Project..." } else { "欢迎对话框 / 新建模式..." }).clicked() { self.welcome_open = true; ui.close_menu(); }
-                                ui.menu_button("自动备份与恢复",|ui|self.recovery_menu(ui));
-                                ui.menu_button("另存为 / 切换工程文件",|ui|{
-                                    ui.label(self.export_dir.display().to_string());
-                                    let mut name=ui.data_mut(|d|d.get_temp::<String>(ui.id())).unwrap_or_default();
-                                    ui.text_edit_singleline(&mut name);
-                                    ui.data_mut(|d|d.insert_temp(ui.id(),name.clone()));
-                                    let base=name.trim().trim_end_matches(".ecp");
-                                    let valid=!base.is_empty() && base.chars().all(|c|c.is_alphanumeric() || "_- ".contains(c));
-                                    let file=format!("{base}.ecp");
-                                    if ui.add_enabled(valid,egui::Button::new("另存为新文件")).clicked(){
-                                        let result=(||->Result<(),String>{
-                                            use std::io::Write;
-                                            let bytes=pack_ecp_bundle(&self.export_snapshot()).map_err(|e|e.to_string())?;
-                                            std::fs::create_dir_all(&self.export_dir).map_err(|e|e.to_string())?;
-                                            std::fs::File::create_new(self.export_dir.join(&file)).and_then(|mut f|f.write_all(&bytes)).map_err(|e|e.to_string())
-                                        })();
-                                        match result {Ok(())=>{self.project_file=file.clone();self.notify("已另存为新工程文件",false);},Err(e)=>self.notify(e,true)}
-                                        ui.close_menu();
-                                    }
-                                    if ui.add_enabled(valid && self.export_dir.join(&file).is_file(),egui::Button::new("打开此文件")).clicked(){
-                                        self.open_project(file);ui.close_menu();
-                                    }
-                                });
-                                ui.menu_button("高级 CAD 交换",|ui|self.exchange_menu(ui));
-                                ui.menu_button("OBJ 交换（Blender 等）",|ui|self.obj_menu(ui));
-                                if ui.button("导入 DXF").clicked(){self.task_tab=TaskTab::Dxf;ui.close_menu();}
-                                if ui.button("导出打印用 A3 SVG").clicked(){self.export_sheet(true);ui.close_menu();}
-                                ui.menu_button("设置",|ui|{
-                                    ui.checkbox(&mut self.snap_grid,"栅格捕捉");
-                                    ui.checkbox(&mut self.osnap_enabled,"对象捕捉");
-                                    ui.checkbox(&mut self.vp.smooth,"平滑视角切换");
-                                });
-                                ui.separator();
-                                if ui.button(if en { "Save Project (.ecp)" } else { "保存工程包 (.ecp)" }).clicked() { self.export_format("ecp"); ui.close_menu(); }
-                                if ui.button(if en { "Open Local Project (.ecp)" } else { "打开本地工程包 (.ecp)" }).clicked() { self.load_local_ecp(); ui.close_menu(); }
-                                ui.separator();
-                                if ui.button(if en { "IFC properties only" } else { "导出 IFC 4.3 属性（无实体）" }).clicked() { self.export_format("ifc"); ui.close_menu(); }
-                                if ui.button(if en { "STEP product information only" } else { "导出 STEP 产品信息（无实体）" }).clicked() { self.export_format("step"); ui.close_menu(); }
-                                if ui.button(if en { "Export AutoCAD 2D (.dxf)" } else { "导出 AutoCAD 2D (.dxf)" }).clicked() { self.export_format("dxf"); ui.close_menu(); }
-                                if ui.button(if en { "Export SolidCraft Script (.sc.json)" } else { "导出 SolidCraft 脚本 (.sc.json)" }).clicked() { self.export_format("solidcraft"); ui.close_menu(); }
-                                if ui.button(if en { "Export MuJoCo (.xml)" } else { "导出 MuJoCo 动力学 (.xml)" }).clicked() { self.export_format("mjcf"); ui.close_menu(); }
-                                if ui.button(if en { "Export BOQ (.csv)" } else { "导出 BOQ 造价表 (.csv)" }).clicked() { self.export_format("boq-csv"); ui.close_menu(); }
-                                ui.separator();
-                                if ui.button(if en { "Export Full Delivery Bundle (ECP+QTO+BOQ+4D)" } else { "一键导出全套工程交付包 (ECP + QTO + BOQ + 4D)" }).clicked() {
-                                    self.export_format("ecp");
-                                    let qto_csv = qto_cost::QtoCostState::export_qto_csv(&self.qto);
-                                    self.save_export_file("qto_exact_report.csv", qto_csv.as_bytes());
-                                    let boq_csv = self.project_csv();
-                                    self.save_export_file("boq_priced_export.csv", boq_csv.as_bytes());
-                                    let gantt_csv = motion4d::Motion4DState::export_schedule_csv(&self.doc.entities);
-                                    self.save_export_file("schedule_4d_gantt.csv", gantt_csv.as_bytes());
-                                    self.notify("已一键导出全套交付包至 exports/ (ECP + QTO + BOQ + 4D 甘特)", false);
-                                    ui.close_menu();
-                                }
-                            });
-                            ui.menu_button(if en { "Edit" } else { "编辑" }, |ui| {
-                                self.proposal_controls(ui);
-                                if ui.button(if en { "Rebuild Model (Ctrl+Q)" } else { "重建模型 (Ctrl+Q)" }).clicked() { self.recompute_all(); ui.close_menu(); }
-                                if ui.button(if en { "Properties & Equations (M)" } else { "编辑属性与方程式 (M)" }).clicked() { self.left_pane_visible = true; self.left_tab = LeftTab::PropertyMgr; ui.close_menu(); }
-                            });
-                            ui.menu_button("协同",|ui|{
-                                if ui.button("进入协同工作区").clicked(){self.switch_module(ModuleId::SyncOperation);ui.close_menu();}
-                                if ui.button("查看变更").clicked(){self.switch_module(ModuleId::Phase4Vo);ui.close_menu();}
-                            });
-                            ui.menu_button("帮助",|ui|{
-                                ui.label("F 聚焦 · F6 复位 · Shift + 中键旋转");
-                                if ui.button("打开操作指南").clicked(){self.guide_open=true;ui.close_menu();}
-                                if ui.button("项目导航树").clicked(){self.task_tab=TaskTab::Tree;ui.close_menu();}
-                            });
-                            ui.menu_button(if en { "View" } else { "视图" }, |ui| {
-                                if ui.button("Home / 等轴测视图 (F6 / 双击中键)").clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.reset_home(); ui.close_menu(); }
-                                if ui.button("四视图分屏 (Quad Viewport)").clicked() { self.vp.mode = ViewportMode::QuadView3D; ui.close_menu(); }
-                                if ui.button("2D 工程图图纸视图 (Drawing Sheet)").clicked() { self.switch_module(ModuleId::Drawing2D); ui.close_menu(); }
-                                ui.separator();
-                                if ui.button("切换剖面视图 (Section View)").clicked() { self.vp.section_view_enabled = !self.vp.section_view_enabled; ui.close_menu(); }
-                                if ui.button("显示/隐藏 特征树 (F9)").clicked() { self.left_pane_visible = !self.left_pane_visible; ui.close_menu(); }
-                                if ui.button("展开/折叠 显示窗格 (Display Pane)").clicked() { self.display_pane_open = !self.display_pane_open; ui.close_menu(); }
-                            });
-                            ui.menu_button("插入", |ui| {
-                                if ui.button("拉伸凸台 / 参数草图 (E/R)").clicked() { self.switch_module(ModuleId::Sketch); ui.close_menu(); }
-                                if ui.button("新建 2D 工程图视图").clicked() { self.switch_module(ModuleId::Drawing2D); ui.close_menu(); }
-                                if ui.button("AI 自然语言构件").clicked() { self.task_tab = TaskTab::Ai; ui.close_menu(); }
-                                if ui.button("从 2D DXF 重建 3D").clicked() { self.task_tab = TaskTab::Dxf; ui.close_menu(); }
-                            });
-                            ui.menu_button("工具", |ui| {
-                                if ui.button("强制重建 (Ctrl+Q)").clicked() { self.recompute_all(); self.notify("已执行强制重建", false); ui.close_menu(); }
-                                if ui.button("规则批量配属性").clicked() { self.switch_module(ModuleId::Props); ui.close_menu(); }
-                                if ui.button("干涉碰撞检查").clicked() { self.switch_module(ModuleId::Assembly); ui.close_menu(); }
-                                if ui.button("全费用造价表 (BOQ)").clicked() { self.drawer_open = true; self.drawer_mode = DrawerMode::Costing; ui.close_menu(); }
-                            });
-
+                            self.menu_bar(ui);
                             ui.separator();
 
                             // Classic SOLIDWORKS Standard Icon Toolbar (Home, New, Open, Save, Traffic-Light Rebuild, Print)
@@ -1366,20 +1303,21 @@ impl EngCraftDesktopApp {
                                 self.export_format("ecp");
                             }
                             if sw_icon_btn(ui, SwIcon::RebuildTrafficLight, 15.0, false, "重建模型 (Ctrl+Q 红绿灯)").clicked() {
-                                self.recompute_all();
+                                self.refresh_document();
                                 self.notify("Ctrl+Q: 已重建零浮点模型、算量与造价", false);
                             }
                             if sw_icon_btn(ui, SwIcon::Print, 15.0, false, "导出 2D 工程图 DXF").clicked() {
-                                self.export_format("dxf");
+                                self.export_sheet(false);
                             }
 
                             ui.separator();
-                            ui.label(
+                            if ui.available_width()>550. {ui.label(
                                 RichText::new(format!("{} [Rev {}]", self.project_file, self.doc.revision))
                                     .color(SW_MUTED)
                                     .size(11.0),
                             );
 
+                            }
                             // Top-Right: Authentic SOLIDWORKS Search Commands Box + Zero-Float Precision Indicator
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.button("AI 助手").clicked(){self.task_tab=TaskTab::Ai;}
@@ -1436,6 +1374,7 @@ impl EngCraftDesktopApp {
                         });
                     });
 
+                self.module_tabs(ui);
                 self.flow_bar(ui);
                 // 1B. UNIFIED SINGLE-ROW SOLIDWORKS COMMANDMANAGER
                 // Left: Compact Module Selector Dropdown (per user image markup) | Right: Borderless Vector CAD Icons + SW Predictor
@@ -1487,7 +1426,7 @@ impl EngCraftDesktopApp {
 
                                             });
                                         if chosen_mod != self.active_module {
-                                            self.switch_module(chosen_mod);
+                                            self.navigate(chosen_mod);
                                         }
                                     });
                                 });
@@ -1598,14 +1537,14 @@ impl EngCraftDesktopApp {
                                                         if ui.button("精确三维尺寸测量 (Exact-nm)").clicked() {
                                                             if let Some(sel) = self.selected_id.and_then(|id| self.doc.entities.iter().find(|e| e.id == id)) {
                                                                 self.notify(format!("精确测量 ({}): L={}mm × W={}mm × H={}mm", sel.name, sel.dims.length.to_decimal_mm(), sel.dims.width.to_decimal_mm(), sel.dims.height.to_decimal_mm()), false);
-                                                            }
+                                                            } else {self.notify("请先选择待测构件",true);}
                                                         }
-                                                        if ui.button("空间最小净距 / 干涉检测").clicked() { self.drawer_open = true; self.drawer_mode = DrawerMode::Assembly; }
+                                                        if ui.button("空间最小净距 / 干涉检测").clicked() { self.measure_clearance(); }
                                                     });
                                                     if sw_ribbon_btn(ui, SwIcon::MassScale, "质量属性", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Qto;
-                                                        self.notify(format!("质量与解析算量: 共 {} 条 NRM2 算量子目，100% 零浮点汇总", self.qto.lines.len()), false);
+                                                        self.notify(format!("质量与解析算量: 共 {} 条算量子目，总质量 {} kg", self.qto.lines.len(),self.qto.total_mass_kg), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::SectionCut, "截面属性", self.vp.section_view_enabled).clicked() {
                                                         self.vp.section_view_enabled = !self.vp.section_view_enabled;
@@ -1613,7 +1552,7 @@ impl EngCraftDesktopApp {
                                                     if sw_ribbon_btn(ui, SwIcon::ProbeSensor, "几何分析", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Qto;
-                                                        self.notify(format!("几何体拓扑检查: {} 个实体均为有效闭合 i128 包围盒", self.doc.entities.len()), false);
+                                                        self.geometry_check();
                                                     }
                                                     ui.separator();
                                                     if sw_ribbon_btn(ui, SwIcon::CostingBoq, "算量明细", self.drawer_open && self.drawer_mode == DrawerMode::Qto).clicked() {
@@ -1623,7 +1562,7 @@ impl EngCraftDesktopApp {
                                                     if sw_ribbon_btn(ui, SwIcon::ExtrudeCut, "NRM2扣减", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Qto;
-                                                        self.notify("NRM2 开洞扣减审计: 仅扣除 ≥ 0.50 m² 洞口并记录完整审计公式", false);
+                                                        self.opening_check();
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::RefPlane, "土方挖填", false).clicked() {
                                                         self.left_pane_visible = true;
@@ -1631,12 +1570,12 @@ impl EngCraftDesktopApp {
                                                         self.notify(format!("地块土方: 挖方 {} m³ / 填方 {} m³ / 净平衡 {} m³", self.earthworks_res.cut_volume_m3, self.earthworks_res.fill_volume_m3, self.earthworks_res.net_balance_m3), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::CarbonLeaf, "6D碳排", false).clicked() {
-                                                        self.notify(format!("6D 隐含碳总计: {} tCO2e (RIBA 2030 对标)", self.cost.total_embodied_carbon_tco2e), false);
+                                                        self.notify(format!("6D 隐含碳总计: {} tCO2e", self.cost.total_embodied_carbon_tco2e), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::FeaStress, "模板钢筋", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Qto;
-                                                        self.notify("已联动提取混凝土侧模接触面积与配筋率估算", false);
+                                                        self.quantity_breakdown();
                                                     }
                                                     ui.separator();
                                                     if sw_ribbon_btn(ui, SwIcon::EyeVisible, "草稿核查", self.vp.highlight_drafts).clicked() {
@@ -1645,12 +1584,13 @@ impl EngCraftDesktopApp {
                                                     if sw_ribbon_btn(ui, SwIcon::ClearanceCheck, "干涉排查", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Assembly;
+                                                        self.clash_report();
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出QTO", false).clicked() {
-                                                        self.export_format("boq-csv");
+                                                        self.export_format("qto-csv");
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "重算量", false).clicked() {
-                                                        self.recompute_all();
+                                                        self.refresh_document();
                                                         self.notify("已刷新零浮点 NRM2 解析算量", false);
                                                     }
                                                 }
@@ -1702,7 +1642,7 @@ impl EngCraftDesktopApp {
                                                     if sw_ribbon_btn(ui, SwIcon::ParetoChart, "风险P80/90", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Costing;
-                                                        self.notify(format!("蒙特卡洛风险带宽: P50={} | P80={} | P90={}", self.cost.risk_band.p50_estimate, self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate), false);
+                                                        self.notify(format!("固定系数风险估算: P50={} | P80={} | P90={}", self.cost.risk_band.p50_estimate, self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::CarbonLeaf, "NRM3 LCC", false).clicked() {
                                                         self.notify(format!("NRM3 30年全寿命周期成本 (WLC): {}{} (含30年运维 OPEX: {}{})", self.cost.currency_symbol, self.cost.whole_life_cost_30yr, self.cost.currency_symbol, self.cost.total_nrm3_30yr_opex), false);
@@ -1710,14 +1650,17 @@ impl EngCraftDesktopApp {
                                                     if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "预算红线", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Costing;
-                                                        self.notify(format!("当前总造价 (含税): {}{} / 预算上限 1,500,000", self.cost.currency_symbol, self.cost.grand_total_incl_tax), false);
+                                                        if let Some(rule)=self.custom_rules.iter().find(|r|r.metric=="grand_total_incl_tax"){
+                                                            let total=self.cost.grand_total_incl_tax;
+                                                            self.notify(format!("含税造价 {} {} / 预算上限 {} · 余额 {}",self.cost.currency.code(),total,rule.max_limit,rule.max_limit-total),total>rule.max_limit);
+                                                        }else{self.notify("未设置含税预算规则",true);}
                                                     }
                                                     ui.separator();
                                                     if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出BOQ", false).clicked() {
                                                         self.export_format("boq-csv");
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "刷新算价", false).clicked() {
-                                                        self.recompute_all();
+                                                        self.refresh_document();
                                                         self.notify("已完成零浮点 Decimal BOQ 全费用重算", false);
                                                     }
                                                 }
@@ -1734,7 +1677,7 @@ impl EngCraftDesktopApp {
                                                     // Phase 4: Variation Order, Pareto VE & Spatial Index Toolbar (12 Tools)
                                                     if sw_ribbon_btn(ui, SwIcon::SaveDisk, "锁定基准", false).clicked() {
                                                         self.baseline_rev = self.doc.revision;
-                                                        self.baseline_entities = self.doc.entities.clone();
+                                                        self.baseline_entities = self.doc.entities.clone(); self.vp.changes=None; self.vo_report=None;
                                                         self.notify(format!("已锁定 Rev {} 为 VO 变更基准", self.baseline_rev), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::VoDiff, "变更核算", self.drawer_open && self.drawer_mode == DrawerMode::Vo).clicked() {
@@ -1753,38 +1696,29 @@ impl EngCraftDesktopApp {
                                                         self.drawer_mode = DrawerMode::Vo;
                                                         self.notify("已生成 VO 工程变更核算单", false);
                                                     }
-                                                    if sw_ribbon_btn(ui, SwIcon::EyeVisible, "差异高亮", self.vp.highlight_drafts).clicked() {
-                                                        self.vp.highlight_drafts = !self.vp.highlight_drafts;
-                                                        self.notify("已切换模型新增/未赋码差异高亮对比", false);
+                                                    if sw_ribbon_btn(ui, SwIcon::EyeVisible, "差异高亮", self.vp.changes.is_some()).clicked() {
+                                                        if self.vp.changes.take().is_none(){
+                                                            let ids=self.changed_ids();
+                                                            self.notify(format!("橙色标记相对基准新增或修改的 {} 个构件，删除项请查看变更核算",ids.len()),false);
+                                                            self.vp.changes=Some(ids);
+                                                        }
                                                     }
                                                     ui.separator();
                                                     if sw_ribbon_btn(ui, SwIcon::ParetoChart, "帕累托寻优", self.task_tab == TaskTab::Pareto).clicked() {
-                                                        if let Some(id) = self.selected_id {
-                                                            self.run_pareto_for_entity(id);
-                                                        }
+                                                        self.rank_options(None);
                                                     }
-                                                    if sw_ribbon_btn(ui, SwIcon::CarbonLeaf, "低碳优先", false).clicked() {
-                                                        if let Some(id) = self.selected_id {
-                                                            self.run_pareto_for_entity(id);
-                                                            self.notify("帕累托价值工程: 已按 6D 碳排最优权重重排方案", false);
-                                                        }
-                                                    }
-                                                    if sw_ribbon_btn(ui, SwIcon::CurrencyFx, "成本优先", false).clicked() {
-                                                        if let Some(id) = self.selected_id {
-                                                            self.run_pareto_for_entity(id);
-                                                            self.notify("帕累托价值工程: 已按造价最优权重重排方案", false);
-                                                        }
+                                                    for (carbon,icon,label) in [(true,SwIcon::CarbonLeaf,"低碳优先"),(false,SwIcon::CurrencyFx,"成本优先")] {
+                                                        if sw_ribbon_btn(ui,icon,label,false).clicked(){self.rank_options(Some(carbon));}
                                                     }
                                                     ui.separator();
                                                     if sw_ribbon_btn(ui, SwIcon::QuadViews, "空间索引", self.task_tab == TaskTab::Pareto).clicked() {
                                                         self.task_tab = TaskTab::Pareto;
                                                     }
-                                                    if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "万级压测", false).clicked() {
+                                                    if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "索引统计", false).clicked() {
                                                         self.task_tab = TaskTab::Pareto;
-                                                        self.notify(format!("i128 空间网格索引: 当前 {} 构件 / {} 网格桶 (万级实测 <130ms)", self.spatial_stats.total_entities, self.spatial_stats.occupied_cells), false);
+                                                        self.notify(format!("i128 空间网格索引: 当前 {} 构件 / {} 网格桶", self.spatial_stats.total_entities, self.spatial_stats.occupied_cells), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "升级Rev", false).clicked() {
-                                                        self.doc.revision += 1;
                                                         self.recompute_all();
                                                         self.notify(format!("项目文档已推进至 Rev {}，可执行 VO 对比", self.doc.revision), false);
                                                     }
@@ -1814,8 +1748,8 @@ impl eframe::App for EngCraftDesktopApp {
         self.recovery_tick(ctx);
         if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND,egui::Key::S)){self.export_format("ecp");}
         if !ctx.wants_keyboard_input() && !cad::sketch_editing(self) && self.active_module!=ModuleId::Drawing2D {
-            if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,egui::Key::Z) || i.consume_key(egui::Modifiers::COMMAND,egui::Key::Y)){self.redo_proposal();}
-            else if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND,egui::Key::Z)){self.undo_proposal();}
+            if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,egui::Key::Z) || i.consume_key(egui::Modifiers::COMMAND,egui::Key::Y)){self.context_history(true);}
+            else if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND,egui::Key::Z)){self.context_history(false);}
         }
         if !ctx.wants_keyboard_input() {
             if ctx.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::F9)) {
@@ -1841,8 +1775,8 @@ impl eframe::App for EngCraftDesktopApp {
                 self.notify(format!("F10 极轴追踪 (POLAR): {}", if self.polar_tracking { "开" } else { "关" }), false);
             }
             if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Q)) {
-                self.recompute_all();
-                self.notify("Ctrl+Q: 已强制重建全部零浮点特征、算量与造价", false);
+                self.refresh_document();
+                self.notify("已重算工程量、造价和约束",false);
             }
             if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::PageDown)) {
                 if self.active_module!=ModuleId::SyncOperation { self.switch_module(self.active_module.cycle(1)); }
@@ -1871,6 +1805,7 @@ impl eframe::App for EngCraftDesktopApp {
 
         egui::Window::new("Engos 操作指南").open(&mut self.guide_open).default_width(550.).vscroll(true).show(ctx,|ui|{ui.label(include_str!("../../../LOCAL.md"));});
         self.top_bar(ctx);
+        self.manager_windows(ctx);
         self.proposal_window(ctx);
         self.poll_exchange(ctx);
         if self.active_module == ModuleId::SyncOperation {
@@ -1878,7 +1813,7 @@ impl eframe::App for EngCraftDesktopApp {
         }
 
         // ==================== 2. AUTHENTIC SOLIDWORKS BOTTOM STATUS BAR (#ECEEEF) ====================
-        egui::TopBottomPanel::bottom("sw_statusbar")
+        if !self.manager.hide_status {egui::TopBottomPanel::bottom("sw_statusbar")
             .exact_height(22.0)
             .frame(
                 Frame::none()
@@ -1978,7 +1913,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 }
                             },
                         );
-                        if adsk_toggle(ui, "极轴", self.polar_tracking, "极轴追踪 15°/30°/45°/90° (POLAR / F10)") {
+                        if adsk_toggle(ui, "极轴", self.polar_tracking, "草图直线每 15° 追踪，正交优先 (POLAR / F10)") {
                             self.polar_tracking = !self.polar_tracking;
                             self.notify(format!("极轴追踪: {}", if self.polar_tracking { "开" } else { "关" }), false);
                         }
@@ -1986,7 +1921,7 @@ impl eframe::App for EngCraftDesktopApp {
                             self.osnap_enabled = !self.osnap_enabled;
                             self.notify(format!("对象捕捉 (OSNAP): {}", if self.osnap_enabled { "开" } else { "关" }), false);
                         }
-                        if adsk_toggle(ui, "正交", self.ortho_mode, "正交限制模式 (ORTHO / F8)") {
+                        if adsk_toggle(ui, "正交", self.ortho_mode, "草图直线正交限制 (ORTHO / F8)") {
                             self.ortho_mode = !self.ortho_mode;
                             self.notify(format!("正交模式 (ORTHO): {}", if self.ortho_mode { "开" } else { "关" }), false);
                         }
@@ -2024,6 +1959,7 @@ impl eframe::App for EngCraftDesktopApp {
                 });
             });
 
+        }
         // ==================== 3. AUTHENTIC SOLIDWORKS LEFT MANAGER PANE (ICON-ONLY TABS + COMPACT FEATURE TREE) ====================
         if self.left_pane_visible {
             egui::SidePanel::left("sw_left_mgr")
@@ -2067,217 +2003,7 @@ impl eframe::App for EngCraftDesktopApp {
 
                     ScrollArea::vertical().show(ui, |ui| {
                         Frame::none().inner_margin(Margin::symmetric(5.0, 4.0)).show(ui, |ui| match self.left_tab {
-                            LeftTab::FeaturePbs => {
-                                // SolidWorks FeatureManager Search Filter (Slim)
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.tree_filter)
-                                        .desired_width(f32::INFINITY)
-                                        .hint_text("过滤特征树..."),
-                                );
-                                ui.add_space(3.0);
-
-                                // Helper closure for compact single-line SW tree rows (19px height)
-                                let draw_tree_row = |ui: &mut Ui, icon: SwIcon, text: &str, color: Color32, bold: bool| {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 4.0;
-                                        let (ir, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                                        paint_icon(ui.painter(), ir, icon);
-                                        let mut rt = RichText::new(text).size(11.0).color(color);
-                                        if bold {
-                                            rt = rt.strong();
-                                        }
-                                        ui.label(rt);
-                                    });
-                                };
-
-                                // Root Assembly Node
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
-                                    let (ir, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
-                                    paint_icon(ui.painter(), ir, SwIcon::TreeAssembly);
-                                    ui.label(
-                                        RichText::new(format!("{} (默认<显示状态-1>)", self.doc.project_code))
-                                            .strong()
-                                            .size(11.0)
-                                            .color(SW_TEXT),
-                                    );
-                                });
-
-                                ui.indent("sw_fm_root", |ui| {
-                                    ui.spacing_mut().item_spacing.y = 1.5;
-                                    draw_tree_row(ui, SwIcon::TreeFolder, "历史记录 / 标注", SW_TEXT, false);
-                                    draw_tree_row(ui, SwIcon::TreeMaterial, "材质 <多物理场内置属性库>", SW_TEXT, false);
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 4.0;
-                                        let (ir, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                                        paint_icon(ui.painter(), ir, SwIcon::Equations);
-                                        if ui
-                                            .link(RichText::new(format!("方程式 ({} 零浮点参数)", self.doc.params.defs.len())).size(11.0).color(SW_BLUE))
-                                            .clicked()
-                                        {
-                                            self.left_tab = LeftTab::PropertyMgr;
-                                        }
-                                    });
-                                    draw_tree_row(ui, SwIcon::TreePlane, "前视基准面", SW_TEXT, false);
-                                    draw_tree_row(ui, SwIcon::TreePlane, "上视基准面", SW_TEXT, false);
-                                    draw_tree_row(ui, SwIcon::TreePlane, "右视基准面", SW_TEXT, false);
-                                    draw_tree_row(ui, SwIcon::TreeOrigin, "原点 (EPSG:32638)", SW_MUTED, false);
-
-                                    ui.separator();
-
-                                    // Compact Single-Line Feature/Component Tree + Flat Display Pane Columns
-                                    let q = self.tree_filter.to_lowercase();
-                                    let entities_snap = self.doc.entities.clone();
-                                    let total_cnt = entities_snap.len();
-                                    for (idx, ent) in entities_snap.into_iter().enumerate() {
-                                        if !q.is_empty() && !ent.name.to_lowercase().contains(&q)
-                                            && !ent.assembly_group.to_lowercase().contains(&q)
-                                            && !ent.storey.to_lowercase().contains(&q)
-                                            && !ent.property_id.as_ref().and_then(|id|self.doc.property_library.get(id)).is_some_and(|p|p.name.to_lowercase().contains(&q))
-                                            && !ent.property_overrides.iter().any(|(k,v)|k.starts_with("custom.") && (k.to_lowercase().contains(&q)||v.to_lowercase().contains(&q))) {
-                                            continue;
-                                        }
-                                        let is_rolled_back = idx >= self.rollback_limit;
-                                        let is_sel = self.selected_id == Some(ent.id);
-                                        let is_draft = matches!(ent.classification, TagClassification::Draft);
-                                        let is_hidden = self.hidden_ids.contains(&ent.id);
-                                        let is_transp = self.transparent_ids.contains(&ent.id);
-
-                                        let row_bg = if is_sel {
-                                            SW_BLUE_SOFT
-                                        } else {
-                                            Color32::TRANSPARENT
-                                        };
-                                        let tip = match &ent.classification {
-                                            TagClassification::Classified { pbs, cbs } => format!(
-                                                "{}\nPBS: {} | CBS: {}\n尺寸: {}×{}×{} mm",
-                                                ent.name,
-                                                pbs.uniclass_code,
-                                                cbs.cbs_code,
-                                                ent.dims.length.to_decimal_mm(),
-                                                ent.dims.width.to_decimal_mm(),
-                                                ent.dims.height.to_decimal_mm()
-                                            ),
-                                            TagClassification::Draft => format!(
-                                                "{}\n[草稿未归类: PBS=∅, CBS=∅，不入 BOQ]\n尺寸: {}×{}×{} mm",
-                                                ent.name,
-                                                ent.dims.length.to_decimal_mm(),
-                                                ent.dims.width.to_decimal_mm(),
-                                                ent.dims.height.to_decimal_mm()
-                                            ),
-                                        };
-
-                                        let node_id = ui.make_persistent_id(("component", ent.id));
-                                        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), node_id, false)
-                                            .show_header(ui, |ui| {
-                                                let row_resp = Frame::none()
-                                                    .fill(row_bg)
-                                                    .inner_margin(Margin::symmetric(2.0, 1.5))
-                                                    .show(ui, |ui| {
-                                                        ui.set_min_width(ui.available_width());
-                                                        ui.horizontal(|ui| {
-                                                            ui.spacing_mut().item_spacing.x = 4.0;
-                                                            let (ir, _) = ui.allocate_exact_size(Vec2::splat(13.5), Sense::hover());
-                                                            paint_icon(ui.painter(), ir, SwIcon::TreePart);
-
-                                                            let name_col = if is_rolled_back || is_hidden {
-                                                                Color32::from_rgb(156, 163, 175)
-                                                            } else if is_draft {
-                                                                SW_ERR
-                                                            } else {
-                                                                SW_TEXT
-                                                            };
-                                                            let max_chars = if self.display_pane_open { 15 } else { 22 };
-                                                            let short_n: String = if ent.name.chars().count() > max_chars {
-                                                                format!("{}…", ent.name.chars().take(max_chars - 1).collect::<String>())
-                                                            } else {
-                                                                ent.name.clone()
-                                                            };
-                                                            ui.label(RichText::new(short_n).size(11.0).color(name_col));
-
-                                                            // Official SOLIDWORKS Display Pane flat columns (Eye + Color Swatch + Transparency)
-                                                            if self.display_pane_open {
-                                                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                                    ui.spacing_mut().item_spacing.x = 3.0;
-                                                                    // Transparency micro toggle
-                                                                    let (tr_r, tr_resp) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::click());
-                                                                    let tr_fill = if is_transp {
-                                                                        Color32::from_rgba_unmultiplied(132, 189, 245, 70)
-                                                                    } else {
-                                                                        Color32::from_rgb(190, 200, 212)
-                                                                    };
-                                                                    ui.painter().rect(
-                                                                        tr_r.shrink(1.5),
-                                                                        Rounding::ZERO,
-                                                                        tr_fill,
-                                                                        Stroke::new(0.8_f32, Color32::from_rgb(100, 112, 128)),
-                                                                    );
-                                                                    if tr_resp.on_hover_text("切换半透明").clicked() {
-                                                                        if is_transp { self.transparent_ids.remove(&ent.id); } else { self.transparent_ids.insert(ent.id); }
-                                                                    }
-                                                                    // Appearance Color Swatch
-                                                                    let clean = ent.color_hex.trim_start_matches('#');
-                                                                    let sw_col = if clean.len() == 6 {
-                                                                        let r = u8::from_str_radix(&clean[0..2], 16).unwrap_or(140);
-                                                                        let g = u8::from_str_radix(&clean[2..4], 16).unwrap_or(150);
-                                                                        let b = u8::from_str_radix(&clean[4..6], 16).unwrap_or(165);
-                                                                        Color32::from_rgb(r, g, b)
-                                                                    } else {
-                                                                        Color32::from_rgb(140, 150, 165)
-                                                                    };
-                                                                    let (cr, _) = ui.allocate_exact_size(Vec2::splat(11.0), Sense::hover());
-                                                                    ui.painter().rect(cr.shrink(1.5), Rounding::ZERO, sw_col, Stroke::new(0.7_f32, Color32::from_rgb(90, 98, 110)));
-                                                                    // Hide/Show Eye Icon
-                                                                    let (er, er_resp) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::click());
-                                                                    paint_icon(ui.painter(), er, if is_hidden { SwIcon::EyeHidden } else { SwIcon::EyeVisible });
-                                                                    if er_resp.on_hover_text("显示 / 隐藏实体").clicked() {
-                                                                        if is_hidden { self.hidden_ids.remove(&ent.id); } else { self.hidden_ids.insert(ent.id); }
-                                                                    }
-                                                                });
-                                                            }
-                                                        });
-                                                    })
-                                                    .response
-                                                    .interact(Sense::click())
-                                                    .on_hover_text(tip);
-
-                                                if row_resp.clicked() {
-                                                    self.selected_id = Some(ent.id);
-                                                }
-                                                if row_resp.double_clicked() {
-                                                    self.selected_id = Some(ent.id);
-                                                    self.left_tab = LeftTab::PropertyMgr;
-                                                }
-                                            }).body(|ui| self.component_properties(ui, &ent));
-                                    }
-
-                                    // Compact Draft Governance Alert (if any)
-                                    if !self.qto.unclassified_draft_ids.is_empty() {
-                                        ui.add_space(3.0);
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "(!) {} 个草稿未绑定 PBS+CBS (红色)",
-                                                self.qto.unclassified_draft_ids.len()
-                                            ))
-                                            .size(10.0)
-                                            .color(SW_ERR),
-                                        );
-                                    }
-
-                                    // Authentic SOLIDWORKS Classic Blue Rollback Bar (Immediately Visible at Tree Bottom!)
-                                    ui.add_space(4.0);
-                                    let (bar_r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 4.0), Sense::hover());
-                                    ui.painter().rect_filled(bar_r, Rounding::same(1.0), SW_BLUE);
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new("特征回退").size(9.5).color(SW_BLUE));
-                                        let mut rb = self.rollback_limit.min(total_cnt);
-                                        if ui.add(egui::Slider::new(&mut rb, 1..=total_cnt.max(1)).show_value(true)).changed() {
-                                            self.rollback_limit = rb;
-                                        }
-                                    });
-                                });
-                            }
-
+                            LeftTab::FeaturePbs => self.manager_tree(ui),
                             LeftTab::PropertyMgr if self.cad_active() => self.cad_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Simulation => self.sim_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Assembly => self.assembly_panel(ui),

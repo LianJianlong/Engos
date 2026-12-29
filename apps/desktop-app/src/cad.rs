@@ -1097,6 +1097,7 @@ impl Cad {
         entity: Option<&EngineeringEntity>,
         grid_enabled: bool,
         objects: bool,
+        tracking: (bool,bool),
     ) {
         let (r, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let paint = ui.painter_at(r);
@@ -1301,6 +1302,11 @@ impl Cad {
                     egui::FontId::proportional(12.),
                     SW_TEXT,
                 );
+            }
+        }
+        if self.tool == Line && handle.is_none() && landmark.is_none() {
+            if let Some(&start) = self.points.last() {
+                q = track_line(start, q, tracking);
             }
         }
         if cursor.is_some() {
@@ -2497,7 +2503,7 @@ impl EngCraftDesktopApp {
             .entities
             .iter()
             .find(|e| Some(e.id) == self.selected_id);
-        self.cad.canvas(ui, e, self.snap_grid, self.osnap_enabled);
+        self.cad.canvas(ui, e, self.snap_grid, self.osnap_enabled, (self.ortho_mode,self.polar_tracking));
         true
     }
     pub(super) fn cad_preview(&self) -> Option<&EngineeringEntity> {
@@ -2704,7 +2710,7 @@ mod canvas_tests {
             |ctx| {
                 egui::CentralPanel::default()
                     .frame(Frame::none())
-                    .show(ctx, |ui| c.canvas(ui, None, true, true));
+                    .show(ctx, |ui| c.canvas(ui, None, true, true, (false,false)));
             },
         );
     }
@@ -3247,4 +3253,89 @@ mod sketch_acceptance {
             }
         }
     }
+}
+
+impl EngCraftDesktopApp{
+    pub(super) fn discard_feature(&mut self){
+        self.cad.op=Op::None;
+        self.cad.model.copies.clear();
+        self.cad.preview=None;
+        self.cad.preview_key=None;
+        self.cad.pending_edit=None;
+        self.cad.points.clear();
+        self.active_command=ActiveCommand::None;
+        self.notify("已清除未确认预览",false);
+    }
+    pub(super) fn context_history(&mut self,redo:bool){
+        if self.cad.editing{
+            if (if redo{&self.cad.redo}else{&self.cad.undo}).is_empty(){self.notify("没有可用的草图记录",true);}
+            else{self.cad.history(redo);}
+        }else if self.active_module==ModuleId::Drawing2D{self.drawing.history(redo,&mut self.doc);}
+        else if self.batch_available(redo){if redo{self.redo_proposal()}else{self.undo_proposal()}}
+        else{self.model_history(redo);}
+    }
+    pub(super) fn cad_edit_menu(&mut self,ui:&mut Ui){
+        for (redo,name) in [(false,"撤销草图"),(true,"重做草图")]{
+            let available=self.cad.editing && !(if redo{&self.cad.redo}else{&self.cad.undo}).is_empty();
+            if ui.add_enabled(available,egui::Button::new(name)).on_disabled_hover_text("需要对应的草图操作记录").clicked(){self.cad.history(redo);ui.close_menu();}
+        }
+        for (redo,name) in [(false,"撤销特征"),(true,"重做特征")]{
+            if ui.add_enabled(!self.cad_active(),egui::Button::new(name)).on_disabled_hover_text("请先结束草图或特征预览").clicked(){self.model_history(redo);ui.close_menu();}
+        }
+        if ui.add_enabled(self.cad.editing,egui::Button::new("取消草图并恢复初始状态")).clicked(){
+            self.cad.drawing=self.cad.saved.clone();
+            self.cad.editing=false;
+            self.cad.selected=None;
+            self.cad.drag=None;
+            self.discard_feature();
+            self.left(LeftTab::FeaturePbs);
+            ui.close_menu();
+        }
+    }
+    pub(super) fn feature_menu(&mut self,ui:&mut Ui){
+        for op in [Op::Boss,Op::Cut,Op::Hole,Op::Fillet,Op::Chamfer,Op::Shell,Op::Draft,Op::Revolve,Op::Sweep,Op::Loft,Op::Rib,Op::Pattern,Op::Mirror]{
+            if ui.button(op.title()).clicked(){self.cad_feature(op);ui.close_menu();}
+        }
+    }
+    pub(super) fn cad_insert_menu(&mut self,ui:&mut Ui){
+        ui.menu_button("草图元素",|ui|{
+            for tool in [Line,Rect,Center,Circle,Arc,Slot,Poly,Spline,Text]{
+                if ui.button(tool.title()).on_hover_text(tool.hint()).clicked(){self.cad_open(tool);ui.close_menu();}
+            }
+        });
+        ui.menu_button("建模特征",|ui|self.feature_menu(ui));
+    }
+    pub(super) fn sketch_helpers(&mut self,ui:&mut Ui){
+        ui.checkbox(&mut self.osnap_enabled,"对象捕捉");
+        ui.checkbox(&mut self.snap_grid,"栅格捕捉");
+        for (label,t) in [("智能尺寸",Dim),("几何关系",Pick),("剪裁实体",Trim)]{
+            if ui.button(label).clicked(){self.cad_open(t);ui.close_menu();}
+        }
+        for name in ["等距实体","镜像实体","草图阵列","草图圆角","草图倒角"]{
+            if ui.button(name).clicked(){self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.axis_y=false;ui.close_menu();}
+        }
+    }
+}
+
+fn track_line(start: P, end: P, (ortho,polar): (bool,bool)) -> P {
+    let v = end - start;
+    if ortho {
+        if v.x.abs() >= v.y.abs() {p(end.x,start.y)} else {p(start.x,end.y)}
+    } else if polar {
+        let step = PI / 12.;
+        let angle = (v.y.atan2(v.x) / step).round() * step;
+        start + p(angle.cos(),angle.sin()) * len(v)
+    } else {
+        end
+    }
+}
+
+#[test]
+fn line_tracking_respects_origin_and_priority() {
+    let a=p(7.,3.);
+    let b=p(12.,7.);
+    assert_eq!(track_line(a,b,(true,true)),p(12.,3.));
+    assert_eq!(track_line(a,b,(false,false)),b);
+    let v=track_line(a,b,(false,true))-a;
+    assert!((v.x-v.y).abs()<1e-8 && (len(v)-len(b-a)).abs()<1e-8);
 }

@@ -1119,7 +1119,7 @@ impl Drawing {
         doc.drawing = serde_json::to_value(&self.sheet).unwrap_or_default();
         doc.updated_at = Utc::now();
     }
-    fn history(&mut self, redo: bool, doc: &mut ProjectDocument) {
+    pub(super) fn history(&mut self, redo: bool, doc: &mut ProjectDocument) {
         let (a, b) = if redo {
             (&mut self.redo, &mut self.undo)
         } else {

@@ -509,3 +509,40 @@ mod tests {
         Ok(())
     }
 }
+
+impl EngCraftDesktopApp{
+    pub(super) fn sync_menu(&mut self,ui:&mut Ui){
+        let signed=!self.sync.user.is_empty();
+        for (label,page) in [("登录 / 切换本地账号",Page::Account),("进入协同工作区",Page::Project),("共享修订与留言",Page::History)]{
+            if ui.button(label).clicked(){self.navigate(ModuleId::SyncOperation);self.sync.tab(page);ui.close_menu();}
+        }
+        ui.add_enabled_ui(signed,|ui|{
+            let mine=self.sync.mine;
+            for (name,enabled,action) in [(if mine{"续期编辑锁"}else{"签出工程"},true,Action::Checkout),("签入并释放锁",mine,Action::Publish),("释放锁",mine,Action::Release)]{
+                if ui.add_enabled(enabled,egui::Button::new(name)).on_disabled_hover_text("请先签出工程").clicked(){
+                    self.navigate(ModuleId::SyncOperation);
+                    if self.active_module==ModuleId::SyncOperation{
+                        self.sync.tab(Page::Project);self.sync.run(&self.doc,action);
+                    }
+                    ui.close_menu();
+                }
+            }
+            if ui.button("拉取最新版本…").clicked(){
+                self.navigate(ModuleId::SyncOperation);
+                self.sync.tab(Page::Project);self.sync.confirm=true;ui.close_menu();
+            }
+            if ui.button("导出最近拉取前的工程副本").clicked(){
+                match self.sync.export_backup(&self.doc.project_id,&self.export_dir){
+                    Ok(path)=>self.notify(path.display().to_string(),false),Err(e)=>self.notify(e.to_string(),true)
+                }
+                ui.close_menu();
+            }
+            if ui.button("退出账号并释放锁").clicked(){
+                match self.sync.logout(){Ok(())=>self.notify("已退出本地账号",false),Err(e)=>self.notify(e.to_string(),true)}
+                ui.close_menu();
+            }
+        });
+        if !signed{ui.small("登录后可操作共享工程");}
+        if ui.button("离线协同说明").clicked(){self.show_report("本地协同","同一系统用户的多个窗口通过 SQLite 共享修订。先登录、拉取并签出，编辑后填写说明再签入。拉取会替换当前工程，不会自动合并。".into());ui.close_menu();}
+    }
+}

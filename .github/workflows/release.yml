@@ -9,16 +9,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.8.3)'
+        description: 'Release tag (e.g. v0.9.0)'
         required: false
-        default: 'v0.8.3'
+        default: 'v0.9.0'
 
 permissions:
   contents: write
 
 jobs:
   build-windows:
-    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Engos v0.8.3')
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Engos v0.9.0')
     name: Build Windows Installer (.exe)
     runs-on: windows-latest
     steps:
@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_name }}" -match '^v') { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
-          if (-not $ver) { $ver = "v0.8.3" }
+          if (-not $ver) { $ver = "v0.9.0" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           # 1. Portable standalone .exe
@@ -88,7 +88,7 @@ jobs:
           path: dist/*.exe
 
   build-macos:
-    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Engos v0.8.3')
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Engos v0.9.0')
     name: Build macOS Disk Image (.dmg)
     runs-on: macos-latest
     steps:
@@ -107,7 +107,7 @@ jobs:
         run: |
           VER="${GITHUB_REF_NAME}"
           if [[ ! "$VER" =~ ^v ]]; then VER="${{ inputs.tag }}"; fi
-          if [[ -z "$VER" ]]; then VER="v0.8.3"; fi
+          if [[ -z "$VER" ]]; then VER="v0.9.0"; fi
           SHORT_VER="${VER#v}"
 
           APP_NAME="Engos.app"
@@ -191,12 +191,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           target_commitish: ${{ github.sha }}
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.8.3' }}
-          name: Engos ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.8.3' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.9.0' }}
+          name: Engos ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.9.0' }}
           body: |
             ## Engos 安装包下载
 
-            第 2 步三维建模与 BIM 新增中面拉伸、合并到目标、底面切除、柱形沉孔、部分旋转、阵列与镜像预览、BIM 分类和 20 步特征历史。曲面使用离散近似。高级 CAD 功能需要单独安装 Python 3.12 依赖，详见 [安装指南](https://github.com/LianJianlong/Engos/blob/v0.8.3/LOCAL.md)。
+            本版调整十个菜单、十二个模块页签和构件树，支持按组或楼层批量编辑、复制预览、变更高亮和工程交付包。修复 QTO 导出、净距检查和方案排序。净距采用轴对齐包围盒估算，协同使用本地工作区。高级 CAD 功能需要单独安装 Python 3.12 依赖，详见 [安装指南](https://github.com/LianJianlong/Engos/blob/v0.9.0/LOCAL.md)。
 
             - **Windows 安装程序**：`Engos-*-windows-x64-setup.exe`（推荐，含开始菜单与桌面快捷方式）
             - **Windows 绿色免安装版**：`Engos-*-windows-x64-portable.exe`（双击直接运行）
@@ -217,5 +217,5 @@ jobs:
       - name: Attach macOS installer
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.8.3' }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag || 'v0.9.0' }}
         run: gh release upload "$RELEASE_TAG" *.dmg --repo "$GITHUB_REPOSITORY" --clobber

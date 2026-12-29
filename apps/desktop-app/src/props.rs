@@ -315,6 +315,7 @@ impl EngCraftDesktopApp {
             let u = e.classification.pbs().map(|p| p.uniclass_code.as_str());
             let c = e.classification.cbs().map(|c| c.cbs_code.as_str());
             if let Some(pid) = lib.match_rule(e.category.as_str(), u, c) {
+                if e.locked_by.is_some() || e.property_id.as_ref()==Some(&pid) {continue;}
                 e.property_id = Some(pid);
                 cnt += 1;
             }
@@ -326,10 +327,9 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn props_select_next_draft(&mut self) -> bool {
-        if let Some(ent) = self
-            .doc
-            .entities
-            .iter()
+        let items = &self.doc.entities;
+        let start = items.iter().position(|e|Some(e.id)==self.selected_id).map_or(0, |i|i+1);
+        if let Some(ent) = items[start..].iter().chain(&items[..start])
             .find(|e| matches!(e.classification, TagClassification::Draft))
         {
             self.selected_id = Some(ent.id);

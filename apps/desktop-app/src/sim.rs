@@ -144,7 +144,7 @@ impl EngCraftDesktopApp {
         let res = run_simulation(&ent, &self.doc.property_library, &req);
         self.notify(
             format!(
-                "仿真完成 ({}): {} = {} {} | SF={}",
+                "解析估算完成 ({}): {} = {} {} | SF={}",
                 SimState::domain_label(domain),
                 res.primary_metric_name,
                 res.primary_value,
@@ -282,7 +282,7 @@ impl EngCraftDesktopApp {
                     {
                         self.sim_state.mesh = m;
                         self.vp.show_fea_mesh = true;
-                        self.notify(format!("已生成有限元网格: {}", m.label()), false);
+                        self.notify(format!("已切换示意网格（不参与解析估算）: {}", m.label()), false);
                     }
                 }
                 ui.separator();

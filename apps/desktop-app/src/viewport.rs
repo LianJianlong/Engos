@@ -90,6 +90,7 @@ pub struct ViewportState {
     pub show_grid: bool,
     pub show_origin: bool,
     pub highlight_drafts: bool,
+    pub changes: Option<HashSet<Uuid>>,
     pub section_view_enabled: bool,
     pub section_z_mm: f32,
     pub section_axis:usize, pub section_angle:f32,
@@ -104,6 +105,7 @@ pub struct ViewportState {
     pub marquee: Option<(Pos2, Pos2)>,
     pub last_middle_click_time: f64,
     pub fit_next: bool,
+    pub focus_requested:bool,
     pub rectangle_centered: Option<bool>,
     pub line: bool,
     pub first_corner: Option<Pos2>,
@@ -123,6 +125,7 @@ impl Default for ViewportState {
             show_grid: false, // Clean SOLIDWORKS default: no noisy grid unless toggled
             show_origin: true,
             highlight_drafts: true,
+            changes: None,
             section_view_enabled: false,
             section_z_mm: 2800.0, section_axis:2,section_angle:0.,
             exploded_view: false,
@@ -135,6 +138,7 @@ impl Default for ViewportState {
             marquee: None,
             last_middle_click_time: -10.0,
             fit_next: true,
+            focus_requested:false,
             rectangle_centered: None,
             line:false,
             first_corner: None,
@@ -225,6 +229,7 @@ fn render_3d_scene_in_rect(
     show_grid: bool,
     show_origin: bool,
     highlight_drafts: bool,
+    changes: Option<&HashSet<Uuid>>,
     section_z_mm: Option<section::Plane>,
     exploded_view: bool,
     show_fea_mesh: bool,
@@ -424,7 +429,9 @@ fn render_3d_scene_in_rect(
             }
         } else if is_selected {
             Color32::from_rgb(138, 194, 248)
-        } else if is_draft && highlight_drafts {
+        } else if changes.is_some_and(|ids|ids.contains(&e.id)) {
+            Color32::from_rgb(255,145,20)
+        } else if is_draft && highlight_drafts && changes.is_none() {
             Color32::from_rgb(228, 72, 92)
         } else {
             parse_hex_color(&e.color_hex)
@@ -598,7 +605,7 @@ pub fn show_viewport(
             (e.origin.y.as_nm() as f32 + e.dims.width.as_nm() as f32 * 0.5)/1e6-5000.,
             (e.origin.z.as_nm() as f32 + e.dims.height.as_nm() as f32 * 0.5)/1e6-1800.,
         ]).unwrap_or_default();
-    let mut focus = false;
+    let mut focus = std::mem::take(&mut vp.focus_requested);
     // ==================== AUTODESK SPATIAL KEYBOARD SHORTCUTS ====================
     let pointer_pos = ui.input(|i| i.pointer.hover_pos());
     let f4_held = ui.input(|i| i.key_down(egui::Key::F4));
@@ -608,7 +615,7 @@ pub fn show_viewport(
         if response.hovered() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && active_command_label.is_some() && vp.rectangle_centered.is_none() {
             action = ViewportAction::ConfirmActiveCommand;
         }
-        focus = ui.input(|i| !i.modifiers.command && i.key_pressed(egui::Key::F));
+        focus |= ui.input(|i| !i.modifiers.command && i.key_pressed(egui::Key::F));
         if ui.input(|i| i.key_pressed(egui::Key::F6)) {
             vp.reset_home();
         }
@@ -728,7 +735,7 @@ pub fn show_viewport(
                     vp.display_style,
                     vp.show_grid,
                     vp.show_origin,
-                    vp.highlight_drafts,
+                    vp.highlight_drafts, vp.changes.as_ref(),
                     section_z,
                     vp.exploded_view,
                     vp.show_fea_mesh,
@@ -765,7 +772,7 @@ pub fn show_viewport(
                 vp.display_style,
                 vp.show_grid,
                 vp.show_origin,
-                vp.highlight_drafts,
+                vp.highlight_drafts, vp.changes.as_ref(),
                 section_z,
                 vp.exploded_view,
                 vp.show_fea_mesh,
