@@ -1,11 +1,13 @@
 use super::*;
 mod rebuild;
+mod body_transaction;
 
 #[derive(Default)]
 pub(super) struct Model {
     pub axis: usize,
     pub angle: f64,
     pub copies: Vec<EngineeringEntity>,
+    pub merge_target: Option<Uuid>,
     pub midpoint: bool,
     pub merge: bool,
     pub counterbore: bool,
@@ -44,13 +46,13 @@ impl Op {
 }
 impl Op {
     fn code(self)->&'static str { match self {
-        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::Mirror=>"mirror",
+        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::Mirror=>"mirror",Self::Split=>"split_body_horizontal",Self::Merge=>"merge_bodies",
     }}
     fn uses_sketch(self)->bool {matches!(self,Self::Boss|Self::Revolve|Self::Sweep|Self::Loft|Self::Rib|Self::Cut)}
 }
 impl Cad {
     pub(super) fn feature_preview_key(&self,target:Option<Uuid>,revision:u32)->FeaturePreviewKey {
-        (self.op,target,revision,[self.size,self.depth,self.hole.x,self.hole.y,self.elevation,self.region_index.map_or(-1.,|i|i as f64),self.model.midpoint as u8 as f64,self.model.counterbore as u8 as f64,self.model.bore_d,self.model.bore_h,self.model.axis as f64,self.spacing,self.count as f64,self.model.merge as u8 as f64,self.model.angle].map(f64::to_bits),self.reverse,self.through,self.drawing.id,self.drawing.version)
+        (self.op,target,revision,[self.size,self.depth,self.hole.x,self.hole.y,self.elevation,self.region_index.map_or(-1.,|i|i as f64),self.model.midpoint as u8 as f64,self.model.counterbore as u8 as f64,self.model.bore_d,self.model.bore_h,self.model.axis as f64,self.spacing,self.count as f64,self.model.merge as u8 as f64,self.model.angle].map(f64::to_bits),self.reverse,self.through,self.drawing.id,self.drawing.version,self.model.merge_target)
     }
     pub(super) fn validate_feature_parameters(&self)->Res<()> {
         let pos=|n:f64|n.is_finite()&&(0.01..=1e7).contains(&n);
@@ -89,6 +91,8 @@ impl Cad {
             Op::Draft=>json!({"angle_deg":self.size,"outward":self.reverse}),
             Op::Pattern=>json!({"axis":axis,"spacing_mm":self.spacing,"count_including_source":self.count,"reverse":self.reverse}),
             Op::Mirror=>json!({"normal_axis":axis,"plane_coordinate_mm":self.elevation}),
+            Op::Split=>json!({"world_z_mm":self.elevation,"retain_lower_id":true}),
+            Op::Merge=>json!({"secondary_entity_id":self.model.merge_target,"retain_primary_id":true,"union":"layered_boolean"}),
             Op::None=>serde_json::Value::Null,
         }
     }
@@ -129,6 +133,7 @@ impl Cad {
     pub(super) fn copies(&self, source: Option<&EngineeringEntity>) -> Res<Vec<EngineeringEntity>> {
         self.validate_feature_parameters()?;
         let src = source.ok_or("请选择要复制的构件")?;
+        if src.param_bindings!=Default::default(){return Err("构件有外部几何参数绑定，暂不支持阵列/镜像");}
         let axis = self.model.axis;
         let mirror = self.op == Op::Mirror;
         let n = if mirror { 2 } else { self.count };
@@ -146,6 +151,7 @@ impl Cad {
             let mut item = src.clone();
             item.id = Uuid::new_v4();
             item.locked_by = None;
+            item.classification=TagClassification::Draft;
             item.name = format!("{} · {} {}", src.name, self.op.title(), i + 1);
             let coord = match axis {
                 0 => &mut item.origin.x,
@@ -200,7 +206,7 @@ impl Cad {
         } else {
             number(ui, "镜像平面坐标 mm", &mut self.elevation, -1e7);
         }
-        ui.small("保留材料、分类、工期和自定义属性。确认后生成独立构件。");
+        ui.small("保留材料、楼层、专业类别、工期和自定义属性；新独立构件待PBS/CBS赋码。");
     }
 }
 impl EngCraftDesktopApp {
@@ -263,7 +269,7 @@ impl EngCraftDesktopApp {
             self.doc
                 .entities
                 .iter()
-                .filter(|v| v.id != e.id && !self.hidden_ids.contains(&v.id))
+                .filter(|v| v.id != e.id && !(self.cad.op==Op::Merge && Some(v.id)==self.cad.model.merge_target) && !self.hidden_ids.contains(&v.id))
                 .cloned()
                 .collect()
         } else {
@@ -291,6 +297,7 @@ impl EngCraftDesktopApp {
         if self.sketch_has_draft()||self.pending_sketch_edit(){return Err("草图有未应用修改".into());}
         let preview=self.cad.preview.clone().ok_or_else(||self.cad.preview_error.clone().unwrap_or_else(||"没有可提交的有效预览".into()))?;
         let op=self.cad.op;let adds=self.cad.adds_body();let copies=op.copies();
+        if matches!(op,Op::Split|Op::Merge){return self.confirm_body_transaction(preview);}
         let mut outputs=vec![preview]; if copies {outputs.extend(self.cad.model.copies.iter().cloned());}
         let previous=self.selected_id;
         let target=if adds {None}else{Some(self.doc.entities.iter().find(|e|Some(e.id)==previous).ok_or("请选择有效目标构件")?.clone())};
@@ -348,10 +355,13 @@ impl EngCraftDesktopApp {
     pub(crate) fn refresh_model_feature_reviews(&mut self) {
         use std::collections::{HashMap,HashSet};
         let versions:HashMap<Uuid,u64>=std::iter::once(&self.doc.cad_sketch).chain(self.doc.cad_sketch_archive.iter()).filter_map(|v|Some((Uuid::parse_str(v.get("id")?.as_str()?).ok()?,v.get("version")?.as_u64()?))).collect();
-        let mut latest=HashMap::new();let mut unique=HashSet::new();let mut duplicate=HashSet::new();
+        let mut latest=HashMap::new();let mut consumed=HashMap::new();let mut unique=HashSet::new();let mut duplicate=HashSet::new();
         for f in &self.doc.model_features {
             if !unique.insert(f.id){duplicate.insert(f.id);}
-            if f.applied {for o in &f.outputs{latest.insert(o.entity_id,f.id);}}
+            if f.applied {
+                if f.operation=="merge_bodies" {for i in &f.inputs{if !f.outputs.iter().any(|o|o.entity_id==i.entity_id){latest.remove(&i.entity_id);consumed.insert(i.entity_id,f.id);}}}
+                for o in &f.outputs{latest.insert(o.entity_id,f.id);consumed.remove(&o.entity_id);}
+            }
         }
         // Only recorded outputs need a geometry digest; ordinary large projects
         // without feature history pay no per-entity serialization cost.
@@ -373,6 +383,7 @@ impl EngCraftDesktopApp {
                     }
                 }
             }}
+            if f.applied&&reason.is_none()&&f.operation=="merge_bodies"&&self.doc.entities.iter().any(|e|consumed.get(&e.id)==Some(&f.id)){reason=Some("已消耗的合并输入被重新引入".into());}
             if f.applied&&reason.is_none(){for o in &f.outputs{
                 if latest.get(&o.entity_id)!=Some(&f.id){continue;}
                 match current.get(&o.entity_id){
@@ -502,6 +513,14 @@ impl EngCraftDesktopApp {
                         .any(|e| self.doc.entities.iter().any(|v| v.id == e.id))))
         {
             self.notify("构件已经变更，无法覆盖后续修改", true);
+            return;
+        }
+        let removed:Vec<_>=expected.iter().filter(|e|!replace.iter().any(|r|r.id==e.id)).map(|e|e.id).collect();
+        if replace.iter().any(|r|self.doc.entities.iter().enumerate().any(|(i,e)|!range.contains(&i)&&e.id==r.id))
+            || removed.iter().any(|id|self.doc.mates.iter().any(|m|m.entity_a_id==*id||m.entity_b_id==*id)
+                ||self.doc.entities.iter().enumerate().any(|(i,e)|!range.contains(&i)&&e.time.predecessors.contains(id))
+                ||self.doc.drawing.to_string().contains(&id.to_string())) {
+            self.notify("撤销/重做将造成重复ID或断开装配、工期、图纸引用，未修改",true);
             return;
         }
         if let Some(id)=change.feature_id {
@@ -776,7 +795,7 @@ mod tests {
         let mut malformed=a.doc.entities.last().unwrap().clone();malformed.property_overrides.insert(KEY.into(),"[]".into());assert!(Body::load(&malformed).is_err());
     }
     #[test]
-    fn click_21_feature_entries_and_flyouts() {
+    fn click_23_feature_entries_and_flyouts() {
         let mut a = EngCraftDesktopApp::initial();
         a.switch_module(ModuleId::Features);
         let dir = std::env::temp_dir().join(format!("engos-feature-{}", Uuid::new_v4()));
@@ -839,6 +858,8 @@ mod tests {
             Op::Rib,
             Op::Pattern,
             Op::Mirror,
+            Op::Split,
+            Op::Merge,
         ] {
             click(&mut a, op.title());
             assert!(a.cad.op == op, "{}", op.title());

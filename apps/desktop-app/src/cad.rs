@@ -884,6 +884,8 @@ enum Op {
     Draft,
     Pattern,
     Mirror,
+    Split,
+    Merge,
 }
 impl Op {
     fn title(self) -> &'static str {
@@ -902,6 +904,8 @@ impl Op {
             Op::Draft => "拔模",
             Op::Pattern => "线性阵列",
             Op::Mirror => "镜像",
+            Op::Split => "水平分割实体",
+            Op::Merge => "合并实体",
         }
     }
 }
@@ -988,7 +992,7 @@ fn validate_drawing(d: &mut Drawing) -> Res<()> {
     solve(&mut d.curves)?;
     Ok(())
 }
-type FeaturePreviewKey=(Op,Option<Uuid>,u32,[u64;15],bool,bool,Uuid,u64);
+type FeaturePreviewKey=(Op,Option<Uuid>,u32,[u64;15],bool,bool,Uuid,u64,Option<Uuid>);
 pub(super) struct Cad {
     drawing: Drawing,
     saved: Drawing,
@@ -1370,7 +1374,7 @@ impl Cad {
                 }
                 body = Body(layers);
             }
-            Op::None | Op::Mirror | Op::Pattern => return Err("请选择特征"),
+            Op::None | Op::Mirror | Op::Pattern | Op::Split | Op::Merge => return Err("请选择特征"),
         }
         body.store(&mut e)?;
         if self.adds_body() && matches!(self.op, Op::Boss | Op::Revolve | Op::Sweep | Op::Loft | Op::Rib) {
@@ -2689,6 +2693,7 @@ impl EngCraftDesktopApp {
         self.cad.op = op;
         let m = &mut self.cad.model;
         m.copies.clear();
+        m.merge_target=None;
         m.axis = if op == Op::Mirror { 1 } else { 0 };
         m.midpoint = false;
         m.angle = 360.;
@@ -2729,6 +2734,7 @@ impl EngCraftDesktopApp {
             .find(|e| Some(e.id) == self.selected_id)
         {
             self.cad.hole = p(mm(e.dims.length) / 2., mm(e.dims.width) / 2.);
+            if op == Op::Split { self.cad.elevation=mm(e.origin.z)+mm(e.dims.height)*0.5; }
             if op == Op::Pattern {
                 self.cad.spacing = mm(e.dims.length) + 1200.;
                 self.cad.count = 2;
@@ -2865,6 +2871,8 @@ impl EngCraftDesktopApp {
         for (op, icon) in [
             (Op::Pattern, SwIcon::LinearPattern),
             (Op::Mirror, SwIcon::MirrorFeature),
+            (Op::Split, SwIcon::RefPlane),
+            (Op::Merge, SwIcon::ExtrudeBoss),
         ] {
             if sw_ribbon_btn(ui, icon, op.title(), self.cad.op == op).clicked() {
                 self.cad_feature(op);
@@ -3059,6 +3067,14 @@ impl EngCraftDesktopApp {
                     ui.checkbox(&mut self.cad.reverse, "互换底部和顶部截面");
                 }
                 Op::Mirror | Op::Pattern => self.cad.copy_controls(ui),
+                Op::Split => { number(ui,"分割世界 Z 标高 mm",&mut self.cad.elevation,-1e7);ui.small("保留下部原ID，上部生成新ID并待PBS/CBS赋码；两件净体积之和保持不变。"); }
+                Op::Merge => {
+                    let label=self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target).map_or("选择第二实体",|e|e.name.as_str());
+                    egui::ComboBox::from_id_salt("cad_merge_target").selected_text(label).show_ui(ui,|ui|{
+                        for e in &self.doc.entities { if Some(e.id)!=self.selected_id { ui.selectable_value(&mut self.cad.model.merge_target,Some(e.id),&e.name); } }
+                    });
+                    ui.small("实体须有实际体积交集或重合端面；保留第一实体ID，第二实体被消耗。需同材料、同专业/CBS及业务属性。保留第一PBS，第二PBS退役；存在装配、工期或图纸引用时拒绝。");
+                }
                 Op::Hole | Op::Cut => {
                     if op == Op::Cut { ui.small("草图轮廓沿Z方向投影到选定目标端面；切深从端面起算，不从草图标高起算。"); }
                     ui.checkbox(&mut self.cad.reverse, "从底面向上");
@@ -3151,7 +3167,10 @@ impl EngCraftDesktopApp {
             let preview_ready_before=self.cad.preview_key==Some(key)&&self.cad.preview.is_some();
             if self.cad.preview_key != Some(key) || self.cad.preview.is_none() {
                 self.cad.model.copies.clear();
-                let result = if op.copies() {
+                let result = if matches!(op,Op::Split|Op::Merge){
+                    let secondary=self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target);
+                    self.body_transaction_preview(target,secondary).map(|mut outputs|{let first=outputs.remove(0);self.cad.model.copies=outputs;first})
+                } else if op.copies() {
                     self.cad.copies(target).map(|mut copies| {
                         let first = copies.remove(0);
                         self.cad.model.copies = copies;
@@ -3187,6 +3206,24 @@ impl EngCraftDesktopApp {
                     e.assembly_group = m.group.trim().into();
                     e.category = m.category.unwrap_or(EntityCategory::SketchExtrusion);
                     e.property_id = m.material.clone();
+                }
+                if op==Op::Split {
+                    let before=target.map(|v|eng_qto::measure_entity_exact(v).net_volume_m3).unwrap_or_default();
+                    let lower=eng_qto::measure_entity_exact(e).net_volume_m3;
+                    let upper=m.copies.first().map(|v|eng_qto::measure_entity_exact(v).net_volume_m3).unwrap_or_default();
+                    ui.label(format!("原实体  {before:.9} m³"));
+                    ui.colored_label(SW_OK,format!("下部  {lower:.9} m³ · 保留原ID"));
+                    ui.colored_label(SW_OK,format!("上部  {upper:.9} m³ · 新ID"));
+                    ui.label(format!("总量  {:.9} m³ · 差值 {:.9}",lower+upper,lower+upper-before));
+                    ui.small("新上部是草稿，正式清单须完成PBS/CBS赋码。");
+                }
+                if op==Op::Merge {
+                    let v1=target.map(|v|eng_qto::measure_entity_exact(v).net_volume_m3).unwrap_or_default();
+                    let v2=self.doc.entities.iter().find(|v|Some(v.id)==m.merge_target).map(|v|eng_qto::measure_entity_exact(v).net_volume_m3).unwrap_or_default();
+                    let union=eng_qto::measure_entity_exact(e).net_volume_m3;
+                    ui.label(format!("两件净量合计  {:.9} m³",v1+v2));
+                    ui.label(format!("扣除交叠  {:.9} m³",v1+v2-union));
+                    ui.colored_label(SW_OK,format!("并集净量  {union:.9} m³ · 保留第一实体ID"));
                 }
                 if op.copies() {
                     ui.colored_label(SW_OK, format!("新增 {} 件", 1 + m.copies.len()));
@@ -4699,7 +4736,7 @@ impl EngCraftDesktopApp{
         }
     }
     pub(super) fn feature_menu(&mut self,ui:&mut Ui){
-        for op in [Op::Boss,Op::Cut,Op::Hole,Op::Fillet,Op::Chamfer,Op::Shell,Op::Draft,Op::Revolve,Op::Sweep,Op::Loft,Op::Rib,Op::Pattern,Op::Mirror]{
+        for op in [Op::Boss,Op::Cut,Op::Hole,Op::Fillet,Op::Chamfer,Op::Shell,Op::Draft,Op::Revolve,Op::Sweep,Op::Loft,Op::Rib,Op::Pattern,Op::Mirror,Op::Split,Op::Merge]{
             if ui.button(op.title()).clicked(){self.cad_feature(op);ui.close_menu();}
         }
     }
