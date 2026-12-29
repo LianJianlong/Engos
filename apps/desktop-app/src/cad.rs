@@ -184,6 +184,12 @@ enum Rule {
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Curve {
+    #[serde(default)]
+    id: Uuid,
+    #[serde(default)]
+    reference_id: Option<Uuid>,
+    #[serde(default)]
+    dimension_expr: Option<String>,
     kind: Tool,
     pts: Vec<P>,
     sides: usize,
@@ -196,6 +202,7 @@ struct Curve {
 impl Curve {
     fn new(kind: Tool, pts: Vec<P>) -> Self {
         Self {
+            id: Uuid::new_v4(), reference_id: None, dimension_expr: None,
             kind,
             pts,
             sides: 6,
@@ -372,7 +379,8 @@ impl Curve {
             return;
         }
         if matches!(self.kind, Rect | Center) {
-            self.pts[1].x = a.x + (self.pts[1].x - a.x) * ratio;
+            let scale = if self.kind == Center { 2. } else { 1. };
+            self.pts[1].x = a.x + (self.pts[1].x - a.x).signum() * n / scale;
             return;
         }
         let origin = if matches!(self.kind, Arc | Circle3) {
@@ -386,6 +394,11 @@ impl Curve {
     }
 }
 fn solve(cs: &mut [Curve]) -> Res<()> {
+    let mut ids = std::collections::HashSet::new();
+    for c in cs.iter_mut() {
+        if c.id.is_nil() { c.id = Uuid::new_v4(); }
+        if !ids.insert(c.id) { return Err("草图图元 ID 重复"); }
+    }
     for i in 0..cs.len() {
         let (prior, rest) = cs.split_at_mut(i);
         let c = &mut rest[0];
@@ -397,12 +410,21 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
         }
         let a = c.pts[0];
         let d = c.pts[1] - a;
-        let reference = || {
-            c.reference
-                .and_then(|j| prior.get(j))
-                .filter(|target| target.kind == c.kind)
-                .ok_or("请先选择较早创建且类型兼容的参考对象")
+        let requires_ref = matches!(c.rule, Rule::Equal | Rule::Coincident | Rule::Concentric | Rule::Parallel | Rule::Perp);
+        let target = if requires_ref {
+            let index = if let Some(id) = c.reference_id { prior.iter().position(|v| v.id == id) } else { c.reference };
+            let index = index.ok_or("几何约束引用对象不存在或顺序无效")?;
+            let target = prior.get(index).filter(|target| target.kind == c.kind)
+                .ok_or("请先选择较早创建且类型兼容的参考对象")?;
+            c.reference = Some(index);
+            c.reference_id = Some(target.id);
+            Some(target)
+        } else {
+            c.reference = None;
+            c.reference_id = None;
+            None
         };
+        let reference = || target.ok_or("未选择参考对象");
         let compatible = match c.rule {
             Rule::Free | Rule::Fixed => true,
             Rule::Equal => matches!(c.kind, Line | Circle),
@@ -814,14 +836,60 @@ impl Op {
         }
     }
 }
-#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Drawing {
+    #[serde(default)]
+    id: Uuid,
+    #[serde(default = "default_sketch_name")]
+    name: String,
+    #[serde(default)]
+    version: u64,
+    #[serde(default)]
+    params: eng_core::ExactParamStore,
     curves: Vec<Curve>,
     z: f64,
+}
+fn default_sketch_name() -> String { "工作草图".into() }
+impl Default for Drawing {
+    fn default() -> Self {
+        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0. }
+    }
+}
+fn supports_dimension_expression(c: &Curve) -> bool {
+    matches!(c.kind, Line | Rect | Center | Circle | Ellipse)
+        && matches!(c.rule, Rule::Free | Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Coincident | Rule::Concentric)
+}
+fn validate_drawing(d: &mut Drawing) -> Res<()> {
+    if d.id.is_nil() { d.id = Uuid::new_v4(); }
+    if d.name.trim().is_empty() || d.name.len() > 200 || !d.z.is_finite() || d.z.abs() > 1e7 {
+        return Err("草图名称或 XY 标高无效");
+    }
+    if d.params.defs.len() > 128 || d.params.defs.values().any(|p| p.unit != "mm") {
+        return Err("当前草图最多128个毫米参数，不支持混合单位");
+    }
+    d.params.evaluate_all().map_err(|_| "草图参数表达式、引用或计算无效")?;
+    for c in &mut d.curves {
+        if let Some(expr) = &c.dimension_expr {
+            if !supports_dimension_expression(c) { return Err("当前图元或约束不支持尺寸表达式"); }
+            c.sample()?;
+            let value = d.params.eval_expr(expr).map_err(|_| "尺寸表达式引用或计算无效")?;
+            let value: f64 = value.to_string().parse().map_err(|_| "尺寸数值超出范围")?;
+            if !value.is_finite() || !(0.01..=1e7).contains(&value) { return Err("表达式尺寸必须在 0.01–10000000 mm"); }
+            if (c.measure() - value).abs() > 1e-8 { c.resize(value); }
+        }
+    }
+    solve(&mut d.curves)?;
+    Ok(())
 }
 pub(super) struct Cad {
     drawing: Drawing,
     saved: Drawing,
+    needs_id_migration: bool,
+    parameter_name: String,
+    parameter_expression: String,
+    binding_expression: String,
+    binding_target: Option<Uuid>,
+    sketch_name_draft: String,
     undo: Vec<Drawing>,
     redo: Vec<Drawing>,
     editing: bool,
@@ -860,6 +928,9 @@ impl Default for Cad {
                 ..Default::default()
             },
             saved: Default::default(),
+            needs_id_migration: false,
+            parameter_name: String::new(), parameter_expression: String::new(), binding_expression: String::new(),
+            binding_target: None, sketch_name_draft: default_sketch_name(),
             undo: vec![],
             redo: vec![],
             editing: false,
@@ -901,11 +972,12 @@ impl Cad {
         self.redo.clear();
     }
     fn change(&mut self, mut new: Drawing) -> Res<()> {
-        solve(&mut new.curves)?;
+        validate_drawing(&mut new)?;
         // Keep shared wire endpoints attached after a driving dimension changes.
         if self.drawing.curves.len() == new.curves.len() {
             let mut moves = vec![];
-            for (prev, next) in self.drawing.curves.iter().zip(&new.curves) {
+            for next in &new.curves {
+                let Some(prev) = self.drawing.curves.iter().find(|c| c.id == next.id) else { continue; };
                 if prev.kind == next.kind && matches!(prev.kind, Line | Arc | Spline) {
                     for j in [0, prev.pts.len() - 1] {
                         if !near(prev.pts[j], next.pts[j]) {
@@ -923,12 +995,34 @@ impl Cad {
                     }
                 }
             }
-            solve(&mut new.curves)?;
+            validate_drawing(&mut new)?;
         }
+        if self.drawing == new { return Ok(()); }
         let old = std::mem::replace(&mut self.drawing, new);
         self.push(old);
         self.message.clear();
         Ok(())
+    }
+    fn set_sketch_parameter(&mut self, name: &str, expression: &str) -> Result<(), String> {
+        let mut d = self.drawing.clone();
+        d.params.set(eng_core::ParameterDef {
+            name: name.trim().into(), expression: expression.trim().into(), unit: "mm".into(),
+            description: "草图局部参数".into(), min_value: None, max_value: None,
+        }).map_err(|e| e.to_string())?;
+        self.change(d).map_err(str::to_string)
+    }
+    fn delete_sketch_parameter(&mut self, name: &str) -> Res<()> {
+        let mut d = self.drawing.clone();
+        if d.params.defs.remove(name.trim()).is_none() { return Err("参数不存在"); }
+        self.change(d)
+    }
+    fn bind_selected_dimension(&mut self, expression: &str) -> Res<()> {
+        let mut d = self.drawing.clone();
+        let c = d.curves.get_mut(self.selected.ok_or("请选择草图对象")?).ok_or("请选择草图对象")?;
+        let expression = expression.trim();
+        c.dimension_expr = if expression.is_empty() { None } else { Some(expression.into()) };
+        if c.dimension_expr.is_some() { c.dim = true; }
+        self.change(d)
     }
     fn history(&mut self, redo: bool) {
         let (src, dst) = if redo {
@@ -941,11 +1035,14 @@ impl Cad {
             self.selected = None;
             self.drag = None;
             self.points.clear();
+            self.binding_target = None;
+            self.sketch_name_draft = self.drawing.name.clone();
         }
     }
     fn start(&mut self, t: Tool) {
         if !self.editing {
             self.saved = self.drawing.clone();
+            self.sketch_name_draft = self.drawing.name.clone();
             self.undo.clear();
             self.redo.clear();
             self.fit = true;
@@ -962,19 +1059,19 @@ impl Cad {
     fn remove(&mut self, i: usize) {
         let mut d = self.drawing.clone();
         self.drag = None;
+        let Some(curve) = d.curves.get(i) else { return; };
+        if d.curves.iter().any(|c| c.reference_id == Some(curve.id) || (c.reference_id.is_none() && c.reference == Some(i))) {
+            self.message = "对象仍被几何约束引用，先解除引用再删除".into();
+            return;
+        }
         d.curves.remove(i);
         for c in &mut d.curves {
-            if let Some(k) = c.reference {
-                if k == i {
-                    c.rule = Rule::Free;
-                    c.reference = None
-                } else if k > i {
-                    c.reference = Some(k - 1)
-                }
-            }
+            if c.reference_id.is_none() && c.reference.is_some_and(|k| k > i) { c.reference = c.reference.map(|k| k - 1); }
         }
-        self.selected = None;
-        let _ = self.change(d);
+        match self.change(d) {
+            Ok(()) => self.selected = None,
+            Err(e) => self.message = e.into(),
+        }
     }
     fn append(&mut self, c: Curve) -> Res<()> {
         let mut d = self.drawing.clone();
@@ -1131,6 +1228,13 @@ impl Cad {
             Op::None | Op::Mirror | Op::Pattern => return Err("请选择特征"),
         }
         body.store(&mut e)?;
+        if self.adds_body() && matches!(self.op, Op::Boss | Op::Revolve | Op::Sweep | Op::Loft | Op::Rib) {
+            e.property_overrides.insert("cad.source_sketch_id".into(), self.drawing.id.to_string());
+            e.property_overrides.insert("cad.source_sketch_version".into(), self.drawing.version.to_string());
+            let ids: Vec<_> = self.drawing.curves.iter().filter(|c| !c.construction && c.kind != Text).map(|c| c.id).collect();
+            e.property_overrides.insert("cad.source_sketch_curve_ids".into(), serde_json::to_string(&ids).unwrap());
+            e.property_overrides.insert("cad.source_sketch_stale".into(), "false".into());
+        }
         Ok(e)
     }
 }
@@ -1143,8 +1247,9 @@ fn segment_distance(q: P, a: P, b: P) -> f64 {
 impl Cad {
     fn trim(&mut self, i: usize, q: P) -> Res<()> {
         let curve = &self.drawing.curves[i];
-        if curve.kind != Line || curve.rule == Rule::Fixed {
-            return Err("剪裁支持未固定的直线，先选择直线段");
+        if curve.kind != Line || curve.rule != Rule::Free || curve.dimension_expr.is_some()
+            || self.drawing.curves.iter().any(|c| c.reference_id == Some(curve.id) || c.reference == Some(i)) {
+            return Err("剪裁支持没有尺寸表达式或约束引用的自由直线");
         }
         let (a, b) = (curve.pts[0], curve.pts[1]);
         let d = b - a;
@@ -1182,6 +1287,8 @@ impl Cad {
         if j < hits.len() - 1 {
             parts.push(Curve::new(Line, vec![a + d * hits[j], b]));
         }
+        if parts.is_empty() { return Err("剪裁后没有剩余线段"); }
+        parts[0].id = curve.id;
         doc.curves[i] = parts.remove(0);
         doc.curves.extend(parts);
         self.change(doc)
@@ -1517,7 +1624,7 @@ impl Cad {
                 }
             }
             d.curves[i].pts[j] = q;
-            if solve(&mut d.curves).is_ok() {
+            if validate_drawing(&mut d).is_ok() {
                 self.drawing = d;
             }
         }
@@ -1617,13 +1724,29 @@ fn number(ui: &mut Ui, label: &str, n: &mut f64, min: f64) -> bool {
 impl Cad {
     pub(super) fn restore(&mut self, doc: &ProjectDocument) {
         *self = Self::default();
-        self.drawing = serde_json::from_value(doc.cad_sketch.clone()).unwrap_or_else(|_| Drawing {
-            z: 300.,
-            ..Default::default()
-        });
+        self.drawing = serde_json::from_value(doc.cad_sketch.clone()).unwrap_or_else(|_| Drawing { z: 300., ..Default::default() });
+        let original = self.drawing.clone();
+        let mut normalized = original.clone();
+        match validate_drawing(&mut normalized) {
+            Ok(()) => { self.needs_id_migration = !doc.cad_sketch.is_null() && normalized != original; self.drawing = normalized; }
+            Err(e) => self.message = e.into(),
+        }
+    }
+    pub(super) fn from_recovery(doc: &ProjectDocument, value: serde_json::Value) -> Result<Self, String> {
+        let mut restored = Self::default();
+        restored.restore(doc);
+        let mut draft: Drawing = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        if !draft.z.is_finite() { return Err("恢复草图标高无效".into()); }
+        validate_drawing(&mut draft).map_err(str::to_string)?;
+        restored.start(Pick);
+        restored.drawing = draft;
+        restored.fit = true;
+        Ok(restored)
     }
     fn finish(&mut self, doc: &mut ProjectDocument) {
+        self.drawing.version = self.drawing.version.saturating_add(1);
         self.write_sketch(doc);
+        self.needs_id_migration = false;
         self.editing = false;
         self.selected = None;
         self.points.clear();
@@ -1642,8 +1765,8 @@ impl Cad {
                     pts.pop();
                 }
                 doc.sketches.push(Sketch2D {
-                    id: format!("profile-xy-{i}"),
-                    name: format!("{} {}", c.kind.title(), i + 1),
+                    id: format!("profile-xy-{}-{}", self.drawing.id, c.id),
+                    name: format!("{} / {} {}", self.drawing.name, c.kind.title(), i + 1),
                     plane: "XY".into(),
                     elevation: FixedLength::from_nm((self.drawing.z * 1e6).round() as i128),
                     points: pts
@@ -1665,7 +1788,7 @@ impl Cad {
         let c = d.curves.get(i).ok_or("请重新选择对象")?.clone();
         match what {
             "延伸实体" | "分割实体" => {
-                if c.kind != Line || c.rule != Rule::Free || c.dim || c.reference.is_some()
+                if c.kind != Line || c.rule != Rule::Free || c.dim || c.reference.is_some() || c.dimension_expr.is_some()
                     || d.curves.iter().any(|other| other.reference == Some(i))
                 {
                     return Err("仅支持未标注、未被约束引用的自由直线；请先解除相关约束");
@@ -1696,6 +1819,7 @@ impl Cad {
                     }
                     let split = a + direction * self.size;
                     let mut second = c.clone();
+                    second.id = Uuid::new_v4();
                     second.pts[0] = split;
                     d.curves[i].pts[1] = split;
                     d.curves.push(second);
@@ -1709,6 +1833,8 @@ impl Cad {
                 };
                 for k in 1..count {
                     let mut copy = c.clone();
+                    copy.id = Uuid::new_v4();
+                    copy.reference_id = None;
                     copy.rule = Rule::Free;
                     copy.reference = None;
                     for v in &mut copy.pts {
@@ -1730,11 +1856,14 @@ impl Cad {
                 }
             }
             "等距实体" | "草图圆角" | "草图倒角" => {
+                if c.dimension_expr.is_some() { return Err("先解除尺寸表达式再修改轮廓"); }
                 if c.rule == Rule::Fixed && what != "等距实体" {
                     return Err("请先解除固定约束");
                 }
                 if what == "等距实体" && matches!(c.kind, Line | Circle | Arc) {
                     let mut copy = c.clone();
+                    copy.id = Uuid::new_v4();
+                    copy.reference_id = None;
                     copy.rule = Rule::Free;
                     copy.reference = None;
                     let delta = if self.reverse { -self.size } else { self.size };
@@ -1765,7 +1894,7 @@ impl Cad {
                 if matches!(c.kind, Circle | Arc) {
                     return Err("请选择带直边的闭合轮廓");
                 }
-                let area = region(&[c])?;
+                let area = region(std::slice::from_ref(&c))?;
                 let result = if what == "等距实体" {
                     area.buffer(if self.reverse { -self.size } else { self.size })
                 } else {
@@ -1775,10 +1904,11 @@ impl Cad {
                     return Err("等距后分为多个区域，请减小距离");
                 }
                 let poly = result.0.first().ok_or("尺寸过大")?;
-                let path = Curve::new(Path, poly.exterior().0.clone());
+                let mut path = Curve::new(Path, poly.exterior().0.clone());
                 if what == "等距实体" {
                     d.curves.push(path)
                 } else {
+                    path.id = c.id;
                     d.curves[i] = path;
                 }
             }
@@ -1856,12 +1986,54 @@ impl Cad {
                 .clicked()
             {
                 self.push(self.drawing.clone());
-                self.drawing.curves.clear();
+                self.drawing = Drawing { z: self.drawing.z, ..Default::default() };
+                self.sketch_name_draft = self.drawing.name.clone();
+                self.binding_target = None;
                 self.selected = None;
                 self.points.clear();
             }
         });
-        number(ui, "标高", &mut self.drawing.z, -1e7);
+        ui.small(format!("草图 ID: {} · v{}", self.drawing.id, self.drawing.version));
+        ui.label("工作平面：XY（水平标高）");
+        ui.horizontal(|ui| {
+            ui.label("草图名称");
+            ui.text_edit_singleline(&mut self.sketch_name_draft);
+            if ui.button("设置名称").clicked() {
+                let mut d = self.drawing.clone(); d.name = self.sketch_name_draft.trim().into();
+                if let Err(e) = self.change(d) { self.message = e.into(); }
+            }
+        });
+        let mut z = self.drawing.z;
+        if number(ui, "XY 标高", &mut z, -1e7) {
+            let mut d = self.drawing.clone(); d.z = z;
+            if let Err(e) = self.change(d) { self.message = e.into(); }
+        }
+        ui.collapsing("草图参数与方程式（mm）", |ui| {
+            let defs: Vec<_> = self.drawing.params.defs.values().cloned().collect();
+            for param in defs {
+                if ui.button(format!("{} = {} → {} mm", param.name, param.expression, self.drawing.params.get(&param.name).unwrap_or_default())).clicked() {
+                    self.parameter_name = param.name;
+                    self.parameter_expression = param.expression;
+                }
+            }
+            ui.label("参数名称（英文/数字/下划线）");
+            ui.text_edit_singleline(&mut self.parameter_name);
+            ui.label("表达式，如 span_mm * 2 + 20");
+            ui.text_edit_singleline(&mut self.parameter_expression);
+            ui.horizontal(|ui| {
+                if ui.button("保存草图参数").clicked() {
+                    let name = self.parameter_name.clone(); let expr = self.parameter_expression.clone();
+                    match self.set_sketch_parameter(&name, &expr) {
+                        Ok(()) => self.message = "草图参数已重算；应用草图后才写入工程".into(),
+                        Err(e) => self.message = e,
+                    }
+                }
+                if ui.button("删除草图参数").clicked() {
+                    let name = self.parameter_name.clone();
+                    if let Err(e) = self.delete_sketch_parameter(&name) { self.message = e.into(); }
+                }
+            });
+        });
         number(ui, "捕捉步长（0 关闭）", &mut self.snap, 0.);
         if self.tool == Poly {
             ui.add(egui::Slider::new(&mut self.sides, 3..=32).text("边数"));
@@ -1901,6 +2073,7 @@ impl Cad {
             let mut changed = false;
             ui.separator();
             ui.strong(format!("{} · {}", i + 1, c.kind.title()));
+            ui.small(format!("图元 ID: {}", c.id));
             if c.kind != Text {
                 changed |= ui
                     .checkbox(&mut c.construction, "构造线（不参与拉伸）")
@@ -1944,19 +2117,16 @@ impl Cad {
                 ) {
                     if old != c.rule {
                         c.reference = prior.iter().rposition(|r| r.kind == c.kind);
+                        c.reference_id = c.reference.map(|j| prior[j].id);
                     }
                     egui::ComboBox::from_id_salt("constraint-target")
                         .selected_text(format!("参考 #{}", c.reference.unwrap_or(0) + 1))
                         .show_ui(ui, |ui| {
                             for (j, t) in prior.iter().enumerate().filter(|(_, r)| r.kind == c.kind)
                             {
-                                changed |= ui
-                                    .selectable_value(
-                                        &mut c.reference,
-                                        Some(j),
-                                        format!("#{} {}", j + 1, t.kind.title()),
-                                    )
-                                    .changed();
+                                if ui.selectable_value(&mut c.reference, Some(j), format!("#{} {}", j + 1, t.kind.title())).changed() {
+                                    c.reference_id = Some(t.id); changed = true;
+                                }
                             }
                         });
                 }
@@ -1977,7 +2147,7 @@ impl Cad {
                         Spline => "控制边长",
                         _ => "长度",
                     };
-                    if c.rule != Rule::Equal && number(ui, title, &mut n, 0.01) {
+                    if c.rule != Rule::Equal && c.dimension_expr.is_none() && number(ui, title, &mut n, 0.01) {
                         c.resize(n);
                         c.dim = true;
                         changed = true;
@@ -2036,6 +2206,29 @@ impl Cad {
                     self.message = err.into();
                 }
             }
+            if let Some(c) = self.drawing.curves.get(i) {
+                if self.binding_target != Some(c.id) {
+                    self.binding_target = Some(c.id);
+                    self.binding_expression = c.dimension_expr.clone().unwrap_or_default();
+                }
+                if supports_dimension_expression(c) || c.dimension_expr.is_some() {
+                    ui.label("主尺寸表达式（长度/宽度/直径 A，mm）");
+                    ui.text_edit_singleline(&mut self.binding_expression);
+                    ui.horizontal(|ui| {
+                        if ui.button("应用尺寸表达式").clicked() {
+                            let expr = self.binding_expression.clone();
+                            match self.bind_selected_dimension(&expr) {
+                                Ok(()) => self.message = "尺寸表达式已重算".into(),
+                                Err(e) => self.message = e.into(),
+                            }
+                        }
+                        if ui.button("解除尺寸表达式").clicked() {
+                            self.binding_expression.clear();
+                            if let Err(e) = self.bind_selected_dimension("") { self.message = e.into(); }
+                        }
+                    });
+                }
+            }
             if ui.button("删除对象  Del").clicked() {
                 self.remove(i);
             }
@@ -2071,10 +2264,20 @@ fn rule_name(r: Rule) -> &'static str {
 impl EngCraftDesktopApp {
     pub(super) fn export_snapshot(&self) -> ProjectDocument {
         // Saving/exporting a project must not silently commit a work-in-progress sketch.
-        self.doc.clone()
+        let mut snapshot = self.doc.clone();
+        snapshot.recovery_cad_draft = serde_json::Value::Null;
+        snapshot
+    }
+    pub(super) fn recovery_snapshot(&self) -> ProjectDocument {
+        let mut snapshot = self.export_snapshot();
+        if self.sketch_has_draft() {
+            snapshot.recovery_cad_draft = serde_json::to_value(&self.cad.drawing)
+                .expect("validated drawing is serializable");
+        }
+        snapshot
     }
     pub(super) fn sketch_has_draft(&self) -> bool {
-        self.cad.editing && self.cad.drawing != self.cad.saved
+        self.cad.editing && (self.cad.drawing != self.cad.saved || self.cad.needs_id_migration)
     }
     fn apply_sketch(&mut self) {
         if !self.cad.editing || self.cad.pending_edit.is_some() {
@@ -2087,15 +2290,18 @@ impl EngCraftDesktopApp {
                 self.notify("草图标高无效", true);
                 return;
             }
-            if let Err(err) = solve(&mut validated.curves) {
+            if let Err(err) = validate_drawing(&mut validated) {
                 self.notify(err, true);
                 return;
             }
             self.cad.drawing = validated;
+            let stale = self.mark_source_sketch_stale();
             self.cad.finish(&mut self.doc);
             self.recompute_all();
             self.cad.start(Pick);
-            self.notify("草图已提交，可保存工程或继续绘制", false);
+            if stale > 0 {
+                self.notify(format!("草图已提交；{stale} 件旧实体标记草图已变更，请重建后复核工程量"), true);
+            } else { self.notify("草图已提交，可保存工程或继续绘制", false); }
         } else {
             self.notify("草图无未提交修改", false);
         }
@@ -2112,10 +2318,26 @@ impl EngCraftDesktopApp {
             _ => {}
         }
     }
+    fn mark_source_sketch_stale(&mut self) -> usize {
+        if self.cad.drawing == self.cad.saved { return 0; }
+        let prior = self.cad.saved.id.to_string();
+        let mut count = 0;
+        for entity in &mut self.doc.entities {
+            if entity.property_overrides.get("cad.source_sketch_id") == Some(&prior) {
+                entity.property_overrides.insert("cad.source_sketch_stale".into(), "true".into());
+                count += 1;
+            }
+        }
+        count
+    }
     pub(super) fn cad_leave(&mut self) {
         if self.cad.editing {
-            let changed = self.cad.drawing != self.cad.saved;
+            let changed = self.sketch_has_draft();
             if changed {
+                let mut draft = self.cad.drawing.clone();
+                if let Err(e) = validate_drawing(&mut draft) { self.notify(e, true); return; }
+                self.cad.drawing = draft;
+                self.mark_source_sketch_stale();
                 self.cad.finish(&mut self.doc);
                 self.recompute_all();
             } else {
@@ -2894,6 +3116,11 @@ mod tests {
             Rule::Equal,
         ] {
             cs[1].rule = rule;
+            if matches!(rule, Rule::Perp | Rule::Parallel | Rule::Coincident | Rule::Equal) {
+                // The UI explicitly selects a new reference when changing rule type.
+                cs[1].reference = Some(0);
+                cs[1].reference_id = Some(cs[0].id);
+            }
             cs[0].resize(30.);
             solve(&mut cs).unwrap();
             let v = cs[1].pts[1] - cs[1].pts[0];
@@ -3632,8 +3859,191 @@ mod sketch_acceptance {
         assert!(c.drawing == before);
         let mut bad = before.clone();
         bad.curves[1].reference = Some(1);
+        bad.curves[1].reference_id = Some(bad.curves[1].id);
         assert!(c.change(bad).is_err());
         assert!(c.drawing == before);
+    }
+
+    #[test]
+    fn stable_ids_survive_deletion_reorder_undo_and_legacy_migration() {
+        let mut cad = Cad::default();
+        let a = Curve::new(Line, vec![p(0., 0.), p(50., 0.)]);
+        let b = Curve::new(Line, vec![p(0., 20.), p(100., 20.)]);
+        let mut c = Curve::new(Line, vec![p(0., 40.), p(20., 40.)]);
+        c.rule = Rule::Equal;
+        c.reference = Some(1);
+        let (b_id, c_id) = (b.id, c.id);
+        let mut d = cad.drawing.clone(); d.curves = vec![a, b, c];
+        cad.change(d).unwrap();
+        assert_eq!(cad.drawing.curves[2].reference_id, Some(b_id));
+        assert_eq!(cad.drawing.curves[2].measure(), 100.);
+        let mut reordered = cad.drawing.clone(); reordered.curves.swap(0, 1);
+        cad.change(reordered).unwrap();
+        assert_eq!(cad.drawing.curves[2].reference_id, Some(b_id));
+        assert_eq!(cad.drawing.curves[2].reference, Some(0));
+        assert_eq!(cad.drawing.curves[2].measure(), 100.);
+        cad.history(false);
+        cad.remove(0);
+        assert_eq!(cad.drawing.curves[1].id, c_id);
+        assert_eq!(cad.drawing.curves[1].reference, Some(0));
+        assert_eq!(cad.drawing.curves[1].reference_id, Some(b_id));
+        let before = cad.drawing.clone();
+        cad.remove(0); // target still referenced; must reject, not bind to next object
+        assert!(cad.drawing == before);
+        let mut wrong_order = before.clone(); wrong_order.curves.swap(0, 1);
+        assert!(cad.change(wrong_order).is_err());
+        assert!(cad.drawing == before);
+        cad.history(false);
+        assert_eq!(cad.drawing.curves[2].id, c_id);
+        cad.history(true);
+        assert_eq!(cad.drawing.curves[1].reference_id, Some(b_id));
+        let mut doc = seed::build_seed_project();
+        cad.finish(&mut doc);
+        let ids: Vec<_> = doc.sketches.iter().filter(|s| s.id.starts_with("profile-xy-")).map(|s| s.id.clone()).collect();
+        let (_, reloaded) = unpack_ecp_bundle(&pack_ecp_bundle(&doc).unwrap()).unwrap();
+        cad.restore(&reloaded);
+        assert_eq!(cad.drawing.curves[1].reference_id, Some(b_id));
+        cad.finish(&mut doc);
+        assert_eq!(doc.sketches.iter().filter(|s| s.id.starts_with("profile-xy-")).map(|s| s.id.clone()).collect::<Vec<_>>(), ids);
+        // Legacy document has only positional references. Migrate once, then persist UUIDs.
+        let mut legacy = doc.cad_sketch.clone();
+        legacy.as_object_mut().unwrap().remove("id");
+        for c in legacy["curves"].as_array_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("id"); c.as_object_mut().unwrap().remove("reference_id");
+        }
+        doc.cad_sketch = legacy;
+        cad.restore(&doc);
+        assert!(cad.needs_id_migration && !cad.drawing.id.is_nil());
+        assert_eq!(cad.drawing.curves[1].reference_id, Some(cad.drawing.curves[0].id));
+        cad.finish(&mut doc);
+        cad.restore(&doc);
+        assert!(!cad.needs_id_migration);
+    }
+    #[test]
+    fn named_parameters_drive_geometry_and_retained_model_snapshot() {
+        let mut app = EngCraftDesktopApp::initial();
+        app.cad_open(Rect);
+        app.cad.place(p(0., 0.)).unwrap();
+        app.cad.place(p(100., 60.)).unwrap();
+        app.cad.set_sketch_parameter("span_mm", "100").unwrap();
+        app.cad.set_sketch_parameter("width_mm", "span_mm * 2 + 20").unwrap();
+        app.cad.bind_selected_dimension("width_mm").unwrap();
+        assert_eq!(app.cad.drawing.curves[0].measure(), 220.);
+        let original = app.cad.drawing.clone();
+        assert!(app.cad.set_sketch_parameter("span_mm", "width_mm / 2").is_err());
+        assert!(app.cad.set_sketch_parameter("span_mm", "-20").is_err());
+        assert!(app.cad.bind_selected_dimension("unknown_mm").is_err());
+        assert!(app.cad.delete_sketch_parameter("span_mm").is_err());
+        assert!(app.cad.drawing == original);
+        app.cad.set_sketch_parameter("span_mm", "150").unwrap();
+        assert_eq!(app.cad.drawing.curves[0].measure(), 320.);
+        let mut elevated = app.cad.drawing.clone();
+        elevated.z = 500.;
+        elevated.name = "Level 500".into();
+        app.cad.change(elevated).unwrap();
+        app.apply_sketch();
+        let rev = app.doc.revision;
+        app.cad_feature(Op::Boss);
+        app.cad.depth = 100.;
+        let entity = app.cad.operation(None).unwrap();
+        assert_eq!(mm(entity.origin.z), 500.);
+        assert_eq!(eng_qto::measure_entity_exact(&entity).net_volume_m3, dec!(0.00192));
+        let id = entity.id;
+        app.doc.entities.push(entity);
+        app.cad.op = Op::None;
+        app.cad_open(Pick);
+        app.cad.set_sketch_parameter("span_mm", "200").unwrap();
+        app.apply_sketch();
+        assert_eq!(app.doc.revision, rev + 1);
+        let prior = app.doc.entities.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(prior.property_overrides.get("cad.source_sketch_stale").map(String::as_str), Some("true"));
+        assert_eq!(eng_qto::measure_entity_exact(prior).net_volume_m3, dec!(0.00192));
+        assert_eq!(app.cad.drawing.curves[0].measure(), 420.);
+        let (_, reloaded) = unpack_ecp_bundle(&pack_ecp_bundle(&app.export_snapshot()).unwrap()).unwrap();
+        app.replace_document(reloaded);
+        assert_eq!(app.cad.drawing.z, 500.);
+        assert_eq!(app.cad.drawing.name, "Level 500");
+        assert_eq!(app.cad.drawing.params.get("width_mm"), Some(dec!(420)));
+        assert_eq!(app.cad.drawing.curves[0].dimension_expr.as_deref(), Some("width_mm"));
+        assert_eq!(app.cad.drawing.curves[0].measure(), 420.);
+    }
+    #[test]
+    fn sketch_parameter_ui_buttons_apply_and_unbind() {
+        let ctx = egui::Context::default();
+        install_solidworks_theme(&ctx);
+        let mut cad = Cad::default();
+        cad.start(Rect);
+        cad.place(p(0., 0.)).unwrap(); cad.place(p(100., 60.)).unwrap();
+        let render = |cad: &mut Cad, events: Vec<egui::Event>| ctx.run(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1800., 1800.))),
+            events, ..Default::default()
+        }, |ctx| { egui::CentralPanel::default().show(ctx, |ui| cad.properties(ui)); });
+        let click = |cad: &mut Cad, label: &str| {
+            let _ = render(cad, vec![]);
+            let output = render(cad, vec![]);
+            let pos = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label && s.clip_rect.contains(t.pos) => Some(t.pos + t.galley.size()*0.5),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing UI button {label}"));
+            let _ = render(cad, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                let _ = render(cad, vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);
+            }
+        };
+        click(&mut cad, "草图参数与方程式（mm）");
+        cad.parameter_name = "span_mm".into(); cad.parameter_expression = "180".into();
+        click(&mut cad, "保存草图参数");
+        assert_eq!(cad.drawing.params.get("span_mm"), Some(dec!(180)));
+        let _ = render(&mut cad, vec![]);
+        cad.binding_expression = "span_mm + 20".into();
+        click(&mut cad, "应用尺寸表达式");
+        assert_eq!(cad.drawing.curves[0].measure(), 200.);
+        click(&mut cad, "解除尺寸表达式");
+        assert!(cad.drawing.curves[0].dimension_expr.is_none());
+        assert_eq!(cad.drawing.curves[0].measure(), 200.);
+    }
+
+    #[test]
+    fn formal_save_excludes_working_draft_but_recovery_retains_it_at_same_revision() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let mut app = EngCraftDesktopApp::initial();
+        app.export_dir = dir.clone();
+        app.project_file = "normal.ecp".into();
+        app.cad_open(Rect);
+        app.cad.place(p(0., 0.)).unwrap();
+        app.cad.place(p(100., 60.)).unwrap();
+        app.apply_sketch();
+        let rev = app.doc.revision;
+        let saved = app.recovery_snapshot();
+        let mut draft = app.cad.drawing.clone(); draft.curves[0].resize(120.);
+        app.cad.change(draft).unwrap();
+        assert!(app.sketch_has_draft());
+        app.export_format("ecp");
+        let normal = std::fs::read(dir.join("normal.ecp")).unwrap();
+        let (_, normal) = unpack_ecp_bundle(&normal).unwrap();
+        let mut check = Cad::default(); check.restore(&normal);
+        assert_eq!(check.drawing.curves[0].measure(), 100.);
+        assert!(normal.recovery_cad_draft.is_null());
+        assert_eq!(normal.revision, rev);
+        let recovered = app.recovery_snapshot();
+        assert_ne!(serde_json::to_vec(&saved).unwrap(), serde_json::to_vec(&recovered).unwrap());
+        assert!(!recovered.recovery_cad_draft.is_null());
+        recovery::backup(&dir.join(".engos-recovery"), recovered).unwrap();
+        let path = std::fs::read_dir(dir.join(".engos-recovery")).unwrap().next().unwrap().unwrap().path();
+        assert!(app.recover(&path).unwrap());
+        assert_eq!(app.doc.revision, rev);
+        assert!(app.sketch_has_draft());
+        assert_eq!(app.cad.drawing.curves[0].measure(), 120.);
+        assert_eq!(app.cad.saved.curves[0].measure(), 100.);
+        app.apply_sketch();
+        assert_eq!(app.doc.revision, rev + 1);
+        app.export_format("ecp");
+        let (_, saved) = unpack_ecp_bundle(&std::fs::read(dir.join(&app.project_file)).unwrap()).unwrap();
+        check.restore(&saved);
+        assert_eq!(check.drawing.curves[0].measure(), 120.);
+        assert!(saved.recovery_cad_draft.is_null());
+        assert_eq!(saved.revision, rev + 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

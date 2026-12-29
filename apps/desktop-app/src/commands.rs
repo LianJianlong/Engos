@@ -30,7 +30,9 @@ impl EngCraftDesktopApp {
                 match result {
                     Ok(()) => {
                         self.project_file = file.clone();
-                        self.notify("已另存为新工程文件", false);
+                        if self.sketch_has_draft() {
+                            self.notify("已另存已提交工程；未提交草图未纳入，请先应用草图再保存", true);
+                        } else { self.notify("已另存为新工程文件", false); }
                     }
                     Err(e) => self.notify(e, true),
                 }

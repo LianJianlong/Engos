@@ -483,6 +483,7 @@ pub fn build_seed_project() -> ProjectDocument {
         params,
         sketches,
         cad_sketch: Default::default(),
+        recovery_cad_draft: Default::default(),
         drawing: Default::default(),
         workflow: Default::default(),
         entities,

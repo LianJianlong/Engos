@@ -154,6 +154,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
     let mut total_mass_kg = Decimal::ZERO;
 
     for ent in entities {
+        let line_start = lines.len();
         let (pbs, cbs) = match &ent.classification {
             TagClassification::Draft => {
                 unclassified_draft_ids.push(ent.id);
@@ -348,6 +349,11 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
                 _ => {}
             }
         }
+        if ent.property_overrides.get("cad.source_sketch_stale").is_some_and(|v| v == "true") {
+            for line in &mut lines[line_start..] {
+                line.formula_audit.push_str(" | REVIEW: source sketch changed; quantity is committed model, not rebuilt geometry");
+            }
+        }
     }
 
     QtoReport {
@@ -434,5 +440,16 @@ mod tests {
         assert_eq!(m.gross_area_m2, dec!(40));
         assert_eq!(m.opening_deduction_m2, dec!(4)); // 0.36 m2 ignored!
         assert_eq!(m.net_area_m2, dec!(36));
+        let baseline = run_qto(&[wall.clone()], &PropertyLibrary::default());
+        let mut stale = wall;
+        stale.property_overrides.insert("cad.source_sketch_stale".into(), "true".into());
+        let reviewed = run_qto(&[stale], &PropertyLibrary::default());
+        assert!(!baseline.lines.is_empty());
+        assert_eq!(baseline.lines.len(), reviewed.lines.len());
+        for (old, new) in baseline.lines.iter().zip(&reviewed.lines) {
+            assert_eq!(old.raw_quantity, new.raw_quantity);
+            assert_eq!(old.billable_quantity, new.billable_quantity);
+            assert!(new.formula_audit.contains("REVIEW: source sketch changed"));
+        }
     }
 }

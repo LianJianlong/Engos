@@ -34,6 +34,12 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
         )
         .unwrap();
         writeln!(html,"<p>构件 {} 件　清单 {} 行　排期 {} 天　计费 {} 天　{}计费</p><h2>含税总价　{} {}</h2><p>直接费 {}　间接及附加费 {}　税额 {}</p><p>清单合计与直接费差额 {}　现金流与含税总价差额 {}</p>",doc.entities.len(),c.boq_lines.len(),self.qto.schedule_days,doc.costing_config.billing_days(&self.qto),if doc.costing_config.follow_schedule{"按排期"}else{"固定天数"},currency,c.grand_total_incl_tax,c.direct_cost_total,c.indirect_and_fees_total,c.tax_total,sum-c.direct_cost_total,cash-c.grand_total_incl_tax).unwrap();
+        let stale: Vec<_> = doc.entities.iter().filter(|e| e.property_overrides.get("cad.source_sketch_stale").is_some_and(|v| v == "true")).collect();
+        if !stale.is_empty() {
+            html.push_str("<h2 class=warn>草图来源已修改 · 工程量需复核</h2><p>下列构件仍为已提交实体，未自动按新草图重建。</p><ul>");
+            for e in stale { writeln!(html, "<li>{} · {}</li>", escape(&e.name), e.id).unwrap(); }
+            html.push_str("</ul>");
+        }
         html.push_str("<h2>规则检查</h2><table><thead><tr><th>结果<th>规则<th>实际值<th>阈值<th>说明</thead><tbody>");
         for r in &rule.checks {
             writeln!(

@@ -719,6 +719,8 @@ impl EngCraftDesktopApp {
         }
         let path = self.export_dir.join(filename);
         match recovery::write_complete(&path, bytes) {
+            Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
+                format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
             Ok(()) => self.notify(format!("已成功导出至本地文件: {}", path.display()), false),
             Err(e) => self.notify(format!("写入文件失败: {e}"), true),
         }
@@ -797,6 +799,10 @@ impl EngCraftDesktopApp {
         match std::fs::read(&path) {
             Ok(bytes) => match unpack_ecp_bundle(&bytes) {
                 Ok((manifest, loaded_doc)) => {
+                    if !loaded_doc.recovery_cad_draft.is_null() {
+                        self.notify("该文件包含恢复草稿，请通过自动备份与恢复菜单打开为独立副本", true);
+                        return;
+                    }
                     self.sync.detach();
                     self.replace_document(loaded_doc);
                     self.project_file=file;
