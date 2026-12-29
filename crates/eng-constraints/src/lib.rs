@@ -222,10 +222,10 @@ pub fn evaluate_constraints(
     for e in entities {
         for pred_id in &e.time.predecessors {
             if let Some(p) = by_id.get(pred_id) {
-                if e.time.start_day < p.time.end_day + e.time.lag_days {
+                if i64::from(e.time.start_day) < i64::from(p.time.end_day) + i64::from(e.time.lag_days) {
                     pred_violations += 1;
                 }
-            }
+            } else { pred_violations += 1; }
         }
     }
     checks.push(ConstraintCheckResult {

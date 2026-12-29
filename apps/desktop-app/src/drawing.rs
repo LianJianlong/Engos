@@ -2115,3 +2115,25 @@ mod tests {
         }
     }
 }
+
+impl Drawing {
+    pub(super) fn review_sheet(&self,ids:&std::collections::HashSet<Uuid>)->Vec<String>{
+        let mut notes=Vec::new();
+        if self.sheet.number.trim().is_empty(){notes.push("缺少图号".into())}
+        if self.sheet.scope.is_some_and(|id|!ids.contains(&id)){notes.push("图纸范围指向已删除构件".into())}
+        for (i,m) in self.sheet.marks.iter().enumerate(){
+            if m.anchors.iter().any(|a|a.entity.is_some_and(|id|!ids.contains(&id))){
+                notes.push(format!("第 {} 条标注关联的构件已删除",i+1));
+            }
+        }
+        notes
+    }
+}
+#[test]
+fn detect_orphan_sheet_scope(){
+    let mut d=Drawing::default();
+    let id=Uuid::new_v4();
+    d.sheet.scope=Some(id);
+    assert!(d.review_sheet(&Default::default()).iter().any(|s|s.contains("范围")));
+    assert!(!d.review_sheet(&[id].into_iter().collect()).iter().any(|s|s.contains("范围")));
+}

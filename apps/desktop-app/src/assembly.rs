@@ -2,27 +2,23 @@ use super::*;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum MateKind {
-    #[default]
-    Coincident,
-    Parallel,
-    Concentric,
-    Distance,
+use eng_bim::{AssemblyMate, MateKind};
+trait MateLabels {
+    const ALL: [MateKind; 4];
+    fn label(self) -> &'static str;
 }
-
-impl MateKind {
-    pub(super) const ALL: [MateKind; 4] = [
+impl MateLabels for MateKind {
+    const ALL: [MateKind; 4] = [
         MateKind::Coincident,
         MateKind::Parallel,
         MateKind::Concentric,
         MateKind::Distance,
     ];
 
-    pub(super) fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
             MateKind::Coincident => "重合 / 贴合 (Coincident)",
-            MateKind::Parallel => "平行 / 正交 (Parallel)",
+            MateKind::Parallel => "平行 (Parallel)",
             MateKind::Concentric => "同心 (Concentric)",
             MateKind::Distance => "最小净距 (Distance)",
         }
@@ -30,20 +26,7 @@ impl MateKind {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub(super) struct AssemblyMate {
-    pub(super) entity_a_id: Uuid,
-    pub(super) entity_a_name: String,
-    pub(super) entity_b_id: Uuid,
-    pub(super) entity_b_name: String,
-    pub(super) kind: MateKind,
-    pub(super) distance_mm: Option<Decimal>,
-    pub(super) suppressed: bool,
-}
-
-#[derive(Debug, Clone)]
 pub(super) struct AssemblyState {
-    pub(super) mates: Vec<AssemblyMate>,
     pub(super) draft_kind: MateKind,
     pub(super) draft_partner_idx: usize,
     pub(super) draft_distance_mm: String,
@@ -52,7 +35,6 @@ pub(super) struct AssemblyState {
 impl Default for AssemblyState {
     fn default() -> Self {
         Self {
-            mates: Vec::new(),
             draft_kind: MateKind::Coincident,
             draft_partner_idx: 0,
             draft_distance_mm: "800".into(),
@@ -62,7 +44,7 @@ impl Default for AssemblyState {
 
 impl AssemblyState {
     pub(super) fn add_mate(
-        &mut self,
+        mates: &mut Vec<AssemblyMate>,
         a: &EngineeringEntity,
         b: &EngineeringEntity,
         kind: MateKind,
@@ -70,6 +52,13 @@ impl AssemblyState {
     ) -> Result<String, String> {
         if a.id == b.id {
             return Err("不能将构件与自身建立配合".into());
+        }
+        if mates.iter().any(|m| {
+            m.kind == kind
+                && ((m.entity_a_id == a.id && m.entity_b_id == b.id)
+                    || (m.entity_a_id == b.id && m.entity_b_id == a.id))
+        }) {
+            return Err("这两个构件已有同类配合，请删除旧配合再修改".into());
         }
         let distance_mm = if kind == MateKind::Distance {
             let d = Decimal::from_str(dist_raw.trim())
@@ -81,13 +70,8 @@ impl AssemblyState {
         } else {
             None
         };
-        let msg = format!(
-            "已添加配合 [{}]: {} ↔ {}",
-            kind.label(),
-            a.name,
-            b.name
-        );
-        self.mates.push(AssemblyMate {
+        let msg = format!("已添加配合 [{}]: {} ↔ {}", kind.label(), a.name, b.name);
+        mates.push(AssemblyMate {
             entity_a_id: a.id,
             entity_a_name: a.name.clone(),
             entity_b_id: b.id,
@@ -174,7 +158,7 @@ impl EngCraftDesktopApp {
             self.left_tab = LeftTab::PropertyMgr;
             self.drawer_open = true;
             self.drawer_mode = DrawerMode::Assembly;
-            self.recompute_all();
+            self.refresh_document();
             let hard = self
                 .constraints
                 .clashes
@@ -205,7 +189,13 @@ impl EngCraftDesktopApp {
                 }
             },
         );
-        if sw_ribbon_btn(ui, SwIcon::SectionCut, "剖面检查", self.vp.section_view_enabled).clicked()
+        if sw_ribbon_btn(
+            ui,
+            SwIcon::SectionCut,
+            "剖面检查",
+            self.vp.section_view_enabled,
+        )
+        .clicked()
         {
             self.vp.section_view_enabled = !self.vp.section_view_enabled;
         }
@@ -218,7 +208,7 @@ impl EngCraftDesktopApp {
             self.left_tab = LeftTab::PropertyMgr;
             self.drawer_open = true;
             self.drawer_mode = DrawerMode::Assembly;
-            self.notify("DfMA 模块化运输校验: 40ft 高柜包络尺寸校核已展开", false);
+            self.dfma_report();
         }
         if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "装配评估", false).clicked() {
             self.drawer_open = true;
@@ -227,15 +217,15 @@ impl EngCraftDesktopApp {
                 format!(
                     "装配可视化评估: 共 {} 个构件，{} 条配合，{} 处碰撞",
                     self.doc.entities.len(),
-                    self.assembly_state.mates.len(),
+                    self.doc.mates.len(),
                     self.constraints.clashes.len()
                 ),
                 false,
             );
         }
         if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "刷新装配", false).clicked() {
-            self.recompute_all();
-            self.notify("已完成精确 i128 碰撞与 DfMA 包络校验", false);
+            self.refresh_document();
+            self.run_review();
         }
     }
 
@@ -250,8 +240,8 @@ impl EngCraftDesktopApp {
                         .button(RichText::new("✓ 刷新校验").strong().color(SW_OK))
                         .clicked()
                     {
-                        self.recompute_all();
-                        self.notify("已完成精确 i128 装配碰撞与 DfMA 校验", false);
+                        self.refresh_document();
+                        self.run_review();
                     }
                     ui.label(RichText::new("Assembly 装配管理").strong().size(11.5));
                 });
@@ -267,7 +257,11 @@ impl EngCraftDesktopApp {
                 .as_ref()
                 .map(|e| e.name.clone())
                 .unwrap_or_else(|| "请先选中构件 A".into());
-            ui.label(RichText::new(format!("构件 A: {a_name}")).strong().size(10.5));
+            ui.label(
+                RichText::new(format!("构件 A: {a_name}"))
+                    .strong()
+                    .size(10.5),
+            );
 
             let partner_count = self.doc.entities.len();
             if partner_count > 0 {
@@ -316,8 +310,11 @@ impl EngCraftDesktopApp {
                 ) {
                     let kind = self.assembly_state.draft_kind;
                     let dist = self.assembly_state.draft_distance_mm.clone();
-                    match self.assembly_state.add_mate(a, b, kind, &dist) {
-                        Ok(msg) => self.notify(msg, false),
+                    match AssemblyState::add_mate(&mut self.doc.mates, a, b, kind, &dist) {
+                        Ok(msg) => {
+                            self.recompute_all();
+                            self.notify(msg, false);
+                        }
                         Err(err) => self.notify(err, true),
                     }
                 } else {
@@ -325,12 +322,16 @@ impl EngCraftDesktopApp {
                 }
             }
 
-            if !self.assembly_state.mates.is_empty() {
+            if !self.doc.mates.is_empty() {
                 ui.separator();
                 let mut remove_idx: Option<usize> = None;
-                for (idx, m) in self.assembly_state.mates.iter_mut().enumerate() {
+                let mut changed = false;
+                for (idx, m) in self.doc.mates.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut m.suppressed, "").on_hover_text("压缩/解除压缩配合");
+                        changed |= ui
+                            .checkbox(&mut m.suppressed, "")
+                            .on_hover_text("勾选以暂停此配合检查")
+                            .changed();
                         let txt = if let Some(d) = m.distance_mm {
                             format!(
                                 "{} ({d}mm): {} ↔ {}",
@@ -346,18 +347,22 @@ impl EngCraftDesktopApp {
                                 m.entity_b_name.chars().take(8).collect::<String>()
                             )
                         };
-                        ui.label(
-                            RichText::new(txt)
-                                .size(10.0)
-                                .color(if m.suppressed { SW_MUTED } else { SW_TEXT }),
-                        );
+                        ui.label(RichText::new(txt).size(10.0).color(if m.suppressed {
+                            SW_MUTED
+                        } else {
+                            SW_TEXT
+                        }));
                         if ui.small_button("×").clicked() {
                             remove_idx = Some(idx);
                         }
                     });
                 }
                 if let Some(i) = remove_idx {
-                    self.assembly_state.mates.remove(i);
+                    self.doc.mates.remove(i);
+                    changed = true;
+                }
+                if changed {
+                    self.recompute_all();
                 }
             }
         });
@@ -365,9 +370,16 @@ impl EngCraftDesktopApp {
         Self::group_box(ui, "2. 精确 i128 干涉碰撞检测", |ui| {
             let clashes = self.constraints.clashes.clone();
             if clashes.is_empty() {
-                ui.label(RichText::new("✓ 零碰撞：所有构件精确 i128 包围盒无干涉").color(SW_OK).size(10.5));
+                ui.label(
+                    RichText::new("✓ 零碰撞：所有构件精确 i128 包围盒无干涉")
+                        .color(SW_OK)
+                        .size(10.5),
+                );
             } else {
-                let hard = clashes.iter().filter(|c| c.severity == "HARD_CLASH").count();
+                let hard = clashes
+                    .iter()
+                    .filter(|c| c.severity == "HARD_CLASH")
+                    .count();
                 ui.label(
                     RichText::new(format!("检出 {} 对相交（硬碰撞 {hard}）", clashes.len()))
                         .strong()
@@ -378,12 +390,19 @@ impl EngCraftDesktopApp {
                 for c in clashes.iter().take(6) {
                     let lbl = format!(
                         "[{}] {} × {} ({} m³)",
-                        if c.severity == "HARD_CLASH" { "硬碰" } else { "时序安全" },
+                        if c.severity == "HARD_CLASH" {
+                            "硬碰"
+                        } else {
+                            "时序安全"
+                        },
                         c.entity_a_name.chars().take(10).collect::<String>(),
                         c.entity_b_name.chars().take(10).collect::<String>(),
                         c.overlap_volume_m3
                     );
-                    if ui.selectable_label(false, RichText::new(lbl).size(10.0)).clicked() {
+                    if ui
+                        .selectable_label(false, RichText::new(lbl).size(10.0))
+                        .clicked()
+                    {
                         focus_id = Some(c.entity_a_id);
                     }
                 }
@@ -401,15 +420,33 @@ impl EngCraftDesktopApp {
             ui.separator();
             let dfma = &self.constraints.dfma_reports;
             if dfma.is_empty() {
-                ui.label(RichText::new("当前无待校核的 DfMA 模块化构件").size(10.0).color(SW_MUTED));
+                ui.label(
+                    RichText::new("当前无待校核的 DfMA 模块化构件")
+                        .size(10.0)
+                        .color(SW_MUTED),
+                );
             } else {
                 for r in dfma.iter().take(4) {
-                    let col = if r.fits_40ft_hc_container { SW_OK } else { SW_ERR };
-                    let badge = if r.fits_40ft_hc_container { "✓ 40ft 合规" } else { "× 超限" };
+                    let col = if r.fits_40ft_hc_container {
+                        SW_OK
+                    } else {
+                        SW_ERR
+                    };
+                    let badge = if r.fits_40ft_hc_container {
+                        "✓ 40ft 合规"
+                    } else {
+                        "× 超限"
+                    };
                     ui.label(
-                        RichText::new(format!("{badge} · {} ({}×{}×{} mm)", r.assembly_group, r.envelope_length_mm, r.envelope_width_mm, r.envelope_height_mm))
-                            .size(10.0)
-                            .color(col),
+                        RichText::new(format!(
+                            "{badge} · {} ({}×{}×{} mm)",
+                            r.assembly_group,
+                            r.envelope_length_mm,
+                            r.envelope_width_mm,
+                            r.envelope_height_mm
+                        ))
+                        .size(10.0)
+                        .color(col),
                     );
                 }
             }
@@ -424,15 +461,32 @@ mod tests {
 
     #[test]
     fn assembly_state_adds_valid_mates_and_rejects_self_mate() {
-        let mut st = AssemblyState::default();
+        let mut mates = Vec::new();
         let doc = seed::build_seed_project();
         let a = &doc.entities[0];
         let b = &doc.entities[1];
 
-        assert!(st.add_mate(a, a, MateKind::Coincident, "0").is_err());
-        assert!(st.add_mate(a, b, MateKind::Distance, "-10").is_err());
-        assert!(st.add_mate(a, b, MateKind::Distance, "850").is_ok());
-        assert_eq!(st.mates.len(), 1);
-        assert_eq!(st.mates[0].distance_mm, Some(dec!(850)));
+        assert!(AssemblyState::add_mate(&mut mates, a, a, MateKind::Coincident, "0").is_err());
+        assert!(AssemblyState::add_mate(&mut mates, a, b, MateKind::Distance, "-10").is_err());
+        assert!(AssemblyState::add_mate(&mut mates, a, b, MateKind::Distance, "850").is_ok());
+        assert_eq!(mates.len(), 1);
+        assert_eq!(mates[0].distance_mm, Some(dec!(850)));
     }
+}
+
+#[test]
+fn persisted_distance_mate_review_and_suppression() {
+    let mut a = EngCraftDesktopApp::initial();
+    let x = &a.doc.entities[0];
+    let y = &a.doc.entities[1];
+    AssemblyState::add_mate(&mut a.doc.mates, x, y, MateKind::Distance, "99999999").unwrap();
+    assert!(AssemblyState::add_mate(&mut a.doc.mates, y, x, MateKind::Distance, "1").is_err());
+    let bytes = pack_ecp_bundle(&a.export_snapshot()).unwrap();
+    a.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
+    assert_eq!(a.doc.mates.len(), 1);
+    a.run_review();
+    assert!(a.manager.review.take().unwrap().csv().contains("低于要求"));
+    a.doc.mates[0].suppressed = true;
+    a.run_review();
+    assert!(!a.manager.review.take().unwrap().csv().contains("低于要求"));
 }

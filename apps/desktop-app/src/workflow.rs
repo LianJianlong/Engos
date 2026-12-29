@@ -42,8 +42,11 @@ impl EngCraftDesktopApp {
                 "{}{} 含税",
                 self.cost.currency_symbol, self.cost.grand_total_incl_tax
             ),
-            ModuleId::Audit => format!("{} 项规则待复核", self.constraints.checks.iter().filter(|c|!c.passed).count()),
-            ModuleId::Phase4Vo => format!("Rev {} → {}", self.baseline_rev, self.doc.revision),
+            ModuleId::Audit => format!(
+                "{} 项规则待复核",
+                self.constraints.checks.iter().filter(|c| !c.passed).count()
+            ),
+            ModuleId::Phase4Vo => format!("Rev {} → {}", self.baseline.revision, self.doc.revision),
             ModuleId::SyncOperation => format!("工程 {}", self.doc.project_code),
         }
     }
@@ -62,6 +65,7 @@ impl EngCraftDesktopApp {
             return;
         }
         self.doc.workflow.steps[i] = mark;
+        self.doc.workflow.needs_review[i] = false;
         self.doc.updated_at = Utc::now();
         if i < 11 {
             self.switch_module(ModuleId::ALL[i + 1]);
@@ -208,4 +212,68 @@ mod tests {
         assert_eq!(app.active_module, ModuleId::Drawing2D);
         assert_eq!(n, app.doc.entities.len());
     }
+}
+
+pub(super) type Geometry = BTreeMap<
+    Uuid,
+    (
+        eng_core::FixedPoint3D,
+        eng_core::ExactDimension3D,
+        Option<eng_core::ExactCylinder>,
+        Vec<eng_core::ExactOpening>,
+    ),
+>;
+
+pub(super) fn geometry(doc: &ProjectDocument) -> Geometry {
+    doc.entities
+        .iter()
+        .map(|e| {
+            (
+                e.id,
+                (e.origin, e.dims, e.cylinder.clone(), e.openings.clone()),
+            )
+        })
+        .collect()
+}
+
+impl EngCraftDesktopApp {
+    pub(super) fn review_geometry_changes(&mut self) {
+        let now = geometry(&self.doc);
+        if self.geometry == now {
+            return;
+        }
+        self.geometry = now;
+        self.vo_report = None;
+        self.sim_result = None;
+        self.pareto_report = None;
+        for i in [2, 4, 5, 6, 7, 8, 9, 10] {
+            if self.doc.workflow.steps[i] == Done {
+                self.doc.workflow.steps[i] = Pending;
+                self.doc.workflow.needs_review[i] = true;
+            }
+        }
+    }
+}
+
+#[test]
+fn geometry_reopens_completed_checks_only() {
+    let mut a = EngCraftDesktopApp::initial();
+    a.doc.workflow.steps = [Done; 12];
+    a.doc.workflow.steps[6] = Skipped;
+    a.refresh_document();
+    assert!(!a.doc.workflow.needs_review.contains(&true));
+    a.doc.entities[0].origin.x = FixedLength::from_mm(999999);
+    a.recompute_all();
+    for i in [2, 4, 5, 7, 8, 9, 10] {
+        assert!(a.doc.workflow.needs_review[i]);
+        assert_eq!(a.doc.workflow.steps[i], Pending);
+    }
+    assert_eq!(a.doc.workflow.steps[6], Skipped);
+    assert_eq!(a.doc.workflow.steps[3], Done);
+    let bytes = pack_ecp_bundle(&a.export_snapshot()).unwrap();
+    a.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
+    assert!(a.doc.workflow.needs_review[7]);
+    a.switch_module(ModuleId::Qto);
+    a.mark_and_advance(Done);
+    assert!(!a.doc.workflow.needs_review[7]);
 }

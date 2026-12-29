@@ -103,12 +103,44 @@ impl EngCraftDesktopApp {
         );
     }
 
+    pub(super) fn lock_vo_baseline(&mut self) {
+        if self.pending_sketch_edit() || self.unconfirmed_feature() {
+            self.notify("请先确认或取消当前编辑", true);
+            return;
+        }
+        self.baseline = eng_bundle::VoBaseline::capture(&self.doc);
+        self.doc.vo_baseline = Some(self.baseline.clone());
+        self.doc.updated_at = Utc::now();
+        self.vp.changes = None;
+        self.vo_report = None;
+        self.notify(
+            format!(
+                "已锁定 R{} 的构件和计价配置，保存工程后保留",
+                self.baseline.revision
+            ),
+            false,
+        );
+    }
+
+    pub(super) fn export_vo(&mut self) {
+        self.vo_compute_now();
+        if let Some(vo) = &self.vo_report {
+            let file = format!("{}.json", vo.vo_number);
+            match serde_json::to_vec_pretty(vo) {
+                Ok(bytes) => self.save_export_file(&file, &bytes),
+                Err(err) => self.notify(format!("变更单导出失败 {err}"), true),
+            }
+        }
+    }
+
     pub(super) fn vo_compute_now(&mut self) {
-        let vo_num = format!("VO-R{}-to-R{}", self.baseline_rev, self.doc.revision);
-        let rep = compute_vo_diff(
+        let vo_num = format!("VO-R{}-to-R{}", self.baseline.revision, self.doc.revision);
+        let rep = eng_phase4::compare_vo_snapshots(
             &vo_num,
-            self.baseline_rev,
-            &self.baseline_entities,
+            self.baseline.revision,
+            &self.baseline.entities,
+            &self.baseline.property_library,
+            &self.baseline.costing_config,
             self.doc.revision,
             &self.doc.entities,
             &self.doc.property_library,
@@ -211,8 +243,8 @@ impl EngCraftDesktopApp {
             ui.label(
                 RichText::new(format!(
                     "基准版本: Rev {} ({} 构件)  →  当前: Rev {} ({} 构件)",
-                    self.baseline_rev,
-                    self.baseline_entities.len(),
+                    self.baseline.revision,
+                    self.baseline.entities.len(),
                     self.doc.revision,
                     self.doc.entities.len()
                 ))
@@ -221,19 +253,28 @@ impl EngCraftDesktopApp {
             );
             ui.horizontal(|ui| {
                 if ui.small_button("锁定当前为基准").clicked() {
-                    self.baseline_rev = self.doc.revision;
-                    self.baseline_entities = self.doc.entities.clone();
-                    self.notify(
-                        format!("已锁定 Rev {} 为 VO 变更基准", self.baseline_rev),
-                        false,
-                    );
+                    self.lock_vo_baseline();
                 }
                 if ui.small_button("升版 Rev+1").clicked() {
-                    self.doc.revision += 1;
+                    self.recompute_all();
                     self.notify(format!("工程已升版至 Rev {}", self.doc.revision), false);
                 }
             });
+            ui.label(if self.doc.vo_baseline.is_some() {
+                "锁定基准随工程保存 · 统一按当前币种折算"
+            } else {
+                "未锁定 · 使用打开工程时的临时基准"
+            });
+            if ui.small_button("重新核算并导出 VO JSON").clicked() {
+                self.export_vo();
+            }
             if let Some(ref vo) = self.vo_report {
+                ui.label(format!(
+                    "工期 {} → {} 天（{:+} 天）",
+                    vo.baseline_days,
+                    vo.revised_days,
+                    vo.revised_days - vo.baseline_days
+                ));
                 ui.separator();
                 ui.label(
                     RichText::new(format!(
@@ -328,7 +369,7 @@ mod tests {
 
         let mut revised = doc.entities.clone();
         revised.extend(plan.generated_entities);
-        let vo = compute_vo_diff(
+        let vo = eng_phase4::compute_vo_diff(
             "VO-TEST",
             1,
             &doc.entities,
@@ -340,4 +381,35 @@ mod tests {
         );
         assert!(!vo.items.is_empty());
     }
+}
+
+#[test]
+fn baseline_survives_reopen_with_rates_and_schedule() {
+    let mut a = EngCraftDesktopApp::initial();
+    let old = a.cost.grand_total_incl_tax;
+    let rev = a.doc.revision;
+    a.lock_vo_baseline();
+    for p in a.doc.property_library.profiles.values_mut() {
+        p.cost.material_rate += dec!(10);
+    }
+    a.doc.entities[0].time.end_day = a.qto.schedule_days + 10;
+    a.recompute_all();
+    let bytes = pack_ecp_bundle(&a.export_snapshot()).unwrap();
+    let mut b = EngCraftDesktopApp::initial();
+    b.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
+    b.vo_compute_now();
+    let v = b.vo_report.as_ref().unwrap();
+    assert_eq!(v.baseline_revision, rev);
+    assert_eq!(v.baseline_grand_total, old);
+    assert_eq!(v.revised_days - v.baseline_days, 10);
+    assert_eq!(v.net_vo_cost_delta, a.cost.grand_total_incl_tax - old);
+    assert_ne!(v.net_vo_cost_delta, Decimal::ZERO);
+    assert!(v
+        .items
+        .iter()
+        .any(|i| i.geometry_delta_summary.contains("时序")));
+    b.lock_vo_baseline();
+    assert!(b.vo_report.is_none());
+    b.vo_compute_now();
+    assert_eq!(b.vo_report.unwrap().modified_count, 0);
 }

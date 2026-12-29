@@ -546,3 +546,14 @@ impl EngCraftDesktopApp{
         if ui.button("离线协同说明").clicked(){self.show_report("本地协同","同一系统用户的多个窗口通过 SQLite 共享修订。先登录、拉取并签出，编辑后填写说明再签入。拉取会替换当前工程，不会自动合并。".into());ui.close_menu();}
     }
 }
+
+impl Sync {
+    pub(super) fn review_version(&mut self,key:&str)->Option<String>{
+        if self.user.is_empty(){return Some("未登录本地协同账号".into())}
+        if let Err(e)=self.refresh(key){return Some(format!("无法读取共享版本 {e}"))}
+        if self.head==0{return Some("项目尚未发布共享版本".into())}
+        if self.version(key)!=self.head{return Some(format!("本地基于 V{}，共享 V{}，请核对后拉取",self.version(key),self.head))}
+        if !self.mine && !self.owner.is_empty(){return Some(format!("{} 正在签出",self.owner))}
+        None
+    }
+}

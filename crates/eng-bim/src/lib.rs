@@ -343,3 +343,23 @@ pub fn schedule_days(entities: &[EngineeringEntity]) -> i32 {
         .max()
         .unwrap_or(0)
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MateKind {
+    #[default]
+    Coincident,
+    Parallel,
+    Concentric,
+    Distance,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct AssemblyMate {
+    pub entity_a_id: Uuid,
+    pub entity_a_name: String,
+    pub entity_b_id: Uuid,
+    pub entity_b_name: String,
+    pub kind: MateKind,
+    pub distance_mm: Option<Decimal>,
+    pub suppressed: bool,
+}

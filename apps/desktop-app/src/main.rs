@@ -5,6 +5,8 @@ mod assembly;
 mod cad;
 mod drawing;
 mod motion4d;
+mod schedule;
+mod review;
 mod props;
 mod qto_cost;
 mod sim;
@@ -44,7 +46,7 @@ use eng_interop::{
     export_dxf_plan, export_ifc43, export_solidcraft_script, export_step_ap242,
 };
 use eng_phase4::{
-    compute_vo_diff, run_pareto_optimization, ExactSpatialIndex, LargeSceneSpatialStats,
+    run_pareto_optimization, ExactSpatialIndex, LargeSceneSpatialStats,
     ParetoOptimizationReport, VariationOrderReport,
 };
 use eng_qto::{run_qto, QtoReport};
@@ -282,8 +284,7 @@ struct EngCraftDesktopApp {
     motion4d_state: motion4d::Motion4DState,
     qto_cost_state: qto_cost::QtoCostState,
     doc: ProjectDocument,
-    baseline_rev: u32,
-    baseline_entities: Vec<EngineeringEntity>,
+    baseline: eng_bundle::VoBaseline,
     custom_rules: Vec<CustomRuleSpec>,
     fx: FxRates,
 
@@ -313,6 +314,7 @@ struct EngCraftDesktopApp {
     welcome_open: bool,
     task_pinned: bool,
     manager: manager::Manager,
+    geometry: workflow::Geometry,
     tree_filter: String,
     cmd_search: String,
     drawer_open: bool,
@@ -364,7 +366,7 @@ impl EngCraftDesktopApp {
         let doc = seed::build_seed_project();
         let mut drawing=drawing::Drawing::default();drawing.restore(&doc);
         let entity_count = doc.entities.len();
-        let baseline_entities = doc.entities.clone();
+        let baseline = eng_bundle::VoBaseline::capture(&doc);
         let selected_id = doc.entities.first().map(|e| e.id);
         let param_drafts: BTreeMap<String, String> = doc
             .params
@@ -404,9 +406,9 @@ impl EngCraftDesktopApp {
         }
 
         Self {
+            geometry:workflow::geometry(&doc),
             doc,
-            baseline_rev: 1,
-            baseline_entities,
+            baseline,
             custom_rules,
             fx,
             qto,
@@ -617,6 +619,7 @@ impl EngCraftDesktopApp {
     }
 
     fn refresh_document(&mut self) {
+        self.review_geometry_changes();
         if self.vp.changes.is_some(){self.vp.changes=Some(self.changed_ids());}
         self.rollback_limit = self.doc.entities.len();
         self.qto = run_qto(&self.doc.entities, &self.doc.property_library);
@@ -771,11 +774,12 @@ impl EngCraftDesktopApp {
         self.proposals=Default::default();
         self.cad.restore(&doc);
         self.drawing.restore(&doc);
+        self.geometry=workflow::geometry(&doc);
         self.doc = doc;
         self.param_drafts = self.doc.params.defs.iter()
             .map(|(k, v)| (k.clone(), v.expression.clone())).collect();
-        self.baseline_entities = self.doc.entities.clone(); self.vp.changes=None; self.vo_report=None;
-        self.baseline_rev = self.doc.revision;
+        self.baseline = self.doc.vo_baseline.clone().unwrap_or_else(||eng_bundle::VoBaseline::capture(&self.doc));
+        self.vp.changes=None;
         self.selected_id = self.doc.entities.first().map(|e| e.id);
         self.hidden_ids.clear();
         self.transparent_ids.clear();
@@ -858,7 +862,7 @@ impl EngCraftDesktopApp {
     }
 
     fn changed_ids(&self) -> HashSet<Uuid> {
-        let baseline:BTreeMap<_,_>=self.baseline_entities.iter().map(|e|(e.id,e)).collect();
+        let baseline:BTreeMap<_,_>=self.baseline.entities.iter().map(|e|(e.id,e)).collect();
         self.doc.entities.iter().filter(|e|baseline.get(&e.id).copied()!=Some(*e)).map(|e|e.id).collect()
     }
 
@@ -901,8 +905,12 @@ impl EngCraftDesktopApp {
         };
         let project_code = self.doc.project_code.clone();
         let std_id = self.doc.costing_config.standard_pack_id.clone();
-        let seq = (self.doc.entities.len() + 1) as u32;
+        let Some(seq)=self.doc.entities.iter().filter_map(|e|e.classification.pbs().map(|p|p.sequence)).max().unwrap_or(0).checked_add(1) else {
+            self.notify("PBS 编号已用尽",true);return;
+        };
         if let Some(ent) = self.doc.entities.iter_mut().find(|e| e.id == sel_id) {
+            if ent.locked_by.is_some(){self.notify("构件已锁定",true);return;}
+            let seq=ent.classification.pbs().map_or(seq,|p|p.sequence);
             let pbs = PbsTag::new(
                 &project_code,
                 RibaStage::S4TechnicalDesign,
@@ -1665,7 +1673,7 @@ impl EngCraftDesktopApp {
                                                     }
                                                 }
                                                 ModuleId::Audit => {
-                                                    if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight,"重新审计",false).clicked(){self.refresh_document();}
+                                                    if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight,"重新审计",false).clicked(){self.refresh_document();self.run_review();}
                                                     if sw_ribbon_btn(ui,SwIcon::Print,"审计报告",false).clicked(){self.export_audit();}
                                                     for (icon,label,m) in [(SwIcon::DualTags,"赋码核查",ModuleId::Props),(SwIcon::Motion4D,"碰撞复核",ModuleId::Motion4D),(SwIcon::RuleBolt,"费用核对",ModuleId::Costing)]{
                                                         if sw_ribbon_btn(ui,icon,label,false).clicked(){self.switch_module(m);}
@@ -1676,25 +1684,10 @@ impl EngCraftDesktopApp {
                                                 ModuleId::Phase4Vo => {
                                                     // Phase 4: Variation Order, Pareto VE & Spatial Index Toolbar (12 Tools)
                                                     if sw_ribbon_btn(ui, SwIcon::SaveDisk, "锁定基准", false).clicked() {
-                                                        self.baseline_rev = self.doc.revision;
-                                                        self.baseline_entities = self.doc.entities.clone(); self.vp.changes=None; self.vo_report=None;
-                                                        self.notify(format!("已锁定 Rev {} 为 VO 变更基准", self.baseline_rev), false);
+                                                        self.lock_vo_baseline();
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::VoDiff, "变更核算", self.drawer_open && self.drawer_mode == DrawerMode::Vo).clicked() {
-                                                        let vo_num = format!("VO-R{}-to-R{}", self.baseline_rev, self.doc.revision);
-                                                        self.vo_report = Some(compute_vo_diff(
-                                                            &vo_num,
-                                                            self.baseline_rev,
-                                                            &self.baseline_entities,
-                                                            self.doc.revision,
-                                                            &self.doc.entities,
-                                                            &self.doc.property_library,
-                                                            &self.doc.costing_config,
-                                                            &self.fx,
-                                                        ));
-                                                        self.drawer_open = true;
-                                                        self.drawer_mode = DrawerMode::Vo;
-                                                        self.notify("已生成 VO 工程变更核算单", false);
+                                                        self.vo_compute_now();
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::EyeVisible, "差异高亮", self.vp.changes.is_some()).clicked() {
                                                         if self.vp.changes.take().is_none(){
@@ -1806,6 +1799,7 @@ impl eframe::App for EngCraftDesktopApp {
         egui::Window::new("Engos 操作指南").open(&mut self.guide_open).default_width(550.).vscroll(true).show(ctx,|ui|{ui.label(include_str!("../../../LOCAL.md"));});
         self.top_bar(ctx);
         self.manager_windows(ctx);
+        self.review_window(ctx);
         self.proposal_window(ctx);
         self.poll_exchange(ctx);
         if self.active_module == ModuleId::SyncOperation {

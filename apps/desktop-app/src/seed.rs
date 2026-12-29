@@ -485,6 +485,8 @@ pub fn build_seed_project() -> ProjectDocument {
         cad_sketch: Default::default(),
         drawing: Default::default(),
         workflow: Default::default(),
+        vo_baseline: None,
+        mates: Vec::new(),
         entities,
         earthworks: SiteEarthworksGrid::sample_site(),
         property_library: PropertyLibrary::default(),

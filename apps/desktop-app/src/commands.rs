@@ -70,8 +70,8 @@ impl EngCraftDesktopApp {
                 .enumerate()
             {
                 if ui
-                    .selectable_label(m == self.active_module, format!("{:02} {label}", i + 1))
-                    .on_hover_text(workflow::STEPS[i].1)
+                    .selectable_label(m == self.active_module, format!("{:02} {label}{}", i + 1,if self.doc.workflow.needs_review[i]{" *"}else{""}))
+                    .on_hover_text(if self.doc.workflow.needs_review[i]{"几何已变化，需重新复核此步骤"}else{workflow::STEPS[i].1})
                     .clicked()
                 {
                     self.navigate(m);
@@ -167,6 +167,7 @@ impl EngCraftDesktopApp {
                 ] {
                     action!(ui, label, self.export_format(fmt));
                 }
+                action!(ui, "重新核算并导出 VO JSON", self.export_vo());
                 action!(ui, "全套工程交付包", self.deliver());
             });
             ui.menu_button("项目设置", |ui| {
@@ -252,6 +253,7 @@ impl EngCraftDesktopApp {
             action!(ui, "设计库与材料", self.task_tab = TaskTab::Library);
         });
         ui.menu_button(if en { "Tools" } else { "工具" }, |ui| {
+            action!(ui,"12 模块验收",self.run_review());
             ui.menu_button("草图辅助", |ui| self.sketch_helpers(ui));
             ui.menu_button("工程校核", |ui| {
                 action!(ui, "尺寸与几何检查", self.geometry_check());

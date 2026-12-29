@@ -46,6 +46,8 @@ pub(super) struct Motion4DState {
     pub(super) gravity_enabled: bool,
     pub(super) spring_k_kn_m: String,
     pub(super) loaded_entity_id: Option<Uuid>,
+    draft_pred: Vec<Uuid>,
+    draft_lag: i32,
     pub(super) draft_start_day: String,
     pub(super) draft_end_day: String,
     pub(super) draft_phase: String,
@@ -69,6 +71,8 @@ impl Default for Motion4DState {
             gravity_enabled: true,
             spring_k_kn_m: "120".into(),
             loaded_entity_id: None,
+            draft_pred: Vec::new(),
+            draft_lag: 0,
             draft_start_day: "1".into(),
             draft_end_day: "30".into(),
             draft_phase: "Phase 1".into(),
@@ -105,9 +109,9 @@ impl Motion4DState {
             let dur = (e.time.end_day - e.time.start_day + 1).max(1);
             out.push_str(&format!(
                 "\"{}\",\"{}\",\"{}\",{},{},{},{}\n",
-                pbs,
-                e.name.replace('"', "'"),
-                e.time.phase_label.replace('"', "'"),
+                pbs.replace('"', "\"\""),
+                e.name.replace('"', "\"\""),
+                e.time.phase_label.replace('"', "\"\""),
                 e.time.start_day,
                 e.time.end_day,
                 dur,
@@ -126,6 +130,8 @@ impl EngCraftDesktopApp {
                 .selected_id
                 .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
             {
+                self.motion4d_state.draft_pred = ent.time.predecessors.clone();
+                self.motion4d_state.draft_lag = ent.time.lag_days;
                 self.motion4d_state.draft_start_day = ent.time.start_day.to_string();
                 self.motion4d_state.draft_end_day = ent.time.end_day.to_string();
                 self.motion4d_state.draft_phase = ent.time.phase_label.clone();
@@ -257,13 +263,7 @@ impl EngCraftDesktopApp {
         if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "关键路径", false).clicked() {
             self.drawer_open = true;
             self.drawer_mode = DrawerMode::Motion4D;
-            self.notify(
-                format!(
-                    "CPM 关键路径总工期: {} 天 (含临时设施自动拆除)",
-                    self.constraints.total_schedule_days
-                ),
-                false,
-            );
+            self.schedule_action(false);
         }
         if sw_ribbon_btn(ui, SwIcon::ExplodedView, "吊装拆解", self.vp.exploded_view).clicked()
         {
@@ -457,15 +457,15 @@ impl EngCraftDesktopApp {
                     let csv = Motion4DState::export_schedule_csv(&self.doc.entities);
                     self.save_export_file("schedule_4d_gantt.csv", csv.as_bytes());
                 }
-                if ui.small_button("一键顺排工期").clicked() {
-                    for (idx, ent) in self.doc.entities.iter_mut().enumerate() {
-                        let s = (idx as i32) * 8 + 1;
-                        ent.time.start_day = s;
-                        ent.time.end_day = s + 14;
-                    }
-                    self.motion4d_state.loaded_entity_id = None;
-                    self.recompute_all();
-                    self.notify("已按构件顺序自动重排 4D 工期并刷新 5D 现金流", false);
+                if ui.small_button("预览关键路径").clicked() {
+                    self.schedule_action(false);
+                }
+                if ui
+                    .small_button("按依赖重排全部工期")
+                    .on_hover_text("保留各任务时长，独立任务从第 1 天并行开始")
+                    .clicked()
+                {
+                    self.schedule_action(true);
                 }
             });
         });
@@ -505,32 +505,51 @@ impl EngCraftDesktopApp {
                 &mut self.motion4d_state.draft_is_temp,
                 "临时设施（完工日自动拆除）",
             );
-            if ui.small_button("✓ 应用工期并重算 5D").clicked() {
-                match Motion4DState::parse_schedule(
-                    &self.motion4d_state.draft_start_day,
-                    &self.motion4d_state.draft_end_day,
-                ) {
-                    Ok((s, e)) => {
-                        if let Some(id) = self.selected_id {
-                            if let Some(ent) = self.doc.entities.iter_mut().find(|x| x.id == id) {
-                                ent.time.start_day = s;
-                                ent.time.end_day = e;
-                                ent.time.phase_label = self.motion4d_state.draft_phase.clone();
-                                ent.time.is_temporary = self.motion4d_state.draft_is_temp;
-                            }
-                            let before = self.cost.grand_total_incl_tax;
-                            self.recompute_all();
-                            self.notify(
-                                format!(
-                                    "工期 D{s}–D{e} · 计费 {} 天 · 含税变动 {} {}",
-                                    self.doc.costing_config.billing_days(&self.qto),
-                                    self.cost.currency.code(),
-                                    self.cost.grand_total_incl_tax - before
-                                ),
-                                false,
-                            );
-                        }
+            let draft = &mut self.motion4d_state;
+            ui.menu_button(
+                format!("前置任务（{}）", draft.draft_pred.len()),
+                |ui| {
+                    if ui.button("清空前置任务").clicked() {
+                        draft.draft_pred.clear();
                     }
+                    egui::ScrollArea::vertical()
+                        .max_height(240.)
+                        .show(ui, |ui| {
+                            for e in &self.doc.entities {
+                                if Some(e.id) == self.selected_id {
+                                    continue;
+                                }
+                                let mut checked = draft.draft_pred.contains(&e.id);
+                                if ui
+                                    .checkbox(
+                                        &mut checked,
+                                        format!(
+                                            "{} · {} · {}",
+                                            e.storey,
+                                            e.name,
+                                            e.id.simple().to_string().get(..8).unwrap()
+                                        ),
+                                    )
+                                    .changed()
+                                {
+                                    if checked {
+                                        draft.draft_pred.push(e.id)
+                                    } else {
+                                        draft.draft_pred.retain(|id| *id != e.id)
+                                    }
+                                }
+                            }
+                        });
+                },
+            );
+            ui.horizontal(|ui| {
+                ui.label("交接滞后（天）");
+                ui.add(egui::DragValue::new(&mut draft.draft_lag))
+                    .on_hover_text("0 为同日交接，1 为次日，负数允许搭接");
+            });
+            if ui.small_button("✓ 应用工期并重算 5D").clicked() {
+                match self.commit_task() {
+                    Ok(text) => self.notify(text, false),
                     Err(err) => self.notify(err, true),
                 }
             }
@@ -613,4 +632,75 @@ mod tests {
         assert!(csv.starts_with("PBS,Entity,Phase,StartDay,EndDay,DurationDays,Temporary\n"));
         assert!(csv.lines().count() > 5);
     }
+}
+
+impl EngCraftDesktopApp {
+    fn commit_task(&mut self) -> Result<String, String> {
+        let id = self.selected_id.ok_or("请先选择构件")?;
+        let i = self
+            .doc
+            .entities
+            .iter()
+            .position(|e| e.id == id)
+            .ok_or("构件已不存在")?;
+        let draft = &self.motion4d_state;
+        if draft.loaded_entity_id != Some(id) {
+            return Err("选择已变化，请重新加载工期".into());
+        }
+        if self.doc.entities[i].locked_by.is_some() {
+            return Err("当前构件已锁定".into());
+        }
+        let (s, f) = Motion4DState::parse_schedule(&draft.draft_start_day, &draft.draft_end_day)?;
+        let mut candidate = self.doc.entities[i].time.clone();
+        candidate.start_day = s;
+        candidate.end_day = f;
+        candidate.phase_label = draft.draft_phase.clone();
+        candidate.is_temporary = draft.draft_is_temp;
+        candidate.lag_days = draft.draft_lag;
+        candidate.predecessors = draft.draft_pred.clone();
+        if candidate == self.doc.entities[i].time {
+            return Ok("工期未变化".into());
+        }
+        let previous = std::mem::replace(&mut self.doc.entities[i].time, candidate);
+        if let Err(e) = schedule::plan(&self.doc.entities) {
+            self.doc.entities[i].time = previous;
+            return Err(e);
+        }
+        let before = self.cost.grand_total_incl_tax;
+        self.recompute_all();
+        let conflicts = self
+            .constraints
+            .checks
+            .iter()
+            .any(|c| c.id == "chk-4d-sequence" && !c.passed);
+        Ok(format!(
+            "工期 D{s}–D{f} · 含税变动 {} {}{}",
+            self.cost.currency.code(),
+            self.cost.grand_total_incl_tax - before,
+            if conflicts {
+                " · 存在交接冲突，请预览关键路径"
+            } else {
+                ""
+            }
+        ))
+    }
+}
+
+#[test]
+fn task_edit_rolls_back_cycle_and_updates_schedule() {
+    let mut a = EngCraftDesktopApp::initial();
+    let id = a.doc.entities[0].id;
+    a.selected_id = Some(id);
+    a.motion4d_sync_selected();
+    let old = a.doc.entities[0].time.clone();
+    let rev = a.doc.revision;
+    a.motion4d_state.draft_pred = vec![id];
+    assert!(a.commit_task().is_err());
+    assert_eq!(a.doc.entities[0].time, old);
+    assert_eq!(a.doc.revision, rev);
+    a.motion4d_state.draft_pred.clear();
+    a.motion4d_state.draft_phase = "A,\"B\"".into();
+    a.commit_task().unwrap();
+    assert!(Motion4DState::export_schedule_csv(&a.doc.entities).contains("\"A,\"\"B\"\"\""));
+    assert_eq!(a.doc.revision, rev + 1);
 }

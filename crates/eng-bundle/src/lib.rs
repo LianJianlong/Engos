@@ -49,6 +49,27 @@ pub struct Workflow {
     pub current: usize,
     pub industry: Option<usize>,
     pub steps: [StepStatus; 12],
+    #[serde(default)]
+    pub needs_review: [bool; 12],
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoBaseline {
+    pub revision: u32,
+    pub entities: Vec<EngineeringEntity>,
+    pub property_library: PropertyLibrary,
+    pub costing_config: CostingConfig,
+}
+
+impl VoBaseline {
+    pub fn capture(doc: &ProjectDocument) -> Self {
+        Self {
+            revision: doc.revision,
+            entities: doc.entities.clone(),
+            property_library: doc.property_library.clone(),
+            costing_config: doc.costing_config.clone(),
+        }
+    }
 }
 
 /// Complete Engineering Project State stored inside `.ecp` or served by Web API.
@@ -68,6 +89,10 @@ pub struct ProjectDocument {
     pub drawing: serde_json::Value,
     #[serde(default)]
     pub workflow: Workflow,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub mates: Vec<eng_bim::AssemblyMate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vo_baseline: Option<VoBaseline>,
     pub entities: Vec<EngineeringEntity>,
     pub earthworks: SiteEarthworksGrid,
     pub property_library: PropertyLibrary,

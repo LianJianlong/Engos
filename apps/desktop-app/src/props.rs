@@ -273,17 +273,19 @@ impl EngCraftDesktopApp {
         let project_code = self.doc.project_code.clone();
         let std_id = self.doc.costing_config.standard_pack_id.clone();
         let stage = self.props_state.riba_stage;
-        let base_seq = self.doc.entities.len() as u32;
+        let mut seq=self.doc.entities.iter().filter_map(|e|e.classification.pbs().map(|p|p.sequence)).max().unwrap_or(0);
         let mut n = 0usize;
-        for (i, e) in self.doc.entities.iter_mut().enumerate() {
-            if matches!(e.classification, TagClassification::Draft) {
+        for e in &mut self.doc.entities {
+            if e.locked_by.is_none() && matches!(e.classification, TagClassification::Draft) {
+                let Some(next)=seq.checked_add(1) else {break};
+                seq=next;
                 let pbs = PbsTag::new(
                     &project_code,
                     stage,
                     &e.storey,
                     &t.uniclass_code,
                     &t.role,
-                    base_seq + i as u32 + 1,
+                    seq,
                     &e.name,
                 );
                 let cbs = CbsTag::new(
@@ -863,4 +865,17 @@ mod tests {
         st.density = "not-a-number".into();
         assert!(st.build_profile(base).is_err());
     }
+}
+
+#[test]
+fn bulk_codes_follow_largest_existing_sequence(){
+    let mut a=EngCraftDesktopApp::initial();
+    let tagged=a.doc.entities.iter_mut().find(|e|e.classification.pbs().is_some()).unwrap();
+    if let TagClassification::Classified{pbs,..}=&mut tagged.classification{pbs.sequence=80000;}
+    let id=tagged.id;
+    let other=a.doc.entities.iter_mut().find(|e|e.id!=id).unwrap();
+    other.classification=TagClassification::Draft;
+    let other_id=other.id;
+    assert!(a.props_bulk_tag_drafts()>0);
+    assert!(a.doc.entities.iter().find(|e|e.id==other_id).unwrap().classification.pbs().unwrap().sequence>80000);
 }

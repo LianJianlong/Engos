@@ -170,6 +170,10 @@ pub struct VariationOrderReport {
     pub currency_code: String,
     pub baseline_grand_total: Decimal,
     pub revised_grand_total: Decimal,
+    #[serde(default)]
+    pub baseline_days: i32,
+    #[serde(default)]
+    pub revised_days: i32,
     pub net_vo_cost_delta: Decimal,
     pub net_vo_carbon_delta_tco2e: Decimal,
     pub added_count: usize,
@@ -189,8 +193,28 @@ pub fn compute_vo_diff(
     cost_cfg: &CostingConfig,
     fx: &FxRates,
 ) -> VariationOrderReport {
-    let q_base = run_qto(baseline_entities, prop_lib);
-    let c_base = evaluate_costing(&q_base, prop_lib, cost_cfg, fx);
+    compare_vo_snapshots(vo_number, baseline_rev, baseline_entities, prop_lib, cost_cfg,
+        revised_rev, revised_entities, prop_lib, cost_cfg, fx)
+}
+
+/// Preserve historical rates, fees and quantities. Normalize both sides into
+/// the current display currency using one FX table before subtracting.
+pub fn compare_vo_snapshots(
+    vo_number: &str,
+    baseline_rev: u32,
+    baseline_entities: &[EngineeringEntity],
+    baseline_lib: &PropertyLibrary,
+    baseline_cfg: &CostingConfig,
+    revised_rev: u32,
+    revised_entities: &[EngineeringEntity],
+    prop_lib: &PropertyLibrary,
+    cost_cfg: &CostingConfig,
+    fx: &FxRates,
+) -> VariationOrderReport {
+    let mut previous = baseline_cfg.clone();
+    previous.display_currency = cost_cfg.display_currency;
+    let q_base = run_qto(baseline_entities, baseline_lib);
+    let c_base = evaluate_costing(&q_base, baseline_lib, &previous, fx);
     let q_rev = run_qto(revised_entities, prop_lib);
     let c_rev = evaluate_costing(&q_rev, prop_lib, cost_cfg, fx);
 
@@ -244,27 +268,29 @@ pub fn compute_vo_diff(
             }
             Some(b) => {
                 let (bc, bcarb) = base_cost_by_id.get(id).copied().unwrap_or((Decimal::ZERO, Decimal::ZERO));
-                if b.dims != r.dims
-                    || b.property_id != r.property_id
-                    || b.classification != r.classification
-                    || bc != rc
-                {
+                if b != r || bc != rc || bcarb != rcarb {
                     modified += 1;
                     items.push(VoDiffItem {
                         entity_id: *id,
                         entity_name: r.name.clone(),
                         change_kind: VoChangeKind::Modified,
-                        geometry_delta_summary: format!(
-                            "{}x{}x{} -> {}x{}x{} mm | mat: {:?}->{:?}",
-                            b.dims.length.to_decimal_mm(),
-                            b.dims.width.to_decimal_mm(),
-                            b.dims.height.to_decimal_mm(),
-                            r.dims.length.to_decimal_mm(),
-                            r.dims.width.to_decimal_mm(),
-                            r.dims.height.to_decimal_mm(),
-                            b.property_id,
-                            r.property_id
-                        ),
+                        geometry_delta_summary: {
+                            let mut changes = Vec::new();
+                            if b.name != r.name { changes.push(format!("{} → {}", b.name, r.name)); }
+                            if b.origin != r.origin { changes.push("位置".into()); }
+                            if b.dims != r.dims {
+                                changes.push(format!("{}×{}×{} → {}×{}×{} mm",
+                                    b.dims.length.to_decimal_mm(), b.dims.width.to_decimal_mm(), b.dims.height.to_decimal_mm(),
+                                    r.dims.length.to_decimal_mm(), r.dims.width.to_decimal_mm(), r.dims.height.to_decimal_mm()));
+                            }
+                            if b.property_id != r.property_id { changes.push(format!("材料 {:?} → {:?}", b.property_id, r.property_id)); }
+                            if b.classification != r.classification { changes.push("PBS/CBS".into()); }
+                            if b.time != r.time { changes.push(format!("时序 D{}–{} → D{}–{}",b.time.start_day,b.time.end_day,r.time.start_day,r.time.end_day)); }
+                            if bc != rc { changes.push("直接费".into()); }
+                            if bcarb != rcarb { changes.push("碳排".into()); }
+                            if changes.is_empty() { changes.push("构件属性".into()); }
+                            changes.join(" · ")
+                        },
                         baseline_cost: bc,
                         revised_cost: rc,
                         cost_delta: rc - bc,
@@ -297,6 +323,7 @@ pub fn compute_vo_diff(
         }
     }
 
+    items.sort_by_key(|item| item.entity_id);
     VariationOrderReport {
         vo_number: vo_number.to_string(),
         baseline_revision: baseline_rev,
@@ -304,6 +331,8 @@ pub fn compute_vo_diff(
         currency_code: c_rev.currency.code().to_string(),
         baseline_grand_total: c_base.grand_total_incl_tax,
         revised_grand_total: c_rev.grand_total_incl_tax,
+        baseline_days: q_base.schedule_days,
+        revised_days: q_rev.schedule_days,
         net_vo_cost_delta: c_rev.grand_total_incl_tax - c_base.grand_total_incl_tax,
         net_vo_carbon_delta_tco2e: c_rev.total_embodied_carbon_tco2e - c_base.total_embodied_carbon_tco2e,
         added_count: added,

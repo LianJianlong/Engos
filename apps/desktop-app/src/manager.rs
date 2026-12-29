@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 #[derive(Default)]
 pub(super) struct Manager {
     pub hide_status: bool,
+    pub review: Option<review::Review>,
     pub report: Option<(String, String)>,
     edit: Option<Edit>,
     expand: Option<bool>,
@@ -113,7 +114,7 @@ impl EngCraftDesktopApp {
             self.doc.entities.retain(|e| !d.ids.contains(&e.id));
             self.hidden_ids.retain(|id| !d.ids.contains(id));
             self.transparent_ids.retain(|id| !d.ids.contains(id));
-            self.assembly_state
+            self.doc
                 .mates
                 .retain(|m| !d.ids.contains(&m.entity_a_id) && !d.ids.contains(&m.entity_b_id));
             for e in &mut self.doc.entities {
@@ -245,7 +246,7 @@ impl EngCraftDesktopApp {
             {
                 return Err("没有需要提交的更改".into());
             }
-            for mate in &mut self.assembly_state.mates {
+            for mate in &mut self.doc.mates {
                 if let Some(e) = edits.get(&mate.entity_a_id) {
                     mate.entity_a_name = e.name.clone();
                 }
@@ -301,7 +302,7 @@ impl EngCraftDesktopApp {
             ui.strong(format!("Rev {} · 选中 {} 个构件",d.revision,d.ids.len()));
             for e in self.doc.entities.iter().filter(|e|d.ids.contains(&e.id)).take(4){ui.label(format!("{} / {} / {}",e.assembly_group,e.storey,e.name));}
             if d.mode==Mode::Delete{
-                let mates=self.assembly_state.mates.iter().filter(|m|d.ids.contains(&m.entity_a_id)||d.ids.contains(&m.entity_b_id)).count();
+                let mates=self.doc.mates.iter().filter(|m|d.ids.contains(&m.entity_a_id)||d.ids.contains(&m.entity_b_id)).count();
                 let q=self.qto.lines.iter().filter(|l|d.ids.contains(&l.entity_id)).count();
                 let cost:Decimal=self.cost.boq_lines.iter().filter(|l|d.ids.contains(&l.entity_id)).map(|l|l.line_total).sum();
                 ui.colored_label(SW_ERR,format!("将移除 {mates} 条配合、{q} 条清单，涉及直接费 {} {cost}。工程图与工期将重算，仿真与变更结果失效。不会删除历史共享版本。本操作不可撤销。",self.cost.currency.code()));
@@ -389,7 +390,7 @@ impl EngCraftDesktopApp {
                 d.group = "未分组构件".into();
             }
         });
-        act!("查看清单与碰撞", self.scope_report(ids));
+        act!("查看工期、清单与碰撞", self.scope_report(ids));
         if ids.len() == 1 {
             let id = ids[0];
             ui.menu_button("几何与特征", |ui| {
@@ -427,9 +428,48 @@ impl EngCraftDesktopApp {
         act!("删除构件…", self.begin_edit(ids, Mode::Delete));
     }
     fn scope_report(&mut self, ids: &[Uuid]) {
+        let ids: HashSet<_> = ids.iter().copied().collect();
         let mut lines = Vec::new();
+        let mut subtotal = Decimal::ZERO;
+        let mut carbon = Decimal::ZERO;
+        let mut units = BTreeMap::new();
+        for row in self.qto.lines.iter().filter(|q| ids.contains(&q.entity_id)) {
+            *units
+                .entry((&row.cbs_code, &row.unit))
+                .or_insert(Decimal::ZERO) += row.billable_quantity;
+        }
+        let plan = schedule::plan(&self.doc.entities);
+        if let Err(e) = &plan {
+            lines.push(format!("无法计算关键路径 · {e}"))
+        }
+        for (i, e) in self
+            .doc
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| ids.contains(&e.id))
+        {
+            let slack = plan
+                .as_ref()
+                .map(|p| format!(" · 总时差 {} 天", p[i].2))
+                .unwrap_or_default();
+            let status = if e.classification.pbs().is_none() {
+                " · 未赋码"
+            } else {
+                ""
+            };
+            lines.push(format!(
+                "{} · D{}–{}{}{}",
+                e.name, e.time.start_day, e.time.end_day, slack, status
+            ));
+        }
+        for ((code, unit), qty) in units {
+            lines.push(format!("计量汇总 · {code} · {qty} {unit}"))
+        }
         for row in &self.cost.boq_lines {
             if ids.contains(&row.entity_id) {
+                subtotal += row.line_total;
+                carbon += row.embodied_carbon_kgco2e;
                 lines.push(format!(
                     "{} · {} · {} {} × {} = {}",
                     row.entity_name,
@@ -452,7 +492,17 @@ impl EngCraftDesktopApp {
         if lines.is_empty() {
             lines.push("范围内没有计价清单或碰撞，请核实赋码状态。".into());
         }
-        self.show_report("选区清单与碰撞", lines.join("\n"));
+        lines.insert(
+            0,
+            format!(
+                "{} 件 · 直接费 {} {}（未分摊费用与税） · 隐含碳 {} kgCO₂e",
+                ids.len(),
+                self.cost.currency.code(),
+                subtotal,
+                carbon
+            ),
+        );
+        self.show_report("选区工期、清单与碰撞", lines.join("\n"));
     }
     pub(super) fn manager_tree(&mut self, ui: &mut Ui) {
         ui.spacing_mut().indent = 10.;
