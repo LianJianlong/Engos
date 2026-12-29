@@ -35,11 +35,16 @@ fn circle(c: P, r: f64, start: f64, span: f64, n: usize) -> Vec<P> {
 fn arc(a: P, b: P, c: P) -> Res<(P, f64, f64, f64)> {
     let (u, v) = (b - a, c - a);
     let det = 2. * (u.x * v.y - u.y * v.x);
-    if det.abs() < 1e-6 {
-        return Err("三点共线，无法确定圆弧");
+    if !det.is_finite() || len(u) < 0.001 || len(v) < 0.001 || len(c - b) < 0.001
+        || det.abs() <= 1e-10 * len(u) * len(v)
+    {
+        return Err("三点重复、共线或近共线，无法稳定确定圆弧");
     }
     let center = a + (rot(u) * len(v).powi(2) - rot(v) * len(u).powi(2)) * (1. / det);
     let angle = |q: P| (q.y - center.y).atan2(q.x - center.x);
+    if !center.x.is_finite() || !center.y.is_finite() || !len(a - center).is_finite() {
+        return Err("圆弧半径超出可计算范围");
+    }
     let start = angle(a);
     let sweep = (angle(c) - start).rem_euclid(TAU);
     Ok((
@@ -49,6 +54,50 @@ fn arc(a: P, b: P, c: P) -> Res<(P, f64, f64, f64)> {
         if det < 0. { sweep - TAU } else { sweep },
     ))
 }
+// Both ellipse axes are orthogonal; the third control point specifies the
+// signed perpendicular distance, not a second arbitrary axis direction.
+fn ellipse_axes(center: P, axis: P, width: P) -> Res<(P, f64, f64)> {
+    let a = len(axis - center);
+    if !a.is_finite() || a < 0.001 {
+        return Err("椭圆第一半轴必须大于零");
+    }
+    let u = (axis - center) * (1. / a);
+    let n = rot(u);
+    let w = width - center;
+    let b = w.x * n.x + w.y * n.y;
+    if !b.is_finite() || b.abs() < 0.001 {
+        return Err("椭圆第二半轴必须大于零");
+    }
+    Ok((u, a, b))
+}
+
+// A curved slot is a constant-width annular segment with round end caps.
+// This is an analytical 2D definition sampled for the existing polygon kernel.
+fn curved_slot(a: P, b: P, c: P, width: P) -> Res<Vec<P>> {
+    let (center, radius, start, span) = arc(a, b, c)?;
+    let half = len(width - c);
+    if !half.is_finite() || half < 0.001 || half >= radius - 0.001 {
+        return Err("弧槽半宽须大于零且小于中心线半径");
+    }
+    if span.abs() > PI && len(c - a) <= 2. * half + 0.001 {
+        return Err("弧槽端部相交，请减小槽宽或圆弧角度");
+    }
+    let sign = span.signum();
+    let end = start + span;
+    let n = (128. * span.abs() / TAU).ceil().max(16.) as usize;
+    let mut outline = circle(center, radius + half, start, span, n);
+    outline.extend(circle(c, half, end, sign * PI, 64).into_iter().skip(1));
+    outline.extend(circle(center, radius - half, end, -span, n).into_iter().skip(1));
+    outline.extend(circle(a, half, start + sign * PI, sign * PI, 64).into_iter().skip(1));
+    // Remove floating-point seam differences, then validate the closed polygon.
+    *outline.last_mut().unwrap() = outline[0];
+    let poly = Polygon::new(LineString(outline.clone()), vec![]);
+    if !poly.is_valid() || poly.unsigned_area() <= 0.0001 {
+        return Err("弧槽轮廓自交或退化");
+    }
+    Ok(outline)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 enum Tool {
     #[default]
@@ -57,8 +106,11 @@ enum Tool {
     Rect,
     Center,
     Circle,
+    Circle3,
+    Ellipse,
     Arc,
     Slot,
+    ArcSlot,
     Poly,
     Spline,
     Text,
@@ -70,7 +122,8 @@ use Tool::*;
 impl Tool {
     fn count(self) -> usize {
         match self {
-            Arc | Spline | Slot => 3,
+            Arc | Spline | Slot | Circle3 | Ellipse => 3,
+            ArcSlot => 4,
             Text => 1,
             _ => 2,
         }
@@ -82,8 +135,11 @@ impl Tool {
             Rect => "矩形",
             Center => "中心矩形",
             Circle => "圆",
+            Circle3 => "三点圆",
+            Ellipse => "椭圆",
             Arc => "圆弧",
             Slot => "直槽口",
+            ArcSlot => "弧槽口",
             Poly => "多边形",
             Spline => "样条曲线",
             Text => "文字",
@@ -99,8 +155,11 @@ impl Tool {
             Rect => "指定两个对角点",
             Center => "指定中心和角点",
             Circle => "指定圆心和圆周点",
+            Circle3 => "指定圆周上三个非共线点",
+            Ellipse => "指定中心、第一半轴端点、第二半轴宽度控制点",
             Arc => "依次选择起点、弧上点、终点",
             Slot => "依次选择两端圆心、槽宽控制点",
+            ArcSlot => "指定中心线起点、弧上点、终点、槽宽控制点",
             Poly => "指定中心与首个顶点",
             Spline => "依次指定起点、控制点和终点",
             Text => "单击放置文字",
@@ -176,6 +235,9 @@ impl Curve {
                 vec![s, p(b.x, s.y), b, p(s.x, b.y), s]
             }
             Circle | Poly => {
+                if self.kind == Poly && !(3..=128).contains(&self.sides) {
+                    return Err("多边形边数超出范围");
+                }
                 let mut v = circle(
                     a,
                     r,
@@ -187,6 +249,24 @@ impl Curve {
                 v[0] = b;
                 v
             }
+            Circle3 => {
+                let (center, radius, start, _) = arc(a, b, self.pts[2])?;
+                let mut v = circle(center, radius, start, TAU, 128);
+                v[0] = a;
+                *v.last_mut().unwrap() = a;
+                v
+            }
+            Ellipse => {
+                let (u, ra, rb) = ellipse_axes(a, b, self.pts[2])?;
+                let mut v: Vec<_> = (0..=256).map(|i| {
+                    let t = TAU * i as f64 / 256.;
+                    a + u * (ra * t.cos()) + rot(u) * (rb * t.sin())
+                }).collect();
+                v[0] = b;
+                *v.last_mut().unwrap() = b;
+                v
+            }
+            ArcSlot => curved_slot(a, b, self.pts[2], self.pts[3])?,
             Arc => {
                 let (c, r, start, span) = arc(a, b, self.pts[2])?;
                 let mut v = circle(c, r, start, span, 64);
@@ -236,7 +316,24 @@ impl Curve {
                     offer(center + delta, "象限点");
                 }
             }
-            Arc => {
+            Ellipse => {
+                if let Ok((u, a, b)) = ellipse_axes(self.pts[0], self.pts[1], self.pts[2]) {
+                    let center = self.pts[0];
+                    offer(center, "中心");
+                    for d in [u * a, u * -a, rot(u) * b, rot(u) * -b] {
+                        offer(center + d, "轴端点");
+                    }
+                }
+            }
+            Circle3 => {
+                if let Ok((center, r, _, _)) = arc(self.pts[0], self.pts[1], self.pts[2]) {
+                    offer(center, "圆心");
+                    for delta in [p(r, 0.), p(-r, 0.), p(0., r), p(0., -r)] {
+                        offer(center + delta, "象限点");
+                    }
+                }
+            }
+            Arc | ArcSlot => {
                 if let Ok((center, r, start, span)) = arc(self.pts[0], self.pts[1], self.pts[2]) {
                     offer(center, "圆心");
                     offer(center + polar(start + span * 0.5) * r, "弧中点");
@@ -247,11 +344,13 @@ impl Curve {
     }
 
     fn measure(&self) -> f64 {
+        if self.pts.len() < self.kind.count() || self.pts.len() < 2 { return 0.; }
         let a = self.pts[0];
         let b = self.pts[1];
         match self.kind {
-            Arc => arc(a, b, self.pts[2]).map_or(0., |t| t.1),
-            Circle => 2. * len(b - a),
+            Arc | ArcSlot => arc(a, b, self.pts[2]).map_or(0., |t| t.1),
+            Circle3 => arc(a, b, self.pts[2]).map_or(0., |t| 2. * t.1),
+            Circle | Ellipse => 2. * len(b - a),
             Rect | Center => (b.x - a.x).abs() * if self.kind == Center { 2. } else { 1. },
             _ => len(b - a),
         }
@@ -259,11 +358,24 @@ impl Curve {
     fn resize(&mut self, n: f64) {
         let a = self.pts[0];
         let ratio = n / self.measure().max(0.001);
+        if self.kind == Ellipse {
+            // Diameter A may be changed without scaling diameter B.
+            self.pts[1] = a + (self.pts[1] - a) * ratio;
+            return;
+        }
+        if self.kind == ArcSlot {
+            if let Ok((center, _, _, _)) = arc(a, self.pts[1], self.pts[2]) {
+                let width_offset = self.pts[3] - self.pts[2];
+                for pt in &mut self.pts[..3] { *pt = center + (*pt - center) * ratio; }
+                self.pts[3] = self.pts[2] + width_offset;
+            }
+            return;
+        }
         if matches!(self.kind, Rect | Center) {
             self.pts[1].x = a.x + (self.pts[1].x - a.x) * ratio;
             return;
         }
-        let origin = if self.kind == Arc {
+        let origin = if matches!(self.kind, Arc | Circle3) {
             arc(a, self.pts[1], self.pts[2]).map_or(a, |v| v.0)
         } else {
             a
@@ -277,7 +389,10 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
     for i in 0..cs.len() {
         let (prior, rest) = cs.split_at_mut(i);
         let c = &mut rest[0];
+        // Validate loaded or edited control points before indexing or referencing.
+        c.sample()?;
         if c.kind == Text {
+            if c.rule != Rule::Free { return Err("文字不支持几何约束"); }
             continue;
         }
         let a = c.pts[0];
@@ -285,8 +400,16 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
         let reference = || {
             c.reference
                 .and_then(|j| prior.get(j))
-                .ok_or("请先选择较早创建的参考对象")
+                .filter(|target| target.kind == c.kind)
+                .ok_or("请先选择较早创建且类型兼容的参考对象")
         };
+        let compatible = match c.rule {
+            Rule::Free | Rule::Fixed => true,
+            Rule::Equal => matches!(c.kind, Line | Circle),
+            Rule::Concentric => c.kind == Circle,
+            _ => c.kind == Line,
+        };
+        if !compatible { return Err("该对象不支持选定的几何约束"); }
         match c.rule {
             Rule::Horizontal => c.pts[1] = a + p(len(d) * d.x.signum(), 0.),
             Rule::Vertical => c.pts[1] = a + p(0., len(d) * d.y.signum()),
@@ -317,6 +440,10 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
                 c.pts[1] = a + u * len(d);
             }
             _ => {}
+        }
+        if c.kind == Ellipse {
+            let (axis, _, b) = ellipse_axes(c.pts[0], c.pts[1], c.pts[2])?;
+            c.pts[2] = c.pts[0] + rot(axis) * b;
         }
         c.sample()?;
     }
@@ -1065,6 +1192,12 @@ impl Cad {
             return Ok(());
         }
         let mut c = Curve::new(self.tool, self.points.clone());
+        if self.tool == Circle3 {
+            match arc(c.pts[0], c.pts[1], c.pts[2]) {
+                Ok((center, _, _, _)) => c = Curve::new(Circle, vec![center, c.pts[0]]),
+                Err(err) => { self.points.pop(); return Err(err); }
+            }
+        }
         c.sides = self.sides;
         c.text = self.text.clone();
         if let Err(e) = self.append(c) {
@@ -1278,7 +1411,9 @@ impl Cad {
                 let offset = egui::vec2(0., -23.);
                 let pen = Stroke::new(1.0_f32, SW_TEXT);
                 let (b, label) = match c.kind {
-                    Circle => (b, format!("Ø {:.2}", c.measure())),
+                    Circle | Circle3 => (b, format!("Ø {:.2}", c.measure())),
+                    Ellipse => (b, format!("A {:.2} × B {:.2}", c.measure(), len(c.pts[2] - c.pts[0]) * 2.)),
+                    ArcSlot => (b, format!("R {:.2} · W {:.2}", c.measure(), len(c.pts[3] - c.pts[2]) * 2.)),
                     Arc => (b, format!("R {:.2}", c.measure())),
                     Rect | Center => (
                         egui::pos2(b.x, a.y),
@@ -1833,7 +1968,9 @@ impl Cad {
                 } else if c.kind != Path {
                     let mut n = c.measure();
                     let title = match c.kind {
-                        Circle => "直径 Ø",
+                        Circle | Circle3 => "直径 Ø",
+                        Ellipse => "第一轴直径 A",
+                        ArcSlot => "中心线半径 R",
                         Arc => "半径 R",
                         Rect | Center => "宽度",
                         Poly => "外接半径",
@@ -1851,6 +1988,22 @@ impl Cad {
                         let mut h = dy.abs() * scale;
                         if number(ui, "高度", &mut h, 0.01) {
                             c.pts[1].y = c.pts[0].y + dy.signum() * h / scale;
+                            c.dim = true;
+                            changed = true;
+                        }
+                    }
+                    if c.kind == Ellipse {
+                        let mut b = 2. * len(c.pts[2] - c.pts[0]);
+                        if number(ui, "第二轴直径 B", &mut b, 0.01) {
+                            c.pts[2] = c.pts[0] + unit(c.pts[2] - c.pts[0]) * (b / 2.);
+                            c.dim = true;
+                            changed = true;
+                        }
+                    }
+                    if c.kind == ArcSlot {
+                        let mut w = 2. * len(c.pts[3] - c.pts[2]);
+                        if number(ui, "弧槽总宽", &mut w, 0.01) {
+                            c.pts[3] = c.pts[2] + unit(c.pts[3] - c.pts[2]) * (w / 2.);
                             c.dim = true;
                             changed = true;
                         }
@@ -1929,6 +2082,16 @@ impl EngCraftDesktopApp {
             return;
         }
         if self.sketch_has_draft() {
+            let mut validated = self.cad.drawing.clone();
+            if !validated.z.is_finite() {
+                self.notify("草图标高无效", true);
+                return;
+            }
+            if let Err(err) = solve(&mut validated.curves) {
+                self.notify(err, true);
+                return;
+            }
+            self.cad.drawing = validated;
             self.cad.finish(&mut self.doc);
             self.recompute_all();
             self.cad.start(Pick);
@@ -2064,6 +2227,14 @@ impl EngCraftDesktopApp {
                 self.cad_open(tool);
             }
         }
+        sw_ribbon_flyout_btn(ui, "sketch_curves_01b", SwIcon::SketchCircle, "高级曲线", false, false, |ui| {
+            for tool in [Circle3, Ellipse, ArcSlot] {
+                if ui.button(tool.title()).on_hover_text(tool.hint()).clicked() {
+                    self.cad_open(tool);
+                    ui.close_menu();
+                }
+            }
+        });
         ui.separator();
         if sw_ribbon_btn(ui, SwIcon::SketchRelations, "几何关系", false)
             .on_hover_text("选择对象，在左栏指定约束和参考对象")
@@ -2805,17 +2976,17 @@ mod canvas_tests {
     }
     #[test]
     fn mouse_draws_all_sketch_primitives() {
-        for tool in [Line, Rect, Center, Circle, Arc, Slot, Poly, Spline, Text] {
+        for tool in [Line, Rect, Center, Circle, Circle3, Ellipse, Arc, Slot, ArcSlot, Poly, Spline, Text] {
             let mut c = Cad::default();
             c.start(tool);
             c.zoom = 1.;
             let ctx = Context::default();
             frame(&mut c, &ctx, vec![]);
-            for &(x, y) in &[(200., 200.), (320., 300.), (400., 200.)][..tool.count()] {
+            for &(x, y) in &[(200., 200.), (320., 300.), (400., 200.), (400., 220.)][..tool.count()] {
                 click(&mut c, &ctx, x, y);
             }
             assert_eq!(c.drawing.curves.len(), 1, "{tool:?}");
-            assert_eq!(c.drawing.curves[0].kind, tool);
+            assert_eq!(c.drawing.curves[0].kind, if tool == Circle3 { Circle } else { tool });
             if tool != Text {
                 c.start(Dim);
                 click(&mut c, &ctx, 200., 200.);
@@ -3285,6 +3456,11 @@ mod sketch_acceptance {
             click(&mut a, label);
             assert!(a.cad.editing && a.cad.tool == t, "{label}");
         }
+        for tool in [Circle3, Ellipse, ArcSlot] {
+            click(&mut a, "高级曲线");
+            click(&mut a, tool.title());
+            assert_eq!(a.cad.tool, tool);
+        }
         for name in ["草图圆角", "草图倒角", "等距实体", "镜像实体", "草图阵列"]
         {
             a.cad.drawing.curves = vec![Curve::new(Rect, vec![p(20., 10.), p(220., 110.)])];
@@ -3329,6 +3505,135 @@ mod sketch_acceptance {
         a.switch_module(ModuleId::Sketch);
         click(&mut a, "拉伸预览");
         assert!(a.cad.op == Op::Boss);
+    }
+
+    fn area(curve: &Curve) -> f64 {
+        region(&[curve.clone()]).unwrap().unsigned_area()
+    }
+    fn relative_close(actual: f64, expected: f64, tolerance: f64) {
+        assert!((actual - expected).abs() <= expected.abs() * tolerance, "{actual} vs {expected}");
+    }
+    #[test]
+    fn three_point_circle_canonical_geometry_and_failure_are_atomic() {
+        let mut cad = Cad::default();
+        cad.start(Circle3);
+        cad.place(p(50., 0.)).unwrap();
+        cad.place(p(0., 50.)).unwrap();
+        cad.place(p(-50., 0.)).unwrap();
+        let curve = &cad.drawing.curves[0];
+        assert_eq!(curve.kind, Circle);
+        assert!(near(curve.pts[0], p(0., 0.)));
+        relative_close(curve.measure(), 100., 1e-10);
+        relative_close(area(curve), PI * 50_f64.powi(2), 0.0005);
+        let before = cad.drawing.clone();
+        cad.start(Circle3);
+        cad.place(p(0., 0.)).unwrap();
+        cad.place(p(50., 0.)).unwrap();
+        assert!(cad.place(p(100., 0.)).is_err());
+        assert!(cad.drawing == before);
+        assert_eq!(cad.points.len(), 2);
+        assert!(cad.place(p(50., 0.)).is_err());
+        assert!(cad.drawing == before);
+        cad.place(p(25., 25.)).unwrap();
+        assert_eq!(cad.drawing.curves.len(), 2);
+        cad.history(false);
+        assert!(cad.drawing == before);
+    }
+    #[test]
+    fn rotated_ellipse_dimensions_area_and_bundle_roundtrip() {
+        let center = p(100., 200.);
+        let u = p(0.6, 0.8);
+        let mut c = Curve::new(Ellipse, vec![center, center + u * 80., center + u * 25. + rot(u) * 40.]);
+        let mut cs = vec![c];
+        solve(&mut cs).unwrap();
+        c = cs.remove(0);
+        assert!(near(c.pts[2], center + rot(u) * 40.));
+        relative_close(c.measure(), 160., 1e-10);
+        relative_close(area(&c), PI * 80. * 40., 0.0002);
+        c.resize(200.);
+        relative_close(len(c.pts[2] - center), 40., 1e-10);
+        relative_close(area(&c), PI * 100. * 40., 0.0002);
+        let mut cad = Cad::default();
+        cad.drawing.curves = vec![c.clone()];
+        let mut doc = seed::build_seed_project();
+        cad.finish(&mut doc);
+        let (_, reloaded) = unpack_ecp_bundle(&pack_ecp_bundle(&doc).unwrap()).unwrap();
+        cad.restore(&reloaded);
+        assert!(cad.drawing.curves[0] == c);
+        relative_close(area(&cad.drawing.curves[0]), PI * 100. * 40., 0.0002);
+        let invalid = Curve::new(Ellipse, vec![center, center + u * 80., center + u * 40.]);
+        assert!(invalid.sample().is_err());
+    }
+    #[test]
+    fn curved_slot_quarter_arc_width_area_and_direction() {
+        for sign in [1., -1.] {
+            let end = p(0., sign * 100.);
+            let diagonal = 100. / 2_f64.sqrt();
+            let mut slot = Curve::new(ArcSlot, vec![p(100., 0.), p(diagonal, sign * diagonal), end, end + p(10., 0.)]);
+            relative_close(slot.measure(), 100., 1e-10);
+            relative_close(area(&slot), 20. * 100. * PI / 2. + PI * 100., 0.002);
+            slot.resize(150.);
+            relative_close(slot.measure(), 150., 1e-10);
+            relative_close(len(slot.pts[3] - slot.pts[2]), 10., 1e-10);
+            relative_close(area(&slot), 20. * 150. * PI / 2. + PI * 100., 0.002);
+            slot.pts[3] = slot.pts[2] + p(150., 0.);
+            assert!(slot.sample().is_err());
+        }
+        let near_full = Curve::new(ArcSlot, vec![p(100., 0.), p(-100., 0.), p(99.9, -4.47), p(109.9, -4.47)]);
+        assert!(near_full.sample().is_err());
+    }
+    #[test]
+    fn advanced_curve_profiles_extrude_and_measure_after_ecp_roundtrip() {
+        let d = 100. / 2_f64.sqrt();
+        let cases = [
+            (Curve::new(Ellipse, vec![p(0., 0.), p(100., 0.), p(0., 40.)]), PI * 100. * 40.),
+            (Curve::new(ArcSlot, vec![p(100., 0.), p(d, d), p(0., 100.), p(10., 100.)]), 20. * 100. * PI / 2. + PI * 100.),
+        ];
+        for (curve, analytic_area) in cases {
+            let mut cad = Cad::default();
+            cad.drawing.curves = vec![curve.clone()];
+            cad.op = Op::Boss;
+            cad.depth = 100.;
+            let entity = cad.operation(None).unwrap();
+            let expected_mm3 = analytic_area * 100.;
+            relative_close(Body::load(&entity).unwrap().volume(), expected_mm3, 0.002);
+            let mut doc = seed::build_seed_project();
+            let id = entity.id;
+            doc.entities.push(entity);
+            cad.finish(&mut doc);
+            let (_, restored) = unpack_ecp_bundle(&pack_ecp_bundle(&doc).unwrap()).unwrap();
+            cad.restore(&restored);
+            assert!(cad.drawing.curves[0] == curve);
+            let restored_entity = restored.entities.iter().find(|e| e.id == id).unwrap();
+            relative_close(Body::load(restored_entity).unwrap().volume(), expected_mm3, 0.002);
+            let quantity = eng_qto::measure_entity_exact(restored_entity).net_volume_m3;
+            let q: f64 = quantity.to_string().parse().unwrap();
+            relative_close(q, expected_mm3 / 1e9, 0.002);
+        }
+    }
+    #[test]
+    fn solver_rejects_bad_handles_and_incompatible_reference_without_mutating_draft() {
+        let mut c = Cad::default();
+        let line = Curve::new(Line, vec![p(0., 0.), p(100., 0.)]);
+        let mut second = Curve::new(Line, vec![p(0., 10.), p(10., 12.)]);
+        second.rule = Rule::Parallel;
+        second.reference = Some(0);
+        c.drawing.curves = vec![line.clone()];
+        c.append(second).unwrap();
+        relative_close(c.drawing.curves[1].pts[1].y, 10., 1e-10);
+        let before = c.drawing.clone();
+        let mut bad = before.clone();
+        bad.curves[0].pts.truncate(1);
+        assert!(c.change(bad).is_err());
+        assert!(c.drawing == before);
+        let mut bad = before.clone();
+        bad.curves[0] = Curve::new(Circle, vec![p(0., 0.), p(30., 0.)]);
+        assert!(c.change(bad).is_err());
+        assert!(c.drawing == before);
+        let mut bad = before.clone();
+        bad.curves[1].reference = Some(1);
+        assert!(c.change(bad).is_err());
+        assert!(c.drawing == before);
     }
 
     #[test]
@@ -3435,7 +3740,7 @@ impl EngCraftDesktopApp{
     }
     pub(super) fn cad_insert_menu(&mut self,ui:&mut Ui){
         ui.menu_button("草图元素",|ui|{
-            for tool in [Line,Rect,Center,Circle,Arc,Slot,Poly,Spline,Text]{
+            for tool in [Line,Rect,Center,Circle,Circle3,Ellipse,Arc,Slot,ArcSlot,Poly,Spline,Text]{
                 if ui.button(tool.title()).on_hover_text(tool.hint()).clicked(){self.cad_open(tool);ui.close_menu();}
             }
         });
