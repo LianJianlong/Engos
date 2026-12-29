@@ -110,13 +110,10 @@ impl EngCraftDesktopApp {
         ui.menu_button(if en { "File" } else { "文件" }, |ui| {
             ui.menu_button("新建", |ui| {
                 action!(ui, "欢迎对话框", self.welcome_open = true);
-                for (title, cabin) in [("新建空白工程", false), ("从模板新建 · 钢结构木屋", true)]
-                {
-                    ui.menu_button(title, |ui| {
-                        ui.label("当前工程将被替换，请先保存。");
-                        action!(ui, "确认新建", self.start_project(cabin));
-                    });
-                }
+                ui.menu_button("新建空白工程", |ui| {
+                    ui.label("当前工程将被替换，请先保存。");
+                    action!(ui, "确认新建", self.start_project());
+                });
             });
             ui.menu_button("打开工程包 / 最近文件", |ui| {
                 let mut files = std::fs::read_dir(&self.export_dir)

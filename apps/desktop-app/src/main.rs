@@ -22,6 +22,7 @@ mod library;
 mod obj;
 mod icons;
 mod sync;
+#[cfg(test)]
 mod seed;
 mod theme;
 mod viewport;
@@ -264,6 +265,7 @@ enum TaskTab {
     Pareto,
 }
 
+#[cfg(test)]
 const SAMPLE_DXF: &str = "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALL_EAST_ANNEX\n10\n16200\n20\n1000\n30\n0\n11\n16200\n21\n7000\n31\n0\n0\nLINE\n8\nWALL_EAST_ANNEX\n10\n16200\n20\n7000\n30\n0\n11\n16450\n21\n7000\n31\n0\n0\nTEXT\n8\nWALL_EAST_ANNEX\n10\n16200\n20\n1000\n40\n250\n1\nAnnex East Wall H=4200mm\n0\nLINE\n8\nSKID_PUMP_UNIT\n10\n17200\n20\n2000\n30\n0\n11\n20800\n21\n2000\n31\n0\n0\nLINE\n8\nSKID_PUMP_UNIT\n10\n20800\n20\n2000\n30\n0\n11\n20800\n21\n4200\n31\n0\n0\nTEXT\n8\nSKID_PUMP_UNIT\n10\n17200\n20\n2000\n40\n250\n1\nBooster Pump Skid H=2400mm\n0\nENDSEC\n0\nEOF\n";
 
 struct IndustryDraft {
@@ -358,12 +360,21 @@ struct EngCraftDesktopApp {
 impl EngCraftDesktopApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_solidworks_theme(&cc.egui_ctx);
-        Self::initial()
+        Self::blank()
     }
 
-    fn initial() -> Self {
+    fn blank() -> Self {
+        Self::from_document(project::blank_document())
+    }
 
-        let doc = seed::build_seed_project();
+    // Existing integration tests exercise populated models explicitly.
+    #[cfg(test)]
+    fn initial() -> Self {
+        Self::from_document(seed::build_seed_project())
+    }
+
+    fn from_document(doc:ProjectDocument) -> Self {
+        let project_file=format!("{}.ecp",doc.project_code);
         let mut drawing=drawing::Drawing::default();drawing.restore(&doc);
         let entity_count = doc.entities.len();
         let baseline = eng_bundle::VoBaseline::capture(&doc);
@@ -467,13 +478,13 @@ impl EngCraftDesktopApp {
             catalog:Default::default(),
             recovery:Default::default(),
             cad_job:None,dxf_height:3000.,
-            ai_prompt: "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into(),
-            dxf_text: SAMPLE_DXF.into(),
+            ai_prompt: String::new(),
+            dxf_text: String::new(),
             vo_report: None,
             pareto_report: None,
             custom_fee_name: "BIM/Digital Twin Handover Fee".into(),
             custom_fee_pct: "1.5".into(),
-            guide_open:false, project_file:"project_epc01.ecp".into(),
+            guide_open:false, project_file,
             export_dir,
             status_toast: None,
             demo_flyout_id: None,
@@ -2832,10 +2843,9 @@ impl eframe::App for EngCraftDesktopApp {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .show(ctx, |ui| {
-                    ui.menu_button("新建空白工程 / 钢结构木屋示例",|ui|{
+                    ui.menu_button("新建空白工程",|ui|{
                         ui.label("将替换当前工作区，请先保存未保存的修改。");
-                        if ui.button("确认新建空白工程").clicked(){self.start_project(false);ui.close_menu();}
-                        if ui.button("确认加载钢结构木屋").clicked(){self.start_project(true);ui.close_menu();}
+                        if ui.button("确认新建空白工程").clicked(){self.start_project();ui.close_menu();}
                     });
                     ui.label(RichText::new("选择文档与工程视图模式 (零浮点 i128 nm 内核):").strong());
                     ui.add_space(6.0);
@@ -2980,9 +2990,6 @@ fn main() -> eframe::Result<()> {
                     _ => IndustrySector::Comprehensive,
                 };
                 app.switch_industry(sector);
-            }
-            if !start_drawing && !start_props && !start_quad && !start_extrude && !start_sim && !start_assembly && !start_4d && !start_boq && !start_ref_planes && !start_section && start_flyout.is_none() {
-                app.switch_module(ModuleId::Sketch);
             }
             if start_drawing {
                 app.switch_module(ModuleId::Drawing2D);

@@ -151,33 +151,56 @@ impl EngCraftDesktopApp {
 }
 
 impl EngCraftDesktopApp {
-    pub(super) fn start_project(&mut self, cabin: bool) {
-        let mut doc = seed::build_seed_project();
-        doc.entities.clear();
-        doc.costing_config.follow_schedule = true;
-        doc.sketches.clear();
-        doc.params = Default::default();
-        doc.project_id = Uuid::new_v4().to_string();
-        doc.project_code = format!("ENG-{}", &doc.project_id[..8]);
-        doc.project_name = if cabin {
-            "钢框架木围护住宅"
-        } else {
-            "新建工程"
-        }
-        .into();
-        self.project_file = format!("{}.ecp", doc.project_code);
-        if cabin {
-            populate_cabin(&mut doc);
-            doc.workflow.current = 1;
-        }
+    pub(super) fn start_project(&mut self) {
+        let doc=blank_document();
+        self.project_file=format!("{}.ecp",doc.project_code);
         self.sync.detach();
+        self.vp=ViewportState::default();
+        self.tree_filter.clear();
+        self.dxf_text.clear();
+        self.ai_prompt.clear();
+        self.drawer_open=false;
+        self.task_pinned=false;
+        self.task_tab=TaskTab::None;
         self.replace_document(doc);
-        self.welcome_open = false;
-        self.task_tab = TaskTab::Tree;
-        self.vp.reset_home();
+        self.welcome_open=false;
+        self.notify("已新建空白工程",false);
     }
 }
 
+pub(super) fn blank_document()->ProjectDocument{
+    let project_id=Uuid::new_v4().to_string();
+    let mut costing_config=eng_costing::CostingConfig::default();
+    costing_config.follow_schedule=true;
+    ProjectDocument{
+        project_code:format!("ENG-{}",&project_id[..8]),
+        project_id,
+        project_name:"新建工程".into(),
+        revision:1,
+        updated_at:Utc::now(),
+        world_origin:Default::default(),
+        params:Default::default(),
+        sketches:Vec::new(),
+        cad_sketch:Default::default(),
+        drawing:Default::default(),
+        workflow:eng_bundle::Workflow{current:1,..Default::default()},
+        mates:Vec::new(),
+        simulation_cases:Vec::new(),
+        vo_baseline:None,
+        entities:Vec::new(),
+        earthworks:eng_bim::SiteEarthworksGrid{
+            name:String::new(),
+            rows:0,cols:0,
+            cell_size:FixedLength::from_m(1),
+            existing_elevations:Vec::new(),
+            target_formation_elevation:FixedLength::ZERO,
+        },
+        property_library:Default::default(),
+        costing_config,
+    }
+}
+
+#[cfg(test)]
 fn populate_cabin(doc: &mut ProjectDocument) {
     use EntityCategory::*;
     let mut add = |name: &str,
@@ -311,7 +334,9 @@ fn populate_cabin(doc: &mut ProjectDocument) {
 #[test]
 fn cabin_round_trip_and_cost_notes() {
     let mut app = EngCraftDesktopApp::initial();
-    app.start_project(true);
+    let mut cabin=blank_document();
+    populate_cabin(&mut cabin);
+    app.replace_document(cabin);
     assert!(app.doc.entities.len() > 30);
     assert!(!app.cost.boq_lines.is_empty());
     let id = app.cost.boq_lines[0].entity_id;
@@ -325,7 +350,7 @@ fn cabin_round_trip_and_cost_notes() {
     let bytes = pack_ecp_bundle(&app.export_snapshot()).unwrap();
     app.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
     assert!(app.project_csv().contains("\"A,\"\"B\"\"\""));
-    app.start_project(false);
+    app.start_project();
     assert!(app.cost.boq_lines.is_empty());
 }
 
@@ -586,4 +611,35 @@ fn tree_branches_expand_for_each_component() {
         |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("更新同名属性"))
     ));
     assert_eq!(a.selected_id, Some(e.id));
+}
+
+#[test]
+fn startup_and_new_project_are_empty_and_independent(){
+    let mut a=EngCraftDesktopApp::blank();
+    let check=|a:&EngCraftDesktopApp|{
+        assert!(a.doc.entities.is_empty() && a.doc.sketches.is_empty());
+        assert!(a.doc.params.defs.is_empty() && a.doc.earthworks.existing_elevations.is_empty());
+        assert!(a.doc.mates.is_empty() && a.doc.simulation_cases.is_empty());
+        assert!(a.baseline.entities.is_empty() && a.selected_id.is_none());
+        assert!(a.cost.boq_lines.is_empty() && a.qto.lines.is_empty());
+        assert_eq!(a.doc.world_origin,eng_core::WorldOrigin::default());
+        assert!(a.dxf_text.is_empty() && a.ai_prompt.is_empty());
+        assert!(!a.vp.show_origin && !a.vp.show_grid && !a.vp.show_ref_planes);
+        assert!(a.vp.mode==ViewportMode::Single3D && !cad::sketch_editing(a));
+        assert_eq!(a.active_module,ModuleId::Features);
+        assert_eq!(a.rollback_limit,0);
+    };
+    check(&a);
+    let first=a.project_file.clone();
+    let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();
+    let mut b=EngCraftDesktopApp::initial();
+    let model=pack_ecp_bundle(&b.export_snapshot()).unwrap();
+    b.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
+    check(&b);
+    a.replace_document(unpack_ecp_bundle(&model).unwrap().1);
+    assert!(!a.doc.entities.is_empty());
+    a.switch_module(ModuleId::Drawing2D);
+    a.start_project();
+    check(&a);
+    assert_ne!(first,a.project_file);
 }

@@ -198,8 +198,8 @@ impl EngCraftDesktopApp {
                     .size(10.0)
                     .color(SW_MUTED),
             );
-            if ui.button("预览示例 DXF").clicked() {
-                self.preview_dxf(SAMPLE_DXF);
+            if ui.button("导入 DXF 图形").clicked() {
+                self.task_tab=TaskTab::Dxf;
             }
         });
 

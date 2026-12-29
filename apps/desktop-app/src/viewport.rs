@@ -123,7 +123,7 @@ impl Default for ViewportState {
             mode: ViewportMode::Single3D,
             scene_bg: SceneBackground::ClassicBlue,
             show_grid: false, // Clean SOLIDWORKS default: no noisy grid unless toggled
-            show_origin: true,
+            show_origin: false,
             highlight_drafts: true,
             changes: None,
             section_view_enabled: false,
@@ -262,8 +262,8 @@ fn render_3d_scene_in_rect(
         (Pos2::new(cx + rx * zoom, cy - rz * zoom), depth)
     };
 
-    // Soft SolidWorks Ground Contact Shadow Plane (RealView Studio Shadow)
-    {
+    // A blank project has no ground plane.
+    if !entities.is_empty() {
         let s0 = project(-1200.0, -1200.0, -610.0).0;
         let s1 = project(17200.0, -1200.0, -610.0).0;
         let s2 = project(17200.0, 11200.0, -610.0).0;
@@ -1133,4 +1133,22 @@ pub fn show_viewport(
     }
 
     action
+}
+
+#[test]
+fn empty_model_layer_draws_no_geometry_or_shadow() {
+    let vp = ViewportState::default();
+    let ctx = egui::Context::default();
+    let out = ctx.run(Default::default(), |ctx| {
+        let painter = ctx.layer_painter(egui::LayerId::background());
+        let hits = render_3d_scene_in_rect(
+            &painter, Rect::from_min_size(Pos2::ZERO, Vec2::new(1024., 680.)),
+            vp.yaw, vp.pitch, vp.zoom, vp.pan, vp.display_style, vp.show_grid,
+            vp.show_origin, vp.highlight_drafts, None, None, vp.exploded_view,
+            vp.show_fea_mesh, vp.show_ref_planes, &[], &HashSet::new(),
+            &HashSet::new(), 0, None, None, None, None,
+        );
+        assert!(hits.is_empty());
+    });
+    assert!(out.shapes.is_empty());
 }

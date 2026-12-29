@@ -177,7 +177,7 @@ fn recovery_rolls_and_never_replaces_source() {
     }
     let paths = files(&dir);
     assert_eq!(paths.len(), 5);
-    a.start_project(false);
+    a.start_project();
     a.recover(&paths[0]).unwrap();
     assert_ne!(a.doc.project_id, source);
     assert_eq!(a.doc.revision, 6);

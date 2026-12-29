@@ -237,6 +237,7 @@ mod tests {
     #[test]
     fn preview_commit_undo() {
         let mut a = EngCraftDesktopApp::initial();
+        a.ai_prompt = "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();
         let initial = (
             a.doc.entities.clone(),
             a.selected_id,
@@ -259,6 +260,7 @@ mod tests {
     #[test]
     fn stale_and_replaced_documents() {
         let mut a = EngCraftDesktopApp::initial();
+        a.ai_prompt = "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();
         let n = a.doc.entities.len();
         a.preview_dxf(SAMPLE_DXF);
         a.recompute_all();
@@ -272,12 +274,13 @@ mod tests {
         a.undo_proposal();
         assert_eq!(a.doc.entities.len(), count);
         a.ai_run_prompt();
-        a.start_project(false);
+        a.start_project();
         assert!(a.proposals.pending.is_none() && a.proposals.undo.is_empty());
     }
     #[test]
     fn undo_redo_and_branch() {
         let mut a = EngCraftDesktopApp::initial();
+        a.ai_prompt = "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();
         let initial = a.doc.entities.clone();
         a.ai_run_prompt();
         a.accept_proposal();

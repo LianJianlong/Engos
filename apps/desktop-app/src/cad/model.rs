@@ -586,8 +586,9 @@ mod tests {
             (a.vp.show_ref_planes, a.vp.show_grid, a.vp.show_origin),
             (!prev.0, !prev.1, !prev.2)
         );
+        let project_file = a.project_file.clone();
         for (label, file) in [
-            ("保存 .ecp", "project_epc01.ecp"),
+            ("保存 .ecp", project_file.as_str()),
             ("IFC 4.3", "model_ifc43.ifc"),
             ("STEP AP242", "assembly_ap242.step"),
             ("SolidCraft 脚本", "solidcraft.sc.json"),
