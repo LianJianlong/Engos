@@ -1,7 +1,7 @@
 mod model;
 use super::*;
 use geo::{
-    Area, BooleanOps, BoundingRect, Buffer, Coord, LineString, MapCoords, MultiPolygon, Polygon,
+    Area, BooleanOps, BoundingRect, Buffer, Coord, Intersects, LineString, MapCoords, MultiPolygon, Polygon,
     TriangulateEarcut, Validation,
 };
 use serde::{Deserialize, Serialize};
@@ -393,6 +393,38 @@ impl Curve {
         }
     }
 }
+// Independent local geometric freedom with earlier references held fixed.
+// This is not a global Jacobian rank: implicit wire contacts and unknown
+// curve families make a whole-sketch sum misleading.
+fn local_freedom(c: &Curve) -> Option<usize> {
+    if c.kind == Text { return None; }
+    if c.rule == Rule::Fixed { return Some(0); }
+    let base: usize = match c.kind {
+        Line | Rect | Center => 4,
+        Circle => 3,
+        Ellipse => 5,
+        _ => return None,
+    };
+    let relation = match c.rule {
+        Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Equal => 1,
+        Rule::Coincident | Rule::Concentric => 2,
+        _ => 0,
+    };
+    Some(base.saturating_sub(relation + usize::from(c.dimension_expr.is_some())))
+}
+
+fn enforce_fixed_points(old: &Drawing, next: &Drawing) -> Res<()> {
+    for c in &next.curves {
+        if c.rule == Rule::Fixed {
+            if let Some(previous) = old.curves.iter().find(|v| v.id == c.id && v.rule == Rule::Fixed) {
+                if previous.pts != c.pts || previous.kind != c.kind {
+                    return Err("固定约束冲突：请先解除固定关系再改变几何");
+                }
+            }
+        }
+    }
+    Ok(())
+}
 fn solve(cs: &mut [Curve]) -> Res<()> {
     let mut ids = std::collections::HashSet::new();
     for c in cs.iter_mut() {
@@ -478,13 +510,15 @@ fn region(cs: &[Curve]) -> Res<Region> {
         paths.push(c.sample()?);
     }
     let mut area = MultiPolygon(vec![]);
+    let mut boundaries: Vec<LineString<f64>> = vec![];
     while let Some(mut ring) = paths.pop() {
         while !near(ring[0], *ring.last().unwrap()) {
             let end = *ring.last().unwrap();
-            let i = paths
-                .iter()
-                .position(|v| near(v[0], end) || near(*v.last().unwrap(), end))
-                .ok_or("轮廓未闭合。请连接端点，或将辅助线设为构造线")?;
+            let candidates: Vec<usize> = paths.iter().enumerate()
+                .filter(|(_,v)| near(v[0], end) || near(*v.last().unwrap(), end))
+                .map(|(i,_)| i).collect();
+            if candidates.len() > 1 { return Err("轮廓端点有多个分支，请明确闭合边界"); }
+            let i = *candidates.first().ok_or("轮廓未闭合。请连接端点，或将辅助线设为构造线")?;
             let mut v = paths.remove(i);
             if !near(v[0], end) {
                 v.reverse()
@@ -499,6 +533,12 @@ fn region(cs: &[Curve]) -> Res<Region> {
         if !poly.is_valid() || poly.unsigned_area() < 0.0001 {
             return Err("轮廓自交或面积为零，请检查草图");
         }
+        // Even-odd nested loops define holes; touching or crossing boundaries
+        // are ambiguous instead of silently cancelling area through XOR.
+        if boundaries.iter().any(|b| b.intersects(poly.exterior())) {
+            return Err("闭合轮廓互相接触、相交或重复；请明确裁剪后再生成实体");
+        }
+        boundaries.push(poly.exterior().clone());
         area = area.xor(&poly);
     }
     if area.unsigned_area() < 0.0001 {
@@ -972,6 +1012,7 @@ impl Cad {
         self.redo.clear();
     }
     fn change(&mut self, mut new: Drawing) -> Res<()> {
+        enforce_fixed_points(&self.drawing, &new)?;
         validate_drawing(&mut new)?;
         // Keep shared wire endpoints attached after a driving dimension changes.
         if self.drawing.curves.len() == new.curves.len() {
@@ -1079,6 +1120,28 @@ impl Cad {
         d.curves.push(c);
         self.change(d)?;
         self.selected = Some(i);
+        Ok(())
+    }
+    fn project_top_face(&mut self, e: &EngineeringEntity) -> Res<()> {
+        let body = Body::load(e)?;
+        let top = body.0.last().ok_or("实体没有可投影顶面")?;
+        let z = mm(e.origin.z) + top.hi;
+        let mut d = self.drawing.clone();
+        if !d.curves.is_empty() && (d.z - z).abs() > 0.001 {
+            return Err("顶面与当前 XY 草图标高不同；请先新建空草图或明确调整工作标高");
+        }
+        d.z = z;
+        for poly in &top.area.0 {
+            for line in rings(poly) {
+                d.curves.push(Curve::new(Path, line.0.iter().map(|q| *q + origin(e)).collect()));
+            }
+        }
+        if d.curves.len() == self.drawing.curves.len() {
+            return Err("顶面没有有效边界");
+        }
+        self.change(d)?;
+        self.fit = true;
+        self.message = format!("已复制顶面边界至 XY 标高 {:.3}mm（静态投影，不自动追随源实体）",z);
         Ok(())
     }
     fn profile(&self) -> Res<Region> {
@@ -1970,6 +2033,12 @@ impl Cad {
             ui.separator();
         }
         ui.small("所有尺寸均为毫米 · 拖动数值或单击输入");
+        if ui.button("检查闭合轮廓与面积").clicked() {
+            self.message = match self.profile() {
+                Ok(r) => format!("{} 个闭合区域，净面积 {:.3} mm²（离散轮廓；构造线除外）", r.0.len(), r.unsigned_area()),
+                Err(e) => format!("轮廓待修正：{e}"),
+            };
+        }
         ui.horizontal_wrapped(|ui| {
             if ui.button("撤销").clicked() {
                 self.history(false)
@@ -2074,6 +2143,10 @@ impl Cad {
             ui.separator();
             ui.strong(format!("{} · {}", i + 1, c.kind.title()));
             ui.small(format!("图元 ID: {}", c.id));
+            ui.small(match local_freedom(c) {
+                Some(n) => format!("局部自由度 {n}（参考对象固定；不代表整个草图）"),
+                None => "该曲线的局部自由度尚未建模".to_string(),
+            });
             if c.kind != Text {
                 changed |= ui
                     .checkbox(&mut c.construction, "构造线（不参与拉伸）")
@@ -2280,7 +2353,7 @@ impl EngCraftDesktopApp {
         self.cad.editing && (self.cad.drawing != self.cad.saved || self.cad.needs_id_migration)
     }
     fn apply_sketch(&mut self) {
-        if !self.cad.editing || self.cad.pending_edit.is_some() {
+        if !self.cad.editing || self.pending_sketch_edit() {
             self.notify("请先结束当前草图编辑操作", true);
             return;
         }
@@ -2330,30 +2403,41 @@ impl EngCraftDesktopApp {
         }
         count
     }
-    pub(super) fn cad_leave(&mut self) {
-        if self.cad.editing {
-            let changed = self.sketch_has_draft();
-            if changed {
-                let mut draft = self.cad.drawing.clone();
-                if let Err(e) = validate_drawing(&mut draft) { self.notify(e, true); return; }
-                self.cad.drawing = draft;
-                self.mark_source_sketch_stale();
-                self.cad.finish(&mut self.doc);
-                self.recompute_all();
-            } else {
-                self.cad.editing = false;
-                self.cad.selected = None;
-                self.cad.points.clear();
-                self.cad.drag = None;
-            }
+    pub(super) fn can_leave_cad(&mut self) -> bool {
+        if self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature() {
+            self.left_pane_visible = true;
+            self.left_tab = LeftTab::PropertyMgr;
+            self.notify("请先应用或放弃草图 / 确认或取消特征，未经确认不会提交", true);
+            return false;
         }
+        true
+    }
+    pub(super) fn cad_leave(&mut self) {
+        if !self.can_leave_cad() { return; }
+        self.cad.editing = false;
+        self.cad.selected = None;
+        self.cad.points.clear();
+        self.cad.drag = None;
         self.cad.op = Op::None;
         self.cad.model.copies.clear();
         self.cad.region_index = None;
         self.cad.preview = None;
+        self.cad.preview_key = None;
+    }
+    fn discard_sketch(&mut self) {
+        self.cad.drawing = self.cad.saved.clone();
+        self.cad.selected = None;
+        self.cad.drag = None;
+        self.cad.editing = false;
+        self.cad.undo.clear();
+        self.cad.redo.clear();
+        self.discard_feature();
+        self.left(LeftTab::FeaturePbs);
+        self.notify("已放弃本次草图，保留上次应用版本", false);
     }
     fn cad_open(&mut self, tool: Tool) {
         if self.active_module != ModuleId::Sketch {
+            if !self.can_leave_cad() { return; }
             self.switch_module(ModuleId::Sketch);
         }
         self.active_command = ActiveCommand::None;
@@ -2364,13 +2448,14 @@ impl EngCraftDesktopApp {
         self.left_tab = LeftTab::PropertyMgr;
     }
     fn cad_feature(&mut self, op: Op) {
-        if self.sketch_has_draft() || self.pending_sketch_edit() {
-            self.notify("请先应用草图，再预览特征；尚未提交任何修改", true);
+        if self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature() {
+            self.notify("请先应用草图，或确认/取消已有特征预览；尚未提交任何修改", true);
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
             return;
         }
         if self.active_module != ModuleId::Features {
+            if !self.can_leave_cad() { return; }
             self.switch_module(ModuleId::Features);
         }
         self.active_command = ActiveCommand::None;
@@ -2495,24 +2580,8 @@ impl EngCraftDesktopApp {
                 .iter()
                 .find(|e| Some(e.id) == self.selected_id)
             {
-                if let Ok(body) = Body::load(e) {
-                    let mut d = self.cad.drawing.clone();
-                    for poly in &body.0.last().unwrap().area.0 {
-                        for line in rings(poly) {
-                            d.curves.push(Curve::new(
-                                Path,
-                                line.0.iter().map(|q| *q + origin(e)).collect(),
-                            ));
-                        }
-                    }
-                    if let Err(e) = self.cad.change(d) {
-                        self.cad.message = e.into();
-                    } else {
-                        self.cad.message = "已投影顶面轮廓".into();
-                    }
-                    self.cad.fit = true;
-                } else {
-                    self.cad.message = "当前目标不支持平面投影".into()
+                if let Err(e) = self.cad.project_top_face(e) {
+                    self.cad.message = e.into();
                 }
             } else {
                 self.cad.message = "请先选择实体".into()
@@ -2578,6 +2647,7 @@ impl EngCraftDesktopApp {
             |ui| {
                 ui.label("固定参数示例构件");
                 if ui.button("旋转 · 压力容器").clicked() {
+                    if !self.can_leave_cad() { return; }
                     self.cad_leave();
                     let start = self.doc.entities.len();
                     let previous = self.selected_id;
@@ -2586,6 +2656,7 @@ impl EngCraftDesktopApp {
                     self.vp.fit_next = true;
                 }
                 if ui.button("扫描 · DN200 管道").clicked() {
+                    if !self.can_leave_cad() { return; }
                     self.cad_leave();
                     let start = self.doc.entities.len();
                     let previous = self.selected_id;
@@ -2594,6 +2665,7 @@ impl EngCraftDesktopApp {
                     self.vp.fit_next = true;
                 }
                 if ui.button("放样 · 风管").clicked() {
+                    if !self.can_leave_cad() { return; }
                     self.cad_leave();
                     let start = self.doc.entities.len();
                     let previous = self.selected_id;
@@ -2602,6 +2674,7 @@ impl EngCraftDesktopApp {
                     self.vp.fit_next = true;
                 }
                 if ui.button("筋 · 斜撑").clicked() {
+                    if !self.can_leave_cad() { return; }
                     self.cad_leave();
                     let start = self.doc.entities.len();
                     let previous = self.selected_id;
@@ -2628,6 +2701,7 @@ impl EngCraftDesktopApp {
             self.cad_open(Spline);
         }
         if sw_ribbon_btn(ui, SwIcon::Equations, "方程式", false).clicked() {
+            if !self.can_leave_cad() { return; }
             self.cad_leave();
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
@@ -2657,6 +2731,7 @@ impl EngCraftDesktopApp {
 
     pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
         if self.cad.editing {
+            ui.label(if self.sketch_has_draft() { "工作草图：有未提交修改" } else { "工作草图：无未提交修改" });
             ui.horizontal_wrapped(|ui| {
                 if ui.button("应用草图").clicked() {
                     self.apply_sketch();
@@ -2671,12 +2746,7 @@ impl EngCraftDesktopApp {
                     self.cad_feature(Op::Cut);
                 }
                 if ui.button("放弃本次草图").clicked() {
-                    self.cad.selected = None;
-                    self.cad.points.clear();
-                    self.cad.drag = None;
-                    self.cad.drawing = self.cad.saved.clone();
-                    self.cad.editing = false;
-                    self.switch_module(ModuleId::Features);
+                    self.discard_sketch();
                 }
             });
             if self.cad.editing {
@@ -2943,7 +3013,7 @@ impl EngCraftDesktopApp {
             if ui.button("取消  Esc").clicked()
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Escape))
             {
-                self.cad_leave();
+                self.discard_feature();
                 self.left_tab = LeftTab::FeaturePbs;
             }
         }
@@ -2952,7 +3022,8 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn pending_sketch_edit(&self) -> bool {
-        self.cad.editing && self.cad.pending_edit.is_some()
+        self.cad.editing && (self.cad.pending_edit.is_some()
+            || (self.cad.tool != Line && !self.cad.points.is_empty()) || self.cad.drag.is_some())
     }
     pub(super) fn unconfirmed_feature(&self) -> bool {
         self.cad.op != Op::None
@@ -3727,6 +3798,10 @@ mod sketch_acceptance {
         click(&mut a, "DXF转3D");
         assert!(a.task_tab == TaskTab::Dxf);
         click(&mut a, "完成草图");
+        assert_ne!(a.doc.workflow.steps[0], eng_bundle::StepStatus::Done);
+        assert_eq!(a.active_module, ModuleId::Sketch);
+        click(&mut a, "应用草图");
+        click(&mut a, "完成草图");
         assert_eq!(a.doc.workflow.steps[0], eng_bundle::StepStatus::Done);
         assert!(a.active_module == ModuleId::Features);
         a.switch_module(ModuleId::Sketch);
@@ -3920,6 +3995,81 @@ mod sketch_acceptance {
         assert!(!cad.needs_id_migration);
     }
     #[test]
+    fn profile_area_rejects_branch_crossing_and_duplicate_boundaries() {
+        let rect=|a,b| Curve::new(Rect,vec![a,b]);
+        let outer=rect(p(0.,0.),p(100.,60.));
+        let inner=rect(p(20.,20.),p(40.,40.));
+        let disjoint=rect(p(200.,0.),p(210.,10.));
+        assert!((region(&[outer.clone(),inner,disjoint]).unwrap().unsigned_area()-5700.).abs()<1e-8);
+        assert!(region(&[outer.clone(),outer.clone()]).is_err());
+        assert!(region(&[outer.clone(),rect(p(50.,30.),p(150.,70.))]).is_err());
+        assert!(region(&[outer,rect(p(100.,0.),p(150.,60.))]).is_err());
+        let branch=vec![Curve::new(Line,vec![p(0.,0.),p(10.,0.)]),Curve::new(Line,vec![p(10.,0.),p(0.,10.)]),Curve::new(Line,vec![p(10.,0.),p(20.,0.)]),Curve::new(Line,vec![p(0.,10.),p(0.,0.)])];
+        assert!(region(&branch).is_err());
+    }
+    #[test]
+    fn local_constraint_diagnostics_and_fixed_conflict_are_transactional() {
+        let mut c = Cad::default();
+        c.start(Line);
+        c.place(p(0.,0.)).unwrap(); c.place(p(100.,0.)).unwrap();
+        let mut d = c.drawing.clone(); d.curves[0].rule = Rule::Horizontal;
+        c.change(d).unwrap();
+        assert_eq!(local_freedom(&c.drawing.curves[0]), Some(3));
+        c.selected = Some(0); c.bind_selected_dimension("150").unwrap();
+        assert_eq!(local_freedom(&c.drawing.curves[0]), Some(2));
+        assert_eq!(c.drawing.curves[0].measure(),150.);
+        c.bind_selected_dimension("").unwrap();
+        let mut d = c.drawing.clone(); d.curves[0].rule = Rule::Fixed; c.change(d).unwrap();
+        assert_eq!(local_freedom(&c.drawing.curves[0]), Some(0));
+        let before = c.drawing.clone();
+        let mut bad = before.clone(); bad.curves[0].pts[1] = p(170.,0.);
+        assert!(c.change(bad).is_err());
+        assert!(c.drawing == before);
+        assert!(c.bind_selected_dimension("200").is_err());
+        assert!(c.drawing == before);
+        let mut unlock = before.clone(); unlock.curves[0].rule = Rule::Free; c.change(unlock).unwrap();
+        c.bind_selected_dimension("200").unwrap();
+        assert_eq!(c.drawing.curves[0].measure(),200.);
+    }
+    #[test]
+    fn explicit_navigation_cannot_commit_or_discard_unreviewed_work() {
+        let mut app = EngCraftDesktopApp::initial();
+        app.cad_open(Rect); app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap();
+        let rev=app.doc.revision; let saved=app.doc.cad_sketch.clone();
+        let draft=app.cad.drawing.clone(); let workflow=app.doc.workflow.steps;
+        app.switch_module(ModuleId::Features);
+        app.mark_and_advance(eng_bundle::StepStatus::Done);
+        app.mark_and_advance(eng_bundle::StepStatus::Skipped);
+        app.cad_leave(); app.start_project(false); app.open_project("invalid.ecp".into());
+        assert_eq!(app.active_module,ModuleId::Sketch);
+        assert_eq!(app.doc.workflow.steps,workflow);
+        assert_eq!(app.doc.revision,rev); assert_eq!(app.doc.cad_sketch,saved);
+        assert!(app.cad.drawing == draft && app.sketch_has_draft());
+        app.apply_sketch(); assert_eq!(app.doc.revision,rev+1);
+        app.cad_feature(Op::Boss); assert!(app.unconfirmed_feature());
+        app.switch_module(ModuleId::Drawing2D); assert_eq!(app.active_module,ModuleId::Features);
+        app.discard_feature(); app.switch_module(ModuleId::Drawing2D);
+        assert_eq!(app.active_module,ModuleId::Drawing2D);
+        app.cad_open(Pick); let mut second=app.cad.drawing.clone(); second.curves[0].resize(120.); app.cad.change(second).unwrap();
+        app.discard_sketch(); assert_eq!(app.cad.drawing.curves[0].measure(),100.);
+        assert!(!app.sketch_has_draft()); assert_eq!(app.doc.revision,rev+1);
+    }
+    #[test]
+    fn projection_uses_actual_top_elevation_and_rejects_mixed_workplanes() {
+        let mut app = EngCraftDesktopApp::initial(); app.cad_open(Rect);
+        app.cad.place(p(0.,0.)).unwrap(); app.cad.place(p(100.,60.)).unwrap();
+        let mut d=app.cad.drawing.clone(); d.z=500.; app.cad.change(d).unwrap(); app.apply_sketch();
+        app.cad_feature(Op::Boss); app.cad.depth=100.; let solid=app.cad.operation(None).unwrap();
+        let mut project=Cad::default(); project.start(Pick);
+        project.project_top_face(&solid).unwrap(); assert_eq!(project.drawing.z,600.);
+        assert!((project.profile().unwrap().unsigned_area()-6000.).abs()<1e-6);
+        let mut other=solid.clone(); other.origin.z=FixedLength::from_mm(700);
+        let previous=project.drawing.clone(); assert!(project.project_top_face(&other).is_err());
+        assert!(project.drawing == previous);
+        project.history(false); assert!(project.drawing.curves.is_empty());
+        project.history(true); assert_eq!(project.drawing.z,600.);
+    }
+    #[test]
     fn named_parameters_drive_geometry_and_retained_model_snapshot() {
         let mut app = EngCraftDesktopApp::initial();
         app.cad_open(Rect);
@@ -4001,6 +4151,8 @@ mod sketch_acceptance {
         click(&mut cad, "解除尺寸表达式");
         assert!(cad.drawing.curves[0].dimension_expr.is_none());
         assert_eq!(cad.drawing.curves[0].measure(), 200.);
+        click(&mut cad, "检查闭合轮廓与面积");
+        assert!(cad.message.contains("12000.000"), "{}", cad.message);
     }
 
     #[test]
@@ -4134,12 +4286,7 @@ impl EngCraftDesktopApp{
             if ui.add_enabled(!self.cad_active(),egui::Button::new(name)).on_disabled_hover_text("请先结束草图或特征预览").clicked(){self.model_history(redo);ui.close_menu();}
         }
         if ui.add_enabled(self.cad.editing,egui::Button::new("取消草图并恢复初始状态")).clicked(){
-            self.cad.drawing=self.cad.saved.clone();
-            self.cad.editing=false;
-            self.cad.selected=None;
-            self.cad.drag=None;
-            self.discard_feature();
-            self.left(LeftTab::FeaturePbs);
+            self.discard_sketch();
             ui.close_menu();
         }
     }

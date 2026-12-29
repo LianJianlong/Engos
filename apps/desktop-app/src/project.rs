@@ -152,6 +152,7 @@ impl EngCraftDesktopApp {
 
 impl EngCraftDesktopApp {
     pub(super) fn start_project(&mut self, cabin: bool) {
+        if !self.can_leave_cad() { return; }
         let mut doc = seed::build_seed_project();
         doc.entities.clear();
         doc.costing_config.follow_schedule = true;

@@ -49,18 +49,7 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn mark_and_advance(&mut self, mark: StepStatus) {
         let i = self.step_index();
-        if mark == Done && self.pending_sketch_edit() {
-            self.left_tab = LeftTab::PropertyMgr;
-            self.left_pane_visible = true;
-            self.notify("请先应用或取消草图编辑操作", true);
-            return;
-        }
-        if mark == Done && self.unconfirmed_feature() {
-            self.left_tab = LeftTab::PropertyMgr;
-            self.left_pane_visible = true;
-            self.notify("请先确认或取消当前特征预览，再完成本步", true);
-            return;
-        }
+        if !self.can_leave_cad() { return; }
         self.doc.workflow.steps[i] = mark;
         self.doc.updated_at = Utc::now();
         if i < 11 {
@@ -204,6 +193,9 @@ mod tests {
         let n = app.doc.entities.len();
         app.mark_and_advance(Done);
         assert_eq!(app.active_module, ModuleId::Features);
+        app.mark_and_advance(Skipped);
+        assert_eq!(app.active_module, ModuleId::Features);
+        app.discard_feature();
         app.mark_and_advance(Skipped);
         assert_eq!(app.active_module, ModuleId::Drawing2D);
         assert_eq!(n, app.doc.entities.len());

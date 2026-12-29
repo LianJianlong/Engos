@@ -262,6 +262,7 @@ impl EngCraftDesktopApp {
         self.cancel_preview();
     }
     pub(super) fn model_history(&mut self, redo: bool) {
+        if !self.can_leave_cad() { return; }
         let m = &mut self.cad.model;
         let (from, to) = if redo {
             (&mut m.redo, &mut m.undo)
@@ -559,6 +560,8 @@ mod tests {
         ] {
             click(&mut a, op.title());
             assert!(a.cad.op == op, "{}", op.title());
+            // Explicitly cancel each preview before opening the next feature.
+            a.discard_feature();
         }
         click(&mut a, "方程式");
         assert!(a.left_tab == LeftTab::PropertyMgr && !a.cad_active());

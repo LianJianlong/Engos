@@ -483,7 +483,7 @@ impl EngCraftDesktopApp {
     }
 
     fn switch_industry(&mut self, ind: IndustrySector) {
-        if ind == self.active_industry {
+        if ind == self.active_industry || !self.can_leave_cad() {
             return;
         }
         self.industry_drafts.insert(self.active_industry, IndustryDraft {
@@ -518,6 +518,7 @@ impl EngCraftDesktopApp {
     }
 
     fn switch_module(&mut self, m: ModuleId) {
+        if !self.can_leave_cad() { return; }
         self.vp.end_rectangle();
         self.drawing.cancel_tool();
         self.cad_leave();
@@ -795,6 +796,7 @@ impl EngCraftDesktopApp {
         self.open_project(self.project_file.clone());
     }
     fn open_project(&mut self,file:String){
+        if !self.can_leave_cad() { return; }
         let path = self.export_dir.join(&file);
         match std::fs::read(&path) {
             Ok(bytes) => match unpack_ecp_bundle(&bytes) {
