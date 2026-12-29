@@ -1576,6 +1576,11 @@ impl EngCraftDesktopApp {
         let scene = self
             .drawing
             .scene(&self.doc, &self.hidden_ids, self.rollback_limit);
+        let issues=self.check_sheet_scene(&scene);
+        if !issues.is_empty(){
+            self.show_report("工程图导出前检查",format!("未写入文件。请修复后重新导出。\n{}",issues.join("\n")));
+            return;
+        }
         let data = if svg { scene.svg() } else { scene.dxf() };
         self.save_export_file(
             if svg {
@@ -1591,6 +1596,8 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn drawing_palette(&mut self, ui: &mut Ui) {
         let old = self.drawing.sheet.clone();
+        let mut repair=None;
+        let mut inspect=false;
         let mut export = None;
         let mut save = false;
         let d = &mut self.drawing;
@@ -1793,6 +1800,14 @@ impl EngCraftDesktopApp {
                         ui.add(egui::TextEdit::singleline(&mut m.text).char_limit(60));
                     }
                     let movable = m.kind != Tool::Center;
+                    for (n,anchor) in m.anchors.iter().enumerate(){
+                        let Some(id)=anchor.entity else{continue};
+                        if self.doc.entities.iter().any(|e|e.id==id){continue}
+                        ui.colored_label(SW_ERR,format!("锚点 {} 的原构件已删除",n+1));
+                        if let Some(e)=self.doc.entities.iter().find(|e|Some(e.id)==self.selected_id){
+                            if ui.button(format!("改关联至 {}",e.name)).on_hover_text("保留原视图和相对位置，关联后请核对尺寸").clicked(){repair=Some((i,id,e.id));}
+                        }else{ui.label("请先在构件树选中替代构件");}
+                    }
                     ui.horizontal(|ui| {
                         if ui.add_enabled(movable, egui::Button::new("移动")).clicked() {
                             d.set_tool(Tool::Move);
@@ -1859,6 +1874,7 @@ impl EngCraftDesktopApp {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
+            inspect=ui.button("出图检查").clicked();
             if ui.button("导出 DXF").clicked() {
                 export = Some(false)
             }
@@ -1870,6 +1886,13 @@ impl EngCraftDesktopApp {
             }
         });
         d.save_change(old, &mut self.doc);
+        if let Some((i,old,new))=repair{
+            match self.relink_mark(i,old,new){
+                Ok(())=>self.notify("标注关联已更新，请核对尺寸。可用撤销恢复",false),
+                Err(e)=>self.notify(e,true),
+            }
+        }
+        if inspect{self.inspect_sheet();}
         if save {
             self.export_format("ecp");
         }
@@ -2117,23 +2140,182 @@ mod tests {
 }
 
 impl Drawing {
-    pub(super) fn review_sheet(&self,ids:&std::collections::HashSet<Uuid>)->Vec<String>{
-        let mut notes=Vec::new();
-        if self.sheet.number.trim().is_empty(){notes.push("缺少图号".into())}
-        if self.sheet.scope.is_some_and(|id|!ids.contains(&id)){notes.push("图纸范围指向已删除构件".into())}
-        for (i,m) in self.sheet.marks.iter().enumerate(){
-            if m.anchors.iter().any(|a|a.entity.is_some_and(|id|!ids.contains(&id))){
-                notes.push(format!("第 {} 条标注关联的构件已删除",i+1));
+    pub(super) fn review_sheet(&self, ids: &std::collections::HashSet<Uuid>) -> Vec<String> {
+        let mut notes = Vec::new();
+        if self.sheet.number.trim().is_empty() {
+            notes.push("缺少图号".into())
+        }
+        if self.sheet.scope.is_some_and(|id| !ids.contains(&id)) {
+            notes.push("图纸范围指向已删除构件".into())
+        }
+        for (i, m) in self.sheet.marks.iter().enumerate() {
+            if m.anchors
+                .iter()
+                .any(|a| a.entity.is_some_and(|id| !ids.contains(&id)))
+            {
+                notes.push(format!("第 {} 条标注关联的构件已删除", i + 1));
             }
         }
         notes
     }
 }
 #[test]
-fn detect_orphan_sheet_scope(){
-    let mut d=Drawing::default();
-    let id=Uuid::new_v4();
-    d.sheet.scope=Some(id);
-    assert!(d.review_sheet(&Default::default()).iter().any(|s|s.contains("范围")));
-    assert!(!d.review_sheet(&[id].into_iter().collect()).iter().any(|s|s.contains("范围")));
+fn detect_orphan_sheet_scope() {
+    let mut d = Drawing::default();
+    let id = Uuid::new_v4();
+    d.sheet.scope = Some(id);
+    assert!(d
+        .review_sheet(&Default::default())
+        .iter()
+        .any(|s| s.contains("范围")));
+    assert!(!d
+        .review_sheet(&[id].into_iter().collect())
+        .iter()
+        .any(|s| s.contains("范围")));
+}
+
+impl EngCraftDesktopApp {
+    fn check_sheet_scene(&self, scene: &Scene) -> Vec<String> {
+        let ids = self.doc.entities.iter().map(|e| e.id).collect();
+        let mut notes = self.drawing.review_sheet(&ids);
+        let visible = self
+            .drawing
+            .list(&self.doc, &self.hidden_ids, self.rollback_limit);
+        for e in &visible {
+            if let Err(reason) = cad::check_body(e) {
+                notes.push(format!("{} · {reason}", e.name));
+            }
+        }
+        if visible.is_empty() {
+            notes.push("图纸未包含可见构件，请检查图纸范围、隐藏状态和回滚位置".into());
+        }
+        if scene.cropped {
+            notes.push("投影视图超出图框，请切换自动比例或缩小比例".into())
+        }
+        if scene.missing > 0 {
+            let drawn: HashSet<_> = scene.labels.iter().map(|(_, i)| *i).collect();
+            for (i, m) in self.drawing.sheet.marks.iter().enumerate() {
+                if !drawn.contains(&i)
+                    && !m
+                        .anchors
+                        .iter()
+                        .any(|a| a.entity.is_some_and(|id| !ids.contains(&id)))
+                {
+                    notes.push(format!(
+                        "第 {} 条标注未显示，请检查视向、范围、隐藏状态和剖切位置",
+                        i + 1
+                    ));
+                }
+            }
+        }
+        notes
+    }
+    pub(super) fn sheet_issues(&self) -> Vec<String> {
+        self.check_sheet_scene(&self.drawing.scene(
+            &self.doc,
+            &self.hidden_ids,
+            self.rollback_limit,
+        ))
+    }
+    pub(super) fn inspect_sheet(&mut self) {
+        let notes = self.sheet_issues();
+        self.show_report(
+            "工程图出图检查",
+            if notes.is_empty() {
+                format!(
+                    "图号 {} · {} 条标注 · 未发现缺失关联或投影裁切",
+                    self.drawing.sheet.number,
+                    self.drawing.sheet.marks.len()
+                )
+            } else {
+                notes.join("\n")
+            },
+        );
+    }
+    fn relink_mark(&mut self, i: usize, old_id: Uuid, new_id: Uuid) -> Result<(), &'static str> {
+        if self.doc.entities.iter().any(|e| e.id == old_id) {
+            return Err("原关联仍有效");
+        }
+        if !self.doc.entities.iter().any(|e| e.id == new_id) {
+            return Err("替代构件不存在");
+        }
+        let previous = self.drawing.sheet.clone();
+        let mark = self.drawing.sheet.marks.get_mut(i).ok_or("标注不存在")?;
+        if !mark.anchors.iter().any(|a| a.entity == Some(old_id)) {
+            return Err("标注不包含此关联");
+        }
+        for a in &mut mark.anchors {
+            if a.entity == Some(old_id) {
+                a.entity = Some(new_id);
+            }
+        }
+        if self.drawing.sheet.scope == Some(old_id) {
+            self.drawing.sheet.scope = Some(new_id);
+        }
+        let scene = self
+            .drawing
+            .scene(&self.doc, &self.hidden_ids, self.rollback_limit);
+        let mark = &self.drawing.sheet.marks[i];
+        let valid = mark
+            .anchors
+            .iter()
+            .filter(|a| a.entity == Some(new_id))
+            .all(|a| {
+                scene
+                    .point(a)
+                    .zip(scene.frame(a.view))
+                    .is_some_and(|(pt, f)| f.window.expand(0.1).contains(pt))
+            });
+        if !valid {
+            self.drawing.sheet = previous;
+            return Err("替代构件在原视图不可见，未修改标注");
+        }
+        self.drawing.save_change(previous, &mut self.doc);
+        Ok(())
+    }
+}
+
+#[test]
+fn repair_and_undo_orphan_dimension() {
+    let mut a = EngCraftDesktopApp::initial();
+    let old = Uuid::new_v4();
+    let new = a.doc.entities[0].id;
+    a.drawing.sheet.scope = Some(old);
+    a.drawing.sheet.marks.push(Mark {
+        kind: Tool::Dim,
+        anchors: vec![
+            Anchor {
+                view: View::Top,
+                entity: Some(old),
+                xy: [0., 0.],
+            },
+            Anchor {
+                view: View::Top,
+                entity: Some(old),
+                xy: [1., 0.],
+            },
+        ],
+        at: [0., 0.],
+        text: String::new(),
+        axis: 1,
+    });
+    let before = a.drawing.sheet.clone();
+    a.export_dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    a.export_sheet(true);
+    assert!(!a.export_dir.exists());
+    a.hidden_ids.insert(new);
+    assert!(a.relink_mark(0, old, new).is_err());
+    assert_eq!(before, a.drawing.sheet);
+    a.hidden_ids.clear();
+    a.relink_mark(0, old, new).unwrap();
+    assert!(a.sheet_issues().is_empty(), "{:?}", a.sheet_issues());
+    a.export_sheet(true);
+    let path = a.export_dir.join("drawing_A3.svg");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("<svg"));
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(&a.export_dir).unwrap();
+    a.drawing.history(false, &mut a.doc);
+    assert_eq!(a.drawing.sheet, before);
+    a.drawing.history(true, &mut a.doc);
+    assert_eq!(a.drawing.sheet.scope, Some(new));
 }

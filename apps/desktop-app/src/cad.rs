@@ -365,7 +365,7 @@ struct Layer {
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Body(Vec<Layer>);
-const KEY: &str = "engcraft.profile.v1";
+pub(super) const KEY: &str = "engcraft.profile.v1";
 fn mm(x: FixedLength) -> f64 {
     x.as_nm() as f64 / 1e6
 }
@@ -381,7 +381,9 @@ impl Body {
             return Err("参照网格无法编辑实体特征");
         }
         if let Some(data) = e.property_overrides.get(KEY) {
-            return serde_json::from_str(data).map_err(|_| "轮廓数据损坏");
+            let body:Self=serde_json::from_str(data).map_err(|_| "轮廓数据损坏")?;
+            body.validate_layers()?;
+            return Ok(body);
         }
         if e.cylinder.is_some() || !e.openings.is_empty() {
             return Err("请选择拉伸体或无洞口的长方体");
@@ -437,7 +439,22 @@ impl Body {
         }
         Ok(result)
     }
+    fn validate_layers(&self) -> Res<()> {
+        if self.0.is_empty(){return Err("实体没有有效轮廓层")}
+        let mut last=None;
+        for l in &self.0 {
+            if !l.lo.is_finite() || !l.hi.is_finite() || l.hi<=l.lo || last.is_some_and(|z:f64|z-l.lo>1e-6){
+                return Err("轮廓层高度无效或相互重叠");
+            }
+            if l.area.0.is_empty() || l.area.0.iter().any(|poly|poly.exterior().0.len()<4) || l.area.unsigned_area()<=0. {
+                return Err("轮廓层缺少有效截面");
+            }
+            last=Some(l.hi);
+        }
+        Ok(())
+    }
     fn store(&self, e: &mut EngineeringEntity) -> Res<()> {
+        self.validate_layers()?;
         let bounds = self
             .0
             .iter()
@@ -2195,6 +2212,7 @@ impl EngCraftDesktopApp {
     pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
         if self.cad.editing {
             ui.horizontal_wrapped(|ui| {
+                if ui.button("轮廓诊断").clicked(){self.profile_report();}
                 if ui.button("完成草图").clicked() {
                     self.mark_and_advance(eng_bundle::StepStatus::Done);
                 }
@@ -3306,6 +3324,7 @@ impl EngCraftDesktopApp{
         ui.menu_button("建模特征",|ui|self.feature_menu(ui));
     }
     pub(super) fn sketch_helpers(&mut self,ui:&mut Ui){
+        if ui.button("轮廓诊断").clicked(){self.profile_report();ui.close_menu();}
         ui.checkbox(&mut self.osnap_enabled,"对象捕捉");
         ui.checkbox(&mut self.snap_grid,"栅格捕捉");
         for (label,t) in [("智能尺寸",Dim),("几何关系",Pick),("剪裁实体",Trim)]{
@@ -3338,4 +3357,144 @@ fn line_tracking_respects_origin_and_priority() {
     assert_eq!(track_line(a,b,(false,false)),b);
     let v=track_line(a,b,(false,true))-a;
     assert!((v.x-v.y).abs()<1e-8 && (len(v)-len(b-a)).abs()<1e-8);
+}
+
+impl EngCraftDesktopApp {
+    pub(super) fn profile_problem(&self) -> Option<String> {
+        if self
+            .cad
+            .drawing
+            .curves
+            .iter()
+            .all(|c| c.construction || c.kind == Text)
+        {
+            return None;
+        }
+        self.cad
+            .profile()
+            .err()
+            .map(|e| format!("闭合区域建模检查 · {e}（开放路径可用于扫掠）"))
+    }
+    fn profile_report(&mut self) {
+        let mut lines = Vec::new();
+        let mut ends = Vec::new();
+        for (i, c) in self.cad.drawing.curves.iter().enumerate() {
+            if c.construction || c.kind == Text {
+                continue;
+            }
+            match c.sample() {
+                Err(e) => lines.push(format!("图元 {} · {e}", i + 1)),
+                Ok(path) => {
+                    if let (Some(&a), Some(&b)) = (path.first(), path.last()) {
+                        if !near(a, b) {
+                            ends.extend([(i + 1, a), (i + 1, b)])
+                        }
+                    }
+                }
+            }
+        }
+        for &(i, q) in &ends {
+            let degree = ends.iter().filter(|(_, r)| near(q, *r)).count();
+            if degree == 2 {
+                continue;
+            }
+            let problem = if degree > 2 {
+                format!("分支端点（{degree} 条边）")
+            } else {
+                ends.iter()
+                    .filter(|(j, _)| *j != i)
+                    .map(|(j, r)| (*j, len(q - *r)))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(j, d)| format!("未连接 · 最近图元 {j} 端点相距 {d:.4} mm"))
+                    .unwrap_or_else(|| "未连接".into())
+            };
+            lines.push(format!(
+                "图元 {i} · ({:.4}, {:.4}) mm · {problem}",
+                q.x, q.y
+            ));
+        }
+        match self.cad.profile() {
+            Ok(area) => {
+                lines.insert(
+                    0,
+                    format!(
+                        "{} 个闭合区域 · 总净面积 {:.3} mm²",
+                        area.0.len(),
+                        area.unsigned_area()
+                    ),
+                );
+                for (i, poly) in area.0.iter().enumerate() {
+                    lines.push(format!(
+                        "区域 {} · {} 个内孔 · {:.3} mm²",
+                        i + 1,
+                        poly.interiors().len(),
+                        poly.unsigned_area()
+                    ));
+                }
+            }
+            Err(e) => lines.insert(0, e.into()),
+        }
+        lines.push(
+            "按当前草图采样，端点容差 0.001 mm。构造线和文本不参与，开放路径可用于扫掠。".into(),
+        );
+        self.show_report("草图轮廓诊断", lines.join("\n"));
+    }
+}
+
+#[test]
+fn diagnostics_use_live_geometry_without_committing() {
+    let mut a = EngCraftDesktopApp::initial();
+    let rev = a.doc.revision;
+    a.cad.drawing.curves = vec![
+        Curve::new(Line, vec![p(0., 0.), p(10., 0.)]),
+        Curve::new(Line, vec![p(10.2, 0.), p(10., 5.)]),
+    ];
+    a.profile_report();
+    assert!(a.manager.report.take().unwrap().1.contains("0.2000 mm"));
+    assert!(a.profile_problem().is_some());
+    a.cad.drawing.curves = vec![
+        Curve::new(Rect, vec![p(0., 0.), p(10., 10.)]),
+        Curve::new(Rect, vec![p(1., 1.), p(3., 3.)]),
+    ];
+    a.profile_report();
+    assert!(a
+        .manager
+        .report
+        .take()
+        .unwrap()
+        .1
+        .contains("1 个内孔 · 96.000"));
+    assert!(a.profile_problem().is_none());
+    assert_eq!(a.doc.revision, rev);
+}
+
+pub(super) fn check_body(e: &EngineeringEntity) -> Res<()> {
+    if !e.property_overrides.contains_key(KEY) {
+        return Ok(());
+    }
+    let body = Body::load(e)?;
+    if body.0.iter().any(|l| !l.area.is_valid()) {
+        return Err("实体截面自交或内孔无效");
+    }
+    if (mm(e.dims.height) - body.height()).abs() > 0.000001 {
+        return Err("实体高度与轮廓层不一致");
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_layer_data_prevents_fallback_export() {
+    let mut a = EngCraftDesktopApp::initial();
+    let e = &mut a.doc.entities[0];
+    e.property_overrides.insert(KEY.into(), "[]".into());
+    assert!(Body::load(e).is_err());
+    assert!(a.sheet_issues().iter().any(|s| s.contains("轮廓层")));
+    let mut body = Body::solid(box_region(120., 40.), 30.);
+    let mut target = a.doc.entities[0].clone();
+    body.store(&mut target).unwrap();
+    assert!(check_body(&target).is_ok());
+    let saved = target.clone();
+    body.0.push(body.0[0].clone());
+    assert!(body.store(&mut target).is_err());
+    assert_eq!(saved, target);
 }

@@ -221,6 +221,7 @@ pub(super) type Geometry = BTreeMap<
         eng_core::ExactDimension3D,
         Option<eng_core::ExactCylinder>,
         Vec<eng_core::ExactOpening>,
+        Option<String>,
     ),
 >;
 
@@ -230,7 +231,13 @@ pub(super) fn geometry(doc: &ProjectDocument) -> Geometry {
         .map(|e| {
             (
                 e.id,
-                (e.origin, e.dims, e.cylinder.clone(), e.openings.clone()),
+                (
+                    e.origin,
+                    e.dims,
+                    e.cylinder.clone(),
+                    e.openings.clone(),
+                    e.property_overrides.get(cad::KEY).cloned(),
+                ),
             )
         })
         .collect()
@@ -276,4 +283,15 @@ fn geometry_reopens_completed_checks_only() {
     a.switch_module(ModuleId::Qto);
     a.mark_and_advance(Done);
     assert!(!a.doc.workflow.needs_review[7]);
+}
+
+#[test]
+fn internal_profile_change_requires_review_even_with_same_bounds() {
+    let mut a = EngCraftDesktopApp::initial();
+    a.doc.workflow.steps[2] = Done;
+    a.doc.entities[0]
+        .property_overrides
+        .insert(cad::KEY.into(), "[]".into());
+    a.review_geometry_changes();
+    assert!(a.doc.workflow.needs_review[2]);
 }

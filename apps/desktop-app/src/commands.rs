@@ -153,6 +153,7 @@ impl EngCraftDesktopApp {
                 action!(ui, "从设计库插入构件", self.task_tab = TaskTab::Library);
             });
             ui.menu_button("导出", |ui| {
+                action!(ui, "工程图出图检查", self.inspect_sheet());
                 action!(ui, "工程图 A3 SVG", self.export_sheet(true));
                 action!(ui, "工程图 DXF", self.export_sheet(false));
                 ui.menu_button("高级 CAD 交换", |ui| self.exchange_menu(ui));
@@ -542,6 +543,7 @@ impl EngCraftDesktopApp {
         let mut errors = vec![];
         let mut seen = std::collections::HashSet::new();
         for e in &self.doc.entities {
+            if let Err(reason)=cad::check_body(e){errors.push(format!("{} · {reason}",e.name));}
             if !seen.insert(e.id) {
                 errors.push(format!("{} · UUID 重复", e.name));
             }

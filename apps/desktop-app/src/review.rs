@@ -40,13 +40,17 @@ impl EngCraftDesktopApp {
         let items = &self.doc.entities;
         let mut ids = HashSet::new();
         let mut profiles = HashSet::new();
-        if self.doc.sketches.is_empty() {
+        if let Some(reason) = self.profile_problem() {
+            rows[0].push((None, reason));
+        }
+        let snapshot = self.export_snapshot();
+        if snapshot.sketches.is_empty() {
             rows[0].push((None, "无已保存草图，请确认是否直接使用导入模型".into()))
         }
         if self.pending_sketch_edit() {
             rows[0].push((None, "有未提交草图操作".into()))
         }
-        for s in &self.doc.sketches {
+        for s in &snapshot.sketches {
             if !profiles.insert(&s.id)
                 || s.points.len() < 2
                 || s.closed && (s.points.len() < 3 || s.area_m2() == Decimal::ZERO)
@@ -66,6 +70,9 @@ impl EngCraftDesktopApp {
         let by_id: BTreeMap<_, _> = items.iter().map(|e| (e.id, e)).collect();
         for e in items {
             let note = |s: &str| (Some(e.id), format!("{} · {s}", e.name));
+            if let Err(reason) = cad::check_body(e) {
+                rows[1].push(note(reason))
+            }
             if !ids.insert(e.id) {
                 rows[1].push(note("构件 ID 重复"))
             }
@@ -101,7 +108,7 @@ impl EngCraftDesktopApp {
                 }
             }
         }
-        for text in self.drawing.review_sheet(&ids) {
+        for text in self.sheet_issues() {
             rows[2].push((None, text))
         }
         match &self.sim_result {
