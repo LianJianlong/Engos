@@ -189,7 +189,7 @@ impl PropsState {
             .trim()
             .parse()
             .map_err(|_| format!("设计寿命必须为正整数: '{}'", self.design_life))?;
-        Ok(PropertyProfile {
+        let profile = PropertyProfile {
             id: base.id.clone(),
             name: if self.mat_name.trim().is_empty() {
                 base.name.clone()
@@ -235,12 +235,54 @@ impl PropsState {
                 wastage_pct: Self::parse_dec("损耗率 %", &self.wastage_pct)?,
             },
             carbon: CarbonProps {
-                embodied_carbon_kgco2e_per_unit: Self::parse_dec("隐含碳因子", &self.embodied_carbon)?,
+                embodied_carbon_kgco2e_per_unit: Self::parse_dec(
+                    "隐含碳因子",
+                    &self.embodied_carbon,
+                )?,
                 design_life_years: design_life,
                 annual_maintenance_pct: Self::parse_dec("年维护费率 %", &self.annual_maint_pct)?,
             },
             custom: base.custom.clone(),
-        })
+        };
+        let p = &profile.physical;
+        let c = &profile.cost;
+        let chem = &profile.chemical;
+        if p.density_kg_m3 <= dec!(0)
+            || p.youngs_modulus_mpa < dec!(0)
+            || p.poisson_ratio <= dec!(-1)
+            || p.poisson_ratio >= dec!(0.5)
+            || p.yield_strength_mpa < dec!(0)
+            || p.thermal_conductivity_w_mk < dec!(0)
+            || p.specific_heat_j_kgk < dec!(0)
+        {
+            return Err(
+                "密度须为正，泊松比须在 (-1, 0.5) 内，模量、强度、导热率和比热不得为负".into(),
+            );
+        }
+        if chem.ph_min < dec!(0)
+            || chem.ph_max > dec!(14)
+            || chem.ph_min > chem.ph_max
+            || chem.corrosion_rate_mm_yr < dec!(0)
+        {
+            return Err("请检查 pH 上下限（0–14）及非负腐蚀速率".into());
+        }
+        if design_life == 0
+            || c.unit.is_empty()
+            || [
+                c.labor_rate,
+                c.material_rate,
+                c.plant_rate,
+                c.subcontract_rate,
+                c.wastage_pct,
+                profile.carbon.annual_maintenance_pct,
+                profile.electromagnetic.electrical_conductivity_s_m,
+            ]
+            .iter()
+            .any(|v| *v < Decimal::ZERO)
+        {
+            return Err("请填写计价单位和正设计寿命，单价、费率和电导率不得为负".into());
+        }
+        Ok(profile)
     }
 }
 
@@ -254,6 +296,8 @@ impl EngCraftDesktopApp {
             if let Some(ref p) = pid {
                 if let Some(prof) = self.doc.property_library.get(p).cloned() {
                     self.props_state.load_from_profile(&prof);
+                } else {
+                    self.props_state.loaded_profile_id = None;
                 }
             } else {
                 self.props_state.loaded_profile_id = None;
@@ -273,12 +317,20 @@ impl EngCraftDesktopApp {
         let project_code = self.doc.project_code.clone();
         let std_id = self.doc.costing_config.standard_pack_id.clone();
         let stage = self.props_state.riba_stage;
-        let mut seq=self.doc.entities.iter().filter_map(|e|e.classification.pbs().map(|p|p.sequence)).max().unwrap_or(0);
+        let mut seq = self
+            .doc
+            .entities
+            .iter()
+            .filter_map(|e| e.classification.pbs().map(|p| p.sequence))
+            .max()
+            .unwrap_or(0);
         let mut n = 0usize;
         for e in &mut self.doc.entities {
             if e.locked_by.is_none() && matches!(e.classification, TagClassification::Draft) {
-                let Some(next)=seq.checked_add(1) else {break};
-                seq=next;
+                let Some(next) = seq.checked_add(1) else {
+                    break;
+                };
+                seq = next;
                 let pbs = PbsTag::new(
                     &project_code,
                     stage,
@@ -310,28 +362,15 @@ impl EngCraftDesktopApp {
         n
     }
 
-    pub(super) fn props_run_batch_rules(&mut self) -> usize {
-        let lib = self.doc.property_library.clone();
-        let mut cnt = 0usize;
-        for e in &mut self.doc.entities {
-            let u = e.classification.pbs().map(|p| p.uniclass_code.as_str());
-            let c = e.classification.cbs().map(|c| c.cbs_code.as_str());
-            if let Some(pid) = lib.match_rule(e.category.as_str(), u, c) {
-                if e.locked_by.is_some() || e.property_id.as_ref()==Some(&pid) {continue;}
-                e.property_id = Some(pid);
-                cnt += 1;
-            }
-        }
-        if cnt > 0 {
-            self.recompute_all();
-        }
-        cnt
-    }
-
     pub(super) fn props_select_next_draft(&mut self) -> bool {
         let items = &self.doc.entities;
-        let start = items.iter().position(|e|Some(e.id)==self.selected_id).map_or(0, |i|i+1);
-        if let Some(ent) = items[start..].iter().chain(&items[..start])
+        let start = items
+            .iter()
+            .position(|e| Some(e.id) == self.selected_id)
+            .map_or(0, |i| i + 1);
+        if let Some(ent) = items[start..]
+            .iter()
+            .chain(&items[..start])
             .find(|e| matches!(e.classification, TagClassification::Draft))
         {
             self.selected_id = Some(ent.id);
@@ -353,13 +392,32 @@ impl EngCraftDesktopApp {
             return Err(format!("属性库中未找到材料 {pid}"));
         };
         let updated = self.props_state.build_profile(&base)?;
+        if base == updated {
+            return Ok("材料参数未改变".into());
+        }
+        if self
+            .doc
+            .entities
+            .iter()
+            .any(|e| e.property_id.as_ref() == Some(&pid) && e.locked_by.is_some())
+        {
+            return Err("共享材料关联锁定构件，请为当前未锁定构件克隆材料".into());
+        }
         let name = updated.name.clone();
-        self.doc.property_library.profiles.insert(pid.clone(), updated);
+        self.doc
+            .property_library
+            .profiles
+            .insert(pid.clone(), updated);
         self.recompute_all();
-        Ok(format!("已更新六维材料属性 [{name}] 并同步重算 QTO/造价/碳排"))
+        Ok(format!(
+            "已更新六维材料属性 [{name}] 并同步重算 QTO/造价/碳排"
+        ))
     }
 
-    pub(super) fn props_clone_as_custom_material(&mut self, custom_name: &str) -> Result<String, String> {
+    pub(super) fn props_clone_as_custom_material(
+        &mut self,
+        custom_name: &str,
+    ) -> Result<String, String> {
         let trimmed = custom_name.trim();
         if trimmed.is_empty() {
             return Err("请输入新自定义材料名称".into());
@@ -372,11 +430,23 @@ impl EngCraftDesktopApp {
             .or_else(|| self.doc.property_library.profiles.values().next())
             .cloned()
             .ok_or_else(|| "属性库为空，无法克隆".to_string())?;
-        let mut prof = self.props_state.build_profile(&base).unwrap_or(base);
-        let new_id = format!("mat-custom-{}", self.doc.property_library.profiles.len() + 1);
+        let selected = self
+            .doc
+            .entities
+            .iter()
+            .find(|e| Some(e.id) == self.selected_id)
+            .ok_or("请先选择构件")?;
+        if selected.locked_by.is_some() {
+            return Err("当前构件已锁定".into());
+        }
+        let mut prof = self.props_state.build_profile(&base)?;
+        let new_id = format!("mat-custom-{}", Uuid::new_v4());
         prof.id = new_id.clone();
         prof.name = trimmed.to_string();
-        self.doc.property_library.profiles.insert(new_id.clone(), prof.clone());
+        self.doc
+            .property_library
+            .profiles
+            .insert(new_id.clone(), prof.clone());
         if let Some(sel_id) = self.selected_id {
             if let Some(ent) = self.doc.entities.iter_mut().find(|e| e.id == sel_id) {
                 ent.property_id = Some(new_id.clone());
@@ -384,7 +454,9 @@ impl EngCraftDesktopApp {
         }
         self.props_state.load_from_profile(&prof);
         self.recompute_all();
-        Ok(format!("已新建自定义材料 [{trimmed}] ({new_id}) 并赋予当前构件"))
+        Ok(format!(
+            "已新建自定义材料 [{trimmed}] ({new_id}) 并赋予当前构件"
+        ))
     }
 
     pub(super) fn props_ribbon(&mut self, ui: &mut Ui) {
@@ -421,6 +493,14 @@ impl EngCraftDesktopApp {
         if sw_ribbon_btn(ui, SwIcon::ClearX, "清空Draft", false).clicked() {
             if let Some(id) = self.selected_id {
                 if let Some(e) = self.doc.entities.iter_mut().find(|e| e.id == id) {
+                    if e.locked_by.is_some() {
+                        self.notify("构件已锁定", true);
+                        return;
+                    }
+                    if matches!(e.classification, TagClassification::Draft) {
+                        self.notify("构件已经是草稿", false);
+                        return;
+                    }
                     e.classification = TagClassification::Draft;
                     self.recompute_all();
                     self.notify("已同时清空 PBS+CBS，降级为草稿", false);
@@ -442,8 +522,7 @@ impl EngCraftDesktopApp {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
             self.props_state.active_tab = PropDimTab::BatchRules;
-            let cnt = self.props_run_batch_rules();
-            self.notify(format!("规则引擎已批量配置 {cnt} 个构件属性"), false);
+            self.preview_rules();
         }
         if sw_ribbon_btn(
             ui,
@@ -561,9 +640,11 @@ impl EngCraftDesktopApp {
             ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
             for tab in PropDimTab::ALL {
                 let active = self.props_state.active_tab == tab;
-                let text = RichText::new(tab.label())
-                    .size(10.5)
-                    .color(if active { Color32::WHITE } else { SW_TEXT });
+                let text = RichText::new(tab.label()).size(10.5).color(if active {
+                    Color32::WHITE
+                } else {
+                    SW_TEXT
+                });
                 let btn = egui::Button::new(text)
                     .fill(if active {
                         SW_BLUE
@@ -597,7 +678,11 @@ impl EngCraftDesktopApp {
                         RichText::new(format!("双标签治理: {classified}/{total} 已赋码"))
                             .size(10.5)
                             .strong()
-                            .color(if drafts == 0 { SW_OK } else { Color32::from_rgb(146, 64, 14) }),
+                            .color(if drafts == 0 {
+                                SW_OK
+                            } else {
+                                Color32::from_rgb(146, 64, 14)
+                            }),
                     );
                     if drafts > 0 {
                         if ui.small_button("定位草稿").clicked() {
@@ -617,7 +702,11 @@ impl EngCraftDesktopApp {
                     Self::prop_row(ui, "泊松比 ν:", &mut self.props_state.poisson);
                     Self::prop_row(ui, "屈服强度 fy (MPa):", &mut self.props_state.yield_str);
                     Self::prop_row(ui, "导热率 k (W/m·K):", &mut self.props_state.thermal_k);
-                    Self::prop_row(ui, "比热容 c (J/kg·K):", &mut self.props_state.specific_heat);
+                    Self::prop_row(
+                        ui,
+                        "比热容 c (J/kg·K):",
+                        &mut self.props_state.specific_heat,
+                    );
                     Self::prop_row(ui, "线膨胀 α (1e-6/K):", &mut self.props_state.thermal_exp);
                     self.props_apply_bar(ui);
                 });
@@ -625,10 +714,18 @@ impl EngCraftDesktopApp {
             PropDimTab::Chemical => {
                 Self::group_box(ui, "2D 化学成分与防腐防火 (ISO 12944)", |ui| {
                     Self::prop_row(ui, "化学成分:", &mut self.props_state.composition);
-                    Self::prop_row(ui, "防腐等级 (C1-CX):", &mut self.props_state.corrosion_class);
+                    Self::prop_row(
+                        ui,
+                        "防腐等级 (C1-CX):",
+                        &mut self.props_state.corrosion_class,
+                    );
                     Self::prop_row(ui, "pH 耐受下限:", &mut self.props_state.ph_min);
                     Self::prop_row(ui, "pH 耐受上限:", &mut self.props_state.ph_max);
-                    Self::prop_row(ui, "腐蚀速率 (mm/yr):", &mut self.props_state.corrosion_rate);
+                    Self::prop_row(
+                        ui,
+                        "腐蚀速率 (mm/yr):",
+                        &mut self.props_state.corrosion_rate,
+                    );
                     Self::prop_row(ui, "防火等级:", &mut self.props_state.fire_rating);
                     self.props_apply_bar(ui);
                 });
@@ -670,30 +767,54 @@ impl EngCraftDesktopApp {
                 });
             }
             PropDimTab::Carbon => {
-                Self::group_box(ui, "6D 隐含碳因子与全生命周期 (WLCA/NRM3)", |ui| {
-                    Self::prop_row(ui, "隐含碳 (kgCO2e/单位):", &mut self.props_state.embodied_carbon);
-                    Self::prop_row(ui, "设计寿命 (年):", &mut self.props_state.design_life);
-                    Self::prop_row(ui, "年运维费率 (%):", &mut self.props_state.annual_maint_pct);
-                    ui.label(
-                        RichText::new(format!(
-                            "全项目隐含碳总计: {} tCO2e",
-                            self.cost.total_embodied_carbon_tco2e
-                        ))
-                        .monospace()
-                        .size(10.5)
-                        .color(SW_OK),
-                    );
-                    self.props_apply_bar(ui);
-                });
+                Self::group_box(
+                    ui,
+                    "6D 隐含碳因子与全生命周期 (WLCA/NRM3)",
+                    |ui| {
+                        Self::prop_row(
+                            ui,
+                            "隐含碳 (kgCO2e/单位):",
+                            &mut self.props_state.embodied_carbon,
+                        );
+                        Self::prop_row(ui, "设计寿命 (年):", &mut self.props_state.design_life);
+                        Self::prop_row(
+                            ui,
+                            "年运维费率 (%):",
+                            &mut self.props_state.annual_maint_pct,
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "全项目隐含碳总计: {} tCO2e",
+                                self.cost.total_embodied_carbon_tco2e
+                            ))
+                            .monospace()
+                            .size(10.5)
+                            .color(SW_OK),
+                        );
+                        self.props_apply_bar(ui);
+                    },
+                );
             }
             PropDimTab::Custom => {
                 Self::group_box(ui, "自定义扩展属性 & 克隆自定义材料", |ui| {
                     if let Some(pid) = self.props_state.loaded_profile_id.clone() {
+                        let blocked =
+                            self.doc.entities.iter().any(|e| {
+                                e.locked_by.is_some() && e.property_id.as_ref() == Some(&pid)
+                            });
+                        if blocked {
+                            ui.label("材料关联锁定构件，禁止变更共享属性");
+                        }
                         let pairs: Vec<(String, String)> = self
                             .doc
                             .property_library
                             .get(&pid)
-                            .map(|p| p.custom.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                            .map(|p| {
+                                p.custom
+                                    .iter()
+                                    .map(|(k, v)| (k.clone(), v.clone()))
+                                    .collect()
+                            })
                             .unwrap_or_default();
                         let mut remove_key: Option<String> = None;
                         if pairs.is_empty() {
@@ -701,8 +822,10 @@ impl EngCraftDesktopApp {
                         } else {
                             for (k, v) in &pairs {
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(format!("{k}: {v}")).monospace().size(10.5));
-                                    if ui.small_button("×").clicked() {
+                                    ui.label(
+                                        RichText::new(format!("{k}: {v}")).monospace().size(10.5),
+                                    );
+                                    if ui.add_enabled(!blocked, egui::Button::new("×")).clicked() {
                                         remove_key = Some(k.clone());
                                     }
                                 });
@@ -711,6 +834,7 @@ impl EngCraftDesktopApp {
                         if let Some(k) = remove_key {
                             if let Some(prof) = self.doc.property_library.profiles.get_mut(&pid) {
                                 prof.custom.remove(&k);
+                                self.recompute_all();
                                 self.notify(format!("已删除自定义属性 {k}"), false);
                             }
                         }
@@ -726,12 +850,18 @@ impl EngCraftDesktopApp {
                                     .desired_width(110.0)
                                     .hint_text("值"),
                             );
-                            if ui.small_button("+ 添加").clicked() {
+                            if ui
+                                .add_enabled(!blocked, egui::Button::new("+ 添加"))
+                                .clicked()
+                            {
                                 let k = self.props_state.new_custom_key.trim().to_string();
                                 let v = self.props_state.new_custom_val.trim().to_string();
                                 if !k.is_empty() {
-                                    if let Some(prof) = self.doc.property_library.profiles.get_mut(&pid) {
+                                    if let Some(prof) =
+                                        self.doc.property_library.profiles.get_mut(&pid)
+                                    {
                                         prof.custom.insert(k.clone(), v);
+                                        self.recompute_all();
                                         self.notify(format!("已添加自定义属性 {k}"), false);
                                     }
                                 }
@@ -761,22 +891,48 @@ impl EngCraftDesktopApp {
             }
             PropDimTab::BatchRules => {
                 Self::group_box(ui, "树联动规则批配引擎 (Batch Rules)", |ui| {
-                    for rule in &mut self.doc.property_library.rules {
+                    ui.label("从上到下优先匹配，空条件匹配全部");
+                    let mut move_up = None;
+                    let mut changed = false;
+                    for (i, rule) in self.doc.property_library.rules.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
-                            ui.checkbox(&mut rule.enabled, "");
+                            changed |= ui.checkbox(&mut rule.enabled, "").changed();
+                            if i > 0 && ui.small_button("↑").on_hover_text("提高优先级").clicked()
+                            {
+                                move_up = Some(i)
+                            }
                             ui.label(
-                                RichText::new(format!("{} → {}", rule.name, rule.assign_property_id))
-                                    .size(10.5),
+                                RichText::new(format!(
+                                    "{} → {}",
+                                    rule.name, rule.assign_property_id
+                                ))
+                                .size(10.5),
                             );
                         });
                     }
                     ui.separator();
+                    if let Some(i) = move_up {
+                        self.doc.property_library.rules.swap(i - 1, i);
+                        changed = true;
+                    }
+                    if changed {
+                        self.recompute_all();
+                    }
+                    Self::prop_row(ui, "类别:", &mut self.props_state.new_rule_cat);
+                    Self::prop_row(ui, "CBS 前缀:", &mut self.props_state.new_rule_cbs);
                     Self::prop_row(ui, "规则名:", &mut self.props_state.new_rule_name);
-                    Self::prop_row(ui, "Uniclass 前缀:", &mut self.props_state.new_rule_uniclass);
+                    Self::prop_row(
+                        ui,
+                        "Uniclass 前缀:",
+                        &mut self.props_state.new_rule_uniclass,
+                    );
                     Self::prop_row(ui, "目标材料 ID:", &mut self.props_state.new_rule_prop_id);
                     ui.horizontal(|ui| {
                         if ui.small_button("+ 添加规则").clicked() {
-                            let id = format!("rule-custom-{}", self.doc.property_library.rules.len() + 1);
+                            let id = format!(
+                                "rule-custom-{}",
+                                self.doc.property_library.rules.len() + 1
+                            );
                             let rule = BatchAssignmentRule {
                                 id,
                                 name: self.props_state.new_rule_name.trim().to_string(),
@@ -785,25 +941,45 @@ impl EngCraftDesktopApp {
                                 } else {
                                     Some(self.props_state.new_rule_cat.trim().to_string())
                                 },
-                                match_uniclass_prefix: if self.props_state.new_rule_uniclass.trim().is_empty() {
+                                match_uniclass_prefix: if self
+                                    .props_state
+                                    .new_rule_uniclass
+                                    .trim()
+                                    .is_empty()
+                                {
                                     None
                                 } else {
                                     Some(self.props_state.new_rule_uniclass.trim().to_string())
                                 },
-                                match_cbs_prefix: if self.props_state.new_rule_cbs.trim().is_empty() {
+                                match_cbs_prefix: if self.props_state.new_rule_cbs.trim().is_empty()
+                                {
                                     None
                                 } else {
                                     Some(self.props_state.new_rule_cbs.trim().to_string())
                                 },
-                                assign_property_id: self.props_state.new_rule_prop_id.trim().to_string(),
+                                assign_property_id: self
+                                    .props_state
+                                    .new_rule_prop_id
+                                    .trim()
+                                    .to_string(),
                                 enabled: true,
                             };
+                            if rule.name.is_empty()
+                                || self
+                                    .doc
+                                    .property_library
+                                    .get(&rule.assign_property_id)
+                                    .is_none()
+                            {
+                                self.notify("规则名不能为空，目标材料须存在", true);
+                                return;
+                            }
                             self.doc.property_library.rules.push(rule);
+                            self.recompute_all();
                             self.notify("已新增批量配属规则", false);
                         }
-                        if ui.small_button("⚡ 立即执行批配").clicked() {
-                            let cnt = self.props_run_batch_rules();
-                            self.notify(format!("规则引擎已批量配置 {cnt} 个构件属性"), false);
+                        if ui.small_button("预览批配").clicked() {
+                            self.preview_rules();
                         }
                     });
                 });
@@ -821,9 +997,22 @@ impl EngCraftDesktopApp {
     }
 
     fn props_apply_bar(&mut self, ui: &mut Ui) {
-        ui.add_space(3.0);
+        if let Some(pid) = &self.props_state.loaded_profile_id {
+            let count = self
+                .doc
+                .entities
+                .iter()
+                .filter(|e| e.property_id.as_ref() == Some(pid))
+                .count();
+            ui.label(format!(
+                "共享修改影响 {count} 个构件。仅改当前构件请使用克隆。"
+            ));
+        }
         ui.horizontal(|ui| {
-            if ui.button(RichText::new("✓ 应用六维属性修改").color(SW_OK).strong()).clicked() {
+            if ui
+                .button(RichText::new("✓ 应用六维属性修改").color(SW_OK).strong())
+                .clicked()
+            {
                 match self.props_apply_material_edits() {
                     Ok(msg) => self.notify(msg, false),
                     Err(err) => self.notify(err, true),
@@ -868,14 +1057,287 @@ mod tests {
 }
 
 #[test]
-fn bulk_codes_follow_largest_existing_sequence(){
-    let mut a=EngCraftDesktopApp::initial();
-    let tagged=a.doc.entities.iter_mut().find(|e|e.classification.pbs().is_some()).unwrap();
-    if let TagClassification::Classified{pbs,..}=&mut tagged.classification{pbs.sequence=80000;}
-    let id=tagged.id;
-    let other=a.doc.entities.iter_mut().find(|e|e.id!=id).unwrap();
-    other.classification=TagClassification::Draft;
-    let other_id=other.id;
-    assert!(a.props_bulk_tag_drafts()>0);
-    assert!(a.doc.entities.iter().find(|e|e.id==other_id).unwrap().classification.pbs().unwrap().sequence>80000);
+fn bulk_codes_follow_largest_existing_sequence() {
+    let mut a = EngCraftDesktopApp::initial();
+    let tagged = a
+        .doc
+        .entities
+        .iter_mut()
+        .find(|e| e.classification.pbs().is_some())
+        .unwrap();
+    if let TagClassification::Classified { pbs, .. } = &mut tagged.classification {
+        pbs.sequence = 80000;
+    }
+    let id = tagged.id;
+    let other = a.doc.entities.iter_mut().find(|e| e.id != id).unwrap();
+    other.classification = TagClassification::Draft;
+    let other_id = other.id;
+    assert!(a.props_bulk_tag_drafts() > 0);
+    assert!(
+        a.doc
+            .entities
+            .iter()
+            .find(|e| e.id == other_id)
+            .unwrap()
+            .classification
+            .pbs()
+            .unwrap()
+            .sequence
+            > 80000
+    );
+}
+
+#[derive(PartialEq)]
+pub(super) struct Plan {
+    revision: u32,
+    changes: Vec<(Uuid, String)>,
+    rows: Vec<String>,
+    locked: usize,
+    conflicts: usize,
+    missing: usize,
+    projected: Option<(Decimal, Decimal, Decimal)>,
+}
+impl EngCraftDesktopApp {
+    fn rule_plan(&self) -> Plan {
+        let mut plan = Plan {
+            revision: self.doc.revision,
+            changes: vec![],
+            rows: vec![],
+            locked: 0,
+            conflicts: 0,
+            missing: 0,
+            projected: None,
+        };
+        for e in &self.doc.entities {
+            let mut matches = self.doc.property_library.rules.iter().filter(|r| {
+                r.enabled
+                    && r.match_category
+                        .as_ref()
+                        .is_none_or(|v| v == e.category.as_str())
+                    && r.match_uniclass_prefix.as_ref().is_none_or(|v| {
+                        e.classification
+                            .pbs()
+                            .is_some_and(|p| p.uniclass_code.starts_with(v))
+                    })
+                    && r.match_cbs_prefix.as_ref().is_none_or(|v| {
+                        e.classification
+                            .cbs()
+                            .is_some_and(|p| p.cbs_code.starts_with(v))
+                    })
+            });
+            let Some(rule) = matches.next() else { continue };
+            let pid = &rule.assign_property_id;
+            let conflict = matches.any(|r| r.assign_property_id != *pid);
+            if conflict {
+                plan.conflicts += 1
+            }
+            let status = if e.locked_by.is_some() {
+                plan.locked += 1;
+                "锁定跳过"
+            } else if self.doc.property_library.get(pid).is_none() {
+                plan.missing += 1;
+                "材料不存在"
+            } else if e.property_id.as_ref() == Some(pid) {
+                "不变"
+            } else {
+                plan.changes.push((e.id, pid.clone()));
+                "待更新"
+            };
+            plan.rows.push(format!(
+                "{} · {} → {} · {} · {}{}",
+                e.name,
+                e.property_id.as_deref().unwrap_or("未分配"),
+                pid,
+                rule.name,
+                status,
+                if conflict {
+                    "（冲突，采用首条）"
+                } else {
+                    ""
+                }
+            ));
+        }
+        if plan.missing == 0 && !plan.changes.is_empty() {
+            let changes: BTreeMap<_, _> = plan.changes.iter().cloned().collect();
+            let mut entities = self.doc.entities.clone();
+            for e in &mut entities {
+                if let Some(pid) = changes.get(&e.id) {
+                    e.property_id = Some(pid.clone());
+                }
+            }
+            let q = run_qto(&entities, &self.doc.property_library);
+            let cost = evaluate_costing(
+                &q,
+                &self.doc.property_library,
+                &self.doc.costing_config,
+                &self.fx,
+            );
+            plan.projected = Some((
+                q.total_mass_kg,
+                cost.grand_total_incl_tax,
+                cost.total_embodied_carbon_tco2e,
+            ));
+        }
+        plan
+    }
+    pub(super) fn preview_rules(&mut self) {
+        self.manager.rules = Some(self.rule_plan())
+    }
+    fn apply_rules(&mut self, p: &Plan) -> Result<usize, String> {
+        if p != &self.rule_plan() {
+            return Err("工程或规则已变化，请重新预览".into());
+        }
+        if p.missing > 0 {
+            return Err("请先修复缺失材料".into());
+        }
+        let changes: BTreeMap<_, _> = p.changes.iter().cloned().collect();
+        for e in &mut self.doc.entities {
+            if let Some(pid) = changes.get(&e.id) {
+                e.property_id = Some(pid.clone())
+            }
+        }
+        if !changes.is_empty() {
+            self.recompute_all();
+            self.props_sync_selected_profile();
+        }
+        Ok(changes.len())
+    }
+    pub(super) fn rule_window(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.manager.rules.take() else {
+            return;
+        };
+        let (mut open, mut apply, mut refresh) = (true, false, false);
+        egui::Window::new("材料批配预览")
+            .open(&mut open)
+            .default_width(510.)
+            .show(ctx, |ui| {
+                ui.label(format!(
+                    "R{} · 命中 {} · 更新 {} · 锁定 {} · 冲突 {} · 缺材料 {}",
+                    p.revision,
+                    p.rows.len(),
+                    p.changes.len(),
+                    p.locked,
+                    p.conflicts,
+                    p.missing
+                ));
+                if let Some((mass, total, carbon)) = p.projected {
+                    ui.label(format!(
+                        "计量质量 {} → {} kg\n含税总价 {} → {} {}\n隐含碳 {} → {} tCO₂e",
+                        self.qto.total_mass_kg,
+                        mass,
+                        self.cost.grand_total_incl_tax,
+                        total,
+                        self.cost.currency.code(),
+                        self.cost.total_embodied_carbon_tco2e,
+                        carbon
+                    ));
+                }
+                ui.label("冲突时采用列表中第一条匹配规则。确认将覆盖原材料。");
+                ui.horizontal(|ui| {
+                    apply = ui
+                        .add_enabled(
+                            p.missing == 0
+                                && !p.changes.is_empty()
+                                && self.doc.revision == p.revision,
+                            egui::Button::new("确认批配"),
+                        )
+                        .clicked();
+                    refresh = ui.button("刷新预览").clicked();
+                });
+                egui::ScrollArea::vertical()
+                    .max_height(350.)
+                    .show(ui, |ui| {
+                        for row in &p.rows {
+                            ui.label(row);
+                        }
+                    });
+            });
+        if apply {
+            match self.apply_rules(&p) {
+                Ok(n) => self.notify(format!("已更新 {n} 个构件"), false),
+                Err(e) => self.notify(e, true),
+            }
+        } else if refresh {
+            self.preview_rules()
+        } else if open {
+            self.manager.rules = Some(p)
+        }
+    }
+}
+
+#[test]
+fn rules_require_current_preview_and_preserve_locks() {
+    let mut a = EngCraftDesktopApp::initial();
+    let rev = a.doc.revision;
+    let mut rule = BatchAssignmentRule {
+        id: "r".into(),
+        name: "R1".into(),
+        enabled: true,
+        match_category: None,
+        match_cbs_prefix: None,
+        match_uniclass_prefix: None,
+        assign_property_id: "mat-steel-s355".into(),
+    };
+    a.doc.property_library.rules = vec![rule.clone()];
+    rule.assign_property_id = "unknown".into();
+    a.doc.property_library.rules.push(rule);
+    a.doc.entities[0].property_id = None;
+    a.doc.entities[1].locked_by = Some("locked".into());
+    let locked = a.doc.entities[1].clone();
+    let p = a.rule_plan();
+    assert!(p.conflicts > 0 && p.locked > 0);
+    assert_eq!(a.doc.revision, rev);
+    a.doc.property_library.rules.swap(0, 1);
+    assert!(a.apply_rules(&p).is_err());
+    assert!(a.apply_rules(&a.rule_plan()).is_err());
+    a.doc.property_library.rules.swap(0, 1);
+    a.apply_rules(&p).unwrap();
+    assert_eq!(
+        p.projected,
+        Some((
+            a.qto.total_mass_kg,
+            a.cost.grand_total_incl_tax,
+            a.cost.total_embodied_carbon_tco2e
+        ))
+    );
+    assert_eq!(
+        a.doc.entities[0].property_id.as_deref(),
+        Some("mat-steel-s355")
+    );
+    assert_eq!(a.doc.entities[1], locked);
+    assert_eq!(a.doc.revision, rev + 1);
+}
+#[test]
+fn invalid_clones_do_not_mutate_library() {
+    let mut a = EngCraftDesktopApp::initial();
+    a.props_sync_selected_profile();
+    let before = a.doc.property_library.profiles.clone();
+    a.props_state.poisson = "0.7".into();
+    assert!(a.props_clone_as_custom_material("bad").is_err());
+    assert_eq!(before, a.doc.property_library.profiles);
+}
+
+impl EngCraftDesktopApp {
+    pub(super) fn assign_material(&mut self, id: Uuid, pid: String) {
+        if self.doc.property_library.get(&pid).is_none() {
+            self.notify("目标材料不存在", true);
+            return;
+        }
+        let Some(e) = self.doc.entities.iter_mut().find(|e| e.id == id) else {
+            self.notify("构件已删除", true);
+            return;
+        };
+        if e.locked_by.is_some() {
+            self.notify("构件已锁定", true);
+            return;
+        }
+        if e.property_id.as_ref() == Some(&pid) {
+            self.notify("材料未改变", false);
+            return;
+        }
+        e.property_id = Some(pid.clone());
+        self.recompute_all();
+        self.props_sync_selected_profile();
+        self.notify(format!("已绑定材料 {pid}"), false);
+    }
 }

@@ -487,6 +487,7 @@ pub fn build_seed_project() -> ProjectDocument {
         workflow: Default::default(),
         vo_baseline: None,
         mates: Vec::new(),
+        simulation_cases: Vec::new(),
         entities,
         earthworks: SiteEarthworksGrid::sample_site(),
         property_library: PropertyLibrary::default(),

@@ -51,7 +51,7 @@ use eng_phase4::{
 };
 use eng_qto::{run_qto, QtoReport};
 use eng_sim::{
-    export_mujoco_mjcf, run_simulation, SimulationDomain, SimulationRequest, SimulationResult,
+    export_mujoco_mjcf, SimulationDomain, SimulationRequest, SimulationResult,
 };
 use eng_tags::{default_paired_templates, CbsTag, PbsTag, RibaStage, TagClassification};
 use icons::{paint_icon, sw_icon_btn, sw_ribbon_btn, sw_ribbon_flyout_btn, SwIcon};
@@ -769,6 +769,9 @@ impl EngCraftDesktopApp {
         self.vp.end_rectangle();
         self.vp.fit_next = true;
         self.manager.clear_project();
+        self.sim_state=Default::default();
+        self.sim_state.restore_cases(&doc);
+        self.props_state=Default::default();
         self.assembly_state=Default::default();
         self.motion4d_state=Default::default();
         self.proposals=Default::default();
@@ -822,35 +825,8 @@ impl EngCraftDesktopApp {
     }
 
     fn run_sim_for_entity(&mut self, sel_id: Uuid, domain: SimulationDomain) {
-        let Some(ent) = self.doc.entities.iter().find(|e| e.id == sel_id).cloned() else {
-            return;
-        };
-        let load = match domain {
-            SimulationDomain::PhysicalStructural => dec!(8.5),
-            SimulationDomain::PhysicalThermal => dec!(35.0),
-            SimulationDomain::ChemicalCorrosion => dec!(6.5),
-            SimulationDomain::ElectromagneticEmc => dec!(100.0),
-        };
-        let res = run_simulation(
-            &ent,
-            &self.doc.property_library,
-            &SimulationRequest {
-                entity_id: sel_id,
-                domain,
-                load_param: load,
-                secondary_param: dec!(30),
-            },
-        );
-        self.notify(
-            format!(
-                "仿真完成 ({:?}): {} = {} {} | SF={}",
-                domain, res.primary_metric_name, res.primary_value, res.primary_unit, res.safety_factor
-            ),
-            !res.passed,
-        );
-        self.sim_result = Some(res);
-        self.drawer_open = true;
-        self.drawer_mode = DrawerMode::Sim;
+        self.selected_id=Some(sel_id);
+        self.sim_run_with_state(domain);
     }
 
     fn run_sim_for_selected(&mut self, domain: SimulationDomain) {
@@ -1797,7 +1773,9 @@ impl eframe::App for EngCraftDesktopApp {
         }
 
         egui::Window::new("Engos 操作指南").open(&mut self.guide_open).default_width(550.).vscroll(true).show(ctx,|ui|{ui.label(include_str!("../../../LOCAL.md"));});
+        self.invalidate_case();
         self.top_bar(ctx);
+        self.invalidate_case();
         self.manager_windows(ctx);
         self.review_window(ctx);
         self.proposal_window(ctx);
@@ -2135,11 +2113,7 @@ impl eframe::App for EngCraftDesktopApp {
                                                 }
                                             });
                                         if let Some(pid) = new_pid {
-                                            if let Some(ent) = self.doc.entities.iter_mut().find(|x| x.id == e.id) {
-                                                ent.property_id = Some(pid.clone());
-                                                self.recompute_all();
-                                                self.notify(format!("已赋予材料属性包 {pid}"), false);
-                                            }
+                                            self.assign_material(e.id,pid);
                                         }
                                         if let Some(prof) = self.doc.property_library.get(&current_pid) {
                                             ui.label(RichText::new(format!("物理: ρ={} · E={}MPa · fy={}MPa", prof.physical.density_kg_m3, prof.physical.youngs_modulus_mpa, prof.physical.yield_strength_mpa)).monospace().size(10.0).color(SW_MUTED));
@@ -2458,12 +2432,8 @@ impl eframe::App for EngCraftDesktopApp {
                                 }
                                 if let Some(pid) = assign_pid {
                                     if let Some(id) = self.selected_id {
-                                        if let Some(ent) = self.doc.entities.iter_mut().find(|e| e.id == id) {
-                                            ent.property_id = Some(pid.clone());
-                                            self.recompute_all();
-                                            self.notify(format!("已赋予材料库属性 {pid}"), false);
-                                        }
-                                    }
+                                        self.assign_material(id,pid);
+                                    }else{self.notify("请先选择构件",true);}
                                 }
                             }
                             TaskTab::Ai => {

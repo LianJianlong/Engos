@@ -215,7 +215,7 @@ impl EngCraftDesktopApp {
         items.extend(self.cad.model.copies.iter().cloned());
         Some(items)
     }
-    pub(super) fn remember_model(
+    pub(crate) fn remember_model(
         &mut self,
         start: usize,
         before: Vec<EngineeringEntity>,

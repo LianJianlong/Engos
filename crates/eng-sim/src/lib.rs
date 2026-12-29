@@ -34,7 +34,7 @@ pub struct SimulationRequest {
     /// Applied uniform load (kN/m2) for structural, delta-T (K) for thermal,
     /// ambient pH for chemical, or frequency (MHz) for EM.
     pub load_param: Decimal,
-    /// Design service period in years (for chemical) or current (A) for EM.
+    /// run_case: deflection ratio denominator, ambient °C, design years or shielding target dB.
     pub secondary_param: Decimal,
 }
 
@@ -76,6 +76,34 @@ pub fn run_simulation(
     prop_lib: &PropertyLibrary,
     req: &SimulationRequest,
 ) -> SimulationResult {
+    let mut legacy = req.clone();
+    match req.domain {
+        SimulationDomain::PhysicalStructural => legacy.secondary_param = dec!(250),
+        SimulationDomain::ElectromagneticEmc => legacy.secondary_param = dec!(60),
+        SimulationDomain::PhysicalThermal => legacy.secondary_param = dec!(22),
+        _ => {}
+    }
+    run_case(entity, prop_lib, &legacy, Support::Simple, true, 10)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Support {
+    Simple,
+    Cantilever,
+    FixedEnds,
+}
+
+/// Uniform line load on a prismatic rectangular beam. Samples are analytic
+/// stations, not a finite-element mesh. Validate user inputs before calling.
+pub fn run_case(
+    entity: &EngineeringEntity,
+    prop_lib: &PropertyLibrary,
+    req: &SimulationRequest,
+    support: Support,
+    gravity: bool,
+    stations: u32,
+) -> SimulationResult {
+    let stations = stations.clamp(2, 100);
     let prop_id = entity.property_id.as_deref().unwrap_or("mat-steel-s355");
     let mat = prop_lib
         .get(prop_id)
@@ -95,11 +123,21 @@ pub fn run_simulation(
             let fy_mpa = mat.physical.yield_strength_mpa.max(dec!(0.1));
 
             // Distributed line load w (N/m) = load_kn_m2 * 1000 * w_m + self-weight
-            let w_line = load_kn_m2 * dec!(1000) * w_m + rho * dec!(9.81) * w_m * h_m;
+            let w_line = load_kn_m2 * dec!(1000) * w_m
+                + if gravity {
+                    rho * dec!(9.81) * w_m * h_m
+                } else {
+                    Decimal::ZERO
+                };
             let h2 = h_m * h_m;
             let h3 = h2 * h_m;
             let ix = (w_m * h3) / dec!(12);
-            let m_max = (w_line * l_m * l_m) / dec!(8);
+            let (moment_divisor, deflection_factor) = match support {
+                Support::Simple => (dec!(8), dec!(5)),
+                Support::Cantilever => (dec!(2), dec!(48)),
+                Support::FixedEnds => (dec!(12), dec!(1)),
+            };
+            let m_max = (w_line * l_m * l_m) / moment_divisor;
             let sigma_max_mpa = if ix > Decimal::ZERO {
                 ((m_max * (h_m / dec!(2))) / ix) / dec!(1000000)
             } else {
@@ -109,21 +147,29 @@ pub fn run_simulation(
             let l4 = l_m * l_m * l_m * l_m;
             let denom = dec!(384) * e_pa * ix;
             let defl_mm = if denom > Decimal::ZERO {
-                (dec!(5) * w_line * l4 / denom) * dec!(1000)
+                (deflection_factor * w_line * l4 / denom) * dec!(1000)
             } else {
                 Decimal::ZERO
             };
-            let allow_defl_mm = (l_m * dec!(1000)) / dec!(250);
+            let ratio = req.secondary_param.max(Decimal::ONE);
+            let allow_defl_mm = (l_m * dec!(1000)) / ratio;
             let sf = if sigma_max_mpa > dec!(0.0001) {
                 (fy_mpa / sigma_max_mpa).min(dec!(99.9))
             } else {
                 dec!(99.9)
             };
 
-            let contour: Vec<ContourSample> = (0..=10)
+            let contour: Vec<ContourSample> = (0..=stations)
                 .map(|i| {
-                    let xi = Decimal::from(i) / dec!(10);
-                    let s = dec!(4) * xi * (Decimal::ONE - xi) * sigma_max_mpa;
+                    let xi = Decimal::from(i) / Decimal::from(stations);
+                    let shape = match support {
+                        Support::Simple => dec!(4) * xi * (Decimal::ONE - xi),
+                        Support::Cantilever => (Decimal::ONE - xi) * (Decimal::ONE - xi),
+                        Support::FixedEnds => {
+                            (dec!(6) * xi * (Decimal::ONE - xi) - Decimal::ONE).abs()
+                        }
+                    };
+                    let s = shape * sigma_max_mpa;
                     ContourSample {
                         normalized_pos: rdp(xi, 2),
                         value: rdp(s, 2),
@@ -133,30 +179,29 @@ pub fn run_simulation(
                 .collect();
 
             let passed = sf >= dec!(1.5) && defl_mm <= allow_defl_mm;
-            let deck = generate_abaqus_inp(
-                entity,
-                &mat.name,
-                &mat.physical.youngs_modulus_mpa,
-                &mat.physical.poisson_ratio,
-                load_kn_m2,
-            );
+            let restraints = match support {
+                Support::Simple => "1, 1, 4\n2, 2, 3",
+                Support::Cantilever => "1, 1, 6",
+                Support::FixedEnds => "1, 1, 6\n2, 1, 6",
+            };
+            let deck=format!("*HEADING\nEngos beam template SI - {support:?}\n*NODE\n1,0,0,0\n2,{l_m},0,0\n*ELEMENT,TYPE=B31,ELSET=EALL\n1,1,2\n*MATERIAL,NAME=MAT\n*ELASTIC\n{e_pa},{}\n*BEAM SECTION,SECTION=RECT,ELSET=EALL,MATERIAL=MAT\n{w_m},{h_m}\n0,1,0\n*BOUNDARY\n{restraints}\n*STEP\n*STATIC\n*DLOAD\nEALL,PZ,-{w_line}\n*END STEP\n",mat.physical.poisson_ratio);
 
             SimulationResult {
                 entity_id: entity.id,
                 entity_name: entity.name.clone(),
                 domain: req.domain,
                 solver_backend: "FieldCraft Pure-Rust Exact-Decimal Structural Solver".into(),
-                primary_metric_name: "Max von Mises / Bending Stress".into(),
+                primary_metric_name: "Peak bending stress".into(),
                 primary_value: rdp(sigma_max_mpa, 2),
                 primary_unit: "MPa".into(),
                 allowable_limit: mat.physical.yield_strength_mpa,
                 safety_factor: rdp(sf, 2),
-                secondary_metric_name: format!("Mid-Span Deflection (Limit L/250 = {} mm)", rdp(allow_defl_mm, 1)),
+                secondary_metric_name: format!("Peak deflection (Limit L/{ratio} = {} mm)", rdp(allow_defl_mm, 1)),
                 secondary_value: rdp(defl_mm, 2),
                 secondary_unit: "mm".into(),
                 passed,
                 summary: format!(
-                    "Material: {} | SF = {} (req >=1.50) | Deflection = {} mm / {} mm | {}",
+                    "{support:?} | gravity={gravity} | Material: {} | SF = {} (req >=1.50) | Deflection = {} mm / {} mm | {}",
                     mat.name,
                     rdp(sf, 2),
                     rdp(defl_mm, 2),
@@ -171,16 +216,16 @@ pub fn run_simulation(
         SimulationDomain::PhysicalThermal => {
             let delta_t = req.load_param.max(dec!(1));
             let k = mat.physical.thermal_conductivity_w_mk;
-            let thickness = w_m.min(h_m).max(dec!(0.05));
+            let thickness = w_m.min(h_m);
             let q_flux = (k * delta_t) / thickness;
             let u_val = k / thickness;
-            let t_ambient = dec!(22);
+            let t_ambient = req.secondary_param;
             let t_max = t_ambient + delta_t;
             let limit_flux = dec!(120);
 
-            let contour: Vec<ContourSample> = (0..=10)
+            let contour: Vec<ContourSample> = (0..=stations)
                 .map(|i| {
-                    let xi = Decimal::from(i) / dec!(10);
+                    let xi = Decimal::from(i) / Decimal::from(stations);
                     let temp = t_ambient + delta_t * (Decimal::ONE - xi);
                     ContourSample {
                         normalized_pos: rdp(xi, 2),
@@ -190,8 +235,13 @@ pub fn run_simulation(
                 })
                 .collect();
 
-            let passed = q_flux <= limit_flux || mat.category == "StructuralSteel";
-            let deck = generate_nastran_bdf(entity, &mat.name, &mat.physical.thermal_conductivity_w_mk, delta_t);
+            let passed = q_flux <= limit_flux;
+            let deck = thermal_template(
+                entity,
+                &mat.name,
+                &mat.physical.thermal_conductivity_w_mk,
+                t_max,
+            );
 
             SimulationResult {
                 entity_id: entity.id,
@@ -234,9 +284,9 @@ pub fn run_simulation(
             };
             let passed = ph_in_range && total_loss_mm <= allow_loss_mm;
 
-            let contour: Vec<ContourSample> = (0..=10)
+            let contour: Vec<ContourSample> = (0..=stations)
                 .map(|i| {
-                    let yr_frac = Decimal::from(i) / dec!(10);
+                    let yr_frac = Decimal::from(i) / Decimal::from(stations);
                     let loss = total_loss_mm * yr_frac;
                     ContourSample {
                         normalized_pos: rdp(yr_frac, 2),
@@ -255,7 +305,7 @@ pub fn run_simulation(
                 entity_id: entity.id,
                 entity_name: entity.name.clone(),
                 domain: req.domain,
-                solver_backend: "Isolated Chemical Worker Adapter (OpenFOAM / Cantera)".into(),
+                solver_backend: "Analytical corrosion estimate".into(),
                 primary_metric_name: format!("{}-Year Cumulative Corrosion Loss", rdp(years, 0)),
                 primary_value: rdp(total_loss_mm, 3),
                 primary_unit: "mm".into(),
@@ -263,15 +313,26 @@ pub fn run_simulation(
                 safety_factor: rdp(sf, 2),
                 secondary_metric_name: "pH Chemical Stability Window".into(),
                 secondary_value: env_ph,
-                secondary_unit: format!("pH (Safe {}-{})", mat.chemical.ph_min, mat.chemical.ph_max),
+                secondary_unit: format!(
+                    "pH (Safe {}-{})",
+                    mat.chemical.ph_min, mat.chemical.ph_max
+                ),
                 passed,
                 summary: format!(
                     "ISO 12944 {} | {} | {} mm loss in {} yrs ({})",
                     mat.chemical.iso12944_corrosion_class,
-                    if ph_in_range { "pH Compatible" } else { "pH ATTACK ACCELERATED 4.5x" },
+                    if ph_in_range {
+                        "pH Compatible"
+                    } else {
+                        "pH ATTACK ACCELERATED 4.5x"
+                    },
                     rdp(total_loss_mm, 3),
                     rdp(years, 0),
-                    if passed { "PASS" } else { "FAIL - Upgrade to 316L or C5 coating" }
+                    if passed {
+                        "PASS"
+                    } else {
+                        "FAIL - Upgrade to 316L or C5 coating"
+                    }
                 ),
                 contour_samples: contour,
                 deck_filename: format!("{}_openfoam_chem.dict", sanitize(&entity.name)),
@@ -281,12 +342,16 @@ pub fn run_simulation(
         SimulationDomain::ElectromagneticEmc => {
             let freq_mhz = req.load_param.max(dec!(0.001));
             let freq_hz = freq_mhz * dec!(1000000);
-            let sigma = mat.electromagnetic.electrical_conductivity_s_m.max(dec!(0.0001));
+            let sigma = mat
+                .electromagnetic
+                .electrical_conductivity_s_m
+                .max(dec!(0.0001));
             let mu_r = mat.electromagnetic.relative_permeability.max(dec!(1));
             // mu_0 = 4 * pi * 1e-7
             let mu_0 = dec!(4) * EXACT_PI * dec!(0.0000001);
             // omega * mu * sigma = 2 * pi * f * mu_0 * mu_r * sigma (compute in scaled safe units to prevent overflow)
-            let denom_scaled = (dec!(2) * EXACT_PI * freq_mhz) * (mu_0 * dec!(1000000)) * mu_r * sigma;
+            let denom_scaled =
+                (dec!(2) * EXACT_PI * freq_mhz) * (mu_0 * dec!(1000000)) * mu_r * sigma;
             let skin_depth_m = if denom_scaled > Decimal::ZERO {
                 (dec!(2) / denom_scaled).sqrt().unwrap_or(dec!(0.001))
             } else {
@@ -294,16 +359,18 @@ pub fn run_simulation(
             };
             let skin_depth_mm = skin_depth_m * dec!(1000);
             let wall_t_m = dec!(0.002);
-            let absorption_db = (dec!(8.686) * (wall_t_m / skin_depth_m.max(dec!(0.000001)))).min(dec!(90));
+            let absorption_db =
+                (dec!(8.686) * (wall_t_m / skin_depth_m.max(dec!(0.000001)))).min(dec!(90));
             let base_se = mat.electromagnetic.shielding_effectiveness_db;
             let total_se_db = (base_se * dec!(0.65) + absorption_db * dec!(0.55)).min(dec!(125));
-            let req_se_db = dec!(60);
+            let req_se_db = req.secondary_param.max(Decimal::ONE);
             let passed = total_se_db >= req_se_db;
 
-            let contour: Vec<ContourSample> = (0..=10)
+            let contour: Vec<ContourSample> = (0..=stations)
                 .map(|i| {
-                    let depth_frac = Decimal::from(i) / dec!(10);
-                    let exponent = -(depth_frac * (wall_t_m / skin_depth_m.max(dec!(0.00001))).min(dec!(6)));
+                    let depth_frac = Decimal::from(i) / Decimal::from(stations);
+                    let exponent =
+                        -(depth_frac * (wall_t_m / skin_depth_m.max(dec!(0.00001))).min(dec!(6)));
                     let atten = exponent.exp() * dec!(100);
                     ContourSample {
                         normalized_pos: rdp(depth_frac, 2),
@@ -327,8 +394,11 @@ pub fn run_simulation(
                 entity_id: entity.id,
                 entity_name: entity.name.clone(),
                 domain: req.domain,
-                solver_backend: "Isolated EM Worker Adapter (Elmer FEM / OpenEMS)".into(),
-                primary_metric_name: format!("EMC Shielding Effectiveness @ {} MHz", rdp(freq_mhz, 1)),
+                solver_backend: "Analytical EM estimate".into(),
+                primary_metric_name: format!(
+                    "EMC Shielding Effectiveness @ {} MHz",
+                    rdp(freq_mhz, 1)
+                ),
                 primary_value: rdp(total_se_db, 1),
                 primary_unit: "dB".into(),
                 allowable_limit: req_se_db,
@@ -338,10 +408,14 @@ pub fn run_simulation(
                 secondary_unit: "mm".into(),
                 passed,
                 summary: format!(
-                    "SE = {} dB (target >= 60 dB) | Skin depth δ = {} mm | {}",
+                    "SE = {} dB (target >= {req_se_db} dB) | Skin depth δ = {} mm | {}",
                     rdp(total_se_db, 1),
                     rdp(skin_depth_mm, 4),
-                    if passed { "PASS (EMC Compliant)" } else { "FAIL - Add Copper/Steel EMC Shield" }
+                    if passed {
+                        "PASS (estimate)"
+                    } else {
+                        "FAIL - Add Copper/Steel EMC Shield"
+                    }
                 ),
                 contour_samples: contour,
                 deck_filename: format!("{}_elmer_em.sif", sanitize(&entity.name)),
@@ -386,12 +460,21 @@ pub fn generate_nastran_bdf(
     k_thermal: &Decimal,
     delta_t: Decimal,
 ) -> String {
+    thermal_template(e, mat_name, k_thermal, dec!(22) + delta_t)
+}
+
+fn thermal_template(
+    e: &EngineeringEntity,
+    mat_name: &str,
+    k_thermal: &Decimal,
+    peak: Decimal,
+) -> String {
     format!(
         "$ EngCraft -> FieldCraft / Nastran Thermal Deck: {}\nSOL 153\nCEND\nTITLE = {}\nBEGIN BULK\nMAT4, 1, {}\nTEMP, 10, 1, {}\nENDDATA\n",
         e.name,
         mat_name,
         k_thermal,
-        rdp(dec!(22) + delta_t, 2)
+        rdp(peak, 2)
     )
 }
 

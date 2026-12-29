@@ -28,7 +28,10 @@ impl MateLabels for MateKind {
 #[derive(Debug, Clone)]
 pub(super) struct AssemblyState {
     pub(super) draft_kind: MateKind,
-    pub(super) draft_partner_idx: usize,
+    partner: Option<Uuid>,
+    face: usize,
+    offset: String,
+    preview: Option<Move>,
     pub(super) draft_distance_mm: String,
 }
 
@@ -36,7 +39,10 @@ impl Default for AssemblyState {
     fn default() -> Self {
         Self {
             draft_kind: MateKind::Coincident,
-            draft_partner_idx: 0,
+            partner: None,
+            face: 0,
+            offset: "0".into(),
+            preview: None,
             draft_distance_mm: "800".into(),
         }
     }
@@ -263,27 +269,72 @@ impl EngCraftDesktopApp {
                     .size(10.5),
             );
 
-            let partner_count = self.doc.entities.len();
-            if partner_count > 0 {
-                self.assembly_state.draft_partner_idx =
-                    self.assembly_state.draft_partner_idx.min(partner_count - 1);
-                let b_name = self.doc.entities[self.assembly_state.draft_partner_idx]
-                    .name
-                    .clone();
-                egui::ComboBox::from_id_salt("asm_partner_cb")
-                    .width(235.0)
-                    .selected_text(format!("构件 B: {b_name}"))
-                    .show_ui(ui, |ui| {
-                        for (idx, ent) in self.doc.entities.iter().enumerate() {
-                            ui.selectable_value(
-                                &mut self.assembly_state.draft_partner_idx,
-                                idx,
-                                &ent.name,
-                            );
+            let state = &mut self.assembly_state;
+            let name = self
+                .doc
+                .entities
+                .iter()
+                .find(|e| Some(e.id) == state.partner && Some(e.id) != self.selected_id)
+                .map(|e| e.name.as_str())
+                .unwrap_or("请选择");
+            egui::ComboBox::from_id_salt("asm_partner_cb")
+                .width(235.)
+                .selected_text(format!("构件 B: {name}"))
+                .show_ui(ui, |ui| {
+                    for e in self
+                        .doc
+                        .entities
+                        .iter()
+                        .filter(|e| Some(e.id) != self.selected_id)
+                    {
+                        ui.selectable_value(
+                            &mut state.partner,
+                            Some(e.id),
+                            format!("{} · {} · {:.8}", e.storey, e.name, e.id.to_string()),
+                        );
+                    }
+                });
+            ui.collapsing("沿轴定位 A（B 保持不动）", |ui| {
+                ui.label("按包围盒沿一个轴平移，其他两轴坐标保持不变。");
+                ui.horizontal_wrapped(|ui| {
+                    for (i, label) in ["+X", "−X", "+Y", "−Y", "+Z", "−Z"].iter().enumerate()
+                    {
+                        ui.selectable_value(&mut self.assembly_state.face, i, *label);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("间距 mm");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.assembly_state.offset)
+                            .desired_width(80.),
+                    );
+                    if ui.button("预览定位").clicked() {
+                        self.assembly_state.preview = None;
+                        match self.prepare_move() {
+                            Ok(m) => self.assembly_state.preview = Some(m),
+                            Err(e) => self.notify(e, true),
                         }
-                    });
-            }
-
+                    }
+                });
+                if let Some(m) = &self.assembly_state.preview {
+                    ui.label(format!(
+                        "位移 {} mm · A 的包围盒相交数 {} → {} · 关联配合 {} 条",
+                        m.delta.to_decimal_mm(),
+                        m.before,
+                        m.after,
+                        m.mates
+                    ));
+                    ui.label("仅调整位置，不新增配合。已有配合需重新核对。");
+                    if ui.button("确认平移").clicked() {
+                        if let Err(e) = self.commit_move() {
+                            self.notify(e, true)
+                        }
+                    }
+                    if ui.button("取消定位").clicked() {
+                        self.assembly_state.preview = None;
+                    }
+                }
+            });
             egui::ComboBox::from_id_salt("asm_mate_kind_cb")
                 .width(235.0)
                 .selected_text(self.assembly_state.draft_kind.label())
@@ -306,7 +357,10 @@ impl EngCraftDesktopApp {
             if ui.button("+ 添加配合关系").clicked() {
                 if let (Some(a), Some(b)) = (
                     sel_ent.as_ref(),
-                    self.doc.entities.get(self.assembly_state.draft_partner_idx),
+                    self.doc
+                        .entities
+                        .iter()
+                        .find(|e| Some(e.id) == self.assembly_state.partner),
                 ) {
                     let kind = self.assembly_state.draft_kind;
                     let dist = self.assembly_state.draft_distance_mm.clone();
@@ -318,7 +372,7 @@ impl EngCraftDesktopApp {
                         Err(err) => self.notify(err, true),
                     }
                 } else {
-                    self.notify("请先选中构件 A", true);
+                    self.notify("请先选中构件 A 和 B", true);
                 }
             }
 
@@ -489,4 +543,142 @@ fn persisted_distance_mate_review_and_suppression() {
     a.doc.mates[0].suppressed = true;
     a.run_review();
     assert!(!a.manager.review.take().unwrap().csv().contains("低于要求"));
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Move {
+    revision: u32,
+    a: Uuid,
+    b: Uuid,
+    face: usize,
+    delta: FixedLength,
+    origin: eng_core::FixedPoint3D,
+    before: usize,
+    after: usize,
+    mates: usize,
+}
+impl EngCraftDesktopApp {
+    fn prepare_move(&self) -> Result<Move, String> {
+        let state = &self.assembly_state;
+        let get = |id| {
+            self.doc
+                .entities
+                .iter()
+                .find(|e| Some(e.id) == id)
+                .ok_or("请先选择有效的 A 和 B")
+        };
+        let a = get(self.selected_id)?;
+        let b = get(state.partner)?;
+        if a.id == b.id {
+            return Err("A 与 B 必须不同".into());
+        }
+        if a.locked_by.is_some() || a.property_overrides.contains_key("custom.固定坐标") {
+            return Err("构件 A 已锁定或固定".into());
+        }
+        let axis = state.face / 2;
+        let bindings = &a.param_bindings;
+        if [&bindings.x_expr, &bindings.y_expr, &bindings.z_expr][axis].is_some() {
+            return Err("该轴由参数方程控制".into());
+        }
+        let d = Decimal::from_str(state.offset.trim()).map_err(|_| "请输入非负毫米数")?;
+        if d < Decimal::ZERO || d > dec!(1000000000) {
+            return Err("间距超出范围".into());
+        }
+        let gap = FixedLength::from_decimal_mm(d).map_err(|e| e.to_string())?;
+        let coord = |p: eng_core::FixedPoint3D| [p.x, p.y, p.z][axis];
+        let (aa, bb) = (a.bbox(), b.bbox());
+        let delta = if state.face % 2 == 0 {
+            coord(bb.max)
+                .checked_add(gap)
+                .and_then(|v| v.checked_sub(coord(aa.min)))
+        } else {
+            coord(bb.min)
+                .checked_sub(gap)
+                .and_then(|v| v.checked_sub(coord(aa.max)))
+        }
+        .map_err(|e| e.to_string())?;
+        if delta.as_nm() == 0 {
+            return Err("已在目标位置".into());
+        }
+        let mut shift = [FixedLength::ZERO; 3];
+        shift[axis] = delta;
+        let origin = a
+            .origin
+            .translate(shift[0], shift[1], shift[2])
+            .map_err(|e| e.to_string())?;
+        let moved = eng_core::ExactBBox3D::from_origin_and_dims(origin, a.dims)
+            .map_err(|e| e.to_string())?;
+        let count = |bounds: &eng_core::ExactBBox3D| {
+            self.doc
+                .entities
+                .iter()
+                .filter(|e| e.id != a.id && bounds.intersects_strict(&e.bbox()))
+                .count()
+        };
+        let mates = self
+            .doc
+            .mates
+            .iter()
+            .filter(|m| !m.suppressed && (m.entity_a_id == a.id || m.entity_b_id == a.id))
+            .count();
+        Ok(Move {
+            revision: self.doc.revision,
+            a: a.id,
+            b: b.id,
+            face: state.face,
+            delta,
+            origin,
+            before: count(&aa),
+            after: count(&moved),
+            mates,
+        })
+    }
+    fn commit_move(&mut self) -> Result<(), String> {
+        let m = self.assembly_state.preview.take().ok_or("请先预览")?;
+        if self.prepare_move()? != m {
+            return Err("选择、参数或修订已变化，请重新预览".into());
+        }
+        let i = self
+            .doc
+            .entities
+            .iter()
+            .position(|e| e.id == m.a)
+            .ok_or("构件已删除")?;
+        let old = self.doc.entities[i].clone();
+        self.doc.entities[i].origin = m.origin;
+        self.remember_model(i, vec![old], self.selected_id);
+        self.recompute_all();
+        self.vp.fit_next = true;
+        self.notify("已完成沿轴定位，可通过编辑菜单撤销", false);
+        Ok(())
+    }
+}
+#[test]
+fn positioning_uses_ids_and_checks_preview() {
+    let mut a = EngCraftDesktopApp::initial();
+    let first = a.doc.entities[0].id;
+    let second = a.doc.entities[1].id;
+    a.selected_id = Some(first);
+    a.assembly_state.partner = Some(second);
+    a.doc.entities.swap(0, 1);
+    a.doc.entities[1].param_bindings.x_expr = None;
+    a.assembly_state.offset = "125.25".into();
+    let old = a.doc.entities[1].clone();
+    let rev = a.doc.revision;
+    a.assembly_state.preview = Some(a.prepare_move().unwrap());
+    assert_eq!(a.doc.entities[1], old);
+    a.assembly_state.offset = "125.5".into();
+    assert!(a.commit_move().is_err());
+    assert_eq!(a.doc.revision, rev);
+    a.assembly_state.preview = Some(a.prepare_move().unwrap());
+    a.commit_move().unwrap();
+    let x = a.doc.entities[1]
+        .bbox()
+        .min
+        .x
+        .checked_sub(a.doc.entities[0].bbox().max.x)
+        .unwrap();
+    assert_eq!(x.to_decimal_mm(), dec!(125.5));
+    a.context_history(false);
+    assert_eq!(a.doc.entities[1], old);
 }

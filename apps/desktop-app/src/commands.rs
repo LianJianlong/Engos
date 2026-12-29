@@ -262,8 +262,7 @@ impl EngCraftDesktopApp {
                 action!(ui, "干涉与时序碰撞", self.clash_report());
                 action!(ui, "DfMA 包络校核", self.dfma_report());
                 action!(ui, "规则批量配属性", {
-                    let n = self.props_run_batch_rules();
-                    self.notify(format!("已更新 {n} 项材料"), false);
+                    self.preview_rules();
                 });
                 action!(ui, "定位待赋码构件", self.props_select_next_draft());
             });
@@ -434,7 +433,8 @@ impl EngCraftDesktopApp {
             Err(e) => self.notify(format!("交付包导出失败 {e}"), true),
         }
     }
-    fn export_solver(&mut self) {
+    pub(super) fn export_solver(&mut self) {
+        self.invalidate_case();
         if let Some(sim) = self.sim_result.clone() {
             self.save_export_file(&sim.deck_filename, sim.solver_deck_preview.as_bytes());
         } else {

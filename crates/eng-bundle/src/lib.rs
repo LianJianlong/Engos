@@ -91,6 +91,8 @@ pub struct ProjectDocument {
     pub workflow: Workflow,
     #[serde(default, skip_serializing_if="Vec::is_empty")]
     pub mates: Vec<eng_bim::AssemblyMate>,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub simulation_cases: Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vo_baseline: Option<VoBaseline>,
     pub entities: Vec<EngineeringEntity>,

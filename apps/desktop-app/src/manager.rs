@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct Manager {
+    pub rules:Option<props::Plan>,
     pub hide_status: bool,
     pub review: Option<review::Review>,
     pub report: Option<(String, String)>,
@@ -275,6 +276,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn manager_windows(&mut self, ctx: &egui::Context) {
+        self.rule_window(ctx);
         if let Some((title, text)) = &self.manager.report {
             let mut open = true;
             egui::Window::new(title)
