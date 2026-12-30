@@ -374,8 +374,8 @@ pub struct AssemblyMate {
     pub axis:Option<AxisMate>,
 }
 
-/// 06B independent assembly occurrences. Translation-only frames:
-/// group origins are parent-local, instance origins are group-local.
+/// Independent assembly occurrences. Parent groups translate only; instance
+/// origins anchor the world bounding minimum after a supported quarter-turn.
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct AssemblyGroupNode {
     pub id:Uuid,pub name:String,pub parent:Option<Uuid>,pub local_origin:FixedPoint3D,
@@ -385,7 +385,10 @@ pub struct AssemblyOccurrence {
     pub id:Uuid,pub name:String,pub group:Option<Uuid>,pub source_id:Uuid,
     pub source_revision:u32,pub source_geometry_sha256:String,
     pub local_origin:FixedPoint3D,pub fixed:bool,pub suppressed:bool,
+    /// Counterclockwise exact world-Z quarter turns. Zero omitted to preserve legacy audit hashes.
+    #[serde(default,skip_serializing_if="zero_turns")] pub quarter_turns:u8,
 }
+fn zero_turns(n:&u8)->bool{*n==0}
 #[derive(Debug,Clone,Default,PartialEq,Eq,Serialize,Deserialize)]
 pub struct AssemblyLayout{
     pub groups:Vec<AssemblyGroupNode>,pub instances:Vec<AssemblyOccurrence>,pub mates:Vec<AssemblyMate>,
@@ -423,6 +426,7 @@ impl AssemblyLayout{
         for i in &self.instances{
             if i.id.is_nil()||source_ids.contains(&i.id)||!ids.insert(i.id)||i.name.trim().is_empty(){return Err("实例ID重复/无效或名称为空".into());}
             self.world_pose(i)?;
+            if i.quarter_turns>3{return Err("实例朝向须为0/90/180/270°".into());}
         }
         let mut relations=std::collections::BTreeSet::new();
         for m in &self.mates{

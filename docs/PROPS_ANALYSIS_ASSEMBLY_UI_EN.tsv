@@ -514,7 +514,7 @@ A 与 B 必须不同	A and B must differ
 同对同轴已有关系	Same pair already has same-axis relation
 布局无变化	Layout unchanged
 固定实例 {} 的世界坐标会变化	Fixed instance {0} world position would change
-新引入未解决项：{v}	New unresolved issue: {0}
+新引入未解决项：{error}	New unresolved issue: {0}
 新引入/增加相交或候选：{} ↔ {} · {}	New/increased overlap or candidate: {0} ↔ {1} · {2}
 装配审计已满	Assembly audit capacity reached
 装配版本溢出	Assembly version overflow
@@ -745,3 +745,16 @@ DfMA 40尺高柜运输包络校核	DfMA 40 ft high-cube transport envelope
 循环水泵	Circulation pump
 配电柜	Distribution cabinet
 已补充 {count} 项，保留原工程自定义值	Added {0} entries; custom project values retained
+旋转实例朝向	Rotate instance orientation
+实例朝向须为0/90/180/270°	Instance orientation must be 0/90/180/270°
+实例旋转仅支持已验证实心体或水平层体；包络、圆管或网格不支持	Instance rotation supports verified solids or horizontal layers only; envelopes, pipes and meshes unsupported
+固定或抑制实例不可旋转	Fixed or suppressed instance cannot rotate
+先暂停活动配合，再调整实例朝向	Suspend active mates before changing instance orientation
+独立实例 · 位姿 · 不改变CAD/QTO	Independent instances · Pose · No CAD/QTO change
+局部坐标锚定旋转后外包最小点	Local coordinates anchor rotated bounding minimum
+世界 Z 朝向	World Z orientation
+世界 Z 朝向 {}°	World Z orientation {0}°
+预览旋转实例	Preview instance rotation
+新引入/增加相交或候选：{} ↔ {} · {} · {} m³	New/increased overlap or candidate: {0} ↔ {1} · {2} · {3} m³
+红色相交；橙色未证实候选；蓝色为当前选择。	Red: interference; orange: unverified candidate; blue: current selection.
+新增/增加相交或候选	New or increased overlap/candidate

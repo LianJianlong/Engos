@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn referenced_assembly_source_cannot_be_deleted(){
         let mut a=EngCraftDesktopApp::initial();let id=a.doc.entities[0].id;let count=a.doc.entities.len();let rev=a.doc.revision;
-        a.doc.assembly_instances.layout.instances.push(eng_bim::AssemblyOccurrence{id:Uuid::new_v4(),name:"test reference".into(),group:None,source_id:id,source_revision:rev,source_geometry_sha256:"test".into(),local_origin:FixedPoint3D::ORIGIN,fixed:false,suppressed:true});
+        a.doc.assembly_instances.layout.instances.push(eng_bim::AssemblyOccurrence{id:Uuid::new_v4(),name:"test reference".into(),group:None,source_id:id,source_revision:rev,source_geometry_sha256:"test".into(),local_origin:FixedPoint3D::ORIGIN,fixed:false,suppressed:true,quarter_turns:0});
         a.begin_edit(&[id],Mode::Delete);let d=a.manager.edit.take().unwrap();assert!(a.commit_edit(&d).unwrap_err().contains("独立装配实例"));
         assert_eq!(a.doc.entities.len(),count);assert_eq!(a.doc.revision,rev);assert!(a.doc.entities.iter().any(|e|e.id==id));
     }

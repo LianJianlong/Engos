@@ -5010,3 +5010,20 @@ fn cad_i18n_actual_english_sketch_feature_and_failure(){
     a.toggle_ui_language(&egui::Context::default());a.switch_module(ModuleId::Sketch);a.new_working_sketch();a.cad.start(Line);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(100.,0.)).unwrap();crate::compact_ui_tests::click(&mut a,"Profile check");crate::compact_ui_tests::click(&mut a,"Check closure and area");assert!(a.cad.message.contains("轮廓"));crate::compact_ui_tests::capture(&mut a,"UI02A_01_en_open_profile_error");
     let ctx=egui::Context::default();crate::localize::set_context(&ctx,UiLang::EnUs);assert!(crate::localize::tr_message(&ctx,&a.cad.message).contains("Profile is open"));assert_eq!(a.doc.entities.len(),1);
 }
+
+/// Bounded assembly orientation; use exact integer dimension swaps for true
+/// boxes and the same verified horizontal layer transform for actual profiles.
+/// The normalized local minimum is the occurrence coordinate anchor.
+pub(crate) fn quarter_turn_instance_shape(source:&EngineeringEntity,turns:u8)->Result<EngineeringEntity,String>{
+    if turns>3{return Err("实例朝向须为0/90/180/270°".into());}
+    let mut local=source.clone();local.origin=FixedPoint3D::ORIGIN;
+    if turns==0{return Ok(local);}
+    if eng_constraints::is_plain_solid_box(&local){
+        if turns%2==1{std::mem::swap(&mut local.dims.length,&mut local.dims.width);}
+        return Ok(local);
+    }
+    if !local.property_overrides.contains_key(KEY)||eng_constraints::spatial_pair(&local,&local).basis!=eng_constraints::SpatialBasis::LayeredPolygon{
+        return Err("实例旋转仅支持已验证实心体或水平层体；包络、圆管或网格不支持".into());
+    }
+    model::rotated_instance_profile(local,turns).map_err(str::to_string)
+}

@@ -17,7 +17,7 @@ fn supported(e:&EngineeringEntity)->Res<Body>{
 /// Transform all exterior and interior rings, preserving holes, layer heights and
 /// actual geometric volume. Input XY coordinates are *world millimetres*.
 /// Source origin is not pivot: position rotates as well as local orientation.
-fn rotate_world_z(src:&EngineeringEntity,body:&Body,center:P,angle:f64)->Res<EngineeringEntity>{
+pub(super) fn rotate_world_z(src:&EngineeringEntity,body:&Body,center:P,angle:f64)->Res<EngineeringEntity>{
     let delta=origin(src)-center;
     let frame=XYFrame{origin_x_mm:center.x,origin_y_mm:center.y,rotation_deg:angle};
     if !frame.valid(){return Err("圆周阵列旋转参数无效");}

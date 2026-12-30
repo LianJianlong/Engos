@@ -1,4 +1,4 @@
-//! Independent assembly graph and translation-only instance space.
+//! Independent assembly graph and bounded world-Z instance orientation.
 //! Never writes design-source entities or QTO/BOQ lines.
 use super::*;
 use eng_bim::{AssemblyLayout,AssemblyGroupNode,AssemblyOccurrence,AssemblyAuditRecord,AssemblyInstanceDocument};
@@ -8,21 +8,21 @@ use std::collections::{BTreeMap,BTreeSet};
 #[derive(Clone,Debug)]
 pub(crate) struct InstanceState{
     pub mode:bool,selected:Option<Uuid>,group:Option<Uuid>,source:Option<Uuid>,partner:Option<Uuid>,
-    name:String,coords:[String;3],face:usize,gap:String,plan:Option<Plan>,
+    name:String,coords:[String;3],turns:u8,face:usize,gap:String,plan:Option<Plan>,
     undo:Vec<LayoutChange>,redo:Vec<LayoutChange>,error:Option<String>,cache:std::cell::RefCell<Option<(String,Report)>>,
 }
 impl Default for InstanceState{
-    fn default()->Self{Self{mode:false,selected:None,group:None,source:None,partner:None,name:String::new(),coords:["0".into(),"0".into(),"0".into()],face:0,gap:"0".into(),plan:None,undo:vec![],redo:vec![],error:None,cache:Default::default()}}
+    fn default()->Self{Self{mode:false,selected:None,group:None,source:None,partner:None,name:String::new(),coords:["0".into(),"0".into(),"0".into()],turns:0,face:0,gap:"0".into(),plan:None,undo:vec![],redo:vec![],error:None,cache:Default::default()}}
 }
 #[derive(Clone,Debug)]
 struct LayoutChange{before:AssemblyLayout,after:AssemblyLayout,sources:String}
 #[derive(Clone,Debug,serde::Serialize)]
-enum Op{Group,MoveGroup,DeleteGroup,Insert,Duplicate,Move,Rebind,Fix,Suppress,Delete,Mate,ToggleMate(Uuid),DeleteMate(Uuid)}
-impl Op{fn label(&self)->&'static str{match self{Self::Group=>"建立装配组",Self::MoveGroup=>"调整组局部原点",Self::DeleteGroup=>"删除空组",Self::Insert=>"插入源构件实例",Self::Duplicate=>"复制独立实例",Self::Move=>"移动实例",Self::Rebind=>"更新源版本绑定",Self::Fix=>"切换实例固定",Self::Suppress=>"切换实例抑制",Self::Delete=>"删除实例",Self::Mate=>"建立轴向实例配合",Self::ToggleMate(_)=>"暂停/恢复实例配合",Self::DeleteMate(_)=>"删除实例配合"}}}
+enum Op{Group,MoveGroup,DeleteGroup,Insert,Duplicate,Move,Rotate,Rebind,Fix,Suppress,Delete,Mate,ToggleMate(Uuid),DeleteMate(Uuid)}
+impl Op{fn label(&self)->&'static str{match self{Self::Group=>"建立装配组",Self::MoveGroup=>"调整组局部原点",Self::DeleteGroup=>"删除空组",Self::Insert=>"插入源构件实例",Self::Duplicate=>"复制独立实例",Self::Move=>"移动实例",Self::Rotate=>"旋转实例朝向",Self::Rebind=>"更新源版本绑定",Self::Fix=>"切换实例固定",Self::Suppress=>"切换实例抑制",Self::Delete=>"删除实例",Self::Mate=>"建立轴向实例配合",Self::ToggleMate(_)=>"暂停/恢复实例配合",Self::DeleteMate(_)=>"删除实例配合"}}}
 #[derive(Clone,Debug)]
 struct Plan{rev:u32,source:String,input:String,layout:AssemblyLayout,op:Op,selected:Option<Uuid>,group:Option<Uuid>,blockers:Vec<String>,before:Report,after:Report}
 #[derive(Clone,Debug,serde::Serialize)]
-struct InstanceRow{id:Uuid,source_id:Uuid,name:String,group:Option<Uuid>,local:FixedPoint3D,world:Option<FixedPoint3D>,source_revision:u32,source_hash:String,status:String,volume_m3:Option<Decimal>}
+struct InstanceRow{id:Uuid,source_id:Uuid,name:String,group:Option<Uuid>,local:FixedPoint3D,world:Option<FixedPoint3D>,quarter_turns:u8,source_revision:u32,source_hash:String,status:String,volume_m3:Option<Decimal>}
 #[derive(Clone,Debug,Default,serde::Serialize)]
 struct Report{
     #[serde(skip)] entities:Vec<EngineeringEntity>,
@@ -37,6 +37,7 @@ fn local_source_hash(e:&EngineeringEntity)->String{
     eng_bundle::model_geometry_sha256(&local)
 }
 fn source_valid(e:&EngineeringEntity)->Result<(),String>{
+    if ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true")){return Err("源几何无效/陈旧或无法核验原始轮廓".into());}
     let mut local=e.clone();local.origin=FixedPoint3D::ORIGIN;
     if !valid_spatial_source(&local){return Err("源几何无效/陈旧或无法核验原始轮廓".into());}
     if e.category==EntityCategory::SiteEarthworks||e.property_overrides.contains_key("engos.reference.mesh"){return Err("场地土方/参考网格未验证实例坐标，不能作为本阶段可复用装配实体".into());}
@@ -48,10 +49,14 @@ fn materialize(i:&AssemblyOccurrence,l:&AssemblyLayout,sources:&[EngineeringEnti
     if matched.next().is_some(){return Err("源构件ID重复，不能选择任一记录代替".into());}
     source_valid(e)?;
     if local_source_hash(e)!=i.source_geometry_sha256{return Err("源几何版本变化，须独立复核并更新绑定".into());}
-    let mut e=e.clone();e.id=i.id;e.name=i.name.clone();e.origin=l.world_pose(i)?;e.param_bindings=Default::default();
+    let mut e=crate::cad::quarter_turn_instance_shape(e,i.quarter_turns)?;e.id=i.id;e.name=i.name.clone();e.origin=l.world_pose(i)?;e.param_bindings=Default::default();
     e.assembly_group=i.group.map(|g|g.to_string()).unwrap_or("ROOT".into());
     // Occurrence scene is simultaneous assembly; project source schedule is not copied.
     e.time=Default::default();e.locked_by=None;
+    // Private scene metadata: preserve old zero-turn scene digests, while
+    // orientation changes invalidate an imported motion scene even for symmetric boxes.
+    e.property_overrides.remove("assembly.scene_quarter_turns");
+    if i.quarter_turns!=0{e.property_overrides.insert("assembly.scene_quarter_turns".into(),i.quarter_turns.to_string());}
     if !valid_spatial_source(&e){return Err("实例世界坐标/几何超出验证范围".into());}
     Ok(e)
 }
@@ -62,7 +67,7 @@ fn report(l:&AssemblyLayout,sources:&[EngineeringEntity])->Report{
     }
     let mut volumes:BTreeMap<Uuid,Option<Decimal>>=BTreeMap::new();
     for i in &l.instances{
-        let mut row=InstanceRow{id:i.id,source_id:i.source_id,name:i.name.clone(),group:i.group,local:i.local_origin,world:l.world_pose(i).ok(),source_revision:i.source_revision,source_hash:i.source_geometry_sha256.clone(),status:String::new(),volume_m3:None};
+        let mut row=InstanceRow{id:i.id,source_id:i.source_id,name:i.name.clone(),group:i.group,local:i.local_origin,world:l.world_pose(i).ok(),quarter_turns:i.quarter_turns,source_revision:i.source_revision,source_hash:i.source_geometry_sha256.clone(),status:String::new(),volume_m3:None};
         if i.suppressed{row.status="已抑制（不参与当前场景）".into();out.suppressed+=1;}
         else{match materialize(i,l,sources){
             Ok(e)=>{
@@ -92,6 +97,10 @@ fn report(l:&AssemblyLayout,sources:&[EngineeringEntity])->Report{
     }
     out
 }
+fn pair_key(c:&ClashPair)->(Uuid,Uuid){let(a,b)=(c.entity_a_id,c.entity_b_id);if a<b{(a,b)}else{(b,a)}}
+fn increased_clash(c:&ClashPair,before:&Report)->bool{
+    !before.clashes.iter().any(|b|pair_key(b)==pair_key(c)&&b.basis==c.basis&&b.overlap_volume_m3>=c.overlap_volume_m3)
+}
 fn validate_audit(doc:&AssemblyInstanceDocument)->Result<(),String>{
     if doc.audit.len()>2048{return Err("实例审计已达容量，请另存受控版本".into());}
     if doc.audit.is_empty(){
@@ -118,7 +127,7 @@ fn parse_origin(coords:&[String;3])->Result<FixedPoint3D,String>{
 fn coords_text(p:FixedPoint3D)->String{format!("{} / {} / {} mm",p.x.to_decimal_mm(),p.y.to_decimal_mm(),p.z.to_decimal_mm())}
 fn coords_fields(p:FixedPoint3D)->[String;3]{[p.x,p.y,p.z].map(|v|v.to_decimal_mm().to_string())}
 fn involved(layout:&AssemblyLayout,id:Uuid)->bool{layout.mates.iter().any(|m|m.entity_a_id==id||m.entity_b_id==id)}
-fn input_signature(s:&InstanceState)->String{sha(&(&s.selected,&s.group,&s.source,&s.partner,&s.name,&s.coords,s.face,&s.gap))}
+fn input_signature(s:&InstanceState)->String{sha(&(&s.selected,&s.group,&s.source,&s.partner,&s.name,&s.coords,s.turns,s.face,&s.gap))}
 fn whole_signature(doc:&ProjectDocument)->String{sha(&(&doc.assembly_instances,&doc.entities))}
 fn name(s:&InstanceState)->Result<String,String>{let v=s.name.trim();if v.is_empty()||v.chars().count()>80{return Err("名称须为1–80个字符".into());}Ok(v.into())}
 
@@ -127,12 +136,12 @@ impl EngCraftDesktopApp{
     pub(crate) fn instance_selected(&self)->Option<Uuid>{self.assembly_state.instances.selected}
     pub(crate) fn instance_pick(&mut self,id:Uuid){
         if let Some(i)=self.doc.assembly_instances.layout.instances.iter().find(|i|i.id==id){
-            let s=&mut self.assembly_state.instances;s.selected=Some(id);s.group=i.group;s.source=Some(i.source_id);s.name=i.name.clone();s.coords=coords_fields(i.local_origin);s.plan=None;
+            let s=&mut self.assembly_state.instances;s.selected=Some(id);s.group=i.group;s.source=Some(i.source_id);s.name=i.name.clone();s.coords=coords_fields(i.local_origin);s.turns=i.quarter_turns;s.plan=None;
         }
     }
     fn instance_select_group(&mut self,id:Option<Uuid>){
         let s=&mut self.assembly_state.instances;s.group=id;s.plan=None;
-        if let Some(g)=self.doc.assembly_instances.layout.groups.iter().find(|g|Some(g.id)==id){s.name=g.name.clone();s.coords=coords_fields(g.local_origin);}
+        if let Some(g)=self.doc.assembly_instances.layout.groups.iter().find(|g|Some(g.id)==id){s.name=g.name.clone();s.coords=coords_fields(g.local_origin);s.turns=0;}
     }
     fn instance_plan_current(&self)->bool{
         let s=&self.assembly_state.instances;s.plan.as_ref().is_some_and(|p|p.rev==self.doc.revision&&p.source==whole_signature(&self.doc)&&p.input==input_signature(s))
@@ -156,8 +165,18 @@ impl EngCraftDesktopApp{
     }
     pub(crate) fn instance_scene(&self)->Option<Vec<EngineeringEntity>>{
         if !self.instance_mode(){return None;}
-        if self.instance_plan_current(){return self.assembly_state.instances.plan.as_ref().map(|p|p.after.entities.clone());}
-        Some(self.current_instance_report().entities)
+        let r=if self.instance_plan_current(){self.assembly_state.instances.plan.as_ref()?.after.clone()}else{self.current_instance_report()};
+        let mut scene=r.entities;
+        // Presentation only; never change source CAD or authoritative collision geometry.
+        for e in &mut scene{
+            let mut candidates=r.clashes.iter().filter(|c|c.entity_a_id==e.id||c.entity_b_id==e.id);
+            let first=candidates.next();
+            if let Some(first)=first{
+                let actual=first.basis!=SpatialBasis::BoundsOnly||candidates.any(|c|c.basis!=SpatialBasis::BoundsOnly);
+                e.color_hex=if actual{"#dc2626"}else{"#d97706"}.into();
+            }
+        }
+        Some(scene)
     }
     pub(crate) fn instance_has_pending_preview(&self)->bool{self.assembly_state.instances.plan.is_some()}
     pub(crate) fn instance_has_current_preview(&self)->bool{self.instance_mode()&&self.instance_plan_current()}
@@ -205,7 +224,7 @@ impl EngCraftDesktopApp{
                 let e=self.doc.entities.iter().find(|e|Some(e.id)==s.source).ok_or("请选择源构件")?;
                 if e.locked_by.is_some(){return Err("源构件被锁定，不能建立新绑定".into());}
                 source_valid(e)?;l.group_world(s.group)?;
-                let id=Uuid::new_v4();l.instances.push(AssemblyOccurrence{id,name:name(s)?,group:s.group,source_id:e.id,source_revision:self.doc.revision,source_geometry_sha256:local_source_hash(e),local_origin:parse_origin(&s.coords)?,fixed:false,suppressed:false});selected=Some(id);
+                let id=Uuid::new_v4();l.instances.push(AssemblyOccurrence{id,name:name(s)?,group:s.group,source_id:e.id,source_revision:self.doc.revision,source_geometry_sha256:local_source_hash(e),local_origin:parse_origin(&s.coords)?,fixed:false,suppressed:false,quarter_turns:0});selected=Some(id);
             }
             Op::Duplicate=>{
                 let mut i=l.instances[ix()?].clone();
@@ -219,6 +238,14 @@ impl EngCraftDesktopApp{
                 // Move is expressed in target group-local coordinates; group selection
                 // is explicit and may change the parent of this instance.
                 l.group_world(s.group)?;l.instances[i].group=s.group;l.instances[i].local_origin=parse_origin(&s.coords)?;
+            }
+            Op::Rotate=>{
+                let idx=ix()?;let i=&l.instances[idx];
+                if s.turns>3{return Err("实例朝向须为0/90/180/270°".into());}
+                if i.fixed||i.suppressed{return Err("固定或抑制实例不可旋转".into());}
+                if l.mates.iter().any(|m|!m.suppressed&&(m.entity_a_id==i.id||m.entity_b_id==i.id)){return Err("先暂停活动配合，再调整实例朝向".into());}
+                materialize(i,&l,&self.doc.entities)?;
+                l.instances[idx].quarter_turns=s.turns;
             }
             Op::Rebind=>{
                 let idx=ix()?;let i=&mut l.instances[idx];
@@ -272,9 +299,8 @@ impl EngCraftDesktopApp{
             }
         }
         for(k,v)in &after.issues{if before.issues.get(k)!=Some(v){blockers.push(format!("新引入未解决项：{v}"));}}
-        let pair_key=|c:&ClashPair|{let(a,b)=(c.entity_a_id,c.entity_b_id);if a<b{(a,b)}else{(b,a)}};
         for c in &after.clashes{
-            if !before.clashes.iter().any(|b|pair_key(b)==pair_key(c)&&b.basis==c.basis&&b.overlap_volume_m3>=c.overlap_volume_m3){blockers.push(format!("新引入/增加相交或候选：{} ↔ {} · {}",c.entity_a_name,c.entity_b_name,c.basis.label()));}
+            if increased_clash(c,&before){blockers.push(format!("新引入/增加相交或候选：{} ↔ {} · {} · {} m³",c.entity_a_name,c.entity_b_name,c.basis.label(),c.overlap_volume_m3));}
         }
         Ok(Plan{rev:self.doc.revision,source:whole_signature(&self.doc),input:input_signature(s),layout:l,op,selected,group,blockers,before,after})
     }
@@ -296,7 +322,7 @@ impl EngCraftDesktopApp{
         self.append_layout(p.layout,p.op.label().into(),p.source)?;
         let s=&mut self.assembly_state.instances;s.undo.push(h);s.redo.clear();s.selected=p.selected;s.group=p.group;
         if let Some(i)=self.doc.assembly_instances.layout.instances.iter().find(|i|Some(i.id)==s.selected){
-            s.coords=coords_fields(i.local_origin);s.name=i.name.clone();s.source=Some(i.source_id);s.group=i.group;
+            s.coords=coords_fields(i.local_origin);s.name=i.name.clone();s.source=Some(i.source_id);s.group=i.group;s.turns=i.quarter_turns;
         }
         Ok(())
     }
@@ -313,6 +339,7 @@ impl EngCraftDesktopApp{
             if redo{s.redo.pop();s.undo.push(h);}else{s.undo.pop();s.redo.push(h);}
             s.selected=s.selected.filter(|id|self.doc.assembly_instances.layout.instances.iter().any(|i|i.id==*id));
             s.group=s.group.filter(|id|self.doc.assembly_instances.layout.groups.iter().any(|g|g.id==*id));
+            if let Some(i)=self.doc.assembly_instances.layout.instances.iter().find(|i|Some(i.id)==s.selected){s.turns=i.quarter_turns;}
             Ok(())
         })();
         if let Err(e)=r{self.assembly_state.instances.error=Some(e.clone());self.notify(e,true);}
@@ -345,7 +372,7 @@ impl EngCraftDesktopApp{
     }
     pub(super) fn export_instances(&mut self){
         let d=&self.doc.assembly_instances;let r=self.current_instance_report();let digest=whole_signature(&self.doc);
-        let data=serde_json::json!({"project":self.doc.project_id,"project_revision":self.doc.revision,"scope":"Independent occurrences, translation only, not project QTO or BOQ; all active occurrences coexist.","source_sha256":digest,"audit_valid":validate_audit(d).is_ok(),"layout":d,"report":r});
+        let data=serde_json::json!({"project":self.doc.project_id,"project_revision":self.doc.revision,"scope":"Independent occurrences, translation and quarter-turn Z orientation anchored at bounding minimum, not project QTO or BOQ; all active occurrences coexist.","source_sha256":digest,"audit_valid":validate_audit(d).is_ok(),"layout":d,"report":r});
         match serde_json::to_vec_pretty(&data){Ok(bytes)=>self.save_export_file(&format!("assembly-instances-r{}-{}.json",d.revision,&digest[..12]),&bytes),Err(e)=>self.notify(e.to_string(),true)}
     }
     pub(crate) fn instance_panel(&mut self,ui:&mut Ui){
@@ -353,7 +380,7 @@ impl EngCraftDesktopApp{
         let nodes=[crate::compact_ui::TreeEntry::new(10,"节点树",SwIcon::TreeAssembly),crate::compact_ui::TreeEntry::new(11,"实例与位姿",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(12,"配合",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(13,"事务预览",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(14,"碰撞与计量",SwIcon::CostingBoq)];
         crate::compact_ui::tree(ui,"独立实例",&nodes,&mut page);self.sidebar.pages[5]=page;ui.separator();
 
-        ui.small(crate::localize::tr(ui.ctx(),"独立实例 · 平移 · 不改变CAD/QTO"));
+        ui.small(crate::localize::tr(ui.ctx(),"独立实例 · 位姿 · 不改变CAD/QTO"));
         let d=self.doc.assembly_instances.clone();let r=self.current_instance_report();
         if let Err(e)=validate_audit(&d){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}
         ui.horizontal_wrapped(|ui|{
@@ -390,7 +417,12 @@ impl EngCraftDesktopApp{
             });
             Self::inst_field(ui,"名称（新建/复制）",&mut s.name);
             for (i,v) in s.coords.iter_mut().enumerate(){Self::inst_field(ui,["局部 X","局部 Y","局部 Z"][i],v);}
-            ui.small(crate::localize::tr(ui.ctx(),"选择组作为新组父级，或作为实例的目标父组；复制产生新实例UUID，不复制源CAD实体；移动可显式更换父组。"));
+            ui.small(crate::localize::tr(ui.ctx(),"局部坐标锚定旋转后外包最小点"));
+            ui.horizontal_wrapped(|ui|{
+                ui.label(crate::localize::tr(ui.ctx(),"世界 Z 朝向"));
+                for k in 0..4u8{ui.selectable_value(&mut s.turns,k,format!("{}°",u16::from(k)*90));}
+            });
+            if ui.button(crate::localize::tr(ui.ctx(),"预览旋转实例")).clicked(){todo=Some(Op::Rotate);}
             ui.horizontal_wrapped(|ui|{
                 for (b,o) in [("预览新组",Op::Group),("预览移动组",Op::MoveGroup),("预览删除空组",Op::DeleteGroup),("预览插入实例",Op::Insert),("预览复制实例",Op::Duplicate),("预览移动实例",Op::Move),("预览更新源绑定",Op::Rebind),("预览固定/解固",Op::Fix),("预览抑制/恢复",Op::Suppress),("预览删除实例",Op::Delete)]{if ui.button(crate::localize::tr(ui.ctx(),b)).clicked(){todo=Some(o);}}
             });
@@ -407,7 +439,7 @@ impl EngCraftDesktopApp{
             for m in &d.layout.mates{if let Some(axis)=&m.axis{
                 ui.label(format!("{} ↔ {} · {}mm · ID {:.8}",m.entity_a_name,m.entity_b_name,axis.gap_mm,axis.id.to_string()));
                 ui.small(crate::localize::tr_message(ui.ctx(),r.mates.get(&axis.id).map(String::as_str).unwrap_or("待复核")));
-                ui.horizontal(|ui|{if ui.small_button(crate::localize::tr(ui.ctx(),if m.suppressed{"预览恢复"}else{"预览暂停"})).clicked(){todo=Some(Op::ToggleMate(axis.id));}if ui.small_button(crate::localize::tr(ui.ctx(),"预览删除关系")).clicked(){todo=Some(Op::DeleteMate(axis.id));}});
+                ui.horizontal_wrapped(|ui|{if ui.small_button(crate::localize::tr(ui.ctx(),if m.suppressed{"预览恢复"}else{"预览暂停"})).clicked(){todo=Some(Op::ToggleMate(axis.id));}if ui.small_button(crate::localize::tr(ui.ctx(),"预览删除关系")).clicked(){todo=Some(Op::DeleteMate(axis.id));}});
             }}
         });
         }
@@ -422,10 +454,16 @@ impl EngCraftDesktopApp{
                 ui.label(crate::localize::tr_message(ui.ctx(),format!("有效实例 {} → {} · 干涉/候选 {} → {}",p.before.resolved,p.after.resolved,p.before.clashes.len(),p.after.clashes.len())));
                 ui.label(crate::localize::tr_message(ui.ctx(),format!("实例已知模型体积 {} → {} m³（不入项目BOQ）",p.before.instance_known_volume_m3.round_dp(6),p.after.instance_known_volume_m3.round_dp(6))));
                 if let Some(g)=p.layout.groups.iter().find(|g|Some(g.id)==p.group){ui.small(crate::localize::tr_message(ui.ctx(),format!("组 {} 局部 {} | 世界 {}",g.name,coords_text(g.local_origin),p.layout.group_world(Some(g.id)).map(coords_text).unwrap_or_else(|_|crate::localize::tr(ui.ctx(),"无效").into()))));}
-                if let Some(row)=p.after.rows.iter().find(|i|Some(i.id)==p.selected){ui.small(crate::localize::tr_message(ui.ctx(),format!("候选局部 {} | 世界 {}",coords_text(row.local),row.world.map(coords_text).unwrap_or_else(||crate::localize::tr(ui.ctx(),"无效").into()))));}
-                for b in &p.blockers{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),b));}
+                if let Some(row)=p.after.rows.iter().find(|i|Some(i.id)==p.selected){ui.small(crate::localize::tr_message(ui.ctx(),format!("候选局部 {} | 世界 {}",coords_text(row.local),row.world.map(coords_text).unwrap_or_else(||crate::localize::tr(ui.ctx(),"无效").into()))));ui.label(crate::localize::tr_message(ui.ctx(),format!("世界 Z 朝向 {}°",u16::from(row.quarter_turns)*90)));}
+                if !p.after.clashes.is_empty(){ui.small(crate::localize::tr(ui.ctx(),"红色相交；橙色未证实候选；蓝色为当前选择。"));}
+                for b in p.blockers.iter().filter(|b|!b.starts_with("新引入/增加相交或候选：")){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),b));}
+                for c in p.after.clashes.iter().filter(|c|increased_clash(c,&p.before)){
+                    // Render typed names and basis independently; names may contain the same
+                    // separators as diagnostics and may never be parsed/translated.
+                    ui.colored_label(SW_ERR,format!("{}：{} ↔ {} · {} · {} m³",crate::localize::tr(ui.ctx(),"新增/增加相交或候选"),c.entity_a_name,c.entity_b_name,crate::localize::tr(ui.ctx(),c.basis.label()),c.overlap_volume_m3));
+                }
                 if !current{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"来源或输入过期，请重新预览"));}
-                ui.horizontal(|ui|{confirm=ui.add_enabled(current&&p.blockers.is_empty(),egui::Button::new(crate::localize::tr(ui.ctx(),"确认实例事务"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消实例预览")).clicked();});
+                ui.horizontal_wrapped(|ui|{confirm=ui.add_enabled(current&&p.blockers.is_empty(),egui::Button::new(crate::localize::tr(ui.ctx(),"确认实例事务"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消实例预览")).clicked();});
             });
             }
         }
@@ -443,6 +481,7 @@ impl EngCraftDesktopApp{
             for row in r.rows.iter().filter(|row|Some(row.id)==self.assembly_state.instances.selected){
                 ui.separator();ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · ID {:.8} · 源 {:.8} R{}",row.name,row.id.to_string(),row.source_id.to_string(),row.source_revision)));
                 ui.label(crate::localize::tr_message(ui.ctx(),format!("局部 {} | 世界 {}",coords_text(row.local),row.world.map(coords_text).unwrap_or_else(||crate::localize::tr(ui.ctx(),"无效").into()))));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("世界 Z 朝向 {}°",u16::from(row.quarter_turns)*90)));
                 ui.small(crate::localize::tr_message(ui.ctx(),format!("{} · 源几何SHA {:.12}",crate::localize::tr_message(ui.ctx(),&row.status),row.source_hash)));
             }
         });
@@ -481,9 +520,10 @@ mod tests{
     fn capture(a:&mut EngCraftDesktopApp,name:&str){
         let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE")else{return};
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);ctx.set_pixels_per_point(1.);
-        let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1920.,1500.))),..Default::default()},|ctx|{
+        let (ww,hh,side)=if name.starts_with("06C") {(1440.,1100.,276.)}else{(1920.,1500.,660.)};
+        let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(ww,hh))),..Default::default()},|ctx|{
             a.top_bar(ctx);
-            egui::SidePanel::left("instance-capture").exact_width(660.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.assembly_panel(ui));});
+            egui::SidePanel::left("instance-capture").exact_width(side).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.assembly_panel(ui));});
             egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
                 let items=a.instance_scene().unwrap_or_default();
                 ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),if a.instance_has_current_preview(){"独立实例预览（未提交；源几何不变）"}else{"独立实例装配空间（不计入项目BOQ）"}));
@@ -500,7 +540,7 @@ mod tests{
             serde_json::json!({"clip":[m.clip_rect.min.x,m.clip_rect.min.y,m.clip_rect.max.x,m.clip_rect.max.y],"vertices":vertices,"indices":v.indices})
         }).collect();let dir=std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();
-        std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1920,1500],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+        std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[ww as u32,hh as u32],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
     }
     fn commit(a:&mut EngCraftDesktopApp,label:&str){
         click(a,if label=="预览实例轴向配合"{"配合"}else{"实例与位姿"});click(a,label);let plan=a.assembly_state.instances.plan.as_ref().unwrap_or_else(||panic!("no plan: {:?}",a.assembly_state.instances.error));
@@ -588,10 +628,60 @@ mod tests{
         e.property_overrides.insert("engcraft.profile.v1".into(),r#"[{"lo":0,"hi":100,"area":[{"exterior":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":1000},{"x":0,"y":1000},{"x":0,"y":0}],"interiors":[[{"x":200,"y":200},{"x":200,"y":800},{"x":800,"y":800},{"x":800,"y":200},{"x":200,"y":200}]]}]}]"#.into());
         e.property_overrides.insert("cad.volume_m3".into(),"0.064".into());let id=e.id;
         let mut block=source();block.dims=ExactDimension3D::from_mm(200,200,100);let bid=block.id;
-        let mut l=AssemblyLayout::default();let make=|e:&EngineeringEntity,x,y|AssemblyOccurrence{id:Uuid::new_v4(),name:e.name.clone(),group:None,source_id:e.id,source_revision:1,source_geometry_sha256:local_source_hash(e),local_origin:FixedPoint3D::from_mm(x,y,0),fixed:false,suppressed:false};
+        let mut l=AssemblyLayout::default();let make=|e:&EngineeringEntity,x,y|AssemblyOccurrence{id:Uuid::new_v4(),name:e.name.clone(),group:None,source_id:e.id,source_revision:1,source_geometry_sha256:local_source_hash(e),local_origin:FixedPoint3D::from_mm(x,y,0),fixed:false,suppressed:false,quarter_turns:0};
         l.instances.push(make(&e,5000,5000));l.instances.push(make(&block,5400,5400));let r=report(&l,&[e.clone(),block.clone()]);
         assert_eq!(r.resolved,2);assert!(r.clashes.is_empty());assert_eq!(r.source_known_volume_m3,dec!(0.068));assert_eq!(r.entities[0].origin.x.to_decimal_mm(),dec!(5000));assert_eq!(e.origin.x.to_decimal_mm(),dec!(10000));assert_eq!(l.instances[0].source_id,id);assert_eq!(l.instances[1].source_id,bid);
         l.instances[1].local_origin.x=FixedLength::from_mm(5100);assert_eq!(report(&l,&[e.clone(),block]).clashes[0].overlap_volume_m3,dec!(0.002));
         assert!(report(&l,&[e.clone(),e]).issues.contains_key(&l.instances[0].id.to_string()));
     }
+    #[test]
+    fn actual_quarter_turn_instance_clash_rollback_history_and_legacy_digest(){
+        let mut a=app();a.doc.entities[0].name="Synthetic 2000×1000×1000".into();a.doc.entities[0].dims=ExactDimension3D::from_mm(2000,1000,1000);a.recompute_all();
+        let source=a.doc.entities[0].clone();let qto=serde_json::to_value(&a.qto).unwrap();
+        a.assembly_state.instances.source=Some(source.id);fields(&mut a,"A · rotate","0","0","0");commit(&mut a,"预览插入实例");let ai=a.instance_selected().unwrap();
+        fields(&mut a,"B · fixed geometry","0","1500","0");commit(&mut a,"预览复制实例");let bi=a.instance_selected().unwrap();
+        let layout=a.doc.assembly_instances.clone();let zero=serde_json::to_value(&layout.layout).unwrap();assert!(zero["instances"][0].get("quarter_turns").is_none());
+        let legacy:AssemblyLayout=serde_json::from_value(zero.clone()).unwrap();assert_eq!(legacy,layout.layout);assert!(validate_audit(&layout).is_ok());
+        let before=a.current_instance_report();assert_eq!(before.instance_known_volume_m3,dec!(4));assert!(before.clashes.is_empty());
+        a.instance_pick(ai);click(&mut a,"实例与位姿");click(&mut a,"90°");click(&mut a,"预览旋转实例");
+        let p=a.assembly_state.instances.plan.as_ref().unwrap();
+        assert_eq!(p.after.clashes.len(),1);assert_eq!(p.after.clashes[0].basis,SpatialBasis::ExactSolidBoxes);assert_eq!(p.after.clashes[0].overlap_volume_m3,dec!(0.5));assert!(!p.blockers.is_empty());assert!(a.instance_scene().unwrap().iter().all(|e|e.color_hex=="#dc2626"));
+        assert_eq!(p.after.entities[0].origin,FixedPoint3D::ORIGIN);assert_eq!(p.after.entities[0].dims,ExactDimension3D::from_mm(1000,2000,1000));
+        capture(&mut a,"06C_zh_rotation_interference");a.ui_lang=UiLang::EnUs;capture(&mut a,"06C_en_rotation_interference");
+        let compact=egui::Context::default();install_solidworks_theme(&compact);crate::localize::set_context(&compact,UiLang::EnUs);
+        let out=compact.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(276.,1100.))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.instance_panel(ui));});
+        assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Cancel instance preview"&&s.clip_rect.contains(t.pos+t.galley.size()*0.5))),"compact cancel must remain reachable");
+        a.ui_lang=UiLang::ZhCn;click(&mut a,"取消实例预览");assert_eq!(a.doc.assembly_instances,layout);
+        a.instance_pick(bi);fields(&mut a,"B · fixed geometry","2000","1500","0");commit(&mut a,"预览移动实例");
+        a.instance_pick(ai);click(&mut a,"实例与位姿");click(&mut a,"90°");capture(&mut a,"06C_zh_rotation_inputs");click(&mut a,"预览旋转实例");
+        assert!(a.assembly_state.instances.plan.as_ref().unwrap().blockers.is_empty());capture(&mut a,"06C_zh_rotation_preview");
+        a.ui_lang=UiLang::EnUs;capture(&mut a,"06C_en_rotation_preview");a.ui_lang=UiLang::ZhCn;click(&mut a,"确认实例事务");
+        let r=a.current_instance_report();assert_eq!(r.entities[0].dims,ExactDimension3D::from_mm(1000,2000,1000));assert_eq!(r.entities[0].origin,FixedPoint3D::ORIGIN);assert_eq!(r.rows[0].quarter_turns,1);
+        assert!(r.clashes.is_empty());assert_eq!(r.instance_known_volume_m3,dec!(4));assert_eq!(r.source_known_volume_m3,dec!(2));assert_eq!(a.doc.entities,vec![source.clone()]);assert_eq!(serde_json::to_value(&a.qto).unwrap(),qto);
+        let post=a.doc.assembly_instances.layout.clone();a.sidebar.pages[5]=14;capture(&mut a,"06C_zh_rotation_committed");a.context_history(false);assert_eq!(a.doc.assembly_instances.layout.instances[0].quarter_turns,0);
+        a.context_history(true);assert_eq!(a.doc.assembly_instances.layout,post);assert!(validate_audit(&a.doc.assembly_instances).is_ok());
+        let saved=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&saved).unwrap().1);assert_eq!(a.doc.assembly_instances.layout,post);assert!(validate_audit(&a.doc.assembly_instances).is_ok());
+        let mut tampered=a.doc.assembly_instances.clone();tampered.layout.instances[0].quarter_turns=2;assert!(validate_audit(&tampered).is_err());
+        a.switch_module(ModuleId::Assembly);a.assembly_state.instances.mode=true;a.instance_pick(ai);
+        // No unsignaled orientation overwrite; a stale selection blocks confirmation.
+        a.assembly_state.instances.turns=2;a.prepare_instance(Op::Rotate);assert!(a.instance_plan_current());a.assembly_state.instances.turns=3;assert!(a.commit_instance().is_err());a.assembly_state.instances.plan=None;
+        commit(&mut a,"预览固定/解固");a.assembly_state.instances.turns=2;assert!(a.plan_instance(Op::Rotate).unwrap_err().contains("固定"));
+        commit(&mut a,"预览固定/解固");a.instance_pick(bi);a.assembly_state.instances.partner=Some(ai);a.assembly_state.instances.gap="100".into();commit(&mut a,"预览实例轴向配合");
+        a.assembly_state.instances.turns=1;assert!(a.plan_instance(Op::Rotate).unwrap_err().contains("先暂停"));assert_eq!(a.doc.entities,vec![source]);assert_eq!(serde_json::to_value(&a.qto).unwrap(),qto);
+    }
+    #[test]
+    fn rotated_actual_offset_hole_and_reject_envelope(){
+        let mut base=source();base.category=EntityCategory::SketchExtrusion;base.dims=ExactDimension3D::from_mm(1000,600,100);
+        base.property_overrides.insert("engcraft.profile.v1".into(),r#"[{"lo":0,"hi":100,"area":[{"exterior":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":600},{"x":0,"y":600},{"x":0,"y":0}],"interiors":[[{"x":100,"y":100},{"x":100,"y":300},{"x":300,"y":300},{"x":300,"y":100},{"x":100,"y":100}]]}]}]"#.into());
+        base.property_overrides.insert("cad.volume_m3".into(),"0.056".into());
+        let mut block=source();block.dims=ExactDimension3D::from_mm(100,100,100);
+        let make=|e:&EngineeringEntity,x,y,turns|AssemblyOccurrence{id:Uuid::new_v4(),name:e.name.clone(),group:None,source_id:e.id,source_revision:1,source_geometry_sha256:local_source_hash(e),local_origin:FixedPoint3D::from_mm(x,y,0),fixed:false,suppressed:false,quarter_turns:turns};
+        let mut l=AssemblyLayout::default();l.instances.push(make(&base,0,0,1));l.instances.push(make(&block,350,150,0));
+        let r=report(&l,&[base.clone(),block.clone()]);assert_eq!(r.resolved,2,"{:?}",r.issues);assert_eq!(r.entities[0].dims,ExactDimension3D::from_mm(600,1000,100));assert!(r.clashes.is_empty());assert_eq!(r.rows[0].volume_m3,Some(dec!(0.056)));
+        assert_eq!(spatial_pair(&r.entities[0],&r.entities[1]).basis,SpatialBasis::LayeredPolygon);
+        l.instances[0].quarter_turns=0;let r=report(&l,&[base.clone(),block.clone()]);assert_eq!(r.clashes[0].overlap_volume_m3,dec!(0.001));
+        let mut envelope=block.clone();envelope.category=EntityCategory::MepEquipment;l.instances[1]=make(&envelope,350,150,1);assert!(report(&l,&[base.clone(),envelope]).issues.values().any(|e|e.contains("包络")));
+        l.instances[0].quarter_turns=4;assert!(l.validate_references(&[base.id,block.id]).is_err());
+    }
+
 }

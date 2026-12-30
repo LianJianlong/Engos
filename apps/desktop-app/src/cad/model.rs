@@ -2,6 +2,13 @@ use super::*;
 mod rebuild;
 mod body_transaction;
 mod circular_pattern;
+/// Rotate an actual validated horizontal profile, normalized to local bbox minimum.
+pub(super) fn rotated_instance_profile(mut e:EngineeringEntity,turns:u8)->Res<EngineeringEntity>{
+    e.origin=FixedPoint3D::ORIGIN;e.locked_by=None;e.param_bindings=Default::default();
+    let body=body_transaction::checked_body(&e)?;
+    let mut turned=circular_pattern::rotate_world_z(&e,&body,p(0.,0.),f64::from(turns)*90.)?;
+    turned.origin=FixedPoint3D::ORIGIN;Ok(turned)
+}
 
 #[derive(Default)]
 pub(super) struct Model {

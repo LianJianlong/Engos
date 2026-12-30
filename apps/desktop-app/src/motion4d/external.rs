@@ -28,7 +28,9 @@ struct Clearance{a_name:String,b_name:String,basis:eng_constraints::SpatialBasis
 struct Scan{signature:String,frames:usize,pairs:usize,findings:Vec<Finding>,truncated:bool,sampled:bool,unknown_pairs:usize,nearest:Option<Clearance>,interval_seconds:Option<i64>}
 fn sha<T:serde::Serialize>(v:&T)->String{eng_bundle::sha256_bytes(&serde_json::to_vec(v).expect("serializable scenario"))}
 fn scene_sha(es:&[EngineeringEntity])->String{
-    let mut list=es.iter().map(|e|(e.id,eng_bundle::model_geometry_sha256(e),eng_constraints::valid_spatial_source(e))).collect::<Vec<_>>();list.sort();sha(&list)
+    let mut list=es.iter().map(|e|(e.id,eng_bundle::model_geometry_sha256(e),eng_constraints::valid_spatial_source(e))).collect::<Vec<_>>();list.sort();
+    let mut turns=es.iter().filter_map(|e|e.property_overrides.get("assembly.scene_quarter_turns").map(|v|(e.id,v))).collect::<Vec<_>>();turns.sort();
+    if turns.is_empty(){sha(&list)}else{sha(&(&list,&turns))}
 }
 fn record(s:MotionScenario)->MotionScenarioRecord{MotionScenarioRecord{sha256:sha(&s),scenario:s}}
 fn task<'a>(s:&'a MotionScenario,key:&str)->Result<&'a ImportedMotionTask,String>{s.import.tasks.iter().find(|t|t.key==key).ok_or("活动唯一ID不存在".into())}
@@ -604,7 +606,7 @@ mod tests{
         use eng_bim::{AssemblyLayout,AssemblyOccurrence,AssemblyAuditRecord,AssemblyInstanceDocument};
         let mut a=fixture();let original=a.doc.entities.clone();let source=&original[0];let id=Uuid::new_v4();
         let mut local=source.clone();local.origin=FixedPoint3D::ORIGIN;
-        let layout=AssemblyLayout{groups:vec![],instances:vec![AssemblyOccurrence{id,name:"实例 A".into(),group:None,source_id:source.id,source_revision:a.doc.revision,source_geometry_sha256:eng_bundle::model_geometry_sha256(&local),local_origin:FixedPoint3D::from_mm(1000,0,0),fixed:false,suppressed:false}],mates:vec![]};
+        let layout=AssemblyLayout{groups:vec![],instances:vec![AssemblyOccurrence{id,name:"实例 A".into(),group:None,source_id:source.id,source_revision:a.doc.revision,source_geometry_sha256:eng_bundle::model_geometry_sha256(&local),local_origin:FixedPoint3D::from_mm(1000,0,0),fixed:false,suppressed:false,quarter_turns:0}],mates:vec![]};
         let canonical=|l:&AssemblyLayout|eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(l).unwrap()).unwrap());
         a.doc.assembly_instances=AssemblyInstanceDocument{revision:1,layout:layout.clone(),audit:vec![AssemblyAuditRecord{revision:1,action:"synthetic fixture".into(),input_sha256:"0".repeat(64),before_sha256:canonical(&AssemblyLayout::default()),after_sha256:canonical(&layout)}]};
         let es=a.motion_source(MotionSpace::Assembly).unwrap();assert_eq!(es.len(),1);assert_eq!(es[0].id,id);
@@ -613,6 +615,14 @@ mod tests{
         let s=MotionScenario{space:MotionSpace::Assembly,scene_sha256:scene_sha(&es),actions:vec![ImportedMotionAction{id:Uuid::new_v4(),plan_id:plan.id,task_key:"101".into(),target_id:id,target_geometry_sha256:eng_bundle::model_geometry_sha256(&es[0]),kind:ImportedMotionKind::TranslatePath{waypoints:path_parse("0,1000,0,0\n100,5000,0,0").unwrap()}}],import:plan};
         a.motion4d_state.external.space=MotionSpace::Assembly;a.make_motion_preview(s).unwrap();a.commit_motion().unwrap();a.motion4d_state.external.instant=Some(t+(end-t)/2);
         let scene=a.external_scene().unwrap();assert_eq!(scene.len(),1);assert_eq!(scene[0].id,id);assert_eq!(scene[0].origin.x.to_decimal_mm(),dec!(3000));assert_eq!(a.doc.entities,original);assert_eq!(a.doc.assembly_instances.layout,layout);
+        let mut rotated=layout.clone();rotated.instances[0].quarter_turns=1;
+        a.doc.assembly_instances.layout=rotated.clone();a.doc.assembly_instances.revision=2;
+        a.doc.assembly_instances.audit.push(AssemblyAuditRecord{revision:2,action:"Synthetic rotation".into(),input_sha256:"1".repeat(64),before_sha256:canonical(&layout),after_sha256:canonical(&rotated)});
+        let rotated_scene=a.motion_source(MotionSpace::Assembly).unwrap();
+        assert_ne!(scene_sha(&rotated_scene),scene_sha(&es));assert!(a.motion_record().is_none());assert!(a.external_scene().unwrap().is_empty());
+        let mut review=a.doc.imported_motion.current.as_ref().unwrap().scenario.clone();review.scene_sha256=scene_sha(&rotated_scene);review.actions[0].target_geometry_sha256=eng_bundle::model_geometry_sha256(&rotated_scene[0]);
+        a.make_motion_preview(review).unwrap();a.commit_motion().unwrap();a.motion4d_state.external.instant=Some(t+(end-t)/2);
+        let scene=a.external_scene().unwrap();assert_eq!(scene[0].origin.x.to_decimal_mm(),dec!(3000));assert_eq!(scene[0].property_overrides.get("assembly.scene_quarter_turns").map(String::as_str),Some("1"));assert_eq!(a.doc.entities,original);
     }
 
 }
