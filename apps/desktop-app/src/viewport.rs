@@ -155,9 +155,9 @@ impl ViewportState {
         ui.horizontal(|ui|{
             for (i,label) in ["YZ","XZ","XY"].iter().enumerate(){ui.selectable_value(&mut self.section_axis,i,*label);}
         });
-        ui.add(egui::DragValue::new(&mut self.section_z_mm).speed(10.).prefix("深度 ").suffix(" mm"));
-        ui.add(egui::Slider::new(&mut self.section_angle,-90.0..=90.0).text("倾角 °"));
-        if self.section_axis!=2 || self.section_angle!=0. {ui.label("斜剖与竖剖按构件包围盒预览");}
+        ui.add(egui::DragValue::new(&mut self.section_z_mm).speed(10.).prefix(crate::localize::tr(ui.ctx(),"深度 ")).suffix(" mm"));
+        ui.add(egui::Slider::new(&mut self.section_angle,-90.0..=90.0).text(crate::localize::tr(ui.ctx(),"倾角 °")));
+        if self.section_axis!=2 || self.section_angle!=0. {ui.label(crate::localize::tr(ui.ctx(),"斜剖与竖剖按构件包围盒预览"));}
     }
     pub fn reset_home(&mut self) {
         self.orient([1,-1,1]);
@@ -313,7 +313,7 @@ fn render_3d_scene_in_rect(
         painter.add(Shape::convex_polygon(top_pts, plane_fill, plane_stroke));
         painter.add(Shape::convex_polygon(front_pts, plane_fill, plane_stroke));
         let lbl_p = project(17400.0, 5000.0, 6000.0).0;
-        painter.text(lbl_p, Align2::RIGHT_TOP, "前视基准面", FontId::proportional(10.0), SW_BLUE);
+        painter.text(lbl_p, Align2::RIGHT_TOP,crate::localize::tr(painter.ctx(),"前视基准面"), FontId::proportional(10.0), SW_BLUE);
     }
 
     // Official SOLIDWORKS Model Origin (0,0,0) blue star marker
@@ -809,7 +809,7 @@ pub fn show_viewport(
         let project=|p:&eng_core::FixedPoint3D|rect.center()+vp.pan+vp.project_offset([p.x.as_nm() as f32/1e6-8000.,p.y.as_nm() as f32/1e6-5000.,p.z.as_nm() as f32/1e6-1800.]);
         for path in &vp.motion_paths{
             for pair in path.windows(2){painter.line_segment([project(&pair[0]),project(&pair[1])],Stroke::new(2.5_f32,Color32::from_rgb(240,150,22)));}
-            for (i,p) in path.iter().enumerate(){let pos=project(p);painter.circle_filled(pos,4.,Color32::from_rgb(240,150,22));if i==0||i+1==path.len(){painter.text(pos+Vec2::new(6.,-8.),Align2::LEFT_BOTTOM,if i==0{"起点"}else{"终点"},FontId::proportional(11.),Color32::from_rgb(140,90,20));}}
+            for (i,p) in path.iter().enumerate(){let pos=project(p);painter.circle_filled(pos,4.,Color32::from_rgb(240,150,22));if i==0||i+1==path.len(){painter.text(pos+Vec2::new(6.,-8.),Align2::LEFT_BOTTOM,crate::localize::tr(ui.ctx(),if i==0{"起点"}else{"终点"}),FontId::proportional(11.),Color32::from_rgb(140,90,20));}}
         }
         for p in &vp.motion_markers{let pos=project(p);painter.circle_stroke(pos,13.,Stroke::new(3_f32,SW_ERR));painter.line_segment([pos-Vec2::new(8.,8.),pos+Vec2::new(8.,8.)],Stroke::new(2_f32,SW_ERR));painter.line_segment([pos-Vec2::new(8.,-8.),pos+Vec2::new(8.,-8.)],Stroke::new(2_f32,SW_ERR));}
     }
@@ -884,7 +884,7 @@ pub fn show_viewport(
             );
         }
 
-        let hint = "中键平移 · Shift+中键旋转 · F 聚焦 · 双击中键全图 · F6 等轴测";
+        let hint=crate::localize::tr(ui.ctx(),"中键平移 · Shift+中键旋转 · F 聚焦 · 双击中键全图 · F6 等轴测");
         let hint_g = painter.layout_no_wrap(hint.to_string(), FontId::proportional(9.5), Color32::from_rgb(90, 102, 118));
         painter.galley(
             Pos2::new(rect.right() - hint_g.size().x - 10.0, rect.bottom() - 18.0),
@@ -960,7 +960,7 @@ pub fn show_viewport(
             } else {
                 format!("▶ {project_code} 特征树")
             };
-            if ui.selectable_label(false, egui::RichText::new(hdr).strong().size(10.5).color(SW_BLUE)).clicked() {
+            if ui.selectable_label(false, egui::RichText::new(crate::localize::tr_message(ui.ctx(),hdr)).strong().size(10.5).color(SW_BLUE)).clicked() {
                 vp.flyout_tree_expanded = !vp.flyout_tree_expanded;
             }
             if vp.flyout_tree_expanded {
@@ -994,14 +994,14 @@ pub fn show_viewport(
             vp.section_view_enabled = !vp.section_view_enabled;
         }
         if vp.section_view_enabled {
-            ui.menu_button("剖切设置",|ui|vp.section_settings(ui));
+            ui.menu_button(crate::localize::tr(ui.ctx(),"剖切设置"),|ui|vp.section_settings(ui));
         }
         // View Orientation popup menu (authentic SW icon + dropdown)
-        ui.menu_button("视图▼", |ui| {
-            if ui.button("等轴测 (Isometric / F6)").clicked() { vp.mode = ViewportMode::Single3D; vp.reset_home(); ui.close_menu(); }
-            if ui.button("俯视图 (Top)").clicked() { vp.orient([0,0,1]); ui.close_menu(); }
-            if ui.button("前视图 (Front)").clicked() { vp.orient([0,-1,0]); ui.close_menu(); }
-            if ui.button("右视图 (Right)").clicked() { vp.orient([1,0,0]); ui.close_menu(); }
+        ui.menu_button(crate::localize::tr(ui.ctx(),"视图▼"), |ui| {
+            if ui.button(crate::localize::tr(ui.ctx(),"等轴测 (Isometric / F6)")).clicked() { vp.mode = ViewportMode::Single3D; vp.reset_home(); ui.close_menu(); }
+            if ui.button(crate::localize::tr(ui.ctx(),"俯视图 (Top)")).clicked() { vp.orient([0,0,1]); ui.close_menu(); }
+            if ui.button(crate::localize::tr(ui.ctx(),"前视图 (Front)")).clicked() { vp.orient([0,-1,0]); ui.close_menu(); }
+            if ui.button(crate::localize::tr(ui.ctx(),"右视图 (Right)")).clicked() { vp.orient([1,0,0]); ui.close_menu(); }
         });
         if sw_icon_btn(ui, SwIcon::QuadViews, 16.0, vp.mode == ViewportMode::QuadView3D, "四视图分屏 (Quad Viewports)").clicked() {
             vp.mode = if vp.mode == ViewportMode::QuadView3D {
@@ -1060,7 +1060,7 @@ pub fn show_viewport(
         );
         let mut cc_ui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink(4.0)));
         cc_ui.vertical_centered(|ui| {
-            ui.label(egui::RichText::new(cmd_lbl).size(10.0).strong().color(SW_BLUE));
+            ui.label(egui::RichText::new(crate::localize::tr(ui.ctx(),cmd_lbl)).size(10.0).strong().color(SW_BLUE));
             ui.horizontal(|ui| {
                 if sw_icon_btn(ui, SwIcon::CheckOk, 15.0, false, "确认 (按 D 移至鼠标)").clicked() {
                     vp.confirm_corner_override = None;
@@ -1095,19 +1095,19 @@ pub fn show_viewport(
         let mut c_ui = ui.new_child(egui::UiBuilder::new().max_rect(c_rect.shrink(5.0)));
         c_ui.vertical(|ui| {
             ui.label(egui::RichText::new("快捷操作菜单").strong().size(10.5).color(SW_BLUE));
-            if ui.selectable_label(false, "编辑属性 / 方程式 (M)").clicked() {
+            if ui.selectable_label(false, crate::localize::tr(ui.ctx(),"编辑属性 / 方程式 (M)")).clicked() {
                 vp.context_menu_entity = None;
                 action = ViewportAction::EditEntityProperties(ctx_id);
             }
-            if ui.selectable_label(false, "成对赋码 PBS+CBS").clicked() {
+            if ui.selectable_label(false, crate::localize::tr(ui.ctx(),"成对赋码 PBS+CBS")).clicked() {
                 vp.context_menu_entity = None;
                 action = ViewportAction::AssignTags(ctx_id);
             }
-            if ui.selectable_label(false, "运行物理静力仿真").clicked() {
+            if ui.selectable_label(false, crate::localize::tr(ui.ctx(),"运行物理静力仿真")).clicked() {
                 vp.context_menu_entity = None;
                 action = ViewportAction::RunStructuralSim(ctx_id);
             }
-            if ui.selectable_label(false, "运行帕累托寻优").clicked() {
+            if ui.selectable_label(false, crate::localize::tr(ui.ctx(),"运行帕累托寻优")).clicked() {
                 vp.context_menu_entity = None;
                 action = ViewportAction::RunPareto(ctx_id);
             }

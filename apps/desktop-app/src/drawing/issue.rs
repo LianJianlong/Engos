@@ -82,28 +82,28 @@ pub(super) enum Action{Preview,Confirm,Cancel,Export,Verify}
 impl Drawing{
     pub(super) fn issue_source(&self,doc:&ProjectDocument,hidden:&HashSet<Uuid>,limit:usize)->String{digest(&(&doc.project_id,&doc.project_code,doc.revision,&self.sheet,&self.list(doc,hidden,limit)))}
     pub(super) fn issue_palette(&mut self,ui:&mut Ui,current_source:&str)->Option<Action>{
-        ui.strong("发图修订 · 冻结档案");
-        ui.label(format!("工作图纸 D{} · 历史快照 {}",self.issue_book.revision,self.issue_book.records.len()));
-        if let Some(e)=&self.issue_error{ui.colored_label(SW_ERR,format!("档案损坏，禁止覆盖：{e}"));return None;}
-        ui.small("冻结为本地审计快照，不代表外部签发或专业签章。");
+        ui.strong(crate::localize::tr(ui.ctx(),"发图修订 · 冻结档案"));
+        ui.label(crate::localize::tr_message(ui.ctx(),format!("工作图纸 D{} · 历史快照 {}",self.issue_book.revision,self.issue_book.records.len())));
+        if let Some(e)=&self.issue_error{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("档案损坏，禁止覆盖：{e}")));return None;}
+        ui.small(crate::localize::tr(ui.ctx(),"冻结为本地审计快照，不代表外部签发或专业签章。"));
         if let Some(last)=self.issue_book.records.last(){
-            ui.small(if last.manifest.source_sha256==current_source&&last.manifest.drawing_revision==self.issue_book.revision{"当前工作图与最后冻结快照来源一致"}else{"工作图或模型已变化；原冻结快照保持不变"});
+            ui.small(crate::localize::tr(ui.ctx(),if last.manifest.source_sha256==current_source&&last.manifest.drawing_revision==self.issue_book.revision{"当前工作图与最后冻结快照来源一致"}else{"工作图或模型已变化；原冻结快照保持不变"}));
         }
-        ui.label("发图目的 / 变更说明");
+        ui.label(crate::localize::tr(ui.ctx(),"发图目的 / 变更说明"));
         ui.add(egui::TextEdit::singleline(&mut self.issue_purpose).char_limit(120));
-        ui.checkbox(&mut self.manual_ack,"已人工核对所有手工尺寸");
-        if ui.button("预览发图快照").clicked(){return Some(Action::Preview);}
+        ui.checkbox(&mut self.manual_ack,crate::localize::tr(ui.ctx(),"已人工核对所有手工尺寸"));
+        if ui.button(crate::localize::tr(ui.ctx(),"预览发图快照")).clicked(){return Some(Action::Preview);}
         if let Some(p)=&self.issue_preview{
             let m=&p.manifest;
             let current=m.source_sha256==current_source&&m.drawing_revision==self.issue_book.revision&&m.purpose==self.issue_purpose.trim()&&(m.manual_dimensions==0||self.manual_ack);
-            ui.colored_label(if current{SW_BLUE}else{SW_ERR},format!("{} I{:03} · D{} / R{}",if current{"待确认"}else{"预览已过期"},m.sequence,m.drawing_revision,m.model_revision));
-            ui.label(format!("图号 {} · {} · {} 个来源",m.number,m.title,m.source_entities.len()));
+            ui.colored_label(if current{SW_BLUE}else{SW_ERR},format!("{} I{:03} · D{} / R{}",crate::localize::tr(ui.ctx(),if current{"待确认"}else{"预览已过期"}),m.sequence,m.drawing_revision,m.model_revision));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("图号 {} · {} · {} 个来源",m.number,m.title,m.source_entities.len())));
             ui.small(format!("SVG SHA-256 {}…", &m.svg_sha256[..16]));
             ui.small(format!("DXF SHA-256 {}…", &m.dxf_sha256[..16]));
-            if ui.button("确认冻结快照").clicked(){return Some(Action::Confirm);}
-            if ui.button("取消发图预览").clicked(){return Some(Action::Cancel);}
+            if ui.button(crate::localize::tr(ui.ctx(),"确认冻结快照")).clicked(){return Some(Action::Confirm);}
+            if ui.button(crate::localize::tr(ui.ctx(),"取消发图预览")).clicked(){return Some(Action::Cancel);}
         }
-        ui.separator();ui.strong("不可由撤销、新建或模型修改覆盖的历史");
+        ui.separator();ui.strong(crate::localize::tr(ui.ctx(),"不可由撤销、新建或模型修改覆盖的历史"));
         for (i,r) in self.issue_book.records.iter().enumerate().rev(){
             let m=&r.manifest;
             if ui.selectable_label(self.selected_issue==Some(i),format!("I{:03} · D{} / R{} · {}",m.sequence,m.drawing_revision,m.model_revision,m.number)).clicked(){self.selected_issue=Some(i);}
@@ -111,10 +111,10 @@ impl Drawing{
         if let Some(r)=self.selected_issue.and_then(|i|self.issue_book.records.get(i)){
             ui.label(format!("{} · {}",r.manifest.purpose,r.manifest.created_at));
             ui.small(format!("SVG {}… / DXF {}…", &r.manifest.svg_sha256[..12],&r.manifest.dxf_sha256[..12]));
-            if ui.button("导出冻结版").clicked(){return Some(Action::Export);}
-            if ui.button("校验已导出快照").clicked(){return Some(Action::Verify);}
+            if ui.button(crate::localize::tr(ui.ctx(),"导出冻结版")).clicked(){return Some(Action::Export);}
+            if ui.button(crate::localize::tr(ui.ctx(),"校验已导出快照")).clicked(){return Some(Action::Verify);}
         }
-        if !self.message.is_empty(){ui.label(&self.message);}
+        if !self.message.is_empty(){ui.label(crate::localize::tr_message(ui.ctx(),&self.message));}
         None
     }
 }

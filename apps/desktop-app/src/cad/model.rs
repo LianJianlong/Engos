@@ -202,18 +202,18 @@ impl Cad {
         });
         if self.op == Op::Pattern {
             number(ui, "中心间距 mm", &mut self.spacing, 0.01);
-            ui.add(egui::Slider::new(&mut self.count, 2..=64).text("总数（含原件）"));
-            ui.checkbox(&mut self.reverse, "反向");
+            ui.add(egui::Slider::new(&mut self.count, 2..=64).text(crate::localize::tr(ui.ctx(),"总数（含原件）")));
+            ui.checkbox(&mut self.reverse, crate::localize::tr(ui.ctx(),"反向"));
         } else {
             number(ui, "镜像平面坐标 mm", &mut self.elevation, -1e7);
         }
-        ui.small("保留材料、楼层、专业类别、工期和自定义属性；新独立构件待PBS/CBS赋码。");
+        ui.small(crate::localize::tr(ui.ctx(),"保留材料、楼层、专业类别、工期和自定义属性；新独立构件待PBS/CBS赋码。"));
     }
 }
 impl EngCraftDesktopApp {
     pub(super) fn bim_controls(&mut self, ui: &mut Ui) {
         let m = &mut self.cad.model;
-        ui.collapsing("BIM · 名称、楼层、分组、材料", |ui| {
+        ui.collapsing(crate::localize::tr(ui.ctx(),"BIM · 名称、楼层、分组、材料"), |ui| {
             for (label, v) in [
                 ("名称", &mut m.name),
                 ("楼层", &mut m.level),
@@ -256,12 +256,12 @@ impl EngCraftDesktopApp {
                         .map_or("未绑定材料", |p| p.name.as_str()),
                 )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut m.material, None, "未绑定材料");
+                    ui.selectable_value(&mut m.material, None, crate::localize::tr(ui.ctx(),"未绑定材料"));
                     for (id, mat) in &lib.profiles {
                         ui.selectable_value(&mut m.material, Some(id.clone()), &mat.name);
                     }
                 });
-            ui.small("构件保留草稿状态，在属性模块完成 PBS / CBS 赋码后计价。");
+            ui.small(crate::localize::tr(ui.ctx(),"构件保留草稿状态，在属性模块完成 PBS / CBS 赋码后计价。"));
         });
     }
     pub(crate) fn model_scene(&self) -> Option<Vec<EngineeringEntity>> {
@@ -420,20 +420,20 @@ impl EngCraftDesktopApp {
     }
     pub(crate) fn model_feature_history_ui(&mut self,ui:&mut Ui,entity:Option<Uuid>) {
         let rows:Vec<_>=self.doc.model_features.iter().filter(|r|entity.is_none_or(|id|r.outputs.iter().any(|o|o.entity_id==id)||r.inputs.iter().any(|v|v.entity_id==id))).cloned().collect();
-        ui.label(format!("{} 项持久特征记录；历史未自动重建",rows.len()));
-        if rows.is_empty(){ui.small("没有已记录特征；旧构件不伪造历史");}
+        ui.label(crate::localize::tr_message(ui.ctx(),format!("{} 项持久特征记录；历史未自动重建",rows.len())));
+        if rows.is_empty(){ui.small(crate::localize::tr(ui.ctx(),"没有已记录特征；旧构件不伪造历史"));}
         egui::ScrollArea::vertical().max_height(380.).show(ui,|ui|{
             for f in rows.iter().rev(){
-                ui.collapsing(format!("{} · v{} · R{} · {}",f.title,f.version,f.committed_revision,if !f.applied{"已撤销"}else if f.review_reason.is_some(){"待复核"}else{"已提交"}),|ui|{
+                ui.collapsing(format!("{} · v{} · R{} · {}",crate::localize::tr(ui.ctx(),&f.title),f.version,f.committed_revision,crate::localize::tr(ui.ctx(),if !f.applied{"已撤销"}else if f.review_reason.is_some(){"待复核"}else{"已提交"})),|ui|{
                     ui.small(format!("ID: {} · {}",f.id,f.geometry_engine));
-                    if let Some(a)=&f.replay_audit{ui.small(format!("版本操作 {} · 触发特征 {} · 历史源版本 {:?}",a.action,a.trigger_feature_id,a.restored_from_version));}
-                    if f.applied&&matches!(f.operation.as_str(),"boss"|"cut"|"hole")&&ui.button("编辑参数 / 重建特征链").clicked(){self.start_model_rebuild(f.id);ui.close_menu();}
-                    if !f.prior_versions.is_empty(){ui.collapsing("历史版本（保留，受控还原）",|ui|for v in &f.prior_versions{ui.label(format!("v{} · 工程R{} · 净量 {} m³",v.version,v.committed_revision,v.outputs.first().map(|o|o.net_volume_m3.as_str()).unwrap_or("—")));if let Some(source)=&v.sketch{ui.small(format!("来源 {} v{}",source.sketch_id,source.version));}if let Some(a)=&v.replay_audit{ui.small(format!("版本操作 {} · 历史源 {:?}",a.action,a.restored_from_version));}ui.small(v.parameters.to_string());if f.applied&&matches!(f.operation.as_str(),"boss"|"cut"|"hole")&&ui.button(format!("预览还原 v{}",v.version)).clicked(){self.start_historical_restore(f.id,v.version);ui.close_menu();}});}
-                    if let Some(ref r)=f.review_reason{ui.colored_label(SW_ERR,r);}
-                    if let Some(ref sk)=f.sketch{ui.label(format!("来源草图 {} / v{}",sk.sketch_id,sk.version));if ui.button("定位此特征来源草图").clicked(){self.locate_feature_source(f.id);}}
-                    ui.label(format!("前置特征：{}",f.predecessors.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
+                    if let Some(a)=&f.replay_audit{ui.small(crate::localize::tr_message(ui.ctx(),format!("版本操作 {} · 触发特征 {} · 历史源版本 {:?}",a.action,a.trigger_feature_id,a.restored_from_version)));}
+                    if f.applied&&matches!(f.operation.as_str(),"boss"|"cut"|"hole")&&ui.button(crate::localize::tr(ui.ctx(),"编辑参数 / 重建特征链")).clicked(){self.start_model_rebuild(f.id);ui.close_menu();}
+                    if !f.prior_versions.is_empty(){ui.collapsing(crate::localize::tr(ui.ctx(),"历史版本（保留，受控还原）"),|ui|for v in &f.prior_versions{ui.label(crate::localize::tr_message(ui.ctx(),format!("v{} · 工程R{} · 净量 {} m³",v.version,v.committed_revision,v.outputs.first().map(|o|o.net_volume_m3.as_str()).unwrap_or("—"))));if let Some(source)=&v.sketch{ui.small(crate::localize::tr_message(ui.ctx(),format!("来源 {} v{}",source.sketch_id,source.version)));}if let Some(a)=&v.replay_audit{ui.small(crate::localize::tr_message(ui.ctx(),format!("版本操作 {} · 历史源 {:?}",a.action,a.restored_from_version)));}ui.small(v.parameters.to_string());if f.applied&&matches!(f.operation.as_str(),"boss"|"cut"|"hole")&&ui.button(crate::localize::tr_message(ui.ctx(),format!("预览还原 v{}",v.version))).clicked(){self.start_historical_restore(f.id,v.version);ui.close_menu();}});}
+                    if let Some(ref r)=f.review_reason{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),r));}
+                    if let Some(ref sk)=f.sketch{ui.label(crate::localize::tr_message(ui.ctx(),format!("来源草图 {} / v{}",sk.sketch_id,sk.version)));if ui.button(crate::localize::tr(ui.ctx(),"定位此特征来源草图")).clicked(){self.locate_feature_source(f.id);}}
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("前置特征：{}",f.predecessors.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))));
                     if let Some(params)=f.parameters.as_object(){for(k,v)in params{ui.small(format!("{k}: {v}"));}}
-                    for o in &f.outputs{ui.small(format!("输出 {} · 体积 {} m³",o.entity_id,o.net_volume_m3));}
+                    for o in &f.outputs{ui.small(crate::localize::tr_message(ui.ctx(),format!("输出 {} · 体积 {} m³",o.entity_id,o.net_volume_m3)));}
                 });
             }
         });

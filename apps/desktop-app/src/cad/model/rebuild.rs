@@ -246,13 +246,13 @@ impl EngCraftDesktopApp {
     pub(crate) fn model_rebuild_panel(&mut self,ui:&mut Ui){
         let Some(d)=self.cad.model.rebuild.as_mut()else{return;};
         let op=self.doc.model_features.iter().find(|f|f.id==d.request.feature).map(|f|f.operation.as_str()).unwrap_or("");
-        ui.heading(if d.request.restore_version.is_some(){"受控历史版本还原"}else{"受控特征链重建"});ui.label(format!("特征 {} · {}",d.request.feature,op));
-        ui.small("只允许独立拉伸→同体切除/孔的无分支链。预览失败不改工程。提交保留旧特征版本、清除过期会话撤销栈。");
+        ui.heading(crate::localize::tr(ui.ctx(),if d.request.restore_version.is_some(){"受控历史版本还原"}else{"受控特征链重建"}));ui.label(crate::localize::tr_message(ui.ctx(),format!("特征 {} · {}",d.request.feature,op)));
+        ui.small(crate::localize::tr(ui.ctx(),"只允许独立拉伸→同体切除/孔的无分支链。预览失败不改工程。提交保留旧特征版本、清除过期会话撤销栈。"));
         let original=d.request.clone();
         fn field(ui:&mut Ui,p:&mut Value,key:&str,label:&str,min:f64,default:f64){let mut v=p.get(key).and_then(Value::as_f64).unwrap_or(default);if number(ui,label,&mut v,min){p[key]=json!(v);}}
-        fn flag(ui:&mut Ui,p:&mut Value,key:&str,label:&str)->bool{let mut v=p.get(key).and_then(Value::as_bool).unwrap_or(false);if ui.checkbox(&mut v,label).changed(){p[key]=json!(v);}v}
+        fn flag(ui:&mut Ui,p:&mut Value,key:&str,label:&str)->bool{let mut v=p.get(key).and_then(Value::as_bool).unwrap_or(false);if ui.checkbox(&mut v,crate::localize::tr(ui.ctx(),label)).changed(){p[key]=json!(v);}v}
         if let Some(version)=d.request.restore_version{
-            ui.label(format!("还原历史 v{version} 的几何参数与确切来源；当前下游参数保持不变并重新计算。为真值校验，来源版本、前置几何及还原结果须与历史一致。"));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("还原历史 v{version} 的几何参数与确切来源；当前下游参数保持不变并重新计算。为真值校验，来源版本、前置几何及还原结果须与历史一致。")));
             ui.small(d.request.parameters.to_string());
         }else{
         let p=&mut d.request.parameters;
@@ -266,20 +266,20 @@ impl EngCraftDesktopApp {
                     if flag(ui,p,"counterbore","柱形沉孔"){if p["counterbore_diameter_mm"].is_null(){p["counterbore_diameter_mm"]=json!(20.);}if p["counterbore_depth_mm"].is_null(){p["counterbore_depth_mm"]=json!(5.);}field(ui,p,"counterbore_diameter_mm","沉孔直径 mm",0.01,20.);field(ui,p,"counterbore_depth_mm","沉孔深度 mm",0.01,5.);}else{p["counterbore_diameter_mm"]=Value::Null;p["counterbore_depth_mm"]=Value::Null;}
                 }
                 flag(ui,p,"from_bottom","从底部切除/钻孔");if flag(ui,p,"through","贯穿"){p["depth_mm"]=Value::Null;}else{if p["depth_mm"].is_null(){p["depth_mm"]=json!(10.);}field(ui,p,"depth_mm","盲切/孔深 mm",0.01,10.);}
-            },_=>{ui.colored_label(SW_ERR,"不支持的特征");}
+            },_=>{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"不支持的特征"));}
         }
-        ui.checkbox(&mut d.request.latest_sources,"同时采用此链全部来源草图的最新已应用版本");ui.small("不勾选则使用历史草图快照；显式拉伸起始标高不自动随草图标高变化。");
+        ui.checkbox(&mut d.request.latest_sources,crate::localize::tr(ui.ctx(),"同时采用此链全部来源草图的最新已应用版本"));ui.small(crate::localize::tr(ui.ctx(),"不勾选则使用历史草图快照；显式拉伸起始标高不自动随草图标高变化。"));
         }
         if d.request!=original{d.preview=None;d.error=None;}
-        if let Some(error)=&d.error{ui.colored_label(SW_ERR,error);}
+        if let Some(error)=&d.error{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),error));}
         if let Some(preview)=&d.preview{
-            ui.colored_label(SW_OK,format!("可提交：{} 项受影响特征",preview.changed_records.len()));
-            ui.label(format!("净体积 {} → {} m³",eng_qto::measure_entity_exact(&preview.old_entity).net_volume_m3,eng_qto::measure_entity_exact(&preview.new_entity).net_volume_m3));
-            for (_,r) in &preview.changed_records{ui.small(format!("{} v{} → v{} / 来源 v{}",r.title,r.version-1,r.version,r.sketch.as_ref().map(|s|s.version).unwrap_or(0)));}
+            ui.colored_label(SW_OK,crate::localize::tr_message(ui.ctx(),format!("可提交：{} 项受影响特征",preview.changed_records.len())));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("净体积 {} → {} m³",eng_qto::measure_entity_exact(&preview.old_entity).net_volume_m3,eng_qto::measure_entity_exact(&preview.new_entity).net_volume_m3)));
+            for (_,r) in &preview.changed_records{ui.small(crate::localize::tr_message(ui.ctx(),format!("{} v{} → v{} / 来源 v{}",crate::localize::tr(ui.ctx(),&r.title),r.version-1,r.version,r.sketch.as_ref().map(|s|s.version).unwrap_or(0))));}
         }
-        let generate=ui.button("生成重建预览").clicked();
-        let confirm=ui.add_enabled(d.preview.is_some(),egui::Button::new(if d.request.restore_version.is_some(){"应用还原（新版本，一次提交）"}else{"应用重建（一次提交）"})).clicked();
-        let cancel=ui.button("取消重建").clicked()||(!ui.ctx().wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::Escape)));
+        let generate=ui.button(crate::localize::tr(ui.ctx(),"生成重建预览")).clicked();
+        let confirm=ui.add_enabled(d.preview.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),if d.request.restore_version.is_some(){"应用还原（新版本，一次提交）"}else{"应用重建（一次提交）"}))).clicked();
+        let cancel=ui.button(crate::localize::tr(ui.ctx(),"取消重建")).clicked()||(!ui.ctx().wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::Escape)));
         if cancel{self.discard_feature();self.left_tab=LeftTab::FeaturePbs;return;}
         if generate{self.preview_model_rebuild();}
         if confirm{if let Err(e)=self.confirm_model_rebuild(){if let Some(d)=&mut self.cad.model.rebuild{d.preview=None;d.error=Some(e);}}}
@@ -312,6 +312,21 @@ mod tests {
     fn history_click(app:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
         let render=|app:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1800.,1000.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|app.model_feature_history_ui(ui,None));});
         let _=render(app,vec![]);let out=render(app,vec![]);let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing history control {label}"));let _=render(app,vec![egui::Event::PointerMoved(pos)]);for pressed in [true,false]{let _=render(app,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+    }
+    #[test]
+    fn rebuild_i18n_actual_click_preserves_chain_and_geometry(){
+        let (mut a,ctx,target,boss,_,_)=model_chain();
+        a.ui_lang=UiLang::EnUs;crate::localize::set_context(&ctx,a.ui_lang);
+        let before=volume(&a,target);let rev=a.doc.revision;
+        a.start_model_rebuild(boss);
+        a.cad.model.rebuild.as_mut().unwrap().request.parameters["depth_mm"]=json!(120.);
+        render_click(&mut a,&ctx,"Generate rebuild preview");
+        assert_eq!(a.doc.revision,rev);assert_eq!(volume(&a,target),before);
+        assert_eq!(eng_qto::measure_entity_exact(a.model_rebuild_preview_entity().unwrap()).net_volume_m3-before,dec!(0.00012));
+        a.cad.model.context=false;a.vp.fit_next=true;crate::compact_ui_tests::capture(&mut a,"UI02A_02_en_rebuild");
+        render_click(&mut a,&ctx,"Apply rebuild (one commit)");
+        assert_eq!(a.doc.revision,rev+1);assert_eq!(volume(&a,target)-before,dec!(0.00012));
+        assert!(a.doc.model_features.iter().all(|f|f.version==2));
     }
     #[test]
     fn rebuild_boss_cut_hole_versions_qto_preview_and_atomic_rejection(){

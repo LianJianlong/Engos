@@ -6,8 +6,45 @@ use std::sync::OnceLock;
 const KEY:&str="engos.ui.language";
 pub(super) fn set_context(ctx:&egui::Context,lang:UiLang){ctx.data_mut(|d|d.insert_temp(egui::Id::new(KEY),lang==UiLang::EnUs));}
 pub(super) fn english(ctx:&egui::Context)->bool{ctx.data(|d|d.get_temp::<bool>(egui::Id::new(KEY)).unwrap_or(false))}
-fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().filter_map(|s|s.split_once('\t')).collect())}
+fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
 pub(super) fn tr<'a>(ctx:&egui::Context,s:&'a str)->&'a str{if english(ctx){labels().get(s).copied().unwrap_or(s)}else{s}}
+/// Dynamic UI-owned diagnostics are translated by complete literal templates.
+/// Captures are opaque data (IDs, names, exact quantities) and are never replaced.
+/// Only call on app-generated text; raw model names and imported input stay raw.
+#[derive(Debug)]
+struct Pattern{pieces:Vec<String>,holes:Vec<String>,en:String,score:usize}
+fn make_pattern(zh:&str,en:&str)->Option<Pattern>{
+    let mut pieces=Vec::new();let mut holes=Vec::new();let mut rest=zh;while let Some(i)=rest.find('{'){
+        let j=rest[i+1..].find('}')?+i+1;let key=rest[i+1..j].split(':').next().unwrap_or("");
+        if rest.as_bytes().get(i+1)==Some(&b'{')||key.contains('{'){return None;}
+        pieces.push(rest[..i].replace("\\n","\n"));holes.push(key.to_owned());rest=&rest[j+1..];
+    }
+    if holes.is_empty(){return None;}
+    pieces.push(rest.replace("\\n","\n"));if pieces.iter().skip(1).take(holes.len().saturating_sub(1)).any(|p|p.is_empty()){return None;}
+    let score=pieces.iter().map(|p|p.len()).sum();if score==0{return None;}
+    let en=en.replace("\\n","\n");Some(Pattern{pieces,holes,en,score})
+}
+fn diagnostic_patterns()->&'static Vec<Pattern>{static PATTERNS:OnceLock<Vec<Pattern>>=OnceLock::new();PATTERNS.get_or_init(||{let mut p=labels().iter().filter_map(|(zh,en)|make_pattern(zh,en)).collect::<Vec<_>>();p.sort_by(|a,b|b.score.cmp(&a.score).then(a.pieces.cmp(&b.pieces)));p})}
+impl Pattern{
+    fn captures<'a>(&self,s:&'a str)->Option<Vec<&'a str>>{
+        let mut rest=s.strip_prefix(&self.pieces[0])?;let mut result=Vec::new();
+        for (i,p) in self.pieces.iter().skip(1).enumerate(){if i+1==self.holes.len(){result.push(rest.strip_suffix(p)?);rest="";}else{let pos=rest.find(p)?;result.push(&rest[..pos]);rest=&rest[pos+p.len()..];}}
+        if rest.is_empty(){Some(result)}else{None}
+    }
+    fn render(&self,ctx:&egui::Context,values:&[&str],depth:usize)->Option<String>{
+        let mut r=self.en.as_str();let mut out=String::new();while let Some(i)=r.find('{'){let j=r[i+1..].find('}')?+i+1;let n=r[i+1..j].parse::<usize>().ok()?;let value=*values.get(n)?;out.push_str(&r[..i]);
+            // Nested causes are app-generated diagnostics, unlike names or IDs.
+            if depth<2&&matches!(self.holes.get(n).map(String::as_str),Some("e"|"err"|"error"|"problem")){out.push_str(&diagnostic(ctx,value,depth+1));}else{out.push_str(value);}
+            r=&r[j+1..];}out.push_str(r);Some(out)
+    }
+}
+fn diagnostic(ctx:&egui::Context,s:&str,depth:usize)->String{
+    if !english(ctx){return s.into();}if let Some(v)=labels().get(s){return (*v).into();}
+    if depth<3{for p in diagnostic_patterns(){if let Some(values)=p.captures(s){if let Some(v)=p.render(ctx,&values,depth){return v;}}}}
+    s.into()
+}
+pub(super) fn tr_message(ctx:&egui::Context,s:impl AsRef<str>)->String{diagnostic(ctx,s.as_ref(),0)}
+pub(super) fn tr_report(ctx:&egui::Context,s:&str)->String{if !english(ctx){return s.into();}let whole=tr_message(ctx,s);if whole!=s{return whole;}s.lines().map(|l|tr_message(ctx,l)).collect::<Vec<_>>().join("\n")}
 pub(super) fn module_label(m:ModuleId,lang:UiLang)->&'static str{if lang==UiLang::ZhCn{return m.label()}match m{
  ModuleId::Sketch=>"01 Sketch",ModuleId::Features=>"02 Model / 3D BIM",ModuleId::Drawing2D=>"03 Drawings",ModuleId::Props=>"04 Properties / PBS-CBS",ModuleId::Simulation=>"05 Analysis / Screening",ModuleId::Assembly=>"06 Assembly",ModuleId::Motion4D=>"07 Construction & Collision",ModuleId::Qto=>"08 Quantities (QTO)",ModuleId::Costing=>"09 Costing (BOQ)",ModuleId::Audit=>"10 Audit & Compliance",ModuleId::Phase4Vo=>"11 Variations / Options",ModuleId::SyncOperation=>"12 Collaboration"}}
 pub(super) fn industry_label(s:IndustrySector,lang:UiLang)->&'static str{if lang==UiLang::ZhCn{return s.label()}match s{IndustrySector::Comprehensive=>"All industries",IndustrySector::SitePlanning=>"Site planning",IndustrySector::BuildingStructure=>"Building / BIM",IndustrySector::Roadway=>"Roads",IndustrySector::Bridge=>"Bridges",IndustrySector::Manufacturing=>"Manufacturing / MEP"}}
@@ -33,3 +70,15 @@ impl EngCraftDesktopApp{
 }
 #[cfg(test)]
 mod tests{use super::*;#[test]fn ui_language_roundtrip_separate_from_project(){let root=std::env::temp_dir().join(format!("engos-ui-lang-{}",Uuid::new_v4()));let p=root.join("ui-language");assert_eq!(read_language(&p),UiLang::ZhCn);let mut a=EngCraftDesktopApp::blank();a.ui_lang_path=Some(p.clone());let hash=serde_json::to_value(&a.doc).unwrap();let ctx=egui::Context::default();a.toggle_ui_language(&ctx);assert_eq!(read_language(&p),UiLang::EnUs);assert!(english(&ctx));assert_eq!(serde_json::to_value(&a.doc).unwrap(),hash);a.toggle_ui_language(&ctx);assert_eq!(read_language(&p),UiLang::ZhCn);assert!(!english(&ctx));assert_eq!(serde_json::to_value(&a.doc).unwrap(),hash);std::fs::remove_dir_all(root).unwrap();}}
+
+#[cfg(test)]
+#[test]
+fn cad_diagnostic_localization_preserves_raw_captures(){
+ let ctx=egui::Context::default();set_context(&ctx,UiLang::EnUs);
+ assert_eq!(tr_message(&ctx,"来源草图 厂房-A v17 已变更或缺失"),"Source sketch 厂房-A v17 changed or missing");
+ assert_eq!(tr_message(&ctx,"轮廓待修正：轮廓面积不足"),"Profile requires repair: Profile area is too small");
+ assert_eq!(tr_message(&ctx,"净体积 0.000600000 → 0.000720000 m³"),"Net volume 0.000600000 → 0.000720000 m³");
+ // A user name may contain a separator; we do not transform captured text.
+ assert_eq!(tr_message(&ctx,"目标 · 对象 ABC-原件"),"Target · object ABC-原件");
+ set_context(&ctx,UiLang::ZhCn);assert_eq!(tr_message(&ctx,"轮廓面积不足"),"轮廓面积不足");
+}

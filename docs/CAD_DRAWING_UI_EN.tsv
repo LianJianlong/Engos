@@ -1,0 +1,838 @@
+三点重复、共线或近共线，无法稳定确定圆弧	Three points are duplicate, collinear or nearly collinear; cannot determine a stable arc.
+圆弧半径超出可计算范围	Arc radius is outside the computational range.
+椭圆第一半轴必须大于零	The first ellipse semi-axis must be positive.
+椭圆第二半轴必须大于零	The second ellipse semi-axis must be positive.
+弧槽半宽须大于零且小于中心线半径	Arc-slot half-width must be positive and smaller than the centerline radius.
+弧槽端部相交，请减小槽宽或圆弧角度	Arc-slot ends intersect; reduce width or arc angle.
+弧槽轮廓自交或退化	Arc-slot profile is self-intersecting or degenerate.
+单击轮廓选择 · 拖动控制点 · Delete 删除	Click a profile to select · Drag control points · Delete to remove
+逐点绘制 · 回到起点闭合 · 右键结束	Draw points · Close at the first point · Right-click to finish
+指定两个对角点	Specify two opposite corners
+指定中心和角点	Specify center and corner
+指定圆心和圆周点	Specify center and circumference point
+指定圆周上三个非共线点	Specify three non-collinear circumference points
+指定中心、第一半轴端点、第二半轴宽度控制点	Specify center, first semi-axis endpoint and second semi-axis width control
+依次选择起点、弧上点、终点	Select start, point on arc and end
+依次选择两端圆心、槽宽控制点	Select both end centers, then slot width control
+指定中心线起点、弧上点、终点、槽宽控制点	Specify centerline start, arc point, end and width control
+指定中心与首个顶点	Specify center and first vertex
+依次指定起点、控制点和终点	Specify start, control point and end
+单击放置文字	Click to place text
+单击放置独立捕捉参考点；不参与面积/实体	Click to place an independent snap reference; excluded from area/solid
+点击对象标注，在左侧修改尺寸	Select an object to dimension; edit values on the left
+点击线段，剪去相邻交点间的部分	Click a segment to trim between adjacent intersections
+无效的草图点	Invalid sketch point
+请指定不同的点	Specify different points
+矩形不能为零宽或零高	Rectangle width and height must be nonzero
+多边形边数超出范围	Polygon side count is out of range
+槽宽必须大于零	Slot width must be positive
+端点	Endpoint
+中点	Midpoint
+中心	Center
+象限点	Quadrant
+轴端点	Axis endpoint
+圆心	Circle center
+弧中点	Arc midpoint
+该对象方向受几何关系控制；请先解除方向关系	Orientation is constrained; release the directional relation first.
+直线角度须在±360°	Line angle must be within ±360°.
+固定约束冲突：请先解除固定关系再改变几何	Fixed constraint conflict: release the fixed relation before changing geometry.
+草图图元 ID 重复	Duplicate sketch geometry ID
+文字不支持几何约束	Text does not support geometric constraints
+参考点只支持自由或固定关系	Reference points support free or fixed relations only
+几何约束引用对象不存在或顺序无效	Constraint reference is missing or has invalid order
+请先选择较早创建且类型兼容的参考对象	Select an earlier, type-compatible reference object
+未选择参考对象	No reference object selected
+该对象不支持选定的几何约束	The object does not support the selected geometric constraint
+轮廓端点有多个分支，请明确闭合边界	Profile endpoint has multiple branches; define a closed boundary
+轮廓未闭合。请连接端点，或将辅助线设为构造线	Profile is open. Connect endpoints or set auxiliary lines as construction geometry.
+轮廓面积不足	Profile area is too small
+轮廓自交或面积为零，请检查草图	Self-intersecting or zero-area profile; inspect the sketch
+闭合轮廓互相接触、相交或重复；请明确裁剪后再生成实体	Closed profiles touch, intersect or duplicate; trim them explicitly before creating a solid
+未找到有效闭合轮廓	No valid closed profile found
+参照网格无法编辑实体特征	Reference meshes cannot be edited as solid features
+轮廓数据损坏	Profile data is corrupt
+请选择拉伸体或无洞口的长方体	Select an extrusion or a box without openings
+切除会移除整个实体	Cut would remove the entire solid
+切除轮廓与目标没有相交	Cut profile does not intersect the target
+实体没有有效轮廓层	Solid has no valid profile layers
+轮廓层高度无效或相互重叠	Profile layer heights are invalid or overlap
+轮廓层缺少有效截面	Profile layer lacks a valid section
+实体缺少有效轮廓	Solid lacks a valid profile
+轮廓序列化失败	Profile serialization failed
+圆角或倒角尺寸过大，请减小尺寸	Fillet or chamfer is too large; reduce the size
+尺寸会使轮廓自交	Dimension would make the profile self-intersect
+工作草图	Working sketch
+草图名称或 XY 标高无效	Invalid sketch name or XY elevation
+工作平面坐标无效：XY偏移须在±10000000mm，旋转角须在±360°	Invalid workplane: XY offset must be within ±10000000 mm and angle within ±360°
+当前草图最多128个毫米参数，不支持混合单位	Current sketch supports up to 128 millimetre parameters; mixed units are unsupported
+草图参数表达式、引用或计算无效	Invalid sketch parameter expression, reference or calculation
+当前图元或约束不支持尺寸表达式	Current geometry or constraint does not support a dimension expression
+尺寸表达式引用或计算无效	Invalid dimension expression reference or calculation
+尺寸数值超出范围	Dimension value out of range
+表达式尺寸必须在 0.01–10000000 mm	Expression dimension must be 0.01–10000000 mm
+草图局部参数	Local sketch parameters
+参数不存在	Parameter does not exist
+请选择草图对象	Select sketch geometry
+对象仍被几何约束引用，先解除引用再删除	Object is still referenced by a constraint; release the reference before deletion
+实体没有可投影顶面	Solid has no projectable top face
+顶面与当前 XY 草图标高不同；请先新建空草图或明确调整工作标高	Top face differs from current XY sketch elevation; create an empty sketch or explicitly adjust elevation
+顶面没有有效边界	Top face has no valid boundary
+已复制顶面边界至 XY 标高 {:.3}mm（静态投影，不自动追随源实体）	Copied top-face boundary to XY elevation {0} mm (static projection, not associative)
+请重新选择轮廓	Reselect the profile
+工作平面坐标无效	Invalid workplane coordinates
+轮廓拉伸 {} mm	Profile extrusion {0} mm
+请选择要编辑的实体	Select a solid to edit
+构件已锁定，请先解锁	Component is locked; unlock it first
+盲切/盲孔深度必须小于实体高度；贯穿须明确选择	Blind cut/hole depth must be less than solid height; explicitly select through-all
+目标缺少端面	Target lacks an end face
+孔口超出端面或与已有孔重叠	Hole extends beyond the face or overlaps an existing hole
+沉孔直径须大于孔径，沉孔深度须小于有效孔深	Counterbore diameter must exceed hole diameter and depth must be less than effective hole depth
+沉孔超出端面	Counterbore extends beyond the face
+请使用单层实体，壁厚须小于高度	Use a single-layer solid; wall thickness must be less than height
+拔模需要单层实体，角度小于 80°	Draft requires a single-layer solid and an angle below 80°
+角度过大，顶部消失	Angle is too large; top disappears
+请选择特征	Select a feature
+剪裁支持没有尺寸表达式或约束引用的自由直线	Trim supports free lines without dimension expressions or constraint references
+没有相交的剪裁边界	No intersecting trim boundary
+剪裁后没有剩余线段	No line segment remains after trimming
+文字或参考点没有可标注长度；在控制点坐标编辑位置	Text and reference points have no dimensionable length; edit control-point coordinates
+请选择一条曲线	Select a curve
+请选择直线	Select a line
+局部 X {:.2} Y {:.2}  / 工程 X {:.2} Y {:.2} mm · 网格 {}mm · F适配	Local X {0} Y {1} / Project X {2} Y {3} mm · Grid {4} mm · F Fit
+草图库缺少当前已应用草图	Sketch library lacks the current applied sketch
+草图库超过256个草图的当前上限	Sketch library exceeds the current 256-sketch limit
+归档草图身份或数据不一致；禁止覆盖已有工程	Archived sketch identity/data mismatch; the existing project cannot be overwritten
+恢复草稿与已应用草图身份或版本不一致	Recovery draft and applied sketch have different identity/revision
+请先在画布或列表中选择对象	Select geometry in the canvas or list first
+请重新选择对象	Reselect the object
+参考点只支持坐标调整、固定、删除或捕捉，不支持轮廓修改	Reference points support coordinate adjustment, fix, deletion and snap, not profile editing
+仅支持未标注、未被约束引用的自由直线；请先解除相关约束	Only free lines without dimensions or constraint references are supported; release constraints first
+请输入有效的正距离	Enter a valid positive distance
+待延伸端点与其他对象连接；请先解除连接或选择另一端	Extension endpoint is connected; release the connection or select the other end
+分割距离须小于直线长度	Split distance must be smaller than line length
+先解除尺寸表达式再修改轮廓	Unbind the dimension expression before editing the profile
+请先解除固定约束	Release the fixed constraint first
+向内距离必须小于半径	Inward offset must be smaller than radius
+请选择带直边的闭合轮廓	Select a closed straight-sided profile
+等距后分为多个区域，请减小距离	Offset creates multiple regions; reduce distance
+尺寸过大	Size is too large
+请选择编辑操作	Select an editing operation
+XY 草图	XY sketch
+单击画布或下方列表选择对象	Click canvas or list below to select geometry
+目标 · 对象 {}	Target · object {0}
+关于 X 轴镜像（默认 Y 轴）	Mirror about X axis (default Y)
+延伸距离 mm	Extension mm
+延伸起点（默认终点）	Extend start (default end)
+距起点 mm	Distance from start mm
+沿 Y 方向（默认 X）	Along Y (default X)
+间距 mm	Spacing mm
+总数	Total count
+距离 / 半径 mm	Distance / radius mm
+反向 / 向内	Reverse / inward
+✓ 应用	✓ Apply
+{name}已应用	Applied {0}
+取消	Cancel
+尺寸 mm	Dimension mm
+检查闭合轮廓与面积	Check closure and area
+{} 个闭合区域，净面积 {:.3} mm²（离散轮廓；构造线除外）	{0} closed regions, net area {1} mm² (discretized; excludes construction lines)
+轮廓待修正：{e}	Profile requires repair: {0}
+草图 v{} · XY	Sketch v{0} · XY
+草图 UUID {}	Sketch UUID {0}
+工作平面坐标与旋转	Workplane coordinates & rotation
+原点 X（工程mm）	Origin X (project mm)
+原点 Y（工程mm）	Origin Y (project mm)
+绕Z旋转角（°，逆时针为正）	Rotation about Z (° CCW positive)
+重置工作平面XY坐标	Reset workplane XY coordinates
+草图名称	Sketch name
+设置名称	Set name
+XY 标高	XY elevation
+草图参数与方程式（mm）	Sketch parameters & equations (mm)
+参数名称（英文/数字/下划线）	Parameter name (letters/digits/_)
+表达式，如 span_mm * 2 + 20	Expression, e.g. span_mm * 2 + 20
+保存草图参数	Save sketch parameter
+草图参数已重算；应用草图后才写入工程	Sketch parameters recalculated; Apply Sketch to commit to project
+删除草图参数	Delete sketch parameter
+边数	Sides
+（构造）	 (construction)
+局部自由度 {n}	Local degrees of freedom {0}
+该曲线的局部自由度尚未建模	Local degrees of freedom for this curve are not modeled
+参考 #{}	Reference #{0}
+直径 Ø	Diameter Ø
+第一轴直径 A	Axis diameter A
+中心线半径 R	Centerline radius R
+半径 R	Radius R
+外接半径	Circumradius
+控制边长	Control edge length
+长度	Length
+局部方向角（°）	Local angle (°)
+第二轴直径 B	Axis diameter B
+弧槽总宽	Arc-slot width
+槽宽	Slot width
+尺寸表达式已重算	Dimension expression recalculated
+删除对象  Del	Delete object  Del
+{} 个区域 · {:.2} mm²	{0} regions · {1} mm²
+几何关系 · 自由	Relation · Free
+固定	Fixed
+水平	Horizontal
+竖直	Vertical
+平行	Parallel
+垂直	Perpendicular
+等长 / 等径	Equal length / diameter
+起点重合于参考终点	Start coincident with reference end
+同心	Concentric
+草图库无法安全读取：{e}；保留原工程，不允许修改草图	Cannot safely read sketch library: {0}; project preserved and sketch editing blocked
+草图库达到256项上限	Sketch library has reached its 256-item limit
+已新建独立工作草图；应用后保留已有草图，放弃则恢复原选择	New independent working sketch; Apply preserves existing sketches, Discard restores original selection
+所选草图不存在	Selected sketch is missing
+已选定 {} v{}；该选择不修改已应用几何或工程修订	Selected {0} v{1}; this selection does not change applied geometry or project revision
+未知	Unknown
+该构件没有可追溯的来源草图记录	This component has no traceable source sketch
+来源草图不存在；不会打开另一个草图冒充来源	Source sketch missing; another sketch will not be substituted
+当前来源草图 {} v{}；实体记录源版本 v{}。编辑当前版本，不覆盖历史实体。	Current source sketch {0} v{1}; entity source v{2}. Editing the current version does not overwrite historical geometry.
+草图库数据无法安全读取	Cannot safely read sketch library data
+已应用草图库：{} 项	Applied sketch library: {0} items
+新草图	New sketch
+先应用或放弃当前工作草图 / 取消预览	Apply/discard the working sketch or cancel preview first
+请先结束当前草图编辑操作	Finish current sketch editing first
+草图版本号已达上限	Sketch version limit reached
+草图标高无效	Invalid sketch elevation
+草图已提交；{stale} 件旧实体标记草图已变更，请重建后复核工程量	Sketch committed; {0} previous solids marked stale. Rebuild and review quantities.
+草图已提交，可保存工程或继续绘制	Sketch committed; save the project or continue sketching
+草图无未提交修改	No uncommitted sketch changes
+请先应用或放弃草图 / 确认或取消特征，未经确认不会提交	Apply/discard sketch or confirm/cancel feature first; unconfirmed changes are not committed
+已放弃本次草图，保留上次应用版本	Draft discarded; last applied version retained
+请先应用草图，或确认/取消已有特征预览；尚未提交任何修改	Apply sketch or confirm/cancel existing feature preview; nothing committed yet
+选择对象，在左栏指定约束和参考对象	Select geometry, set constraints and references on the left
+选中对象后，在左侧几何关系菜单选择约束	Select geometry, then choose a constraint in the left relation menu
+点选草图对象，在左栏设置参数并确认	Select sketch geometry, set parameters on the left and confirm
+将当前实体顶面边界投影到 XY 草图	Project current solid top-face boundary to XY sketch
+请先选择实体	Select a solid first
+优先定位所选构件的可追溯来源；无来源记录时打开当前草图	Prefer traceable source of selected component; open current sketch only when no source record exists
+本次会话最多保留 20 步，构件已变更时停止覆盖	Keep up to 20 session steps; stop overwriting when components change
+固定参数示例构件	Preset example components
+旋转 · 压力容器	Revolve · pressure vessel
+扫描 · DN200 管道	Sweep · DN200 pipe
+放样 · 风管	Loft · duct
+筋 · 斜撑	Rib · brace
+轴网	Grid
+原点	Origin
+复杂轮廓请保存 ECP，以下交换格式仅保留简化几何	Save complex profiles as ECP; exchange formats below retain simplified geometry only
+保存 .ecp	Save .ecp
+预览 · 毫米 · 当前草图 {} v{} / XY {:.3}mm	Preview · mm · Current sketch {0} v{1} / XY {2} mm
+同时显示周围构件	Show surrounding components
+合并到目标（保留构件属性）	Merge into target (retain component properties)
+选择目标	Select target
+拉伸距离	Extrusion distance
+起始标高	Start elevation
+中面拉伸（对称）	Midplane extrusion (symmetric)
+反向拉伸	Reverse extrusion
+旋转 · 32层近似	Revolve · 32-layer approximation
+左侧轴距	Left axis offset
+角度 °	Angle °
+反向旋转	Reverse revolution
+圆截面扫描 · 24层近似	Circular sweep · 24-layer approximation
+直径	Diameter
+筋宽	Rib width
+双闭合截面 · 32层近似	Two closed sections · 32-layer approximation
+截面间距	Section spacing
+互换底部和顶部截面	Swap bottom and top sections
+分割世界 Z 标高 mm	Split world Z elevation mm
+上部新ID · 待赋码	Upper part new ID · uncoded
+选择第二实体	Select second solid
+合并须满足几何与业务一致性	Merge requires geometric and business consistency
+草图轮廓沿Z方向投影到选定目标端面；切深从端面起算，不从草图标高起算。	Sketch profile projects along Z onto the target face; cut depth is measured from that face, not sketch elevation.
+从底面向上	From bottom upwards
+孔径 Ø	Hole diameter Ø
+局部 X	Local X
+局部 Y	Local Y
+柱形沉孔	Counterbore
+沉孔直径	Counterbore diameter
+沉孔深度	Counterbore depth
+完全贯穿	Through all
+切深	Cut depth
+拔模角 °（24 层近似）	Draft angle ° (24-layer approximation)
+壁厚	Wall thickness
+竖边半径	Vertical edge radius
+竖边倒角	Vertical edge chamfer
+向外拔模	Draft outward
+底面开口	Open bottom
+全部闭合区域	All closed regions
+区域 {}	Region {0}
+起点设为目标顶面	Set start to target top face
+取消特征预览并返回编辑草图	Cancel feature preview and return to sketch
+原实体  {before:.9} m³	Original solid {0} m³
+下部  {lower:.9} m³ · 保留原ID	Lower {0} m³ · original ID retained
+上部  {upper:.9} m³ · 新ID	Upper {0} m³ · new ID
+总量  {:.9} m³ · 差值 {:.9}	Total {0} m³ · delta {1}
+新上部是草稿，正式清单须完成PBS/CBS赋码。	New upper part is a draft; PBS/CBS coding is required for formal QTO.
+两件净量合计  {:.9} m³	Sum of both net volumes {0} m³
+扣除交叠  {:.9} m³	Deduct overlap {0} m³
+并集净量  {union:.9} m³ · 保留第一实体ID	Union net volume {0} m³ · first solid ID retained
+新增 {} 件	Add {0} components
+单件体积 {volume} m³	Single volume {0} m³
+✓ 确认特征  Enter	✓ Confirm feature  Enter
+参数或输入已更新；请先查看新预览，再确认特征	Parameters or inputs updated; inspect new preview before confirming feature
+取消  Esc	Cancel  Esc
+截面退化或自交，无法创建实体	Degenerate/self-intersecting section; cannot create solid
+请先在草图中绘制扫描路径	Draw a sweep path in the sketch first
+放样需要两个独立的闭合图元，例如矩形和圆	Loft requires two independent closed profiles, e.g. rectangle and circle
+未选择截面特征	No section feature selected
+DXF 轮廓自交或面积过小	DXF profile self-intersects or has insufficient area
+已清除未确认预览	Unconfirmed preview cleared
+没有可用的草图记录	No available sketch record
+撤销实例操作	Undo instance operation
+重做实例操作	Redo instance operation
+撤销草图	Undo sketch
+重做草图	Redo sketch
+需要对应的草图操作记录	Corresponding sketch operation record required
+请先结束草图或特征预览	Finish sketch or feature preview first
+取消草图并恢复初始状态	Cancel sketch and restore initial state
+草图元素	Sketch elements
+建模特征	Model features
+闭合区域建模检查 · {e}（开放路径可用于扫掠）	Closed-profile modeling check · {0} (open path may be swept)
+图元 {} · {e}	Geometry {0} · {1}
+分支端点（{degree} 条边）	Branch endpoint ({0} edges)
+未连接 · 最近图元 {j} 端点相距 {d:.4} mm	Unconnected · nearest geometry {0} endpoint distance {1} mm
+未连接	Unconnected
+图元 {i} · ({:.4}, {:.4}) mm · {problem}	Geometry {0} · ({1}, {2}) mm · {3}
+{} 个闭合区域 · 总净面积 {:.3} mm²	{0} closed regions · total net area {1} mm²
+区域 {} · {} 个内孔 · {:.3} mm²	Region {0} · {1} holes · {2} mm²
+按当前草图采样，端点容差 0.001 mm。构造线、文本及参照点不参与，开放路径可用于扫掠。	Samples current sketch with endpoint tolerance 0.001 mm. Excludes construction lines, text and reference points; open paths may be swept.
+草图轮廓诊断	Sketch profile diagnostic
+实体截面自交或内孔无效	Solid section self-intersects or has invalid hole
+实体高度与轮廓层不一致	Solid height disagrees with profile layers
+轮廓层	Profile layers
+来源草图	Source sketch
+拉伸距离须为有效正值，起始标高须在范围内	Extrusion distance must be positive and start elevation in range
+旋转轴距须有效，角度须在1–360°	Revolve axis offset must be valid and angle 1–360°
+扫掠直径须为有效正值	Sweep diameter must be positive
+放样截面间距须为有效正值	Loft section spacing must be positive
+筋宽与高度须为有效正值	Rib width and height must be positive
+盲切深度须为有效正值	Blind cut depth must be positive
+孔径、坐标、孔深或沉孔参数无效	Invalid hole diameter, coordinates, depth or counterbore parameters
+壁厚、圆角或倒角尺寸须为有效正值	Wall thickness, fillet or chamfer must be positive
+拔模角须大于零且小于80°	Draft angle must be greater than zero and below 80°
+阵列轴、数量或间距无效	Invalid pattern axis, count or spacing
+镜像轴或平面坐标无效	Invalid mirror axis or plane coordinates
+请选择要复制的构件	Select a component to copy
+构件有外部几何参数绑定，暂不支持阵列/镜像	Component has external geometry parameter bindings; pattern/mirror is not supported
+检查数量和间距	Check count and spacing
+带原生洞口或参照网格的构件暂不支持镜像	Mirroring components with native openings or reference mesh is unsupported
+偏移量超出支持范围	Offset is outside the supported range
+方向	Direction
+法向	Normal
+中心间距 mm	Center spacing mm
+总数（含原件）	Total (incl. original)
+反向	Reverse
+镜像平面坐标 mm	Mirror plane coordinate mm
+保留材料、楼层、专业类别、工期和自定义属性；新独立构件待PBS/CBS赋码。	Retain material, floor, category, schedule and custom properties; new independent components require PBS/CBS coding.
+BIM · 名称、楼层、分组、材料	BIM · Name, level, group, material
+名称	Name
+楼层	Level
+分组	Group
+常规模型	Generic model
+墙	Wall
+板	Slab
+梁	Beam
+柱	Column
+幕墙	Curtain wall
+设备	Equipment
+风管	Duct
+管道	Pipe
+未绑定材料	No material assigned
+构件保留草稿状态，在属性模块完成 PBS / CBS 赋码后计价。	Component remains a draft; assign PBS/CBS in Properties before pricing.
+预览无效或输入已变，请重新预览	Preview invalid or inputs changed; preview again
+草图有未应用修改	Sketch has unapplied changes
+没有可提交的有效预览	No valid preview to commit
+请选择有效目标构件	Select a valid target component
+预览目标身份已变化，禁止覆盖	Preview target identity changed; overwrite blocked
+目标特征ID无效	Invalid target feature ID
+目标特征历史缺失或不匹配，禁止误绑定	Target feature history missing/mismatched; incorrect binding blocked
+目标几何已在特征记录之外变更；请先复核，禁止错误建立依赖	Target geometry changed outside feature history; review first, incorrect dependency blocked
+新增实体ID冲突，禁止重复提交	New solid ID conflicts; duplicate commit blocked
+特征必须使用已应用的草图及其确切版本	Feature must use an applied sketch at its exact version
+构件名称、楼层和分组不能为空	Component name, level and group must not be empty
+工程修订已达上限	Project revision limit reached
+目标实体不存在	Target solid missing
+已完成{} · 特征 {}	Completed {0} · feature {1}
+特征ID重复，历史不可信	Duplicate feature ID; history cannot be trusted
+来源草图 {} v{} 已变更或缺失	Source sketch {0} v{1} changed or missing
+前置特征 {id} 缺失或顺序无效	Predecessor feature {0} missing or invalid order
+前置特征 {id} 版本不匹配	Predecessor feature {0} version mismatch
+前置特征 {id} 已撤销	Predecessor feature {0} undone
+前置特征 {id} 待复核	Predecessor feature {0} requires review
+输入几何与前置特征 {id} 输出不一致	Input geometry differs from predecessor feature {0} output
+已消耗的合并输入被重新引入	A consumed merge input has been reintroduced
+输出实体 {} 在特征记录之外变化	Output solid {0} changed outside feature history
+输出实体 {} 缺失	Output solid {0} missing
+该特征没有独立来源草图	Feature has no independent source sketch
+来源草图不存在，不会替换为其他草图	Source sketch missing; other sketches will not be substituted
+当前草图 v{}；历史特征使用 v{}，不自动覆盖历史几何	Current sketch v{0}; historical feature uses v{1}; history is not overwritten automatically
+{} 项持久特征记录；历史未自动重建	{0} persistent feature records; history is not rebuilt automatically
+没有已记录特征；旧构件不伪造历史	No recorded features; legacy objects do not fabricate history
+已撤销	Undone
+待复核	Review required
+已提交	Committed
+版本操作 {} · 触发特征 {} · 历史源版本 {:?}	Revision action {0} · triggering feature {1} · historical source {2}
+编辑参数 / 重建特征链	Edit parameters / rebuild feature chain
+历史版本（保留，受控还原）	Historical versions (preserved; controlled restore)
+v{} · 工程R{} · 净量 {} m³	v{0} · Project R{1} · net volume {2} m³
+来源 {} v{}	Source {0} v{1}
+版本操作 {} · 历史源 {:?}	Revision action {0} · historical source {1}
+预览还原 v{}	Preview restore v{0}
+来源草图 {} / v{}	Source sketch {0} / v{1}
+定位此特征来源草图	Locate this feature's source sketch
+前置特征：{}	Predecessor features: {0}
+输出 {} · 体积 {} m³	Output {0} · volume {1} m³
+没有可用的特征记录	No available feature record
+配合或锁定状态已变化，禁止覆盖后续装配修改	Mate or lock state changed; later assembly edits cannot be overwritten
+构件已经变更，无法覆盖后续修改	Component has changed; later edits cannot be overwritten
+撤销/重做将造成重复ID或断开装配、工期、图纸引用，未修改	Undo/redo would duplicate IDs or break assembly, schedule or drawing references; no change made
+特征历史状态不一致，撤销/重做被拒绝	Feature history state mismatch; undo/redo refused
+各区域须与目标实体相交或贴合端面，可取消合并以新建实体	Each region must intersect target or touch its end face; disable merge to create a new solid
+拉伸完全位于原实体内，没有新增体积	Extrusion lies entirely inside the original solid; no added volume
+构件已锁定	Component locked
+构件存在外部几何参数绑定，须先解除后操作	Component has external geometry bindings; unbind first
+不支持原生圆柱、洞口或网格的实体合并/分割	Merge/split of native cylinders, openings or meshes is unsupported
+前置特征待复核，禁止继续改变几何	Predecessor feature requires review; further geometry changes blocked
+实体尺寸必须为正	Solid dimensions must be positive
+当前仅支持连续且各层连通的水平实体	Only continuous horizontal solids with connected layers are currently supported
+实体层数据与高度不一致	Solid layers disagree with height
+无截面边界	No section boundary
+实体层轮廓与XY包围尺寸不一致	Solid layer profile disagrees with XY bounding dimensions
+实体净量无效	Invalid solid net volume
+记录的工程净量与实体层计算不一致	Recorded net quantity disagrees with layer calculation
+分割标高必须在实体内部，两部分厚度至少0.01mm	Split elevation must be inside solid with both parts at least 0.01 mm thick
+分割前后净体积不守恒	Net volume is not conserved by the split
+请选择两个不同实体	Select two distinct solids
+楼层、分类、材料、工期或自定义属性不同；请先明确统一业务属性	Level, classification, material, schedule or custom properties differ; reconcile business attributes first
+实体无有效体积交集或重合端面；不支持纯边/点接触	No valid volume intersection or coincident end face; edge/point-only contact unsupported
+合并实体存在空层	Merged solid has an empty layer
+并集存在多区域，暂不支持分离实体	Union has multiple regions; disconnected solids unsupported
+并集净体积验证失败	Union net volume validation failed
+请选择第一实体	Select first solid
+分割标高无效	Invalid split elevation
+请选择第二实体	Select second solid
+请选择分割或合并	Select split or merge
+第二实体仍有装配配合或工期前置引用；请先明确解除或改关联	Second solid has assembly mates or schedule references; remove or rebind them explicitly first
+第二实体仍有工程图关联；请先处理图纸锚点	Second solid has drawing associations; resolve drawing anchors first
+请选择实体	Select a solid
+第一实体不存在	First solid missing
+第二实体不存在	Second solid missing
+预览数据已变化；请重新预览	Preview data changed; preview again
+输入特征ID无效	Invalid input feature ID
+输入几何不匹配前置特征或待复核	Input geometry disagrees with predecessor or requires review
+输出ID冲突	Output ID conflict
+特征参数 {k} 缺失或无效	Feature parameter {0} missing or invalid
+特征轮廓索引缺失	Feature profile index missing
+特征轮廓索引无效	Invalid feature profile index
+来源草图快照无效：{e}	Invalid source sketch snapshot: {0}
+来源草图快照的ID或版本不一致	Source sketch snapshot ID/version mismatch
+只支持从独立非合并拉伸开始的单体重建链	Only single-body rebuild chains starting with independent non-merged extrusion are supported
+切除缺少来源草图历史快照	Cut lacks historical source sketch snapshot
+切除缺少前置实体	Cut lacks predecessor solid
+盲切深度必须小于前置实体高度；如需贯穿须明确选择	Blind cut depth must be less than predecessor height; select through-all explicitly
+孔向导记录不应包含轮廓草图	Hole wizard record must not contain profile sketch
+孔中心局部坐标缺失	Hole center local coordinates missing
+孔中心X无效	Invalid hole center X
+孔中心Y无效	Invalid hole center Y
+孔缺少前置实体	Hole lacks predecessor solid
+盲孔深度必须小于前置实体高度；如需贯穿须明确选择	Blind hole depth must be less than predecessor height; select through-all explicitly
+当前无法真实重放特征 {}	Cannot faithfully replay feature {0}
+原特征参数不是对象	Original feature parameters are not an object
+编辑的特征参数不是对象	Edited feature parameters are not an object
+特征参数键发生不可重放的变化	Feature parameter keys changed in a non-replayable way
+当前重建不支持修改参数 {key}	Current rebuild cannot change parameter {0}
+当前来源草图 {} 缺失	Current source sketch {0} missing
+当前草图版本无效	Invalid current sketch version
+当前来源草图版本倒退，禁止误重放	Current source sketch version regressed; erroneous replay blocked
+来源草图相同版本的内容不一致，须复核	Source sketch contents differ at the same version; review required
+历史特征版本不存在	Historical feature version missing
+历史版本重复或无效，不能还原	Historical version duplicate or invalid; cannot restore
+历史来源草图 {} v{} 已不是当前已应用版本；不允许冒充精确历史还原，请先明确恢复来源或使用普通参数重建	Historical source sketch {0} v{1} is not current applied version; exact historical restore cannot be claimed. Restore source explicitly or use normal rebuild.
+特征不存在、已撤销或不是单体输出	Feature missing, undone or not single-body output
+找不到可重建的单体历史	No rebuildable single-body history
+特征身份重复，禁止重建	Duplicate feature identity; rebuild blocked
+多体输出或版本无效，超出单体重建范围	Multi-body output or invalid version beyond single-body scope
+重建链必须由独立非合并拉伸开始	Rebuild chain must start with independent non-merged extrusion
+下游 {} 不是可验证的连续同体切除/孔，拒绝整链重建	Downstream {0} is not a verifiable continuous same-body cut/hole; whole-chain rebuild rejected
+前置版本不一致，不能重放	Predecessor versions mismatch; cannot replay
+存在阵列、镜像、分支或其他下游特征；当前只支持无分支同体拉伸→切除/孔，禁止局部重建	Pattern, mirror, branch or other downstream feature exists. Only unbranched same-body extrusion → cut/hole supported; partial rebuild blocked
+目标实体已不存在	Target solid no longer exists
+目标实体锁定，不能重建	Target solid locked; cannot rebuild
+目标实体具有外部全局几何参数绑定，当前重建图未包含该依赖，禁止覆盖	Target has external global geometry bindings not included in rebuild graph; overwrite blocked
+目标实体已在特征记录之外变更；禁止覆盖或错误重建	Target changed outside feature history; overwrite or erroneous rebuild blocked
+历史还原必须固定原历史来源，不可同时采用最新来源	Historical restore must retain original source; cannot use latest source simultaneously
+历史还原参数不可改写；请改用普通参数重建	Historical restore parameters cannot be rewritten; use normal parameter rebuild
+{} v{} 的历史输入几何与当前前置几何不同；请先明确还原前置版本，禁止冒充精确历史还原	{0} v{1} historical input differs from current predecessor geometry; restore predecessor explicitly before claiming exact restore
+{} v{} 重建失败：{e}	{0} v{1} rebuild failed: {2}
+{} v{} 未能逐位重现原历史几何及净量；拒绝还原	{0} v{1} did not exactly reproduce original historical geometry/net volume; restore rejected
+{} v{} 无法逐位复现原几何；拒绝重建下游	{0} v{1} cannot exactly reproduce original geometry; downstream rebuild rejected
+特征版本已达上限	Feature version limit reached
+历史版本已达128项，不能在不保留历史的情况下重建	Historical version limit of 128 reached; cannot rebuild without preserving history
+没有参数或来源版本变化，不产生重复重建版本	No parameter or source-version change; duplicate rebuild version not created
+没有生成实体	No solid generated
+重建结果与记录签名不一致	Rebuild result disagrees with recorded signature
+编辑已记录的特征参数；生成全链预览后才可提交	Edit recorded feature parameters; generate whole-chain preview before committing
+历史 v{version} 还原将创建新版本，不覆盖历史。必须验证历史输入、输出与下游。	Restoring historical v{0} creates a new revision without overwriting history. Validate historical inputs, outputs and downstream.
+无重建草稿	No rebuild draft
+先生成有效重建预览	Generate a valid rebuild preview first
+预览输入或工程修订已变，请重新预览	Preview inputs or project revision changed; preview again
+目标实体已变，请重新预览	Target solid changed; preview again
+历史版本已还原为新的工程修订；旧版本完整保留，旧会话撤销栈已清除	Historical version restored as a new project revision; original history retained, previous session undo cleared
+整链重建已提交一次工程修订；旧特征版本保留，旧会话撤销栈已清除	Whole-chain rebuild committed as one revision; old feature versions retained, previous session undo cleared
+受控历史版本还原	Controlled historical restore
+受控特征链重建	Controlled feature-chain rebuild
+特征 {} · {}	Feature {0} · {1}
+只允许独立拉伸→同体切除/孔的无分支链。预览失败不改工程。提交保留旧特征版本、清除过期会话撤销栈。	Only unbranched independent extrusion → same-body cut/hole. Failed preview leaves project unchanged; commit preserves old versions and clears outdated session undo.
+还原历史 v{version} 的几何参数与确切来源；当前下游参数保持不变并重新计算。为真值校验，来源版本、前置几何及还原结果须与历史一致。	Restore geometry parameters and exact source of historical v{0}; downstream parameters stay unchanged and are recalculated. Source versions, predecessor geometry and restored results must match history.
+拉伸深度 mm	Extrusion depth mm
+起始标高 mm	Start elevation mm
+中面拉伸	Midplane extrusion
+孔径 mm	Hole diameter mm
+目标局部X mm	Target local X mm
+目标局部Y mm	Target local Y mm
+沉孔直径 mm	Counterbore diameter mm
+沉孔深度 mm	Counterbore depth mm
+从底部切除/钻孔	Cut/drill from bottom
+贯穿	Through all
+盲切/孔深 mm	Blind cut/hole depth mm
+不支持的特征	Unsupported feature
+同时采用此链全部来源草图的最新已应用版本	Use latest applied versions of all source sketches in this chain
+不勾选则使用历史草图快照；显式拉伸起始标高不自动随草图标高变化。	Unchecked uses historical sketch snapshots; explicit extrusion start elevation does not automatically follow sketch elevation.
+可提交：{} 项受影响特征	Ready to commit: {0} affected features
+净体积 {} → {} m³	Net volume {0} → {1} m³
+{} v{} → v{} / 来源 v{}	{0} v{1} → v{2} / source v{3}
+生成重建预览	Generate rebuild preview
+应用还原（新版本，一次提交）	Apply restore (new version, one commit)
+应用重建（一次提交）	Apply rebuild (one commit)
+取消重建	Cancel rebuild
+俯视图	Top view
+主视图	Front view
+右视图	Right view
+剖视 A-A	Section A-A
+局部 B	Detail B
+单击构件选中 · 单击标注编辑 · 中键平移 · 滚轮缩放	Click to select component · click annotation to edit · middle-pan · wheel zoom
+在俯视图点选局部放大中心	Select detail center in the top view
+在俯视图点选局部剖面中心	Select local section center in the top view
+在主视图点击剖切高度	Select section elevation in the front view
+依次点取同一视图内的两个测量点，再点尺寸线位置	Select two measurement points in the same view, then the dimension line position
+在图纸上点击放置注释	Click on sheet to place annotation
+点选构件，再点序号位置	Select component, then balloon position
+点选构件，再点公差框位置	Select component, then tolerance frame position
+点选构件，再点基准位置	Select component, then datum position
+点选构件插入中心线	Select component to insert centerline
+点击标注的新位置	Click new annotation position
+手工 {distance:.2}	Manual {0}
+尺寸待复核	Dimension requires review
+工程量 / QTO	Quantities / QTO
+修订记录 / REV	Revision log / REV
+构件明细 / BOM	Bill of materials / BOM
+序	No.
+版本与说明	Version and description
+构件	Component
+净量 m³	Net volume m³
+材质 ID	Material ID
+未分配	Unassigned
+此范围没有可见轮廓	No visible profile in this scope
+~：旧式近似尺寸，请核对	~: Legacy approximate dimension; verify
+{}   /   {} 个构件	{0} / {1} components
+制图  {}	Drawn by {0}
+安装前复核现场尺寸	Verify site dimensions before installation
+发图档案完整性异常，禁止覆盖原档案	Issue archive integrity check failed; original archive cannot be overwritten
+请在主视图内选取剖切高度	Select section elevation in the front view
+请在俯视图内指定中心	Specify center in top view
+请选择实际可见轮廓顶点；重叠时限制范围，任意位置须明确选手工尺寸	Select a visible profile vertex; narrow scope if overlapping, explicitly choose manual dimension for arbitrary points
+请在视图内取点	Pick a point inside the view
+请点击构件的轮廓线	Click component outline
+两个测量点必须在同一视图	Both measurement points must be in the same view
+测量起点失效	Measurement start point invalid
+测量终点失效	Measurement end point invalid
+所选方向的测量长度为零	Measurement length in selected direction is zero
+平面度	Flatness
+垂直度	Perpendicularity
+平行度	Parallelism
+位置度	Position
+圆度	Circularity
+请填写标注内容	Enter annotation content
+尺寸线位置须在同一视图内	Dimension line position must be within the same view
+原尺寸已不存在	Original dimension no longer exists
+原尺寸已变化	Original dimension changed
+1/3 · 选取起点	1/3 · Select start point
+2/3 · 选取终点	2/3 · Select end point
+3/3 · 点击放置尺寸线	3/3 · Click to place dimension line
+{} 条关联尺寸来源变更 · 当前为复核预览，禁止正式出图	{0} associative dimension sources changed · review preview only, formal issue blocked
+{}{} 条标注超出视图或缺少参照	{0}{1} annotations outside views or missing references
+图形超出图框，请调整比例 · 	Drawing exceeds frame; adjust scale · 
+没有可见模型可插入。请先建模或选择图纸范围。	No visible model can be inserted. Model first or select drawing scope.
+没有可见模型可插入，空白图框保持不变	No visible model to insert; blank sheet retained
+已新建空白图框；原图纸可撤销恢复，模型不变。	New blank sheet created; undo restores previous sheet, model unchanged.
+当前仅一张活动图纸；替换前可另存工程，撤销可恢复原图纸。	Only one active sheet; save a project copy before replacing. Undo restores the previous sheet.
+确认新建空白图框	Confirm new blank sheet
+显式插入/恢复标准三视图与自动比例，保留标注	Explicitly insert/restore standard views and auto scale while retaining annotations
+切换第一角 / 第三角，并在调色板选择辅助投影	Switch first-/third-angle projection and select auxiliary view in palette
+在主视图取高度，或输入 Z 后生成剖面	Pick height from front view or enter Z to create section
+在俯视图点击放大中心	Click detail center in top view
+切换模型四视图，保留图纸	Switch to four model views, retaining sheet
+图纸明细表、算量表及修订记录	Drawing BOM, quantity schedule and revision log
+打开或收起图纸设置	Open or collapse drawing settings
+导出当前 A3 图纸，图纸空间单位为 mm	Export current A3 sheet; sheet-space units are mm
+返回特征模块，不丢失图纸	Return to Model without losing sheet
+出图检查未通过，未写入文件。请先复核标注或来源。	Drawing issue check failed; no file written. Review annotations or sources first.
+工程图导出前检查	Drawing pre-export check
+未写入文件。请修复后重新导出。\n{}	No file written. Repair and export again.\n{0}
+水平剖视 A-A	Horizontal section A-A
+按高度生成	Generate at elevation
+主视图取高度	Pick elevation in front view
+局部剖面	Local section
+局部放大 B	Detail B
+放大倍数	Magnification
+点选放大中心	Select detail center
+取点剖面/局部放大须先插入标准三视图。	Insert standard views before picking a section/detail.
+局部图与剖面共用第四个视图位置，切换后原视图标注会暂时隐藏。	Detail and section share the fourth view; existing annotations are temporarily hidden when switching.
+移除辅助视图	Remove auxiliary view
+放置标注	Place annotation
+手工尺寸（不关联模型）	Manual dimension (not associative)
+关联尺寸默认吸附真实可见轮廓顶点；手工尺寸不会跟随模型。	Associative dimensions snap to visible real profile vertices; manual dimensions do not follow the model.
+对齐	Aligned
+基准代号	Datum identifier
+基准	Datum
+公差	Tolerance
+按明细表页自动编号	Automatic numbering by BOM page
+手动序号	Manual balloon number
+已放置 {} 条	{0} annotations placed
+尺寸	Dimension
+序号	Balloon
+关联	Associative
+手工	Manual
+旧式近似	Legacy approximation
+缺失构件	Missing component
+锚点{} · {} · 来源R{}	Anchor {0} · {1} · source R{2}
+来源几何/剖切位置已变，须明确复核	Source geometry/section position changed; explicit review required
+原已确认尺寸 {old:.2} mm	Previously confirmed dimension {0} mm
+当前候选尺寸 {current:.2} mm	Current candidate dimension {0} mm
+预览尺寸复核	Preview dimension review
+确认候选：{old:.2} → {new:.2} mm	Confirm candidate: {0} → {1} mm
+确认复核尺寸	Confirm reviewed dimension
+重新取点 · 保留原尺寸直到确认	Repick points · retain original until confirmed
+依次选取两个真实顶点及尺寸线位置；取消不改变原尺寸	Select two real vertices and dimension line position; cancellation leaves original unchanged
+锚点 {} 的原构件已删除	Original component for anchor {0} deleted
+改关联至 {}	Reassociate to {0}
+保留原视图和相对位置，关联后请核对尺寸	Retain original view and relative position; check dimension after reassociation
+请先在构件树选中替代构件	Select replacement component in the tree first
+移动	Move
+图纸右栏	Sheet tables
+明细 BOM	BOM
+算量 QTO	QTO
+修订	Revision
+隐藏	Hide
+添加修订记录	Add revision record
+明细表每行对应一个可见构件。算量表列出几何净体积，含未赋码草稿。	Each BOM row represents a visible component. QTO lists geometric net volume, including uncoded drafts.
+上一页	Previous page
+下一页	Next page
+标注关联已更新，请核对尺寸。可用撤销恢复	Annotation association updated; verify dimensions. Undo restores previous association.
+关联尺寸已明确复核并更新	Associative dimension explicitly reviewed and updated
+已预览复核，请确认候选尺寸	Review preview generated; confirm candidate dimension
+缺少图号	Drawing number missing
+图纸范围指向已删除构件	Drawing scope refers to a deleted component
+第 {} 条标注关联的构件已删除	Component associated with annotation {0} deleted
+范围	Scope
+发图档案完整性异常：{error}	Issue archive integrity error: {0}
+当前只有空白图框，未插入模型视图；请先明确插入三视图或辅助视图	Only a blank sheet exists; no model views inserted. Explicitly insert standard or auxiliary views first.
+图纸未包含可见构件轮廓，请检查图纸范围、隐藏状态和剖切位置	Drawing has no visible component profile; check scope, visibility and section position
+投影视图超出图框，请切换自动比例或缩小比例	Projected views exceed sheet frame; use auto scale or reduce scale
+第 {} 条关联尺寸来源几何或剖切位置已变化，请复核或重新取点	Associative dimension {0} source geometry or section position changed; review or repick points
+{} · 来源特征待复核，禁止正式出图	{0} · source feature requires review; formal issue blocked
+第 {} 条标注未显示，请检查视向、范围、隐藏状态和剖切位置	Annotation {0} not visible; check view direction, scope, visibility and section position
+图号 {} · {} 条标注 · 未发现缺失关联或投影裁切	Drawing {0} · {1} annotations · no missing associations or projected clipping found
+原关联仍有效	Original association still valid
+替代构件不存在	Replacement component missing
+标注不存在	Annotation missing
+旧关联顶点不能自动转接至不同实体，请重新取点	Existing associated vertex cannot automatically transfer to another solid; repick points
+标注不包含此关联	Annotation lacks this association
+替代构件在原视图不可见，未修改标注	Replacement component not visible in original view; annotation unchanged
+尺寸不存在	Dimension missing
+当前尺寸无失效关联	Current dimension has no invalid association
+原几何顶点已不存在，请重新取点；未修改原标注	Original geometry vertex missing; repick points. Original annotation unchanged.
+缺少原尺寸，请重新取点	Original dimension missing; repick points
+新尺寸无效	Invalid new dimension
+请先预览尺寸复核	Preview dimension review first
+模型或尺寸已变化，请重新预览；未修改原标注	Model or dimension changed; preview again. Original annotation unchanged.
+档案超过容量限制	Archive exceeds capacity limit
+档案身份、顺序或修订号异常	Invalid archive identity, sequence or revision
+快照摘要与原始字节不符	Snapshot digest does not match original bytes
+{name} 字节与冻结版不符	{0} bytes differ from frozen version
+发图修订 · 冻结档案	Drawing issue revisions · frozen archive
+工作图纸 D{} · 历史快照 {}	Working drawing D{0} · {1} historical snapshots
+档案损坏，禁止覆盖：{e}	Archive damaged; overwrite blocked: {0}
+冻结为本地审计快照，不代表外部签发或专业签章。	Freeze as a local audit snapshot, not external issue approval or professional signature.
+当前工作图与最后冻结快照来源一致	Current drawing source matches last frozen snapshot
+工作图或模型已变化；原冻结快照保持不变	Working drawing or model changed; previous frozen snapshot remains unchanged
+发图目的 / 变更说明	Issue purpose / change description
+已人工核对所有手工尺寸	All manual dimensions were manually checked
+预览发图快照	Preview issue snapshot
+待确认	Pending confirmation
+预览已过期	Preview expired
+图号 {} · {} · {} 个来源	Drawing {0} · {1} · {2} sources
+确认冻结快照	Confirm frozen snapshot
+取消发图预览	Cancel issue preview
+不可由撤销、新建或模型修改覆盖的历史	History cannot be overwritten by undo, new drawing or model edits
+导出冻结版	Export frozen version
+校验已导出快照	Verify exported snapshot
+冻结档案已达32份上限；不覆盖历史	Frozen archive limit of 32 reached; history not overwritten
+请填写图号、图名、制图人	Enter drawing number, title and author
+请填写发图目的	Enter issue purpose
+旧式近似尺寸须重新取点复核	Legacy approximate dimensions require repicking and review
+手工尺寸需人工核对确认	Manual dimensions require explicit manual review
+I{sequence:03} · D{} / R{} · 冻结快照	I{0} · D{1} / R{2} · frozen snapshot
+冻结档案超过16 MiB上限；不覆盖历史	Frozen archive exceeds 16 MiB; history not overwritten
+预览已生成，尚未冻结	Preview generated, not frozen
+请先预览	Preview first
+预览已过期：图纸或模型输入已变化，请重新预览	Preview expired: drawing or model inputs changed; preview again
+已冻结本地快照；请保存工程包	Local snapshot frozen; save project package
+预览已取消；历史未变化	Preview cancelled; history unchanged
+档案已损坏，禁止导出	Archive damaged; export blocked
+请选择历史快照	Select historical snapshot
+字节校验通过：{}	Byte verification passed: {0}
+工程名称	Project name
+坐标系标识（不变换坐标）	Coordinate system ID (no transformation)
+应用工程设置	Apply project settings
+工程设置已保存到当前修订	Project settings saved to current revision
+修订已变化，请关闭后重新选择	Revision changed; close and reselect
+请先结束草图或特征编辑	Finish sketch or feature editing first
+目标已变化	Target changed
+范围包含锁定构件，未进行任何修改	Scope includes locked components; no changes made
+构件被当前独立活动计划引用；先解除活动链接	Current independent schedule references component; remove activity link first
+源构件仍被独立装配实例引用；先处理实例，禁止删除源几何	Source component still referenced by assembly instance; resolve instances before deleting source geometry
+位移必须是毫米数值	Displacement must be a value in millimetres
+位移超出范围	Displacement out of range
+颜色格式应为 #RRGGBB	Color format must be #RRGGBB
+材料不存在或无效	Material missing or invalid
+多种构件类别不能套用同一成对赋码模板	A single paired-code template cannot assign mixed component categories
+{} 已固定坐标	{0} has fixed coordinates
+{} 位置由方程控制	{0} position is equation-controlled
+无效赋码模板	Invalid coding template
+编号已用尽	Numbering exhausted
+创建独立副本	Create independent copy
+没有需要提交的更改	No changes to commit
+已更新 {} 件 · Rev {} · 已重算清单和造价	Updated {0} objects · Rev {1} · QTO and costing recalculated
+复制内容	Clipboard contents
+创建副本	Create copy
+确认删除范围	Confirm deletion scope
+配置属性	Configure properties
+Rev {} · 选中 {} 个构件	Rev {0} · {1} selected components
+范围包含独立装配实例的源构件，删除将被拒绝。	Scope includes source components of independent assembly instances; deletion will be refused.
+将移除 {mates} 条配合、{q} 条清单，涉及直接费 {} {cost}。工程图与工期将重算，仿真与变更结果失效。不会删除历史共享版本。本操作不可撤销。	Removes {0} mates and {1} QTO lines, affecting direct cost {2} {3}. Drawings and schedule recalculate, analysis and variation results invalidate. Historical shared versions remain. This action cannot be undone.
+留空保留原值 · 输入新分组或楼层即可移入	Leave blank to retain value · enter group or level to move
+颜色 #RRGGBB	Color #RRGGBB
+自定义属性名	Custom property name
+属性值	Property value
+材料	Material
+保持原值	Keep current
+PBS/CBS 成对赋码	Assign paired PBS/CBS codes
+应用并重算	Apply and recalculate
+预览副本	Preview copy
+确认删除	Confirm delete
+配置属性 · 名称 / 分组 / 楼层 / 材料 / 赋码	Configure name / group / level / material / codes
+复制构件	Copy component
+显示	Show
+隔离并定位	Isolate and focus
+切换透明	Toggle transparency
+移出分组，保留构件	Remove from group, keep component
+未分组构件	Ungrouped components
+查看工期、清单与碰撞	View schedule, quantities and collisions
+几何与特征	Geometry and features
+编辑来源草图	Edit source sketch
+跨模块定位	Locate in module
+配置解析算例	Configure analytical case
+静力	Structural static
+热传导	Heat transfer
+腐蚀	Corrosion
+删除构件…	Delete component…
+无法计算关键路径 · {e}	Critical path could not be calculated · {0}
+ · 总时差 {} 天	 · Total float {0} days
+ · 未赋码	 · Uncoded
+计量汇总 · {code} · {qty} {unit}	Quantity summary · {0} · {1} {2}
+范围内没有计价清单或碰撞，请核实赋码状态。	No priced items or collisions in scope; verify classification status.
+{} 件 · 直接费 {} {}（未分摊费用与税） · 隐含碳 {} kgCO₂e	{0} objects · Direct cost {1} {2} (excludes fees and tax) · embodied carbon {3} kgCO₂e
+选区工期、清单与碰撞	Selected scope schedule, QTO and collisions
+构件 / 分组 / 楼层 / 材料 / 属性	Component / group / level / material / properties
+材料库	Material library
+全部显示	Show all
+前视基准面	Front reference plane
+上视基准面	Top reference plane
+右视基准面	Right reference plane
+仅切换观察方向，不改变CAD工作平面	Changes viewing direction only, not CAD workplane
+显示原点	Show origin
+暂无构件	No components
+未找到匹配构件	No matching components
+待赋码	Uncoded
+回退	Rolled back
+临时	Temporary
+锁定	Locked
+碰撞	Collision
+已估算	Screened
+已计价	Priced
+特征	Features
+{} · 开洞 {}	{0} · {1} openings
+草图来源 {} · v{}	Sketch source {0} · v{1}
+编辑特征	Edit feature
+持久特征历史	Persistent feature history
+关联清单与碰撞	Linked quantities and collisions
+导出工程交付包	Export project delivery package
+重建模型	Rebuild model
+工程设置	Project settings
+粘贴构件	Paste component
+展开全部	Expand all
+折叠全部	Collapse all
+独立装配实例	Independent assembly instances
+应用尺寸表达式	Apply expr.
+解除尺寸表达式	Unbind expr.
+绕Z旋转角（°，逆时针为正）	Z rotation ° (CCW+)
+重置工作平面XY坐标	Reset XY workplane
+设置名称	Set name
+深度 	Depth 
+倾角 °	Tilt °
+斜剖与竖剖按构件包围盒预览	Oblique/vertical section uses bounding-box preview
+俯视图 (Top)	Top view
+等轴测 (Isometric)	Isometric
+前视图 (Front)	Front view
+右视图 (Right)	Right view
+起点	Start
+终点	End
+中键平移 · Shift+中键旋转 · F 聚焦 · 双击中键全图 · F6 等轴测	Middle pan · Shift+middle orbit · F focus · double middle fit · F6 isometric
+▼ {project_code} 特征树	▼ {0} Feature tree
+▶ {project_code} 特征树	▶ {0} Feature tree
+整屏显示全图 / Home (F6 / 双击中键)	Fit all / Home (F6 / double middle)
+剖面视图 (Section View)	Section view
+剖切设置	Section settings
+视图▼	View ▼
+等轴测 (Isometric / F6)	Isometric / F6
+四视图分屏 (Quad Viewports)	Four viewports
+显示样式: 带边线上色 / 线框	Display style: shaded with edges / wireframe
+隐藏/显示 网格与原点	Hide/show grid and origin
+编辑外观与布景 (Edit Appearance)	Edit appearance
+切换布景亮度 (3 Point Faded / 纯白 / 深灰)	Scene brightness (blue / white / dark)
+切换 2D 工程图图纸视图	Switch to 2D drawing sheet
+确认 (按 D 移至鼠标)	Confirm (D moves to cursor)
+取消 (Esc)	Cancel (Esc)
+快捷操作菜单	Quick actions
+编辑属性 / 方程式 (M)	Edit properties / equations (M)
+成对赋码 PBS+CBS	Assign PBS+CBS codes
+运行物理静力仿真	Run structural screening
+运行帕累托寻优	Run Pareto options
+左	Left
+右	Right
+前	Front
+后	Back
+底	Bottom
+顶	Top
+等轴测全图 · F6	Isometric fit · F6
+拖动旋转 · 右键反向	Drag to orbit · right-click reverse
+当前视线平行草图面，请切换俯视图	View is parallel to sketch plane; switch to top view
+单击直线起点 · Esc 取消	Click line start · Esc Cancel
+单击中心点 · Esc 取消	Click center · Esc Cancel
+单击第一个角点 · Esc 取消	Click first corner · Esc Cancel
+长度 {:.1} mm · 单击终点完成 · Esc 取消	Length {0} mm · click endpoint to finish · Esc Cancel
+单击完成轮廓 · Esc 取消	Click to finish profile · Esc Cancel
+长宽至少 100 mm	Width and height at least 100 mm

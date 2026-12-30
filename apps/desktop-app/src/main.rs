@@ -1802,7 +1802,7 @@ impl eframe::App for EngCraftDesktopApp {
                     if let Some((ref msg, is_err)) = self.status_toast {
                         ui.separator();
                         ui.label(
-                            RichText::new(msg)
+                            RichText::new(crate::localize::tr_message(ui.ctx(),msg))
                                 .strong()
                                 .color(if is_err { SW_ERR } else { SW_BLUE })
                                 .size(10.5),

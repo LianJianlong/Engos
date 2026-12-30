@@ -380,6 +380,23 @@ mod tests{
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
+    fn drawing_i18n_actual_frozen_issue(){
+        let mut a=app();let old=a.drawing.sheet.clone();
+        a.drawing.sheet.author="原图作者 A-17".into();
+        a.drawing.save_change(old,&mut a.doc);
+        place_dim(&mut a,View::Top,pos2(10000.,-8000.),pos2(14000.,-8000.),0);
+        assert!(a.sheet_issues().is_empty(),"{:?}",a.sheet_issues());
+        a.drawing.group=4;a.drawing.issue_purpose="Internal review".into();a.ui_lang=UiLang::EnUs;
+        let before=a.doc.drawing.clone();
+        crate::compact_ui_tests::click(&mut a,"Preview issue snapshot");
+        assert!(a.drawing.issue_preview.is_some(),"{}",a.drawing.message);
+        assert_eq!(a.doc.drawing,before);
+        crate::compact_ui_tests::click(&mut a,"Confirm frozen snapshot");
+        let first=&a.drawing.issue_book.records[0];assert_eq!(serde_json::to_value(&first.manifest).unwrap()["author"],"原图作者 A-17");
+        assert!(first.svg.contains("4000.00"));assert!(first.dxf.contains("4000.00"));first.verify().unwrap();
+        crate::compact_ui_tests::capture(&mut a,"UI02A_03_en_frozen");
+    }
+    #[test]
     fn drawing_issue_immutable_revisions_actual_clicks_and_export_bytes(){
         let mut a=EngCraftDesktopApp::blank();
         a.switch_module(ModuleId::Drawing2D);

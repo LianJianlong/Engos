@@ -51,15 +51,15 @@ impl EngCraftDesktopApp {
                     self.doc.world_origin.crs_code.clone(),
                 )
             });
-        ui.label("工程名称");
+        ui.label(crate::localize::tr(ui.ctx(),"工程名称"));
         ui.text_edit_singleline(&mut state.0);
-        ui.label("坐标系标识（不变换坐标）");
+        ui.label(crate::localize::tr(ui.ctx(),"坐标系标识（不变换坐标）"));
         ui.text_edit_singleline(&mut state.1);
         ui.data_mut(|d| d.insert_temp(key, state.clone()));
         if ui
             .add_enabled(
                 !state.0.trim().is_empty() && !state.1.trim().is_empty(),
-                egui::Button::new("应用工程设置"),
+                egui::Button::new(crate::localize::tr(ui.ctx(),"应用工程设置")),
             )
             .clicked()
         {
@@ -291,15 +291,15 @@ impl EngCraftDesktopApp {
         self.rule_window(ctx);
         if let Some((title, text)) = &self.manager.report {
             let mut open = true;
-            egui::Window::new(title)
+            egui::Window::new(crate::localize::tr_message(ctx,title))
                 .id(egui::Id::new("manager-report"))
                 .open(&mut open)
                 .default_width(490.)
                 .vscroll(true)
                 .show(ctx, |ui| {
-                    ui.label(text);
-                    if ui.button("复制内容").clicked() {
-                        ctx.copy_text(text.clone());
+                    let app_report=matches!(title.as_str(),"草图轮廓诊断"|"工程图导出前检查"|"工程图出图检查");let shown=if app_report{crate::localize::tr_report(ui.ctx(),text)}else{text.clone()};ui.label(&shown);
+                    if ui.button(crate::localize::tr(ui.ctx(),"复制内容")).clicked() {
+                        ctx.copy_text(shown);
                     }
                 });
             if !open {
@@ -312,36 +312,36 @@ impl EngCraftDesktopApp {
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
-        egui::Window::new(match d.mode{Mode::Copy=>"创建副本",Mode::Delete=>"确认删除范围",Mode::Edit=>"配置属性"}).open(&mut open).vscroll(true).default_width(410.).show(ctx,|ui|{
-            ui.strong(format!("Rev {} · 选中 {} 个构件",d.revision,d.ids.len()));
+        egui::Window::new(crate::localize::tr(ctx,match d.mode{Mode::Copy=>"创建副本",Mode::Delete=>"确认删除范围",Mode::Edit=>"配置属性"})).open(&mut open).vscroll(true).default_width(410.).show(ctx,|ui|{
+            ui.strong(crate::localize::tr_message(ui.ctx(),format!("Rev {} · 选中 {} 个构件",d.revision,d.ids.len())));
             for e in self.doc.entities.iter().filter(|e|d.ids.contains(&e.id)).take(4){ui.label(format!("{} / {} / {}",e.assembly_group,e.storey,e.name));}
             if d.mode==Mode::Delete{
                 let mates=self.doc.mates.iter().filter(|m|d.ids.contains(&m.entity_a_id)||d.ids.contains(&m.entity_b_id)).count();
-                if d.ids.iter().any(|id|self.doc.assembly_instances.layout.references_source(*id)){ui.colored_label(SW_ERR,"范围包含独立装配实例的源构件，删除将被拒绝。");}
+                if d.ids.iter().any(|id|self.doc.assembly_instances.layout.references_source(*id)){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"范围包含独立装配实例的源构件，删除将被拒绝。"));}
                 let q=self.qto.lines.iter().filter(|l|d.ids.contains(&l.entity_id)).count();
                 let cost:Decimal=self.cost.boq_lines.iter().filter(|l|d.ids.contains(&l.entity_id)).map(|l|l.line_total).sum();
-                ui.colored_label(SW_ERR,format!("将移除 {mates} 条配合、{q} 条清单，涉及直接费 {} {cost}。工程图与工期将重算，仿真与变更结果失效。不会删除历史共享版本。本操作不可撤销。",self.cost.currency.code()));
+                ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("将移除 {mates} 条配合、{q} 条清单，涉及直接费 {} {cost}。工程图与工期将重算，仿真与变更结果失效。不会删除历史共享版本。本操作不可撤销。",self.cost.currency.code())));
             }else{
-                ui.label("留空保留原值 · 输入新分组或楼层即可移入");
+                ui.label(crate::localize::tr(ui.ctx(),"留空保留原值 · 输入新分组或楼层即可移入"));
                 if d.ids.len()==1{field(ui,"名称",&mut d.name);}
                 field(ui,"分组",&mut d.group);field(ui,"楼层",&mut d.level);
                 for (i,p) in d.offset.iter_mut().enumerate(){field(ui,["ΔX mm","ΔY mm","ΔZ mm"][i],p);}
                 field(ui,"颜色 #RRGGBB",&mut d.color);
                 field(ui,"自定义属性名",&mut d.field);field(ui,"属性值",&mut d.value);
-                egui::ComboBox::from_label("材料").selected_text(d.material.as_deref().unwrap_or("保持原值")).show_ui(ui,|ui|{
-                    ui.selectable_value(&mut d.material,None,"保持原值");
+                egui::ComboBox::from_label(crate::localize::tr(ui.ctx(),"材料")).selected_text(d.material.as_deref().unwrap_or(crate::localize::tr(ui.ctx(),"保持原值"))).show_ui(ui,|ui|{
+                    ui.selectable_value(&mut d.material,None,crate::localize::tr(ui.ctx(),"保持原值"));
                     for (pid,p) in &self.doc.property_library.profiles{ui.selectable_value(&mut d.material,Some(pid.clone()),&p.name);}
                 });
                 let templates=default_paired_templates();
-                egui::ComboBox::from_label("PBS/CBS 成对赋码").selected_text(d.template.map_or("保持原值",|i|templates[i].label.as_str())).show_ui(ui,|ui|{
-                    ui.selectable_value(&mut d.template,None,"保持原值");
+                egui::ComboBox::from_label(crate::localize::tr(ui.ctx(),"PBS/CBS 成对赋码")).selected_text(d.template.map_or(crate::localize::tr(ui.ctx(),"保持原值"),|i|templates[i].label.as_str())).show_ui(ui,|ui|{
+                    ui.selectable_value(&mut d.template,None,crate::localize::tr(ui.ctx(),"保持原值"));
                     for (i,t) in templates.iter().enumerate(){ui.selectable_value(&mut d.template,Some(i),&t.label);}
                 });
             }
-            ui.colored_label(SW_ERR,&d.error);
+            ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),&d.error));
             ui.horizontal(|ui|{
-                apply=ui.button(match d.mode{Mode::Edit=>"应用并重算",Mode::Copy=>"预览副本",Mode::Delete=>"确认删除"}).clicked();
-                cancel=ui.button("取消").clicked();
+                apply=ui.button(crate::localize::tr(ui.ctx(),match d.mode{Mode::Edit=>"应用并重算",Mode::Copy=>"预览副本",Mode::Delete=>"确认删除"})).clicked();
+                cancel=ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked();
             });
         });
         if !open || cancel {
@@ -408,13 +408,13 @@ impl EngCraftDesktopApp {
         act!("查看工期、清单与碰撞", self.scope_report(ids));
         if ids.len() == 1 {
             let id = ids[0];
-            ui.menu_button("几何与特征", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"几何与特征"), |ui| {
                 self.selected_id = Some(id);
                 let traced=self.doc.entities.iter().any(|e|e.id==id && e.property_overrides.contains_key("cad.source_sketch_id"));
-                if ui.add_enabled(traced,egui::Button::new("编辑来源草图")).on_disabled_hover_text("该构件没有可追溯的来源草图记录").clicked(){self.edit_entity_source_sketch(id);ui.close_menu();}
+                if ui.add_enabled(traced,egui::Button::new(crate::localize::tr(ui.ctx(),"编辑来源草图"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"该构件没有可追溯的来源草图记录")).clicked(){self.edit_entity_source_sketch(id);ui.close_menu();}
                 self.feature_menu(ui);
             });
-            ui.menu_button("跨模块定位", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"跨模块定位"), |ui| {
                 for m in ModuleId::ALL {
                     if ui.button(m.label()).clicked() {
                         self.selected_id = Some(id);
@@ -426,7 +426,7 @@ impl EngCraftDesktopApp {
                     }
                 }
             });
-            ui.menu_button("配置解析算例", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"配置解析算例"), |ui| {
                 for (label, domain) in [
                     ("静力", SimulationDomain::PhysicalStructural),
                     ("热传导", SimulationDomain::PhysicalThermal),
@@ -527,7 +527,7 @@ impl EngCraftDesktopApp {
         ui.spacing_mut().indent = 10.;
         ui.add(
             egui::TextEdit::singleline(&mut self.tree_filter)
-                .hint_text("构件 / 分组 / 楼层 / 材料 / 属性")
+                .hint_text(crate::localize::tr(ui.ctx(),"构件 / 分组 / 楼层 / 材料 / 属性"))
                 .desired_width(f32::INFINITY),
         );
         let q = self.tree_filter.trim().to_lowercase();
@@ -565,16 +565,16 @@ impl EngCraftDesktopApp {
         let title = format!("{} · R{}", self.doc.project_name, self.doc.revision);
         let root=egui::CollapsingHeader::new(title).id_salt("engos-root").default_open(true).show(ui,|ui|{
             ui.horizontal_wrapped(|ui|{
-                if ui.small_button("材料库").clicked(){self.task_tab=TaskTab::Library;}
-                if ui.small_button("方程式").clicked(){self.open_properties();}
-                if ui.small_button("全部显示").clicked(){self.hidden_ids.clear();self.vp.fit_next=true;}
+                if ui.small_button(crate::localize::tr(ui.ctx(),"材料库")).clicked(){self.task_tab=TaskTab::Library;}
+                if ui.small_button(crate::localize::tr(ui.ctx(),"方程式")).clicked(){self.open_properties();}
+                if ui.small_button(crate::localize::tr(ui.ctx(),"全部显示")).clicked(){self.hidden_ids.clear();self.vp.fit_next=true;}
             });
-            ui.collapsing("参考几何",|ui|{
+            ui.collapsing(crate::localize::tr(ui.ctx(),"参考几何"),|ui|{
                 ui.label(&self.doc.world_origin.crs_code);
-                for (name,dir) in [("前视基准面",[0,-1,0]),("上视基准面",[0,0,1]),("右视基准面",[1,0,0])]{if ui.button(name).on_hover_text("仅切换观察方向，不改变CAD工作平面").clicked(){self.vp.show_ref_planes=true;self.orient_view(dir);}}
-                ui.checkbox(&mut self.vp.show_origin,"显示原点");
+                for (name,dir) in [("前视基准面",[0,-1,0]),("上视基准面",[0,0,1]),("右视基准面",[1,0,0])]{if ui.button(crate::localize::tr(ui.ctx(),name)).on_hover_text(crate::localize::tr(ui.ctx(),"仅切换观察方向，不改变CAD工作平面")).clicked(){self.vp.show_ref_planes=true;self.orient_view(dir);}}
+                ui.checkbox(&mut self.vp.show_origin,crate::localize::tr(ui.ctx(),"显示原点"));
             });
-            if groups.is_empty(){ui.label(if q.is_empty(){"暂无构件"}else{"未找到匹配构件"});}
+            if groups.is_empty(){ui.label(crate::localize::tr(ui.ctx(),if q.is_empty(){"暂无构件"}else{"未找到匹配构件"}));}
             for (group,levels) in groups{
                 let ids:Vec<_>=levels.values().flatten().map(|&i|self.doc.entities[i].id).collect();
                 let g=egui::CollapsingHeader::new(format!("{} ({})",group,ids.len())).id_salt(("group",&group)).default_open(true).open(expand).show(ui,|ui|{
@@ -585,14 +585,14 @@ impl EngCraftDesktopApp {
                                 let e=&self.doc.entities[idx];
                                 let id=e.id;
                                 let mut flags=Vec::new();
-                                if !e.classification.is_classified(){flags.push("待赋码");}
-                                if self.hidden_ids.contains(&id){flags.push("隐藏");}
-                                if idx>=self.rollback_limit{flags.push("回退");}
-                                if e.time.is_temporary{flags.push("临时");}
-                                if e.locked_by.is_some(){flags.push("锁定");}
-                                if self.constraints.clashes.iter().any(|c|c.severity=="HARD_CLASH" && (c.entity_a_id==id||c.entity_b_id==id)){flags.push("碰撞");}
-                                if self.sim_result.as_ref().is_some_and(|s|s.entity_id==id){flags.push("已估算");}
-                                if self.cost.boq_lines.iter().any(|l|l.entity_id==id){flags.push("已计价");}
+                                if !e.classification.is_classified(){flags.push(crate::localize::tr(ui.ctx(),"待赋码"));}
+                                if self.hidden_ids.contains(&id){flags.push(crate::localize::tr(ui.ctx(),"隐藏"));}
+                                if idx>=self.rollback_limit{flags.push(crate::localize::tr(ui.ctx(),"回退"));}
+                                if e.time.is_temporary{flags.push(crate::localize::tr(ui.ctx(),"临时"));}
+                                if e.locked_by.is_some(){flags.push(crate::localize::tr(ui.ctx(),"锁定"));}
+                                if self.constraints.clashes.iter().any(|c|c.severity=="HARD_CLASH" && (c.entity_a_id==id||c.entity_b_id==id)){flags.push(crate::localize::tr(ui.ctx(),"碰撞"));}
+                                if self.sim_result.as_ref().is_some_and(|s|s.entity_id==id){flags.push(crate::localize::tr(ui.ctx(),"已估算"));}
+                                if self.cost.boq_lines.iter().any(|l|l.entity_id==id){flags.push(crate::localize::tr(ui.ctx(),"已计价"));}
                                 let name=e.name.clone();let tip=format!("{}\n{}\n{}",name,id,flags.join(" · "));
                                 let color=if self.hidden_ids.contains(&id)||idx>=self.rollback_limit{SW_MUTED}else if !e.classification.is_classified(){SW_ERR}else{SW_TEXT};
                                 let mut state=egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(),ui.make_persistent_id(("component",id)),false);
@@ -602,12 +602,12 @@ impl EngCraftDesktopApp {
                                     if r.clicked()||r.secondary_clicked(){self.selected_id=Some(id);self.motion4d_state.loaded_entity_id=None;self.props_sync_selected_profile();}
                                     if r.double_clicked(){self.open_properties();}
                                     r.context_menu(|ui|self.node_menu(ui,&[id]));
-                                    if self.display_pane_open && ui.small_button(if self.hidden_ids.contains(&id){"显示"}else{"隐藏"}).clicked() && !self.hidden_ids.remove(&id){self.hidden_ids.insert(id);}
+                                    if self.display_pane_open && ui.small_button(crate::localize::tr(ui.ctx(),if self.hidden_ids.contains(&id){"显示"}else{"隐藏"})).clicked() && !self.hidden_ids.remove(&id){self.hidden_ids.insert(id);}
                                 }).body(|ui|{
                                     let ent=self.doc.entities[idx].clone();
                                     self.component_properties(ui,&ent);
-                                    ui.collapsing("特征",|ui|{ui.label(format!("{} · 开洞 {}",ent.category.as_str(),ent.openings.len()));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知")));if ui.button("编辑来源草图").clicked(){self.edit_entity_source_sketch(id);}}if ui.button("编辑特征").clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}ui.collapsing("持久特征历史",|ui|self.model_feature_history_ui(ui,Some(id)));});
-                                    if ui.button("关联清单与碰撞").clicked(){self.scope_report(&[id]);}
+                                    ui.collapsing(crate::localize::tr(ui.ctx(),"特征"),|ui|{ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · 开洞 {}",ent.category.as_str(),ent.openings.len())));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(crate::localize::tr_message(ui.ctx(),format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知"))));if ui.button(crate::localize::tr(ui.ctx(),"编辑来源草图")).clicked(){self.edit_entity_source_sketch(id);}}if ui.button(crate::localize::tr(ui.ctx(),"编辑特征")).clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}ui.collapsing(crate::localize::tr(ui.ctx(),"持久特征历史"),|ui|self.model_feature_history_ui(ui,Some(id)));});
+                                    if ui.button(crate::localize::tr(ui.ctx(),"关联清单与碰撞")).clicked(){self.scope_report(&[id]);}
                                 });
                             }
                         });
@@ -618,24 +618,24 @@ impl EngCraftDesktopApp {
             }
         });
         root.header_response.context_menu(|ui| {
-            if ui.button("保存工程包").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"保存工程包")).clicked() {
                 self.export_format("ecp");
                 ui.close_menu();
             }
             self.save_as_menu(ui);
-            if ui.button("导出工程交付包").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"导出工程交付包")).clicked() {
                 self.deliver();
                 ui.close_menu();
             }
-            if ui.button("重建模型").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"重建模型")).clicked() {
                 self.rebuild_checked();
                 ui.close_menu();
             }
-            ui.menu_button("工程设置", |ui| self.project_settings(ui));
+            ui.menu_button(crate::localize::tr(ui.ctx(),"工程设置"), |ui| self.project_settings(ui));
             if ui
                 .add_enabled(
                     !self.manager.clipboard.is_empty(),
-                    egui::Button::new("粘贴构件"),
+                    egui::Button::new(crate::localize::tr(ui.ctx(),"粘贴构件")),
                 )
                 .clicked()
             {
@@ -656,13 +656,13 @@ impl EngCraftDesktopApp {
             }
         });
         ui.add(
-            egui::Slider::new(&mut self.rollback_limit, 0..=self.doc.entities.len()).text("回退"),
+            egui::Slider::new(&mut self.rollback_limit, 0..=self.doc.entities.len()).text(crate::localize::tr(ui.ctx(),"回退")),
         );
     }
 }
 fn field(ui: &mut Ui, name: &str, text: &mut String) {
     ui.horizontal(|ui| {
-        ui.label(name);
+        ui.label(crate::localize::tr(ui.ctx(),name));
         ui.text_edit_singleline(text);
     });
 }

@@ -1,13 +1,13 @@
 use super::*;
 fn panel(a:&mut EngCraftDesktopApp,ui:&mut Ui){match a.active_module{
- ModuleId::Sketch=>a.cad_panel(ui),ModuleId::Features=>a.manager_tree(ui),ModuleId::Drawing2D=>a.drawing_palette(ui),ModuleId::Props=>a.props_dimension_editor(ui),ModuleId::Simulation=>a.sim_panel(ui),ModuleId::Assembly=>a.assembly_panel(ui),ModuleId::Motion4D=>a.motion4d_panel(ui),ModuleId::Qto=>a.qto_panel(ui),ModuleId::Costing=>a.cost_panel(ui),ModuleId::Audit=>a.audit_panel(ui),ModuleId::Phase4Vo=>a.vo_panel(ui),ModuleId::SyncOperation=>unreachable!(),
+ ModuleId::Sketch=>a.cad_panel(ui),ModuleId::Features if a.cad_active()=>a.cad_panel(ui),ModuleId::Features=>a.manager_tree(ui),ModuleId::Drawing2D=>a.drawing_palette(ui),ModuleId::Props=>a.props_dimension_editor(ui),ModuleId::Simulation=>a.sim_panel(ui),ModuleId::Assembly=>a.assembly_panel(ui),ModuleId::Motion4D=>a.motion4d_panel(ui),ModuleId::Qto=>a.qto_panel(ui),ModuleId::Costing=>a.cost_panel(ui),ModuleId::Audit=>a.audit_panel(ui),ModuleId::Phase4Vo=>a.vo_panel(ui),ModuleId::SyncOperation=>unreachable!(),
 }}
 fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Event>)->egui::FullOutput{
     ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1440.,1100.))),events,..Default::default()},|ctx|{
         a.top_bar(ctx);
         if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::SidePanel::left("compact-panel").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|panel(a,ui));});}
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
-            if a.active_module==ModuleId::Drawing2D{a.drawing_canvas(ui);}else if a.active_module==ModuleId::Sketch{a.cad_canvas(ui);}else{show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,&a.doc.entities,&a.hidden_ids,&a.transparent_ids,a.doc.entities.len(),a.selected_id,None,None,None,None,true);}
+            if a.active_module==ModuleId::Drawing2D{a.drawing_canvas(ui);}else if a.cad_canvas(ui){}else{let preview=a.model_scene();let preview_id=a.cad_preview().map(|e|e.id).or(a.selected_id);let items=preview.as_deref().unwrap_or(&a.doc.entities);let empty=HashSet::new();show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,items,if preview.is_some(){&empty}else{&a.hidden_ids},&a.transparent_ids,items.len(),preview_id,None,None,None,None,true);}
         });if a.guide_open{a.user_guide_window(ctx);}
     })
 }
@@ -22,7 +22,7 @@ fn dump(ctx:&egui::Context,out:egui::FullOutput,name:&str){
     std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1440,1100],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
 }
 pub(crate) fn click(a:&mut EngCraftDesktopApp,label:&str){
-    let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
     let render=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(400.,1100.))),events,..Default::default()},|ctx|{if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::CentralPanel::default().show(ctx,|ui|panel(a,ui));}});
     for _ in 0..5{let _=render(a,vec![]);}let o=render(a,vec![]);
     fn find(shape:&egui::Shape,label:&str)->Option<egui::Pos2>{match shape{egui::Shape::Text(t) if t.galley.text()==label=>Some(t.pos+t.galley.rect.center().to_vec2()),egui::Shape::Vec(v)=>v.iter().find_map(|s|find(s,label)),_=>None}}
@@ -49,7 +49,7 @@ pub(crate) fn assert_no_sidebar_guide(a:&mut EngCraftDesktopApp){
     let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(400.,1100.))),..Default::default()},|ctx|{if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::CentralPanel::default().show(ctx,|ui|panel(a,ui));}});
     for _ in 0..3{let _=render(a);}let o=render(a);for s in ["指南","帮助","Guide","Help","软件使用指南","Software user guide"]{assert!(label_pos(&o,s).is_none(),"sidebar unexpectedly exposes {s}: {:?}",a.active_module);}
 }
-fn full_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
+pub(crate) fn full_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
     for _ in 0..3{let _=full_frame(a,ctx,vec![]);}let out=full_frame(a,ctx,vec![]);let p=label_pos(&out,label).unwrap_or_else(||panic!("missing full-window control {label}"));let _=full_frame(a,ctx,vec![egui::Event::PointerMoved(p)]);for pressed in [true,false]{let _=full_frame(a,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
 }
 #[test]

@@ -46,6 +46,8 @@ fn label(d: Direction) -> String {
     name
 }
 
+fn display_direction(ctx:&egui::Context,d:Direction)->String{if !crate::localize::english(ctx){return label(d)}let names=[["Left","Right"],["Front","Back"],["Bottom","Top"]];d.into_iter().zip(names).filter_map(|(n,p)|(n!=0).then_some(p[(n>0) as usize])).collect::<Vec<_>>().join("-")}
+
 struct Patch {
     points: [Pos2; 4],
     dir: Direction,
@@ -238,8 +240,8 @@ pub(super) fn cube(ui: &mut Ui, area: Rect, vp: &mut ViewportState, pivot: [f32;
             painter.text(
                 f.points[0] + (f.points[2] - f.points[0]) * 0.5,
                 Align2::CENTER_CENTER,
-                label(f.dir),
-                FontId::proportional(if f.weight > 0.54 { 13. } else { 10. }),
+                display_direction(ui.ctx(),f.dir),
+                FontId::proportional(if crate::localize::english(ui.ctx()){if f.weight>0.54{9.5}else{7.5}}else if f.weight > 0.54 { 13. } else { 10. }),
                 ink,
             );
         }
@@ -287,11 +289,11 @@ pub(super) fn cube(ui: &mut Ui, area: Rect, vp: &mut ViewportState, pivot: [f32;
         vp.mode = ViewportMode::Single3D;
     }
     let tip = if at_home {
-        "等轴测全图 · F6".to_owned()
+        crate::localize::tr(ui.ctx(),"等轴测全图 · F6").to_owned()
     } else if let Some(d) = hover {
-        format!("{}视图 · 拖动旋转 · 右键反向", label(d))
+        if crate::localize::english(ui.ctx()){format!("{} view · drag to orbit · right-click reverse",display_direction(ui.ctx(),d))}else{format!("{}视图 · 拖动旋转 · 右键反向",label(d))}
     } else {
-        "拖动旋转 · 右键反向".into()
+        crate::localize::tr(ui.ctx(),"拖动旋转 · 右键反向").into()
     };
     response
         .on_hover_cursor(if hover.is_some() || at_home {
@@ -337,7 +339,7 @@ impl ViewportState {
             painter.text(
                 Pos2::new(rect.center().x, rect.bottom() - 42.),
                 Align2::CENTER_CENTER,
-                hint,
+                crate::localize::tr_message(painter.ctx(),hint),
                 FontId::proportional(13.),
                 SW_BLUE,
             )
@@ -400,9 +402,9 @@ impl ViewportState {
             bounds.width(),
             bounds.height(),
             if valid {
-                "单击完成轮廓 · Esc 取消"
+                crate::localize::tr(painter.ctx(),"单击完成轮廓 · Esc 取消")
             } else {
-                "长宽至少 100 mm"
+                crate::localize::tr(painter.ctx(),"长宽至少 100 mm")
             }
         ));
         if clicked && valid {
