@@ -11,7 +11,7 @@ struct RulePreview{source:String,candidate:Vec<CustomRuleSpec>,checks:Vec<eng_co
 #[derive(Debug,Clone)]
 struct AuditPreview{source:String,payload:serde_json::Value}
 #[derive(Default)]
-pub(crate) struct AuditUi{draft:Option<RuleDraft>,selected_rule:Option<String>,rule_preview:Option<RulePreview>,snapshot:Option<AuditPreview>,selected_snapshot:Option<String>,error:Option<String>}
+pub(crate) struct AuditUi{pub(super) issues:super::issue_register::IssueUi,draft:Option<RuleDraft>,selected_rule:Option<String>,rule_preview:Option<RulePreview>,snapshot:Option<AuditPreview>,selected_snapshot:Option<String>,error:Option<String>}
 fn sha<T:serde::Serialize>(v:&T)->String{eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(v).unwrap()).unwrap())}
 fn finding(code:&str,module:usize,status:&str,label:&str,details:serde_json::Value)->serde_json::Value{serde_json::json!({"code":code,"module":module,"status":status,"label":label,"details":details})}
 fn count(payload:&serde_json::Value,status:&str)->usize{payload["findings"].as_array().map(|rows|rows.iter().filter(|r|r["status"]==status).count()).unwrap_or(0)}
@@ -56,12 +56,13 @@ impl EngCraftDesktopApp{
   self.audit_state.draft=None;self.audit_state.rule_preview=None;self.audit_state.snapshot=None;self.notify("项目规则已确认并记录审计",false);Ok(())
  }
  pub(crate) fn audit_source_digest(&self)->String{
-  let mut snapshot=self.export_snapshot();snapshot.audit_snapshots.clear();let mut v=serde_json::to_value(snapshot).unwrap();
+  let mut snapshot=self.export_snapshot();snapshot.audit_snapshots.clear();snapshot.audit_issue_events.clear();let mut v=serde_json::to_value(snapshot).unwrap();
   if let Some(m)=v.as_object_mut(){m.remove("audit_snapshots");m.remove("updated_at");m.remove("workflow");}
   sha(&v)
  }
+ pub(crate) fn audit_snapshot_pending(&self)->bool{self.audit_state.snapshot.is_some()}
  pub(crate) fn audit_pending_edits(&self)->bool{
-  self.vo_has_pending()||self.audit_rule_pending()||self.fee_pending()||self.price_basis_pending()||self.qto_rule_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature()||self.external_pending()||self.activity_has_pending()||self.instance_has_pending_preview()
+  self.collaboration_pending().iter().any(|r|!matches!(*r,"审计证据候选"|"整改记录候选"))
  }
  pub(crate) fn audit_payload(&self)->serde_json::Value{
   let source=self.audit_source_digest();
@@ -99,7 +100,7 @@ impl EngCraftDesktopApp{
   let payload=self.audit_payload();self.audit_state.snapshot=Some(AuditPreview{source:self.audit_source_digest(),payload});self.audit_state.error=None;
  }
  fn freeze_snapshot(&mut self)->Result<(),String>{
-  if self.audit_pending_edits(){return Err("先确认或取消草稿，再冻结已提交工程证据".into());}
+  if self.audit_pending_edits()||self.audit_issue_pending(){return Err("先确认或取消草稿，再冻结已提交工程证据".into());}
   if !self.snapshot_current(){return Err("审计候选的来源或运行证据已变；重新预览".into());}
   if self.doc.audit_snapshots.len()>=128{return Err("审计快照已达128份上限，未覆盖旧记录".into());}
   let p=self.audit_state.snapshot.clone().unwrap();
@@ -109,6 +110,8 @@ impl EngCraftDesktopApp{
   self.doc.audit_snapshots.push(serde_json::json!({"sha256":sha(&body),"body":body}));self.doc.updated_at=Utc::now();self.audit_state.selected_snapshot=Some(id);self.audit_state.snapshot=None;self.notify("审计证据已冻结；不代表专业签章",false);Ok(())
  }
  pub(crate) fn audit_completion_check(&self)->Result<(),String>{
+  if self.audit_issue_pending(){return Err("先确认或取消整改记录候选".into());}
+  self.audit_issue_completion()?;
   let last=self.doc.audit_snapshots.last().ok_or("先冻结当前工程审计证据")?;
   if last["sha256"].as_str()!=Some(sha(&last["body"]).as_str()){return Err("审计证据档案摘要异常".into());}
   let payload=&last["body"]["payload"];
@@ -158,6 +161,7 @@ impl EngCraftDesktopApp{
  pub(crate) fn audit_snapshot_panel(&mut self,ui:&mut egui::Ui){
   ui.small(label(ui,"限定范围证据，非专业签章"));
   if ui.button(label(ui,"生成审计预览")).clicked(){self.preview_snapshot();}
+  if self.audit_snapshot_pending()&&ui.button(label(ui,"取消审计预览")).clicked(){self.audit_state.snapshot=None;self.audit_state.error=None;}
   let current=self.audit_state.snapshot.as_ref().is_some_and(|p|p.source==self.audit_source_digest());
   if ui.add_enabled(current&&!self.audit_pending_edits(),egui::Button::new(label(ui,"冻结审计证据"))).clicked(){self.audit_state.error=self.freeze_snapshot().err();}
   if let Some(p)=self.audit_state.snapshot.clone(){

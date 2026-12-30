@@ -501,7 +501,7 @@ pub fn build_seed_project() -> ProjectDocument {
         property_library: PropertyLibrary::default(),
         material_audit:vec![],
         qto_audit:vec![],
-        cost_audit:vec![],audit_rules:vec![],audit_rule_events:vec![],audit_snapshots:vec![],
+        cost_audit:vec![],audit_rules:vec![],audit_rule_events:vec![],audit_snapshots:vec![],audit_issue_events:vec![],
         costing_config: CostingConfig::for_standard("rics-nrm-intl", Currency::USD, 165),
     }
 }

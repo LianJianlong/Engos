@@ -1,5 +1,6 @@
 use super::*;
 mod project_review;
+mod issue_register;
 pub(super) use project_review::AuditUi;
 use std::fmt::Write;
 

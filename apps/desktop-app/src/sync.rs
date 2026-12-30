@@ -368,6 +368,8 @@ impl EngCraftDesktopApp {
         if self.fee_pending(){out.push("费用规则草稿");}
         if self.price_basis_pending(){out.push("计价依据草稿");}
         if self.audit_rule_pending(){out.push("审计规则草稿");}
+        if self.audit_snapshot_pending(){out.push("审计证据候选");}
+        if self.audit_issue_pending(){out.push("整改记录候选");}
         if self.vo_has_pending(){out.push("VO基准候选");}
         if self.ve_has_pending(){out.push("材料比选候选");}
         if self.proposal_has_pending(){out.push("建模提案候选");}

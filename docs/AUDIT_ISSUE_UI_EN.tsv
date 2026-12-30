@@ -1,0 +1,65 @@
+整改跟踪	Corrective actions
+分派整改	Assign action
+提交整改	Submit correction
+退回整改	Return for correction
+复核关闭	Verify and close
+待整改	Open correction
+待独立复核	Await independent review
+已关闭（历史证据）	Closed (historical evidence)
+整改记录无法读取	Cannot read corrective-action records
+整改记录摘要或字段异常	Action record digest or fields invalid
+整改来源不是待核发现项	Source finding is not outstanding
+整改冻结证据工程身份异常	Evidence project identity mismatch
+整改记录与冻结来源版本不符	Action record does not match frozen source revision
+关闭记录缺少通过证据	Closure lacks passing evidence
+整改历史链异常	Action history chain invalid
+整改状态转换无效	Invalid corrective-action transition
+整改序号溢出	Action sequence overflow
+复核快照日期异常	Invalid review snapshot date
+复核人或复核证据不满足关闭条件	Reviewer or evidence does not meet closure requirements
+整改初始记录或重复开放项异常	Invalid initial record or duplicate open issue
+整改冻结证据缺失	Frozen evidence missing
+整改冻结证据摘要异常	Frozen evidence digest invalid
+冻结证据发现项缺失	Finding missing from frozen evidence
+冻结证据发现项重复	Duplicate frozen finding
+仍有整改记录未关闭	Corrective actions remain open
+先确认或取消其他工程候选	Confirm or cancel other project candidates first
+整改操作需要当前冻结证据；请重新冻结审计快照	Current frozen evidence required; freeze a fresh audit snapshot
+先确认或取消整改记录候选	Confirm or cancel the corrective-action candidate first
+请选择冻结发现项	Choose a frozen finding
+该发现项已通过或已有开放整改	Finding passed or already has an open action
+该发现项已有开放整改	Finding already has an open action
+请选择整改记录	Select a corrective action
+整改记录不存在	Action not found
+填写责任人、负责人/复核人、有效YYYY-MM-DD日期及1–2000字证据	Enter owner, reporter/reviewer, valid YYYY-MM-DD date and 1–2000 characters of evidence
+分派截止日期不得早于今天（UTC）	Due date cannot precede today (UTC)
+复核人必须区别于提交人及责任人（本机名称记录）	Reviewer name must differ from submitter and owner (local name record)
+最新复核发现项未通过或快照早于整改提交	Latest finding has not passed or snapshot predates correction submission
+没有整改记录候选	No corrective-action candidate
+请先预览整改记录	Preview the action record first
+整改候选已过期；重新预览	Action candidate stale; preview again
+整改记录已达4096条；未覆盖历史	Action history limit of 4096 reached; history retained
+整改记录已确认；保留原始冻结证据	Action recorded; original frozen evidence retained
+本机整改记录；非身份认证或专业签章	Local action record; not identity authentication or professional sign-off
+开放整改	Open actions
+选择冻结发现项	Choose frozen finding
+分派和关闭需要当前冻结证据	Assignment and closure require current frozen evidence
+责任人	Responsible owner
+截止日期	Due date
+截止日期 YYYY-MM-DD	Due date YYYY-MM-DD
+已逾期（UTC）	Overdue (UTC)
+整改历史	Corrective-action history
+复核人（名称记录）	Reviewer (name record)
+填报人（名称记录）	Reporter (name record)
+整改要求 / 证据	Correction requirement / evidence
+预览整改记录	Preview action record
+取消整改候选	Cancel action candidate
+确认整改记录	Confirm action record
+来源工程不同；仅保留历史记录	Original project differs; historical record only
+取消审计预览	Cancel audit preview
+审计证据候选	Audit evidence candidate
+整改记录候选	Corrective-action candidate
+没有已确认整改记录	No committed corrective-action records
+导出整改记录 JSON	Export action records JSON
+当前发现项通过；关闭证据仍为历史版	Current finding passes; closure evidence remains historical
+当前发现项需重新查核；原关闭记录保留	Current finding needs recheck; historical closure retained
