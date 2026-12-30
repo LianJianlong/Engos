@@ -443,3 +443,64 @@ pub struct AssemblyInstanceDocument{
 impl AssemblyInstanceDocument{
     pub fn is_empty(&self)->bool{self.revision==0&&self.layout.is_empty()&&self.audit.is_empty()}
 }
+
+/// 07A daily activity network. D1 is the first calendar day; duration is
+/// inclusive integer calendar days. FS+0 means the next day after predecessor finish.
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize,Default)]
+pub enum ActivityDependencyKind{#[default] FS,SS,FF,SF}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityDependency{pub predecessor:Uuid,pub kind:ActivityDependencyKind,pub lag_days:i32}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub enum ActivityDuration{Manual{days:i32},QuantityRate{unit:String,units_per_day:Decimal}}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ConstructionActivity{
+    pub id:Uuid,pub name:String,pub phase:String,pub entity_ids:Vec<Uuid>,pub duration:ActivityDuration,
+    pub predecessors:Vec<ActivityDependency>,pub not_before_day:i32,pub fixed_start_day:Option<i32>,pub finish_by_day:Option<i32>,
+    /// Optional exclusive resource label. Overlapping use is a conflict; no leveling.
+    pub resource:String,pub temporary:bool,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityTiming{
+    pub id:Uuid,pub duration_days:i32,pub early_start:i32,pub early_finish:i32,pub late_start:i32,pub late_finish:i32,
+    pub total_float:i32,pub free_float:i32,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityQuantitySource{
+    pub entity_id:Uuid,pub line_id:String,pub unit:String,pub raw_quantity:Decimal,pub formula:String,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityPlanRow{
+    pub task:ConstructionActivity,pub timing:ActivityTiming,pub quantity:Option<Decimal>,pub quantity_unit:Option<String>,
+    pub quantity_sources:Vec<ActivityQuantitySource>,pub geometry_sources:Vec<(Uuid,String)>,
+    pub direct_cost_known:Decimal,pub unpriced_entities:Vec<Uuid>,pub priced_line_ids:Vec<String>,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityCashPoint{pub period:u32,pub start_day:i32,pub end_day:i32,pub direct_cost:Decimal,pub cumulative:Decimal}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivitySpatialConflict{pub a:Uuid,pub b:Uuid,pub a_name:String,pub b_name:String,pub basis:String,pub overlap_volume_m3:Decimal,pub first_day:i32,pub last_day:i32}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityPlanData{
+    pub id:Uuid,pub schedule_revision:u32,pub project_revision:u32,pub method:String,pub input_sha256:String,
+    pub rows:Vec<ActivityPlanRow>,pub finish_day:i32,pub unassigned_entities:Vec<Uuid>,
+    pub currency:String,pub linked_direct_cost:Decimal,pub cash:Vec<ActivityCashPoint>,
+    pub conflicts:Vec<ActivitySpatialConflict>,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityPlanRecord{pub data:ActivityPlanData,pub result_sha256:String}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityProgress{
+    pub id:Uuid,pub task_id:Uuid,pub plan_id:Uuid,pub data_day:i32,pub actual_start:Option<i32>,pub actual_finish:Option<i32>,
+    pub percent:Decimal,pub note:String,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityKeyframe{pub id:Uuid,pub plan_id:Uuid,pub day:i32,pub note:String,pub actual:bool}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivityAudit{pub revision:u32,pub action:String,pub before_sha256:String,pub after_sha256:String}
+#[derive(Debug,Clone,Default,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ActivitySchedule{
+    pub revision:u32,pub current:Option<ActivityPlanRecord>,pub baseline:Option<ActivityPlanRecord>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub prior_plans:Vec<ActivityPlanRecord>,
+    pub progress:Vec<ActivityProgress>,pub keyframes:Vec<ActivityKeyframe>,pub audit:Vec<ActivityAudit>,
+}
+impl ActivitySchedule{pub fn references_source(&self,id:Uuid)->bool{self.current.as_ref().is_some_and(|p|p.data.rows.iter().any(|r|r.task.entity_ids.contains(&id)))}pub fn is_empty(&self)->bool{self.revision==0&&self.current.is_none()&&self.baseline.is_none()&&self.prior_plans.is_empty()&&self.progress.is_empty()&&self.keyframes.is_empty()&&self.audit.is_empty()}}

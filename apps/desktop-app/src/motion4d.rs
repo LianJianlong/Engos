@@ -1,4 +1,5 @@
 use super::*;
+mod activities;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum ActuatorKind {
@@ -39,6 +40,7 @@ pub(super) struct MotionActuator {
 
 #[derive(Debug, Clone)]
 pub(super) struct Motion4DState {
+    pub(super) activities:activities::ActivityUi,
     pub(super) actuators: Vec<MotionActuator>,
     pub(super) draft_kind: ActuatorKind,
     pub(super) draft_speed: String,
@@ -58,13 +60,8 @@ pub(super) struct Motion4DState {
 impl Default for Motion4DState {
     fn default() -> Self {
         Self {
-            actuators: vec![MotionActuator {
-                entity_name: "Temp Lifting Gantry".into(),
-                kind: ActuatorKind::LiftHoist,
-                speed_spec: "0.5 m/s".into(),
-                stroke_spec: "4500 mm".into(),
-                enabled: true,
-            }],
+            activities:Default::default(),
+            actuators:Vec::new(),
             draft_kind: ActuatorKind::LiftHoist,
             draft_speed: "0.5 m/s".into(),
             draft_stroke: "3000 mm".into(),
@@ -77,7 +74,7 @@ impl Default for Motion4DState {
             draft_end_day: "30".into(),
             draft_phase: "Phase 1".into(),
             draft_is_temp: false,
-            keyframes: vec![(1, "场地平整开工".into()), (30, "主体结构封顶".into())],
+            keyframes:Vec::new(),
         }
     }
 }
@@ -141,6 +138,8 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn motion4d_ribbon(&mut self, ui: &mut Ui) {
+        if self.activity_mode(){self.activity_ribbon(ui);return;}
+
         let play_lbl = if self.playing_4d {
             "暂停4D"
         } else {
@@ -188,7 +187,7 @@ impl EngCraftDesktopApp {
             }
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
-            self.notify(format!("运动算例关键帧: 已记录 Day {d} 节点快照"), false);
+            self.notify(format!("旧构件时段会话书签: 已记录 Day {d} 节点快照"), false);
         }
         ui.separator();
         if sw_ribbon_btn(ui, SwIcon::MotorActuator, "马达驱动", false).clicked() {
@@ -217,7 +216,7 @@ impl EngCraftDesktopApp {
         if sw_ribbon_btn(ui, SwIcon::SpringDamper, "弹簧阻尼", false).clicked() {
             self.notify(
                 format!(
-                    "减振弹簧阻尼: 已为设备底座配置 k={} kN/m 隔振器",
+                    "参数记录（未求解）： k={} kN/m 隔振器",
                     self.motion4d_state.spring_k_kn_m
                 ),
                 false,
@@ -234,7 +233,7 @@ impl EngCraftDesktopApp {
             self.motion4d_state.gravity_enabled = !self.motion4d_state.gravity_enabled;
             self.notify(
                 format!(
-                    "动力学重力场 (g=-9.81 m/s²): {}",
+                    "未执行动力学模板的重力开关 (g=-9.81 m/s²): {}",
                     if self.motion4d_state.gravity_enabled {
                         "已启用"
                     } else {
@@ -280,6 +279,12 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn motion4d_panel(&mut self, ui: &mut Ui) {
+        let was=self.motion4d_state.activities.mode;
+        ui.horizontal(|ui|{ui.selectable_value(&mut self.motion4d_state.activities.mode,false,"旧构件时段");ui.selectable_value(&mut self.motion4d_state.activities.mode,true,"独立活动排程");});
+        if was!=self.motion4d_state.activities.mode{self.active_day=None;self.playing_4d=false;self.vp.fit_next=true;}
+        if self.activity_mode(){self.activity_panel(ui);return;}
+        ui.small("旧构件时段保留原同日交接逻辑；独立活动计划另使用载明的日历日定义。设备动作仅参数记录，未执行动力学。");
+
         ui.collapsing("施工时段实体干涉与候选", |ui| {
             let mut count = 0;
             for c in self
@@ -556,7 +561,7 @@ impl EngCraftDesktopApp {
         });
 
         // 3. Manufacturing Equipment Motion Actuators
-        Self::group_box(ui, "3. 制造业设备动作模拟 (Motion)", |ui| {
+        Self::group_box(ui, "3. 设备动作参数记录（未运行外部动力学）", |ui| {
             egui::ComboBox::from_id_salt("m4d_act_kind_cb")
                 .width(235.0)
                 .selected_text(self.motion4d_state.draft_kind.label())

@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 mod spatial;
+mod cpm;
+pub use cpm::{daily_cpm,MAX_PLAN_DAY};
 pub use spatial::{pair as spatial_pair,is_plain_solid_box,SpatialBasis,SpatialPair,axis_mate_check,valid_bounds as valid_spatial_source};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

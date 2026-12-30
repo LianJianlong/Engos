@@ -73,6 +73,7 @@ pub(super) fn plan(items: &[EngineeringEntity]) -> Result<Vec<(i32, i32, i32)>, 
 
 impl EngCraftDesktopApp {
     pub(super) fn schedule_action(&mut self, apply: bool) {
+        if self.activity_mode(){self.activity_replan();return;}
         let rows = match plan(&self.doc.entities) {
             Ok(v) => v,
             Err(e) => {

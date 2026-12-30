@@ -528,7 +528,7 @@ impl EngCraftDesktopApp {
         }
         let removed:Vec<_>=expected.iter().filter(|e|!replace.iter().any(|r|r.id==e.id)).map(|e|e.id).collect();
         if replace.iter().any(|r|self.doc.entities.iter().enumerate().any(|(i,e)|!range.contains(&i)&&e.id==r.id))
-            || removed.iter().any(|id|self.doc.assembly_instances.layout.references_source(*id)||self.doc.mates.iter().any(|m|m.entity_a_id==*id||m.entity_b_id==*id)
+            || removed.iter().any(|id|self.doc.activity_schedule.references_source(*id)||self.doc.assembly_instances.layout.references_source(*id)||self.doc.mates.iter().any(|m|m.entity_a_id==*id||m.entity_b_id==*id)
                 ||self.doc.entities.iter().enumerate().any(|(i,e)|!range.contains(&i)&&e.time.predecessors.contains(id))
                 ||crate::drawing::has_live_entity_reference(&self.doc,*id)) {
             self.notify("撤销/重做将造成重复ID或断开装配、工期、图纸引用，未修改",true);

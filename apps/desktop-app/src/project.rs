@@ -190,6 +190,7 @@ pub(super) fn blank_document()->ProjectDocument{
         workflow:eng_bundle::Workflow{current:1,..Default::default()},
         mates:Vec::new(),
         assembly_instances:Default::default(),
+        activity_schedule:Default::default(),
         simulation_cases:Vec::new(),
         vo_baseline:None,
         entities:Vec::new(),

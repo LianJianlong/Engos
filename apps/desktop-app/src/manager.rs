@@ -113,6 +113,7 @@ impl EngCraftDesktopApp {
         }
         let mut property_audit=None;
         if d.mode == Mode::Delete {
+            if d.ids.iter().any(|id|self.doc.activity_schedule.references_source(*id)){return Err("构件被当前独立活动计划引用；先解除活动链接".into());}
             if d.ids.iter().any(|id|self.doc.assembly_instances.layout.references_source(*id)){return Err("源构件仍被独立装配实例引用；先处理实例，禁止删除源几何".into());}
             self.doc.entities.retain(|e| !d.ids.contains(&e.id));
             self.hidden_ids.retain(|id| !d.ids.contains(id));

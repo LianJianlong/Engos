@@ -738,6 +738,7 @@ impl EngCraftDesktopApp {
         match recovery::write_complete(&path, bytes) {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
+            Ok(()) if filename.ends_with(".ecp") && self.activity_has_pending() => self.notify(format!("已保存已提交工程（未确认活动计划预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.instance_has_pending_preview() => self.notify(format!("已保存已提交工程（未确认的实例事务预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.unconfirmed_feature() => self.notify(format!("已保存已提交工程（未确认特征/重建预览未纳入）：{}",path.display()),true),
             Ok(()) => self.notify(format!("已成功导出至本地文件: {}", path.display()), false),
@@ -746,6 +747,7 @@ impl EngCraftDesktopApp {
     }
 
     fn export_format(&mut self, fmt: &str) {
+        if self.activity_mode()&&fmt=="4d-csv"{self.activity_export();return;}
         if self.instance_mode()&&fmt!="ecp"{self.notify("当前为独立实例空间；请导出实例装配JSON，或切回设计源空间显式导出源模型/清单",true);return;}
         if fmt=="dxf" && self.active_module==ModuleId::Drawing2D{self.export_sheet(false);return;}
         match fmt {
@@ -794,6 +796,7 @@ impl EngCraftDesktopApp {
         self.assembly_state=Default::default();
         self.assembly_state.instances.mode=!doc.assembly_instances.layout.is_empty();
         self.motion4d_state=Default::default();
+        self.motion4d_state.activities.mode=!doc.activity_schedule.is_empty();
         self.proposals=Default::default();
         self.cad.restore(&doc);
         self.drawing.restore(&doc);
@@ -1737,8 +1740,8 @@ impl eframe::App for EngCraftDesktopApp {
             let now = ctx.input(|i| i.time);
             if now - self.last_tick >= 0.25 {
                 self.last_tick = now;
-                let max_d = self.constraints.total_schedule_days.max(1);
-                let next = self.active_day.unwrap_or(0) + 5;
+                let max_d = self.activity_horizon();
+                let next = self.active_day.unwrap_or(0) + if self.activity_mode(){1}else{5};
                 if next > max_d {
                     self.playing_4d = false;
                     self.active_day = Some(max_d);
@@ -2628,7 +2631,8 @@ impl eframe::App for EngCraftDesktopApp {
                             });
                         }
                         DrawerMode::Motion4D => {
-                            ScrollArea::both().id_salt("m4d_scroll").show(ui, |ui| {
+                            if self.activity_mode(){ui.label("独立活动计划的已计价直接成本曲线与时段检查显示在活动面板；非项目旧5D现金流。");}
+                            else{ScrollArea::both().id_salt("m4d_scroll").show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     let max_d = self.constraints.total_schedule_days.max(1);
                                     let mut day = self.active_day.unwrap_or(max_d);
@@ -2657,7 +2661,7 @@ impl eframe::App for EngCraftDesktopApp {
                                         ui.end_row();
                                     }
                                 });
-                            });
+                            });}
                         }
                         DrawerMode::Sim => {
                             ScrollArea::both().id_salt("sim_scroll").show(ui, |ui| {
@@ -2781,16 +2785,19 @@ impl eframe::App for EngCraftDesktopApp {
                 if self.vp.mode==ViewportMode::Drawing2D {self.drawing_canvas(ui);return;}
                 if self.cad_canvas(ui){return;}
                 let inst_mode=self.instance_mode();
+                let activity_scene=self.activity_scene();
+                if activity_scene.is_some(){ui.colored_label(SW_BLUE,if self.activity_is_preview(){"活动排程候选回放（未提交）"}else{"独立活动计划/实际记录回放（非施工形态模拟）"});}
                 let preview_id=if inst_mode{self.instance_selected()}else{self.cad_preview().map(|e|e.id).or(self.selected_id)};
                 let inst_scene=self.instance_scene();
                 if inst_mode{
                     ui.colored_label(SW_BLUE,if self.instance_has_current_preview(){"独立实例预览（未提交；源几何不变）"}else{"独立实例装配空间（不计入项目BOQ）"});
                 }
-                let model_preview=if inst_mode{None}else{self.model_scene()};
+                let model_preview=if inst_mode||activity_scene.is_some(){None}else{self.model_scene()};
                 let assembly_preview=if model_preview.is_none()&&!inst_mode{self.assembly_preview_scene()}else{None};
                 if assembly_preview.is_some(){ui.colored_label(SW_BLUE,"装配定位预览（未提交）");}
-                let preview=inst_scene.as_ref().or(model_preview.as_ref()).or(assembly_preview.as_ref());
+                let preview=activity_scene.as_ref().or(inst_scene.as_ref()).or(model_preview.as_ref()).or(assembly_preview.as_ref());
                 let items=preview.map(|v|v.as_slice()).unwrap_or(&self.doc.entities);
+                let display_day=if activity_scene.is_some(){self.activity_display_day()}else if preview.is_some(){None}else{self.active_day};
                 let empty=HashSet::new();
                 vp_action = show_viewport(
                     ui,
@@ -2802,7 +2809,7 @@ impl eframe::App for EngCraftDesktopApp {
                     &self.transparent_ids,
                     if preview.is_some(){items.len()}else{self.rollback_limit},
                     preview_id,
-                    if preview.is_some(){None}else{self.active_day},
+                    display_day,
                     if inst_mode{None}else{self.sim_result.as_ref()},
                     if inst_mode{None}else{active_cmd_lbl},
                     if inst_mode{None}else{ghost},

@@ -181,6 +181,8 @@ pub struct ProjectDocument {
     pub mates: Vec<eng_bim::AssemblyMate>,
     #[serde(default,skip_serializing_if="eng_bim::AssemblyInstanceDocument::is_empty")]
     pub assembly_instances:eng_bim::AssemblyInstanceDocument,
+    #[serde(default,skip_serializing_if="eng_bim::ActivitySchedule::is_empty")]
+    pub activity_schedule:eng_bim::ActivitySchedule,
     #[serde(default, skip_serializing_if="Vec::is_empty")]
     pub simulation_cases: Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

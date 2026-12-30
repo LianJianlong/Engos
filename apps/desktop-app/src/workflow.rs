@@ -36,7 +36,7 @@ impl EngCraftDesktopApp {
             }
             .into(),
             ModuleId::Assembly => if self.instance_mode(){format!("独立实例布局R{} · {}实例",self.doc.assembly_instances.revision,self.doc.assembly_instances.layout.instances.len())}else{format!("{} 对实体干涉/包围盒候选",self.constraints.clashes.len())},
-            ModuleId::Motion4D => format!("工期 {} 天", self.constraints.total_schedule_days),
+            ModuleId::Motion4D => if self.activity_mode(){format!("独立活动日历至D{}（需确认有效计划）",self.activity_horizon())}else{format!("旧构件时段 {} 天",self.constraints.total_schedule_days)},
             ModuleId::Qto => format!("{} 条清单", self.qto.lines.len()),
             ModuleId::Costing => format!("{}{} 含税{}",self.cost.currency_symbol,self.cost.grand_total_incl_tax,if self.cost.pricing_issues.is_empty(){""}else{"（不完整）"}),
             ModuleId::Audit => format!(
@@ -57,6 +57,7 @@ impl EngCraftDesktopApp {
         if i==2 && mark==Done && !self.has_visible_drawing_geometry(){self.notify("空白图框尚无可见模型视图，不能标记工程图完成",true);return;}
         if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}
         if i==5&&mark==Done{self.refresh_document();if let Err(e)=self.assembly_ready(){self.notify(e,true);return;}}
+        if i==6&&mark==Done{if let Err(e)=self.activity_completion_check(){self.notify(e,true);return;}}
         if i==7&&mark==Done&&!self.qto.material_issues.is_empty(){self.notify("材料与质量/算量不完整，先修复再完成",true);return;}
         if i==8&&mark==Done&&!self.cost.pricing_issues.is_empty(){self.notify("存在未计价项，不能标记完整算价",true);return;}
         self.doc.workflow.steps[i] = mark;
