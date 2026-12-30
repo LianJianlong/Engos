@@ -1,6 +1,6 @@
 use super::*;
 fn panel(a:&mut EngCraftDesktopApp,ui:&mut Ui){match a.active_module{
- ModuleId::Sketch=>a.cad_panel(ui),ModuleId::Features if a.cad_active()=>a.cad_panel(ui),ModuleId::Features=>a.manager_tree(ui),ModuleId::Drawing2D=>a.drawing_palette(ui),ModuleId::Props=>a.props_dimension_editor(ui),ModuleId::Simulation=>a.sim_panel(ui),ModuleId::Assembly=>a.assembly_panel(ui),ModuleId::Motion4D=>a.motion4d_panel(ui),ModuleId::Qto=>a.qto_panel(ui),ModuleId::Costing if a.left_tab==LeftTab::CbsCost=>a.cbs_cost_panel(ui),ModuleId::Costing=>a.cost_panel(ui),ModuleId::Audit=>a.audit_panel(ui),ModuleId::Phase4Vo=>a.vo_panel(ui),ModuleId::SyncOperation=>unreachable!(),
+ ModuleId::Sketch=>a.cad_panel(ui),ModuleId::Features if a.cad_active()=>a.cad_panel(ui),ModuleId::Features=>a.manager_tree(ui),ModuleId::Drawing2D=>a.drawing_palette(ui),ModuleId::Props=>{a.props_dimension_editor(ui);a.props_legacy_assignment_panel(ui);},ModuleId::Simulation=>a.sim_panel(ui),ModuleId::Assembly=>a.assembly_panel(ui),ModuleId::Motion4D=>a.motion4d_panel(ui),ModuleId::Qto=>a.qto_panel(ui),ModuleId::Costing if a.left_tab==LeftTab::CbsCost=>a.cbs_cost_panel(ui),ModuleId::Costing=>a.cost_panel(ui),ModuleId::Audit=>a.audit_panel(ui),ModuleId::Phase4Vo=>a.vo_panel(ui),ModuleId::SyncOperation=>unreachable!(),
 }}
 fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Event>)->egui::FullOutput{
     ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1440.,1100.))),events,..Default::default()},|ctx|{
@@ -8,7 +8,7 @@ fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Even
         if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::SidePanel::left("compact-panel").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|panel(a,ui));});}
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
             if a.active_module==ModuleId::Drawing2D{a.drawing_canvas(ui);}else if a.cad_canvas(ui){}else{let preview=a.model_scene();let preview_id=a.cad_preview().map(|e|e.id).or(a.selected_id);let items=preview.as_deref().unwrap_or(&a.doc.entities);let empty=HashSet::new();show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,items,if preview.is_some(){&empty}else{&a.hidden_ids},&a.transparent_ids,items.len(),preview_id,None,None,None,None,true);}
-        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}if a.manager.report.is_some(){a.manager_windows(ctx);}a.proposal_window(ctx);a.workspace_guard_window(ctx);
+        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}if a.manager.report.is_some()||a.manager.rules.is_some(){a.manager_windows(ctx);}a.proposal_window(ctx);a.workspace_guard_window(ctx);
     })
 }
 pub(crate) fn capture(a:&mut EngCraftDesktopApp,name:&str){

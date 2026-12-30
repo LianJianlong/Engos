@@ -1956,83 +1956,7 @@ impl eframe::App for EngCraftDesktopApp {
 
                                 self.props_dimension_editor(ui);
 
-                                let sel_ent = self
-                                    .selected_id
-                                    .and_then(|id| self.doc.entities.iter().find(|e| e.id == id).cloned());
-                                let tpls = default_paired_templates();
-                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==8{Self::group_box(ui, crate::localize::tr(ui.ctx(),"成对赋码"), |ui| {
-                                    if let Some(ref e) = sel_ent {
-                                        ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("构件: {}", e.name))).strong());
-                                        match &e.classification {
-                                            TagClassification::Classified { pbs, cbs } => {
-                                                ui.label(RichText::new(format!("PBS: {}", pbs.full_code())).monospace().size(10.5).color(SW_BLUE));
-                                                ui.label(RichText::new(format!("CBS: {} ({})", cbs.cbs_code, cbs.nrm_work_section)).monospace().size(10.5).color(SW_OK));
-                                            }
-                                            TagClassification::Draft => {
-                                                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"状态: DRAFT (PBS=∅, CBS=∅)")).color(SW_ERR).strong());
-                                            }
-                                        }
-                                    }
-                                    egui::ComboBox::from_id_salt("tpl_combo")
-                                        .width(245.0)
-                                        .selected_text(self.selected_tpl_idx.and_then(|i| tpls.get(i)).map_or(crate::localize::tr(ui.ctx(),"请选择适用模板"), |t| t.label.as_str()))
-                                        .show_ui(ui, |ui| {
-                                            for (i, t) in tpls.iter().enumerate() {
-                                                ui.selectable_value(&mut self.selected_tpl_idx, Some(i), format!("{} [{}]", t.label, t.cbs_code));
-                                            }
-                                        });
-                                    ui.horizontal(|ui| {
-                                        if ui.button(crate::localize::tr(ui.ctx(),"◆ 成对赋码")).clicked() {
-                                            self.assign_selected_template();
-                                        }
-                                        if ui.button(crate::localize::tr(ui.ctx(),"× 清空为草稿")).clicked() {
-                                            if let Some(id) = self.selected_id {
-                                                if let Some(e) = self.doc.entities.iter_mut().find(|e| e.id == id) {
-                                                    e.classification = TagClassification::Draft;
-                                                    self.recompute_all();
-                                                    self.notify("已清空双标签降级为 Draft", false);
-                                                }
-                                            }
-                                        }
-                                    });
-                                    if ui.small_button(crate::localize::tr(ui.ctx(),"▲ 测试仅填 PBS（验证拦截半标注）")).clicked() {
-                                        self.test_half_tag_violation();
-                                    }
-                                });
-
-                                }
-                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==9{Self::group_box(ui, crate::localize::tr(ui.ctx(),"材料绑定"), |ui| {
-                                    if let Some(ref e) = sel_ent {
-                                        let current_pid = e.property_id.clone().unwrap_or_default();
-                                        let current_name = self
-                                            .doc
-                                            .property_library
-                                            .get(&current_pid)
-                                            .map(|p| p.name.clone())
-                                            .unwrap_or_else(|| crate::localize::tr(ui.ctx(),"-- 未分配材料 --").into());
-                                        let mut new_pid: Option<String> = None;
-                                        egui::ComboBox::from_id_salt("mat_combo")
-                                            .width(245.0)
-                                            .selected_text(current_name)
-                                            .show_ui(ui, |ui| {
-                                                for (pid, prof) in &self.doc.property_library.profiles {
-                                                    if ui.selectable_label(*pid == current_pid, &prof.name).clicked() {
-                                                        new_pid = Some(pid.clone());
-                                                    }
-                                                }
-                                            });
-                                        if let Some(pid) = new_pid {
-                                            self.assign_material(e.id,pid);
-                                        }
-                                        if let Some(prof) = self.doc.property_library.get(&current_pid) {
-                                            ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("物理: ρ={} · E={}MPa · fy={}MPa", prof.physical.density_kg_m3, prof.physical.youngs_modulus_mpa, prof.physical.yield_strength_mpa))).monospace().size(10.0).color(SW_MUTED));
-                                            ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("化学: {} · pH {}-{} · {}", prof.chemical.iso12944_corrosion_class, prof.chemical.ph_min, prof.chemical.ph_max, prof.chemical.fire_rating))).monospace().size(10.0).color(SW_MUTED));
-                                            ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("电磁: σ={} · SE={}dB", prof.electromagnetic.electrical_conductivity_s_m, prof.electromagnetic.shielding_effectiveness_db))).monospace().size(10.0).color(SW_MUTED));
-                                        }
-                                    }
-                                });
-
-                                }
+                                self.props_legacy_assignment_panel(ui);
                                 if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==10{Self::group_box(ui, crate::localize::tr(ui.ctx(),"方程式 (mm)"), |ui| {
                                     let keys: Vec<String> = self.doc.params.defs.keys().cloned().collect();
                                     let mut apply_req: Option<(String, String)> = None;
@@ -2249,31 +2173,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     }
                                 });
                             }
-                            TaskTab::Library => {
-                                self.catalog_panel(ui);
-                                let search=self.catalog.query.trim().to_lowercase();
-                                let mut assign_pid = None;
-                                for (pid, p) in &self.doc.property_library.profiles {
-                                    if !format!("{} {} {}",pid,p.name,p.category).to_lowercase().contains(&search){continue;}
-                                    Self::group_box(ui, &p.name, |ui| {
-                                        ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("物理: ρ={} · fy={}MPa", p.physical.density_kg_m3, p.physical.yield_strength_mpa))).monospace().size(10.0).color(SW_MUTED));
-                                        ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("化学: {} · 电磁 SE={}dB", p.chemical.iso12944_corrosion_class, p.electromagnetic.shielding_effectiveness_db))).monospace().size(10.0).color(SW_MUTED));
-                                        ui.horizontal(|ui| {
-                                            ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("综合单价: {} {}/{}", p.cost.composite_unit_rate(), p.cost.currency.code(), p.cost.unit))).monospace().size(10.5));
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                if ui.small_button(crate::localize::tr(ui.ctx(),"赋予")).clicked() {
-                                                    assign_pid = Some(pid.clone());
-                                                }
-                                            });
-                                        });
-                                    });
-                                }
-                                if let Some(pid) = assign_pid {
-                                    if let Some(id) = self.selected_id {
-                                        self.assign_material(id,pid);
-                                    }else{self.notify("请先选择构件",true);}
-                                }
-                            }
+                            TaskTab::Library => self.props_library_panel(ui),
                             TaskTab::Ai => {
                                 ui.menu_button(crate::localize::tr(ui.ctx(),"切换工作模块"), |ui| {
                                     for m in ModuleId::ALL {

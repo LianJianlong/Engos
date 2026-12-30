@@ -482,3 +482,19 @@ OBJ 参照外包（非实体）	OBJ reference envelopes (not solids)
 阵列/镜像基准或输入变化；源变更须取消重选	Array/mirror base or input changed; cancel and reselect if the source changed
 工程修订已达上限，旧布局保留	Project revision limit reached; previous layout preserved
 独立实例	Instance
+当前构件赋码与清空须预览确认。	Preview and confirm current-component code assignment or clear.
+选择材料仅建立候选；确认后绑定。	Material selection creates a proposal; confirm to bind.
+材料审计或工程修订已达上限，旧记录保留	Material audit or revision limit reached; prior records preserved
+材料审计证据超过8MiB；请缩小作用范围	Material audit evidence exceeds 8 MiB; narrow the scope
+仅改材料或成对标签；物理几何不变。草稿不计入正式QTO/BOQ。	Only material or paired codes change; geometry stays unchanged. Drafts are excluded from formal QTO/BOQ.
+已分类计量质量 {} → {} kg	Classified measured mass {0} → {1} kg
+QTO行 {} → {}；BOQ行 {} → {}；草稿 {} → {}	QTO rows {0} → {1}; BOQ rows {2} → {3}; drafts {4} → {5}
+候选碳量待核 {} 项；仅显示已知碳量	{0} candidate carbon items require review; known carbon only
+候选已失效或其他工作待确认；取消或刷新同一范围。	Proposal stale or other pending work; cancel or refresh the same scope.
+本候选无可确认变更。	No eligible changes to confirm.
+无正式清单行	No formal quantity line
+其余行保存在完整审计证据中。	Remaining rows are retained in the complete audit evidence.
+材料草稿属于先前构件；先丢弃或返回原构件	Material draft belongs to prior component; discard it or return to that component
+丢弃材料修改	Discard material changes
+材料关联锁定构件或其他候选待处理，禁止直接变更共享属性	Locked components or pending work block direct shared-property edits
+已计含税金额 {} → {} {}	Known gross cost incl. tax {0} → {1} {2}

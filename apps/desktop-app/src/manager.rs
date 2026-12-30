@@ -13,6 +13,7 @@ pub(super) struct Manager {
 }
 impl Manager {
     pub(crate) fn has_pending_edit(&self)->bool{self.rules.is_some()||self.edit.is_some()}
+    pub(crate) fn component_edit_pending(&self)->bool{self.edit.is_some()}
     pub(super) fn clear_project(&mut self) {
         let hide = self.hide_status;
         *self = Default::default();
@@ -71,9 +72,10 @@ impl EngCraftDesktopApp {
         }
     }
 
-    fn begin_edit(&mut self, ids: &[Uuid], mode: Mode) {
+    fn begin_edit(&mut self, ids: &[Uuid], mode: Mode)->bool {
+        if self.manager.has_pending_edit(){self.notify("请先确认或取消其他工作候选",true);return false;}
         if ids.is_empty() {
-            return;
+            return false;
         }
         self.manager.edit = Some(Edit {
             revision: self.doc.revision,
@@ -90,6 +92,7 @@ impl EngCraftDesktopApp {
             template: None,
             error: String::new(),
         });
+        true
     }
 
     fn commit_edit(&mut self, d: &Edit) -> Result<(), String> {
@@ -118,6 +121,7 @@ impl EngCraftDesktopApp {
         if selected.iter().any(|e|e.is_reference_geometry())&&(d.material.is_some()||d.template.is_some()){
             return Err("参照几何不得赋实体材料或商业标签 / Reference geometry cannot receive solid material or commercial tags".into());
         }
+        if (d.material.is_some()||d.template.is_some())&&(self.manager.rules.is_some()||self.material_has_pending()||self.doc.material_audit.len()>=4096||self.doc.revision==u32::MAX){return Err("请先确认或取消其他工作候选".into());}
         let mut property_audit=None;
         if d.mode == Mode::Delete {
             if d.ids.iter().any(|id|self.doc.activity_schedule.references_source(*id)){return Err("构件被当前独立活动计划引用；先解除活动链接".into());}
@@ -407,9 +411,10 @@ impl EngCraftDesktopApp {
             }
         });
         act!("移出分组，保留构件", {
-            self.begin_edit(ids, Mode::Edit);
-            if let Some(d) = &mut self.manager.edit {
-                d.group = "未分组构件".into();
+            if self.begin_edit(ids, Mode::Edit){
+                if let Some(d) = &mut self.manager.edit {
+                    d.group = "未分组构件".into();
+                }
             }
         });
         act!("查看工期、清单与碰撞", self.scope_report(ids));
