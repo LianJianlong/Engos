@@ -3,6 +3,7 @@ use rust_decimal::Decimal;
 use std::str::FromStr;
 mod opening_review;
 mod manual_review;
+mod composite_review;
 mod fee_review;
 mod price_review;
 
@@ -24,6 +25,7 @@ pub(super) struct QtoCostState {
     pub(super) qto_filter: String,
     opening:opening_review::OpeningUi,
     manual:manual_review::ManualUi,
+    composite:composite_review::CompositeUi,
     list_page:usize,
     fee_editor:fee_review::FeeEditor,
     price_editor:price_review::PriceEditor,
@@ -37,7 +39,7 @@ impl Default for QtoCostState {
         Self {
             qto_filter: String::new(),
             opening:Default::default(),
-            manual:Default::default(),list_page:0,fee_editor:Default::default(),price_editor:Default::default(),
+            manual:Default::default(),composite:Default::default(),list_page:0,fee_editor:Default::default(),price_editor:Default::default(),
             new_fee_code: "FEE-CUSTOM".into(),
             new_fee_name: "专项措施费".into(),
             new_fee_pct: "3.5".into(),
@@ -51,7 +53,7 @@ impl QtoCostState {
             "LineID,Entity,PBS,CBS,Section,Description,Unit,RawQty,WastagePct,BillableQty,MassKg,Formula,EntityUUID,RuleID,RuleVersion,PhysicalNetM3,ContractualNetM3,MassKnown,MeasurementStatus,ModelQuantity,ModelMaterialWastePct,ModelAllowanceQuantity,ManualState,ManualRevision,ManualEvidence,BasisSHA256\n",
         );
         for l in &qto.lines {
-            let trace=qto.measurement_traces.iter().find(|t|t.entity_id==l.entity_id);
+            let trace=if l.is_composite_subitem{None}else{qto.measurement_traces.iter().find(|t|t.entity_id==l.entity_id)};
             out.push_str(&format!(
                 "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{},{},{},{},\"{}\"",
                 l.line_id,
@@ -71,7 +73,7 @@ impl QtoCostState {
             let manual=l.manual_review.as_ref();let r=manual.and_then(|m|m.rule.as_ref());
             let mut evidence=r.map(|r|r.evidence.replace('"',"\"\"")).unwrap_or_default();
             if evidence.trim_start().starts_with(['=','+','-','@']){evidence.insert(0,'\'');}
-            out+=&format!(",{},{},{},{},{},{},\"{}\",{},{},{},\"{}\",{},\"{}\",{}\n",l.entity_id,trace.map(|t|t.rule_id.as_str()).unwrap_or("UNKNOWN"),trace.map(|t|t.rule_version).unwrap_or(0),opt(trace.and_then(|t|t.physical_net_volume_m3)),opt(trace.and_then(|t|t.contractual_net_volume_m3)),l.mass_known,l.quantity_status.replace('"',"'"),opt(l.model_quantity),opt(l.model_wastage_pct),opt(l.model_billable_quantity),manual.map(|m|m.status.as_str()).unwrap_or(""),r.map(|r|r.revision).unwrap_or(0),evidence,l.basis_sha256);
+            out+=&format!(",{},{},{},{},{},{},\"{}\",{},{},{},\"{}\",{},\"{}\",{}\n",l.entity_id,trace.map(|t|t.rule_id.as_str()).unwrap_or(if l.composite_trace.is_some(){"external-composite-v1"}else{"UNKNOWN"}),trace.map(|t|t.rule_version).unwrap_or(if l.composite_trace.is_some(){1}else{0}),opt(trace.and_then(|t|t.physical_net_volume_m3)),opt(trace.and_then(|t|t.contractual_net_volume_m3)),l.mass_known,l.quantity_status.replace('"',"'"),opt(l.model_quantity),opt(l.model_wastage_pct),opt(l.model_billable_quantity),manual.map(|m|m.status.as_str()).unwrap_or(""),r.map(|r|r.revision).unwrap_or(0),evidence,l.basis_sha256);
         }
         for issue in qto.material_issues.iter().chain(qto.geometry_issues.iter()){out.push_str(&format!("\"INCOMPLETE\",\"{}\"\n",issue.replace('"',"'")));}
         out
@@ -110,7 +112,7 @@ fn qty_issue_ui(ctx:&egui::Context,s:&str)->String{
 }
 fn qty_status_ui(ctx:&egui::Context,s:&str)->String{
     if crate::localize::english(ctx){return s.into();}
-    match s{"PROVISIONAL project opening rule"=>"暂定项目洞口规则".into(),"Validated geometry / project measurement basis"=>"已验证几何 / 项目计量依据".into(),"REVIEW: manual quantity not applied; measured basis only"=>"人工量待复核；仅原计量依据".into(),"REVIEWED manual commercial quantity / project evidence"=>"已复核人工商业量 / 项目证据".into(),_=>s.into()}
+    match s{"PROVISIONAL project opening rule"=>"暂定项目洞口规则".into(),"Validated geometry / project measurement basis"=>"已验证几何 / 项目计量依据".into(),"REVIEW: manual quantity not applied; measured basis only"=>"人工量待复核；仅原计量依据".into(),"REVIEWED manual commercial quantity / project evidence"=>"已复核人工商业量 / 项目证据".into(),"External evidenced composite commercial quantity; not model mass"=>"外部证据复合商业量；非模型质量".into(),_=>s.into()}
 }
 #[cfg(test)]
 #[test]
@@ -142,7 +144,7 @@ impl EngCraftDesktopApp {
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"QTO 工程计量")).strong().size(11.5));
                 });
             });
-        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(4,"人工复核",SwIcon::RuleBolt)];
+        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(4,"人工复核",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"复合清单子项",SwIcon::TreeFolder)];
         let mut page=self.sidebar.pages[7];crate::compact_ui::tree(ui,"算量",&entries,&mut page);self.sidebar.pages[7]=page;
         ui.separator();
         let stale = self.doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).count();
@@ -201,6 +203,7 @@ impl EngCraftDesktopApp {
         }else{ui.small(crate::localize::tr(ui.ctx(),"请选择构件"));}}
         if page==1{self.qto_opening_panel(ui);}
         if page==4{self.manual_panel(ui);}
+        if page==5{self.composite_panel(ui);}
         if page==2{Self::group_box(ui, crate::localize::tr(ui.ctx(),"工程量清单"), |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(crate::localize::tr(ui.ctx(),"筛选:")).size(10.0));

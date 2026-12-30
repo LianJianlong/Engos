@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 pub mod opening;
 pub mod manual;
+pub mod composite;
 mod layers;
 use opening::{opening_measure,OpeningTakeoff,OpeningRule};
 
@@ -53,6 +54,7 @@ pub struct QtoLineItem {
     #[serde(default)] pub model_wastage_pct:Option<Decimal>,
     #[serde(default)] pub model_billable_quantity:Option<Decimal>,
     #[serde(default)] pub manual_review:Option<manual::ManualQuantityTrace>,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub composite_trace:Option<composite::Trace>,
 }
 
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
@@ -81,6 +83,8 @@ pub struct QtoReport {
     /// Missing/invalid material data prevents complete material quantity or valuation.
     #[serde(default)]
     pub material_issues: Vec<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub carbon_basis_issues:Vec<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub pricing_basis_issues:Vec<String>,
 }
 
 /// Computes exact zero-float analytical geometry measures for an entity.
@@ -207,7 +211,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
     let mut unclassified_draft_names = Vec::new();
     let mut classified_count = 0usize;
     let mut material_issues=Vec::new();
-    let mut geometry_issues=Vec::new();let mut measurement_traces=Vec::new();
+    let mut geometry_issues=Vec::new();let mut measurement_traces=Vec::new();let mut carbon_basis_issues=Vec::new();let mut pricing_basis_issues=Vec::new();
     let mut seen=std::collections::BTreeSet::new();
     let duplicates:std::collections::BTreeSet<_>=entities.iter().filter_map(|e|if !seen.insert(e.id){Some(e.id)}else{None}).collect();
     let mut total_concrete_m3 = Decimal::ZERO;
@@ -323,11 +327,20 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             formula_audit:format!("{formula} | {rule_summary} | mass basis physical volume={} m3 x density={} kg/m3; {} | material source: {}",display(physical_vol),density,if known_mass.is_none(){"UNKNOWN mass; 0 placeholder excluded from known mass subtotal"}else{"all validated openings deducted"},profile.map(|p|p.source_description()).unwrap_or("unassigned"))+ &manual_review.as_ref().map(|m|format!(" | Manual commercial review {}: measured {} {}, original wastage {}%; effective raw {} {}, effective wastage {}%; rule {} / {}; source {}; basis {}",m.status,m.model_quantity,cbs.unit,m.model_wastage_pct,raw_qty,cbs.unit,wastage,m.rule.as_ref().map(|r|r.rule_version).unwrap_or(0),m.rule.as_ref().map(|r|r.revision).unwrap_or(0),m.rule.as_ref().map(|r|r.evidence.as_str()).unwrap_or("invalid source"),basis_sha256)).unwrap_or_default(),
             is_composite_subitem: false,
             subitem_rate_override: None,
-            basis_sha256,model_quantity:Some(model_quantity),model_wastage_pct:Some(model_wastage_pct),model_billable_quantity:Some(model_billable_quantity),manual_review,
+            basis_sha256,model_quantity:Some(model_quantity),model_wastage_pct:Some(model_wastage_pct),model_billable_quantity:Some(model_billable_quantity),manual_review,composite_trace:None,
         });
 
-        if let Some(recipe)=&cbs.composite_recipe{
-            geometry_issues.push(format!("{}: composite recipe {} not separately quantified/priced; no assumed rebar ratio, waste, contact area or unit rate. Main item only; review inclusion before completion",ent.name,recipe));
+        if cbs.composite_recipe.is_some(){
+            match composite::evaluate(ent,lines.last().unwrap(),prop_lib){
+                Ok((mut children,pissues,cissues))=>{lines.append(&mut children);pricing_basis_issues.extend(pissues);carbon_basis_issues.extend(cissues);},
+                Err(e)=>geometry_issues.push(format!("{} [{}]: {}",ent.name,ent.id,e)),
+            }
+        }else if let Some(raw)=ent.property_overrides.get(composite::KEY){
+            // Explicitly retired historical records remain auditable without
+            // charging a no-longer-applicable recipe.
+            if composite::decode(raw).map_or(true,|r|r.active){
+                geometry_issues.push(format!("{} [{}]: 复合清单规则、身份或主项分类已变化",ent.name,ent.id));
+            }
         }
         if ent.property_overrides.get("cad.source_sketch_stale").is_some_and(|v| v == "true") || ent.property_overrides.get("cad.feature_dependency_stale").is_some_and(|v| v == "true") {
             geometry_issues.push(format!("{}: committed geometry has stale source/feature dependencies; measured quantity requires review",ent.name));
@@ -338,7 +351,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
     }
 
     QtoReport {
-        measurement_traces,geometry_issues,
+        measurement_traces,geometry_issues,carbon_basis_issues,pricing_basis_issues,
         schedule_days: eng_bim::schedule_days(entities),
         total_classified_entities: classified_count,
         material_issues,

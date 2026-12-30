@@ -1,0 +1,113 @@
+复合清单子项	Composite line items
+钢筋	Reinforcement
+模板	Formwork
+保温	Insulation
+单独计价	Separate charge
+已含主项	Included in main
+不适用	Not applicable
+复合清单记录超过64KiB	Composite record exceeds 64 KiB
+复合清单记录格式无效	Invalid composite record format
+复合清单需要已分类主项	Composite quantity requires classified main item
+复合清单规则、身份或主项分类已变化	Composite rule, ID or main classification changed
+复合主项几何/分类/数量依据已变化；独立子项待重新复核	Host geometry/classification/quantity basis changed; separate items require review
+当前复合配方/类别尚不受支持	Composite recipe or category not supported
+复合清单必填变更原因和主项计费边界依据	Composite revision reason and main charging boundary evidence required
+主项碳边界需要独立依据	Main carbon boundary requires separate evidence
+必须逐项确认配方要求；不得遗漏或重复	Confirm every recipe item; no omissions or duplicates
+须确认主项单价不含独立子项，防止双计	Confirm main rate excludes separately charged items
+独立子项身份重复或缺计量/包含依据	Duplicate item identity or missing quantity/inclusion evidence
+独立子项需唯一CBS、项目分项及描述，不得重复主项	Separate item needs unique CBS, project section and description, not main CBS
+子项计量单位不符或数量/损耗无效；须明确给值	Invalid item unit, quantity or allowance; explicit values required
+子项计费量按三位小数舍入为零，拒绝	Billed item rounds to zero at 3 decimals; rejected
+子项价格依据/报价日期无效	Invalid item price basis or quotation date
+子项独立碳因子或依据无效	Invalid independent item carbon factor or evidence
+已含主项或不适用的子项不得另计数量、价格或碳因子	Included/not-applicable items cannot add separate quantity, price or carbon
+已含主项碳依据无效	Invalid included-main carbon evidence
+复合配方尚未逐项确认；仅主项计量，无默认钢筋/模板/保温量	Composite recipe not confirmed item by item; main only, no assumed reinforcement/formwork/insulation
+复合子项审定已停用；仅主项计量	Composite approval disabled; main quantity only
+主项碳包含依据未确认	Main-item carbon inclusion evidence unconfirmed
+主项碳边界未核；独立子项碳不计入	Main carbon boundary unverified; separate item carbon excluded
+子项独立碳因子或依据缺失	Missing separate item carbon factor or evidence
+子项价格依据缺失，未计价	Missing item price basis; not priced
+子项价格档案已变更，待重新复核	Item price profile changed; review required
+{} / {}: 主项碳边界未核；独立子项碳不计入	{0} / {1}: Main carbon boundary unverified; separate carbon excluded
+{} / {}: 子项独立碳因子或依据缺失	{0} / {1}: Missing independent carbon factor or evidence
+{} / {}: 子项价格依据缺失，未计价	{0} / {1}: Missing item price basis; not priced
+{} / {}: 子项价格档案已变更，待重新复核	{0} / {1}: Price profile changed; review required
+请填写精确十进制量、附加率或碳因子	Enter exact decimal quantity, allowance or carbon factor
+先确认或取消复合计量候选	Confirm or cancel composite candidate first
+先确认或取消其他计量/计价候选	Confirm or cancel other quantity/pricing candidates first
+请选择复合清单主构件	Select main composite component
+锁定构件不可修改复合子项	Locked component cannot change composite items
+当前主项无复合配方	Main item has no composite recipe
+复合清单修订已达上限	Composite revision limit reached
+没有复合计量候选	No composite candidate
+请填写1–500字复合计量变更原因	Enter 1–500 character composite revision reason
+没有复合清单记录可停用	No composite record to deactivate
+请确认已按当前主项几何及证据重新复核	Confirm recheck against current host geometry and evidence
+逐个选择子项计费处置，不使用默认假设	Choose each item's charging disposition; no defaults
+请选择有效子项计价属性档案	Select a valid item pricing profile
+子项计价属性档案单位不一致或无效	Item pricing profile invalid or unit mismatch
+锁定构件或重复UUID，拒绝复合计量	Locked or duplicate UUID; composite review refused
+复合子项候选未按证据生效	Composite item candidate did not apply
+复合子项不得改写主项或模型物理质量	Composite items cannot alter main quantity or physical model mass
+请先预览复合计量	Preview composite quantity first
+复合计量候选已过期；重新预览	Composite candidate stale; preview again
+复合子项已审定并记录审计；原模型物理量不变	Composite items confirmed and audited; physical model unchanged
+仅显式项目子项依据；无默认配筋率或模板公式	Explicit project item evidence only; no assumed rebar ratio or formwork formula
+选择复合清单主构件	Choose composite main component
+编辑复合子项	Edit composite line items
+已审定记录	Confirmed record
+复合子项停用	Composite items deactivated
+子项待重新复核；原记录保留	Item review required; prior record retained
+导出复合计量依据 JSON	Export composite quantity evidence JSON
+停用已审定子项	Deactivate confirmed items
+已按当前主项重新复核	Rechecked against current host basis
+主项单价不含独立子项	Main unit price excludes separate items
+主项计费边界依据	Main charge boundary evidence
+主项碳因子不含独立子项	Main carbon factor excludes separate items
+主项碳边界依据	Main carbon boundary evidence
+计费处置	Charging disposition
+逐项选择	Choose each item
+子项数量 / 包含依据	Item quantity / inclusion evidence
+项目分项编码	Project section code
+子项清单描述	Subitem description
+证据数量	Evidenced quantity
+明确附加率	Explicit allowance
+确认独立子项计价依据	Confirm separate item price basis
+选择计价属性档案	Choose pricing profile
+独立价格来源	Separate price source
+确认独立子项碳依据	Confirm separate item carbon basis
+独立碳因子来源	Separate carbon factor source
+已含主项碳依据（可空）	Included main carbon evidence (optional)
+预览复合计量	Preview composite quantity
+取消复合计量候选	Cancel composite candidate
+复合计量预览	Composite quantity preview
+模型质量不变	Model mass unchanged
+已知碳估算	Known carbon estimate
+计价仍待核；非完整预算	Pricing incomplete; not full budget
+独立计价待核	Separate pricing issues
+碳估算仍待核	Carbon estimate incomplete
+独立碳待核	Separate carbon issues
+确认复合计量	Confirm composite quantity
+先确认或取消洞口/复合计量候选	Confirm or cancel opening/composite candidate first
+先确认或取消人工/复合计量候选	Confirm or cancel manual/composite candidate first
+主项价格或碳边界身份无效	Main price or carbon boundary identity invalid
+主项价格边界已变化；独立子项待重新复核	Main price boundary changed; separate items require review
+主项碳边界已变化；独立碳待重新复核	Main carbon boundary changed; separate carbon requires review
+{} / {}: 主项价格边界已变化；独立子项待重新复核	{0} / {1}: Main price boundary changed; separate items require review
+{} / {}: 主项碳边界已变化；独立碳待重新复核	{0} / {1}: Main carbon boundary changed; separate carbon requires review
+主项边界	Main boundary
+子项计量	Item quantity
+子项价格	Item pricing
+子项碳	Item carbon
+候选结果	Preview results
+先在子项计量页明确计费处置	Specify charging disposition on item quantity page first
+{} [{}]: 复合配方尚未逐项确认；仅主项计量，无默认钢筋/模板/保温量	{0} [{1}]: Composite recipe unconfirmed; main only, no default subitem quantities
+{} [{}]: 复合主项几何/分类/数量依据已变化；独立子项待重新复核	{0} [{1}]: Host geometry/classification/quantity basis changed; separate items require review
+{} [{}]: 复合清单规则、身份或主项分类已变化	{0} [{1}]: Composite rule, identity or main classification changed
+{} [{}]: 主项价格边界已变化；独立子项待重新复核	{0} [{1}]: Main price boundary changed; separate items require review
+{} [{}]: 主项碳边界已变化；独立碳待重新复核	{0} [{1}]: Main carbon boundary changed; separate carbon requires review
+{} [{}]: 主项碳包含依据未确认	{0} [{1}]: Main carbon inclusion evidence unconfirmed
+{} [{}]: 复合子项审定已停用；仅主项计量	{0} [{1}]: Composite item approval deactivated; main only
+配方已变更；仅允许停用旧子项记录	Recipe changed; only deactivate old subitem record

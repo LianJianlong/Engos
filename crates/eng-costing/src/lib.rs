@@ -511,7 +511,7 @@ pub fn evaluate_costing(
     let mut total_opex_30yr = Decimal::ZERO;
     let mut pricing_issues=qto.material_issues.clone();
     pricing_issues.extend(qto.geometry_issues.clone());
-    let mut carbon_issues=pricing_issues.clone();let mut carbon_lines=Vec::new();
+    let mut carbon_issues=pricing_issues.clone();carbon_issues.extend(qto.carbon_basis_issues.clone());pricing_issues.extend(qto.pricing_basis_issues.clone());let mut carbon_lines=Vec::new();
     let factor_ok=basis.validate_factor();
     if let Err(e)=&factor_ok{pricing_issues.push(e.clone());}
     if mult!=Decimal::ONE&&!basis.factor_confirmed{pricing_issues.push(format!("Unconfirmed project price factor {}",mult));}
@@ -521,21 +521,47 @@ pub fn evaluate_costing(
 
 
     for q in &qto.lines {
+        // Explicit external subitem carbon stays independent of price profile,
+        // currency and fee graph. A missing factor is not treated as zero.
+        let external=q.composite_trace.as_ref();
+        if q.subitem_rate_override.is_some()||q.is_composite_subitem!=external.is_some(){let msg=format!("{} / {}: unverified composite pricing/carbon basis, excluded",q.entity_name,q.line_id);pricing_issues.push(msg.clone());carbon_issues.push(msg);continue;}
+        let mut external_carbon=Decimal::ZERO;
+        let mut carbon_basis_description=String::new();
+        if let Some(t)=external{
+            let main_carbon_current=prop_lib.get(&t.main_profile_id).is_some_and(|p|eng_qto::composite::carbon_hash(p)==t.main_carbon_sha256);
+            if let Some(c)=t.carbon.as_ref().filter(|_|main_carbon_current){
+                let qty=q.billable_quantity;
+                external_carbon=(qty*c.factor_kgco2e_per_unit).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero);
+                total_carbon_kg+=external_carbon;
+                carbon_basis_description=format!("external evidenced quantity {} {} × {} kgCO2e/{}; factor evidence: {}; main carbon scope: {}",qty,q.unit,c.factor_kgco2e_per_unit,q.unit,c.evidence,t.carbon_boundary_evidence);
+                carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:qty,factor_kgco2e_per_unit:c.factor_kgco2e_per_unit,carbon_kgco2e:external_carbon,source:carbon_basis_description.clone()});
+            }else{
+                let reason=if !main_carbon_current{"主项碳边界已变化；独立碳待重新复核"}else{t.carbon_reason.as_deref().unwrap_or("子项独立碳因子或依据缺失")};
+                carbon_issues.push(format!("{} / {}: {reason}",q.entity_name,q.line_id));
+                carbon_basis_description=format!("UNKNOWN external carbon: {reason}");
+            }
+            if prop_lib.get(&t.main_profile_id).is_none_or(|p|eng_qto::composite::price_hash(p)!=t.main_price_sha256){pricing_issues.push(format!("{} / {}: 主项价格边界已变化；独立子项待重新复核",q.entity_name,q.line_id));continue;}
+            if t.price.is_none(){pricing_issues.push(format!("{} / {}: 子项价格依据缺失，未计价",q.entity_name,q.line_id));continue;}
+        }
         let profile=prop_lib.get(&q.property_id).filter(|p|p.validate().is_ok());
         let Some(prof)=profile else{
-            let msg=format!("{} / {}: missing or invalid material, excluded from priced subtotal",q.entity_name,q.line_id);pricing_issues.push(msg.clone());carbon_issues.push(msg);continue;
+            let msg=format!("{} / {}: missing or invalid material, excluded from priced subtotal",q.entity_name,q.line_id);pricing_issues.push(msg.clone());if external.is_none(){carbon_issues.push(msg);}continue;
         };
-        if q.subitem_rate_override.is_some(){let msg=format!("{} / {}: unverified composite pricing/carbon basis, excluded",q.entity_name,q.line_id);pricing_issues.push(msg.clone());carbon_issues.push(msg);continue;}
         if prof.cost.unit!=q.unit{
-            let msg=format!("{} / {}: CBS unit {} vs material rate/carbon unit {}, not priced",q.entity_name,q.line_id,q.unit,prof.cost.unit);pricing_issues.push(msg.clone());carbon_issues.push(msg);continue;
+            let msg=format!("{} / {}: CBS unit {} vs material rate/carbon unit {}, not priced",q.entity_name,q.line_id,q.unit,prof.cost.unit);pricing_issues.push(msg.clone());if external.is_none(){carbon_issues.push(msg);}continue;
+        }
+        if let Some(t)=external{let p=t.price.as_ref().unwrap();
+            if p.profile_id!=prof.id||p.profile_sha256!=eng_qto::composite::price_hash(prof){pricing_issues.push(format!("{} / {}: 子项价格档案已变更，待重新复核",q.entity_name,q.line_id));continue;}
         }
         let (l_r,m_r,p_r,s_r,src_cur,carbon_factor,opex_pct)=(prof.cost.labor_rate,prof.cost.material_rate,prof.cost.plant_rate,prof.cost.subcontract_rate,prof.cost.currency,prof.carbon.embodied_carbon_kgco2e_per_unit,prof.carbon.annual_maintenance_pct);
-        // Carbon is a separate original measured/material allowance estimate;
-        // it does not depend on price factors, currency or fee graph.
         let carbon_quantity=q.model_billable_quantity.unwrap_or(q.billable_quantity);
-        let carbon_kg=(carbon_quantity*carbon_factor).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero);
-        total_carbon_kg+=carbon_kg;
-        carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:carbon_quantity,factor_kgco2e_per_unit:carbon_factor,carbon_kgco2e:carbon_kg,source:prof.source_description().to_owned()});
+        let carbon_kg=if external.is_some(){external_carbon}else{
+            let carbon_kg=(carbon_quantity*carbon_factor).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero);
+            total_carbon_kg+=carbon_kg;
+            carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:carbon_quantity,factor_kgco2e_per_unit:carbon_factor,carbon_kgco2e:carbon_kg,source:prof.source_description().to_owned()});
+            carbon_basis_description=format!("{} {} (original measured quantity/material allowance) × {} kgCO2e/{}; source: {}; not verified EPD",carbon_quantity,q.unit,carbon_factor,q.unit,prof.source_description());
+            carbon_kg
+        };
         if factor_ok.is_err(){pricing_issues.push(format!("{} / {}: invalid project rate factor, not priced",q.entity_name,q.line_id));continue;}
         if src_cur!=cur{cross_currency_used=true;if fx_ok.is_err(){pricing_issues.push(format!("{} / {}: invalid project FX basis, not priced",q.entity_name,q.line_id));continue;}}
         let converted=(||->Result<([Decimal;4],Decimal),String>{
@@ -584,7 +610,7 @@ pub fn evaluate_costing(
             line_total,
             embodied_carbon_kgco2e: carbon_kg,
             nrm3_30yr_opex: opex_30,
-            formula_audit: format!("{} | pricing basis: {} {} x original rate {} {} / {} x project factor {} x FX {} {}/{} (L/M/P/S separately rounded to cents); carbon estimate basis {} {} (original measured quantity/material allowance; not physical product EPD) x factor {} kgCO2e/{}; {}; factor evidence={}; FX reference={}; FX date={}",q.formula_audit,q.billable_quantity,q.unit, l_r+m_r+p_r+s_r,src_cur.code(),q.unit,mult,cross_rate,cur.code(),src_cur.code(),carbon_quantity,q.unit,carbon_factor,q.unit,prof.source_description(),basis.factor_reference,basis.fx_reference,basis.fx_date),
+            formula_audit: format!("{} | pricing basis: {} {} x original rate {} {} / {} x project factor {} x FX {} {}/{} (L/M/P/S separately rounded to cents); carbon estimate basis {}; price evidence: {}; factor evidence={}; FX reference={}; FX date={}",q.formula_audit,q.billable_quantity,q.unit, l_r+m_r+p_r+s_r,src_cur.code(),q.unit,mult,cross_rate,cur.code(),src_cur.code(),carbon_basis_description,external.and_then(|t|t.price.as_ref()).map(|p|format!("{} · {}",p.evidence,p.date)).unwrap_or_else(||prof.source_description().to_owned()),basis.factor_reference,basis.fx_reference,basis.fx_date),
             source_currency:Some(src_cur),source_composite_rate:Some(l_r+m_r+p_r+s_r),project_rate_factor:Some(mult),applied_cross_rate:Some(cross_rate),
         });
     }
@@ -762,7 +788,7 @@ mod tests {
         };
         let qto = run_qto(&[ent], &lib);
         assert_eq!(qto.lines.len(), 1); // Concrete main only; unverified composite assumptions are blocked
-        assert!(qto.geometry_issues.iter().any(|i|i.contains("composite recipe")));
+        assert!(qto.geometry_issues.iter().any(|i|i.contains("复合配方尚未逐项确认")));
 
         let fx = FxRates::default();
         let intl = evaluate_costing(

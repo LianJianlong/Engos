@@ -542,7 +542,7 @@ impl EngCraftDesktopApp {
             .qto
             .lines
             .iter()
-            .filter(|l| l.line_id.ends_with("-FW") || l.line_id.ends_with("-RB"))
+            .filter(|l| l.composite_trace.as_ref().is_some_and(|t| matches!(t.kind,eng_qto::composite::Kind::Reinforcement|eng_qto::composite::Kind::Formwork)))
             .map(|l| {
                 format!(
                     "{} · {} {}\n{}",
@@ -553,7 +553,7 @@ impl EngCraftDesktopApp {
         self.show_report(
             "模板与钢筋待核",
             if rows.is_empty() {
-                format!("模板/钢筋需独立可核工程量及明确单价，不默认套用135kg/m³或估算价格。\n{}",self.qto.geometry_issues.iter().filter(|i|i.contains("composite recipe")).cloned().collect::<Vec<_>>().join("\n"))
+                format!("模板/钢筋需独立可核工程量及明确单价，不默认套用135kg/m³或估算价格。\n{}",self.qto.geometry_issues.iter().filter(|i|i.contains("复合")).cloned().collect::<Vec<_>>().join("\n"))
             } else {
                 rows.join("\n")
             },

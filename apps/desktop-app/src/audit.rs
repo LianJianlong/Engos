@@ -40,8 +40,12 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
         writeln!(html,"<p>构件 {} 件　清单 {} 行　排期 {} 天　计费 {} 天　{}计费</p><h2>含税总价　{} {}</h2><p>直接费 {}　间接及附加费 {}　税额 {}</p><p>清单合计与直接费差额 {}　现金流与含税总价差额 {}</p>",doc.entities.len(),c.boq_lines.len(),self.qto.schedule_days,doc.costing_config.billing_days(&self.qto),if doc.costing_config.follow_schedule{"按排期"}else{"固定天数"},currency,c.grand_total_incl_tax,c.direct_cost_total,c.indirect_and_fees_total,c.tax_total,sum-c.direct_cost_total,cash-c.grand_total_incl_tax).unwrap();
         if incomplete{html.push_str("<p class=warn>上述仅为已计价部分，不能作为完整预算。</p>");}
         for e in &c.pricing_issues{writeln!(html,"<p class=warn>{}</p>",escape(e)).unwrap();}
-        writeln!(html,"<h2>独立碳估算</h2><p>{} tCO2e · 原始材料估算依据，非产品EPD认证。</p>",c.total_embodied_carbon_tco2e).unwrap();
+        writeln!(html,"<h2>独立碳估算</h2><p>{} tCO2e · 模型原材料估算及有依据独立复合子项，非产品EPD认证。</p>",c.total_embodied_carbon_tco2e).unwrap();
         for e in &c.carbon_issues{writeln!(html,"<p class=warn>{}</p>",escape(e)).unwrap();}
+        html.push_str("<h2>独立复合清单子项及依据</h2>");
+        for l in self.qto.lines.iter().filter(|l|l.composite_trace.is_some()){
+            writeln!(html,"<p>{} · {} · {} {}</p><pre>{}</pre>",escape(&l.line_id),escape(&l.description),l.billable_quantity,escape(&l.unit),escape(&serde_json::to_string_pretty(&l.composite_trace).unwrap_or_default())).unwrap();
+        }
         html.push_str("<h2>项目配置阈值及依据</h2>");
         if !doc.audit_rules.iter().any(|r|r.enabled){html.push_str("<p>未启用项目阈值，不代表全部通过。</p>");}
         for r in &doc.audit_rules{writeln!(html,"<p>{} · {} v{} · {} ≤ {} {} · {} · {}</p>",escape(&r.title),escape(&r.id),r.version,escape(&r.metric),r.max_limit,escape(&r.unit),if r.enabled{"启用"}else{"停用"},escape(&r.evidence)).unwrap();}

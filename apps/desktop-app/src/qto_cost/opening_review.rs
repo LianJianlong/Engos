@@ -38,7 +38,7 @@ impl EngCraftDesktopApp{
     fn qto_rule_signature(&self)->String{sha(&(&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,&self.qto_cost_state.opening.draft))}
     fn qto_preview_rule(&mut self)->Result<(),String>{
         if self.fee_pending()||self.price_basis_pending(){return Err("请先确认或取消当前费用/计价依据草稿".into());}
-        if self.manual_pending(){return Err("请先确认或取消人工计量候选".into())}
+        if self.manual_pending()||self.composite_pending(){return Err("先确认或取消人工/复合计量候选".into())}
         if self.cad_active(){return Err("先确认或取消CAD草稿".into())}
         self.refresh_document();
         let u=&self.qto_cost_state.opening;let id=u.draft.target.ok_or("请选择墙/板")?;let e=self.doc.entities.iter().find(|e|e.id==id).ok_or("构件不存在")?;
@@ -54,7 +54,7 @@ impl EngCraftDesktopApp{
     }
     fn qto_rule_valid(&self)->bool{self.qto_cost_state.opening.preview.as_ref().is_some_and(|p|p.revision==self.doc.revision&&p.sha==self.qto_rule_signature())}
     pub(crate) fn opening_pending(&self)->bool{self.qto_cost_state.opening.preview.is_some()}
-    pub(crate) fn qto_rule_pending(&self)->bool{self.opening_pending()||self.manual_pending()}
+    pub(crate) fn qto_rule_pending(&self)->bool{self.opening_pending()||self.manual_pending()||self.composite_pending()}
     fn qto_commit_rule(&mut self)->Result<(),String>{
         if !self.qto_rule_valid(){return Err("原始输入/工程修订已变，重新预览".into())}
         if self.doc.qto_audit.len()>=4096{return Err("计量审计已达容量上限，未覆盖旧记录".into())}
@@ -239,7 +239,7 @@ mod tests{
         let mut mixed=e.clone();mixed.openings.push(op("mixed",100,100,0,0));assert!(measurement_trace(&mixed).unwrap_err().contains("重复扣减"));
         e.property_overrides.insert("cad.volume_m3".into(),"0.065".into());let q=eng_qto::run_qto(&[e],&a.doc.property_library);assert!(q.lines.is_empty());assert!(q.geometry_issues[0].contains("缓存数量不一致"));
         let seed=seed::build_seed_project();let q=eng_qto::run_qto(&seed.entities,&seed.property_library);
-        assert!(q.geometry_issues.iter().any(|v|v.contains("composite recipe")));assert!(q.lines.iter().all(|l|l.subitem_rate_override.is_none()));
+        assert!(q.geometry_issues.iter().any(|v|v.contains("复合配方尚未逐项确认")));assert!(q.lines.iter().all(|l|l.subitem_rate_override.is_none()));
         let duct=q.measurement_traces.iter().find(|t|t.category=="MepDuct").unwrap();assert_eq!(duct.contractual_net_area_m2,Some(dec!(35.2)));assert!(duct.physical_net_volume_m3.is_none());
         let skid=seed.entities.iter().find(|e|e.category==EntityCategory::MepSkidFrame).unwrap();assert!(!q.lines.iter().any(|l|l.entity_id==skid.id));
     }
