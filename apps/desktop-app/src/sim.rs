@@ -429,14 +429,13 @@ impl EngCraftDesktopApp {
             .rounding(Rounding::same(3.0))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .button(RichText::new(crate::localize::tr(ui.ctx(),"▶ 运行算例")).strong().color(SW_OK))
+                    if crate::icons::action_button(ui,SwIcon::Play,"▶ 运行算例",true,false)
                         .clicked()
                     {
                         let d = self.sim_state.domain;
                         self.sim_run_with_state(d);self.sidebar.pages[4]=2;page=2;
                     }
-                    if ui.button(RichText::new(crate::localize::tr(ui.ctx(),"× 清除")).color(SW_ERR)).clicked() {
+                    if crate::icons::action_button(ui,SwIcon::ClearX,"× 清除",true,false).clicked() {
                         self.clear_current_analysis();
                     }
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"Simulation 算例")).strong().size(11.5));
@@ -471,19 +470,13 @@ impl EngCraftDesktopApp {
                     SimulationDomain::ChemicalCorrosion,
                     SimulationDomain::ElectromagneticEmc,
                 ] {
-                    let active = self.sim_state.domain == d;
-                    let btn = egui::Button::new(
-                        RichText::new(crate::localize::tr(ui.ctx(),SimState::domain_label(d)))
-                            .size(10.5)
-                            .color(if active { Color32::WHITE } else { SW_TEXT }),
-                    )
-                    .fill(if active {
-                        SW_BLUE
-                    } else {
-                        Color32::from_rgb(236, 240, 246)
-                    })
-                    .rounding(Rounding::same(3.0));
-                    if ui.add(btn).clicked() {
+                    let (key,icon)=match d{
+                        SimulationDomain::PhysicalStructural=>("物理:静力",SwIcon::FeaStress),
+                        SimulationDomain::PhysicalThermal=>("物理:热传",SwIcon::FeaThermal),
+                        SimulationDomain::ChemicalCorrosion=>("化学:腐蚀",SwIcon::FeaChem),
+                        SimulationDomain::ElectromagneticEmc=>("电磁:吸收",SwIcon::FeaEmc),
+                    };
+                    if crate::icons::action_button_target(ui,icon,key,"",crate::localize::tr(ui.ctx(),SimState::domain_label(d)),true,self.sim_state.domain==d).clicked(){
                         self.prepare_sim_domain(d);
                     }
                 }
@@ -652,8 +645,8 @@ impl EngCraftDesktopApp {
                     }
                 }
                 ui.horizontal(|ui| {
-                    if ui.small_button(crate::localize::tr(ui.ctx(),if sim.plate.is_some(){"导出解析计算明细"}else{"导出未验证Deck"})).clicked(){self.export_solver();}
-                    if ui.small_button(crate::localize::tr(ui.ctx(),"导出完整计算记录 JSON")).clicked(){self.export_current_case();}
+                    if crate::icons::action_button(ui,SwIcon::ExportArrow,if sim.plate.is_some(){"导出解析计算明细"}else{"导出未验证Deck"},true,false).clicked(){self.export_solver();}
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::SaveDisk,"导出完整计算记录 JSON",true,false).clicked(){self.export_current_case();}
 
                 });
             });
@@ -687,7 +680,7 @@ impl EngCraftDesktopApp {
                         self.repeat_case(case);
                     }
                     ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(case.legacy()||case.verified(),egui::Button::new(crate::localize::tr(ui.ctx(),"算例 JSON"))).clicked() {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"算例 JSON",case.legacy()||case.verified(),false).clicked() {
                             match serde_json::to_vec_pretty(case) {
                                 Ok(bytes) => self.save_export_file(
                                     &format!("case-r{}-{}.json", case.revision, case.id),
@@ -1016,7 +1009,7 @@ mod structural_acceptance{
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,1400.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.sim_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
-        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing control {label}"));
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }

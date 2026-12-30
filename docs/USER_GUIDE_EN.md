@@ -19,3 +19,6 @@ Validated rectangular through-openings in native walls (XZ through Y) and slabs 
 
 ### UI04A: command icons and contextual help (incremental coverage)
 Converted shared top controls, primary 01–03 ribbons and key review buttons use icons. Hover for the command name; hold Shift or Option (Alt on other platforms) while hovering for function, operation steps and an example. Hover never executes commands. Menus, trees, labels, inputs and status values remain readable; a disabled action is not executable. Subsequent batches cover the remaining module actions and secondary panels; see UI_ACTION_COVERAGE.md.
+
+### UI04B: extended command-icon coverage
+The reviewed 01–03 secondary sketch/parameter/rebuild/drawing actions and 04 Properties, 05 Analysis and 06 Assembly main ribbons and key preview/confirm/cancel actions use the same icon help. Ordinary hover shows the command name; Shift/Option (Alt) hover displays function, steps and example. Target identity is retained for version/source commands. Existing candidate, lock, validation, confirmation and history logic remains unchanged. Remaining 04–06 secondary and 07–12 module actions are listed for incremental review in the coverage matrix.

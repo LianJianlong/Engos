@@ -343,7 +343,7 @@ impl EngCraftDesktopApp {
                         egui::TextEdit::singleline(&mut self.assembly_state.offset)
                             .desired_width(80.),
                     );
-                    if ui.button(crate::localize::tr(ui.ctx(),"预览定位")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::Move,"预览定位",true,false).clicked() {
                         self.assembly_state.preview = None;
                         match self.prepare_move() {
                             Ok(m) => self.assembly_state.preview = Some(m),
@@ -365,12 +365,12 @@ impl EngCraftDesktopApp {
                     if m.connect{ui.small(crate::localize::tr(ui.ctx(),"建立轴向相对面约束；单轴定位，不是通用装配约束求解。"));}else{ui.small(crate::localize::tr(ui.ctx(),"仅包围盒轴向定位，不新增面配合。"));}
                     if !m.conflicts.is_empty(){for e in &m.conflicts{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}}
                     ui.small(crate::localize::tr_message(ui.ctx(),format!("模型输入 SHA-256 {}…",&m.source_digest[..12])));
-                    if ui.add_enabled(preview_current&&m.conflicts.is_empty(),egui::Button::new(crate::localize::tr(ui.ctx(),if m.connect{"确认定位与配合"}else{"确认平移"}))).clicked() {
+                    if crate::icons::action_button(ui,SwIcon::CheckOk,if m.connect{"确认定位与配合"}else{"确认平移"},preview_current&&m.conflicts.is_empty(),false).clicked() {
                         if let Err(e) = self.commit_move() {
                             self.notify(e, true)
                         }
                     }
-                    if ui.button(crate::localize::tr(ui.ctx(),"取消定位")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消定位",true,false).clicked() {
                         self.assembly_state.preview = None;
                     }
                 }
@@ -395,7 +395,7 @@ impl EngCraftDesktopApp {
             }
 
             ui.small(crate::localize::tr(ui.ctx(),"净距检查（不移动）"));
-            if ui.button(crate::localize::tr(ui.ctx(),"+ 添加净距检查条件")).clicked() {
+            if crate::icons::action_button(ui,SwIcon::ClearanceCheck,"+ 添加净距检查条件",true,false).clicked() {
                 if let (Some(a), Some(b)) = (
                     sel_ent.as_ref(),
                     self.doc
@@ -430,7 +430,7 @@ impl EngCraftDesktopApp {
                         let mut suppressed=m.suppressed;
                         ui.add_enabled_ui(editable,|ui|{
                             if ui.checkbox(&mut suppressed,crate::localize::tr(ui.ctx(),crate::localize::tr(ui.ctx(),"暂停"))).changed(){action=Some((idx,Some(suppressed)));}
-                            if ui.small_button(crate::localize::tr(ui.ctx(),"× 删除")).clicked(){action=Some((idx,None));}
+                            if crate::icons::action_button(ui,SwIcon::Trash,"× 删除",true,false).clicked(){action=Some((idx,None));}
                         });
                         let label=if let Some(axis)=&m.axis{format!("轴向 {} / {} mm · ID {}…",["+X","−X","+Y","−Y","+Z","−Z"].get(axis.face as usize).unwrap_or(&"?"),axis.gap_mm,&axis.id.to_string()[..8])}else{format!("旧检查 {} {:?}",crate::localize::tr(ui.ctx(),m.kind.label()),m.distance_mm)};
                         ui.label(crate::localize::tr_message(ui.ctx(),label));
@@ -461,7 +461,7 @@ impl EngCraftDesktopApp {
         Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 实体干涉与包围盒候选"), |ui| {
             let clashes = self.constraints.clashes.clone();
             if let Some(check)=self.constraints.checks.iter().find(|c|c.id=="chk-spatial-clash"&&!c.passed){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),&check.actual_value));}
-            if ui.button(crate::localize::tr(ui.ctx(),"导出装配检查 JSON")).clicked(){self.export_assembly_report();}
+            if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出装配检查 JSON",true,false).clicked(){self.export_assembly_report();}
             if clashes.is_empty() {
                 ui.label(
                     RichText::new(crate::localize::tr(ui.ctx(),"已建模范围内未检测相交/候选；须查未支持几何与输入"))

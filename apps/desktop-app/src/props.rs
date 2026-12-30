@@ -621,14 +621,14 @@ impl EngCraftDesktopApp {
                     }
                 });
             ui.horizontal(|ui| {
-                if ui.button(crate::localize::tr(ui.ctx(),"◆ 成对赋码")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::DualTags,"◆ 成对赋码",true,false).clicked() {
                     self.assign_selected_template();
                 }
-                if ui.button(crate::localize::tr(ui.ctx(),"× 清空为草稿")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"× 清空为草稿",true,false).clicked() {
                     self.preview_clear_tags();
                 }
             });
-            if ui.small_button(crate::localize::tr(ui.ctx(),"▲ 测试仅填 PBS（验证拦截半标注）")).clicked() {
+            if crate::icons::action_button(ui,SwIcon::VoDiff,"▲ 测试仅填 PBS（验证拦截半标注）",true,false).clicked() {
                 self.test_half_tag_violation();
             }
         });
@@ -681,7 +681,7 @@ impl EngCraftDesktopApp {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("综合单价: {} {}/{}", p.cost.composite_unit_rate(), p.cost.currency.code(), p.cost.unit))).monospace().size(10.5));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button(crate::localize::tr(ui.ctx(),"赋予")).clicked() {
+                            if crate::icons::action_button(ui,crate::icons::SwIcon::TreeMaterial,"赋予",true,false).clicked() {
                                 assign_pid = Some(pid.clone());
                             }
                         });
@@ -704,7 +704,7 @@ impl EngCraftDesktopApp {
         crate::compact_ui::tree(ui,"属性",&nodes,&mut page);self.sidebar.pages[3]=page;ui.separator();
         if self.material_has_pending()&&!self.material_selection_matches(){
             ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"材料草稿属于先前构件；先丢弃或返回原构件"));
-            if ui.button(crate::localize::tr(ui.ctx(),"丢弃材料修改")).clicked(){self.props_cancel_material_edits();self.props_sync_selected_profile();}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"丢弃材料修改",true,false).clicked(){self.props_cancel_material_edits();self.props_sync_selected_profile();}
             return;
         }
         if page>=8{return;}self.props_state.active_tab=PropDimTab::ALL[page];
@@ -733,7 +733,7 @@ impl EngCraftDesktopApp {
                             }),
                     );
                     if drafts > 0 {
-                        if ui.small_button(crate::localize::tr(ui.ctx(),"定位草稿")).clicked() {
+                        if crate::icons::action_button(ui,SwIcon::SearchGlass,"定位草稿",true,false).clicked() {
                             self.props_select_next_draft();
                         }
                     }
@@ -910,7 +910,7 @@ impl EngCraftDesktopApp {
                                     ui.label(
                                         RichText::new(format!("{k}: {v}")).monospace().size(10.5),
                                     );
-                                    if ui.add_enabled(!blocked&&!k.starts_with("engos.source."), egui::Button::new("×")).clicked() {
+                                    if crate::icons::action_button_target(ui,SwIcon::Trash,"删除自定义属性",k,"×",!blocked&&!k.starts_with("engos.source."),false).clicked() {
                                         remove_key = Some(k.clone());
                                     }
                                 });
@@ -938,8 +938,7 @@ impl EngCraftDesktopApp {
                                     .desired_width(110.0)
                                     .hint_text(crate::localize::tr(ui.ctx(),"值")),
                             );
-                            if ui
-                                .add_enabled(!blocked, egui::Button::new(crate::localize::tr(ui.ctx(),"+ 添加")))
+                            if crate::icons::action_button(ui,SwIcon::InsertComponent,"+ 添加",!blocked,false)
                                 .clicked()
                             {
                                 let k = self.props_state.new_custom_key.trim().to_string();
@@ -967,7 +966,7 @@ impl EngCraftDesktopApp {
                                 .desired_width(155.0)
                                 .hint_text(crate::localize::tr(ui.ctx(),"如 C50 高强混凝土")),
                         );
-                        if ui.small_button(crate::localize::tr(ui.ctx(),"新建材料")).clicked() {
+                        if crate::icons::action_button(ui,SwIcon::NewDoc,"新建材料",true,false).clicked() {
                             let name = self.props_state.new_mat_name.clone();
                             match self.props_clone_as_custom_material(&name) {
                                 Ok(msg) => {
@@ -1009,7 +1008,7 @@ impl EngCraftDesktopApp {
                 "共享修改影响 {count} 个构件。仅改当前构件请使用克隆。"
             )));
         }
-        if ui.button(crate::localize::tr(ui.ctx(),"预览材料修改")).clicked(){
+        if crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览材料修改",true,false).clicked(){
             self.props_state.preview=None;
             match self.material_preview(){Ok(p)=>self.props_state.preview=Some(p),Err(e)=>self.notify(e,true)}
         }
@@ -1021,10 +1020,9 @@ impl EngCraftDesktopApp {
             if !p.issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("仍有 {} 项未计价/材料异常",p.issues.len())));}
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(self.material_has_pending(),egui::Button::new(crate::localize::tr(ui.ctx(),"丢弃材料修改"))).clicked(){self.props_cancel_material_edits();self.props_sync_selected_profile();}
-            if ui.add_enabled(self.props_state.preview.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),"取消预览"))).clicked(){self.props_state.preview=None;}
-            if ui
-                .add_enabled(self.props_state.preview.is_some(),egui::Button::new(RichText::new(crate::localize::tr(ui.ctx(),"✓ 应用六维属性修改")).color(SW_OK).strong()))
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"丢弃材料修改",self.material_has_pending(),false).clicked(){self.props_cancel_material_edits();self.props_sync_selected_profile();}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消预览",self.props_state.preview.is_some(),false).clicked(){self.props_state.preview=None;}
+            if crate::icons::action_button(ui,SwIcon::CheckOk,"✓ 应用六维属性修改",self.props_state.preview.is_some(),false)
                 .clicked()
             {
                 match self.props_apply_material_edits() {
@@ -1192,7 +1190,7 @@ mod material_acceptance{
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1000.,900.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.props_dimension_editor(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
-        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing control {label}"));
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }

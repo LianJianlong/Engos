@@ -17,23 +17,25 @@ pub(super) fn lookup(key:&str,english:bool)->Option<Help>{
     let p=registry().get(key)?;
     let i=usize::from(english);Some(Help{title:p[i],function:p[2+i],steps:p[4+i],example:p[6+i]})
 }
-pub(super) fn attach(ui:&Ui,resp:Response,key:&str)->Response {
+pub(super) fn attach(ui:&Ui,resp:Response,key:&str)->Response {attach_target(ui,resp,key,None,None)}
+pub(super) fn attach_target(ui:&Ui,resp:Response,key:&str,target:Option<&str>,_legacy_alias:Option<&str>)->Response {
     let english=crate::localize::english(ui.ctx());
     let label=crate::localize::tr(ui.ctx(),key);
     let help=lookup(key,english);
     let title=help.map(|h|h.title).unwrap_or(label);
-    resp.widget_info(||WidgetInfo::labeled(WidgetType::Button,resp.enabled(),title));
+    let named=target.filter(|t|!t.is_empty()).map(|t|format!("{title} · {t}")).unwrap_or_else(||title.to_owned());
+    resp.widget_info(||WidgetInfo::labeled(WidgetType::Button,resp.enabled(),&named));
     #[cfg(test)]
     if ui.clip_rect().contains(resp.rect.center()){
         // Actual response geometry, never invisible text or a separate mock.
         let frame=ui.ctx().cumulative_pass_nr();
-        for name in [key,label,title]{
+        for name in [key,label,title,named.as_str(),_legacy_alias.unwrap_or(key)]{
             ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new(("ui04a-action",name)),(frame,resp.rect.center(),resp.enabled())));
         }
     }
     let contents=|u:&mut Ui|{
         u.set_max_width(320.);
-        u.strong(title);
+        u.strong(&named);
         if let Some(h)=help{
             if u.input(|i|i.modifiers.shift||i.modifiers.alt){
                 u.separator();

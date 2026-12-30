@@ -58,11 +58,7 @@ impl EngCraftDesktopApp {
         ui.label(crate::localize::tr(ui.ctx(),"坐标系标识（不变换坐标）"));
         ui.text_edit_singleline(&mut state.1);
         ui.data_mut(|d| d.insert_temp(key, state.clone()));
-        if ui
-            .add_enabled(
-                !state.0.trim().is_empty() && !state.1.trim().is_empty(),
-                egui::Button::new(crate::localize::tr(ui.ctx(),"应用工程设置")),
-            )
+        if crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"应用工程设置",!state.0.trim().is_empty() && !state.1.trim().is_empty(),false)
             .clicked()
         {
             self.doc.project_name = state.0.trim().into();
@@ -309,7 +305,7 @@ impl EngCraftDesktopApp {
                 .vscroll(true)
                 .show(ctx, |ui| {
                     let app_report=matches!(title.as_str(),"草图轮廓诊断"|"工程图导出前检查"|"工程图出图检查"|"IFC 4.3 实体导出"|"IFC 4.3 导出阻断"|"STEP AP242 导出阻断"|"CAD交换未完成"|"CAD实体交换完成"|"模型水平截面DXF导出"|"模型水平截面DXF阻断");let shown=if matches!(title.as_str(),"模型水平截面DXF导出"|"模型水平截面DXF阻断"|"SolidCraft实体导出阻断"|"MuJoCo动力学导出阻断"|"MuJoCo静态可视包络导出"|"模型包络预览JSON导出"|"模型包络预览阻断"){text.lines().map(|line|crate::localize::tr_message(ui.ctx(),line)).collect::<Vec<_>>().join("\n")}else if app_report{crate::localize::tr_report(ui.ctx(),text)}else{text.clone()};ui.label(&shown);
-                    if ui.button(crate::localize::tr(ui.ctx(),"复制内容")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::Copy,"复制内容",true,false).clicked() {
                         ctx.copy_text(shown);
                     }
                 });
@@ -351,8 +347,8 @@ impl EngCraftDesktopApp {
             }
             ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),&d.error));
             ui.horizontal(|ui|{
-                apply=ui.button(crate::localize::tr(ui.ctx(),match d.mode{Mode::Edit=>"应用并重算",Mode::Copy=>"预览副本",Mode::Delete=>"确认删除"})).clicked();
-                cancel=ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked();
+                apply=crate::icons::action_button(ui,match d.mode{Mode::Edit=>SwIcon::CheckOk,Mode::Copy=>SwIcon::Copy,Mode::Delete=>SwIcon::Trash},match d.mode{Mode::Edit=>"应用并重算",Mode::Copy=>"预览副本",Mode::Delete=>"确认删除"},true,false).clicked();
+                cancel=crate::icons::action_button(ui,SwIcon::ClearX,"取消",true,false).clicked();
             });
         });
         if !open || cancel {
@@ -577,13 +573,13 @@ impl EngCraftDesktopApp {
         let title = format!("{} · R{}", self.doc.project_name, self.doc.revision);
         let root=egui::CollapsingHeader::new(title).id_salt("engos-root").default_open(true).show(ui,|ui|{
             ui.horizontal_wrapped(|ui|{
-                if ui.small_button(crate::localize::tr(ui.ctx(),"材料库")).clicked(){self.task_tab=TaskTab::Library;}
-                if ui.small_button(crate::localize::tr(ui.ctx(),"方程式")).clicked(){self.open_properties();}
-                if ui.small_button(crate::localize::tr(ui.ctx(),"全部显示")).clicked(){self.hidden_ids.clear();self.vp.fit_next=true;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::DesignLibraryBooks,"材料库",true,false).clicked(){self.task_tab=TaskTab::Library;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::Equations,"方程式",true,false).clicked(){self.open_properties();}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::EyeVisible,"全部显示",true,false).clicked(){self.hidden_ids.clear();self.vp.fit_next=true;}
             });
             ui.collapsing(crate::localize::tr(ui.ctx(),"参考几何"),|ui|{
                 ui.label(&self.doc.world_origin.crs_code);
-                for (name,dir) in [("前视基准面",[0,-1,0]),("上视基准面",[0,0,1]),("右视基准面",[1,0,0])]{if ui.button(crate::localize::tr(ui.ctx(),name)).on_hover_text(crate::localize::tr(ui.ctx(),"仅切换观察方向，不改变CAD工作平面")).clicked(){self.vp.show_ref_planes=true;self.orient_view(dir);}}
+                for (name,dir) in [("前视基准面",[0,-1,0]),("上视基准面",[0,0,1]),("右视基准面",[1,0,0])]{if crate::icons::action_button(ui,match name{"前视基准面"=>SwIcon::RefPlane,"上视基准面"=>SwIcon::DrawingSheet,_=>SwIcon::ViewCubeIcon},name,true,false).clicked(){self.vp.show_ref_planes=true;self.orient_view(dir);}}
                 ui.checkbox(&mut self.vp.show_origin,crate::localize::tr(ui.ctx(),"显示原点"));
             });
             if groups.is_empty(){ui.label(crate::localize::tr(ui.ctx(),if q.is_empty(){"暂无构件"}else{"未找到匹配构件"}));}
@@ -614,12 +610,12 @@ impl EngCraftDesktopApp {
                                     if r.clicked()||r.secondary_clicked(){self.selected_id=Some(id);self.motion4d_state.loaded_entity_id=None;self.props_sync_selected_profile();}
                                     if r.double_clicked(){self.open_properties();}
                                     r.context_menu(|ui|self.node_menu(ui,&[id]));
-                                    if self.display_pane_open && ui.small_button(crate::localize::tr(ui.ctx(),if self.hidden_ids.contains(&id){"显示"}else{"隐藏"})).clicked() && !self.hidden_ids.remove(&id){self.hidden_ids.insert(id);}
+                                    if self.display_pane_open && crate::icons::action_button_target(ui,if self.hidden_ids.contains(&id){SwIcon::EyeHidden}else{SwIcon::EyeVisible},if self.hidden_ids.contains(&id){"显示"}else{"隐藏"},&name,if self.hidden_ids.contains(&id){"显示"}else{"隐藏"},true,false).clicked() && !self.hidden_ids.remove(&id){self.hidden_ids.insert(id);}
                                 }).body(|ui|{
                                     let ent=self.doc.entities[idx].clone();
                                     self.component_properties(ui,&ent);
-                                    ui.collapsing(crate::localize::tr(ui.ctx(),"特征"),|ui|{ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · 开洞 {}",crate::localize::category_label(ent.category,self.ui_lang),ent.openings.len())));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(crate::localize::tr_message(ui.ctx(),format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知"))));if ui.button(crate::localize::tr(ui.ctx(),"编辑来源草图")).clicked(){self.edit_entity_source_sketch(id);}}if ui.button(crate::localize::tr(ui.ctx(),"编辑特征")).clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}ui.collapsing(crate::localize::tr(ui.ctx(),"持久特征历史"),|ui|self.model_feature_history_ui(ui,Some(id)));});
-                                    if ui.button(crate::localize::tr(ui.ctx(),"关联清单与碰撞")).clicked(){self.scope_report(&[id]);}
+                                    ui.collapsing(crate::localize::tr(ui.ctx(),"特征"),|ui|{ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · 开洞 {}",crate::localize::category_label(ent.category,self.ui_lang),ent.openings.len())));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(crate::localize::tr_message(ui.ctx(),format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知"))));if crate::icons::action_button(ui,SwIcon::SketchRect,"编辑来源草图",true,false).clicked(){self.edit_entity_source_sketch(id);}}if crate::icons::action_button(ui,crate::icons::SwIcon::ExtrudeBoss,"编辑特征",true,false).clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}ui.collapsing(crate::localize::tr(ui.ctx(),"持久特征历史"),|ui|self.model_feature_history_ui(ui,Some(id)));});
+                                    if crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"关联清单与碰撞",true,false).clicked(){self.scope_report(&[id]);}
                                 });
                             }
                         });

@@ -274,3 +274,52 @@ fn ui04a_actual_hover_shift_option_and_click(){
     let _=step(&mut c,vec![egui::Event::PointerMoved(p)],Default::default());for _ in 0..4{let _=step(&mut c,vec![],alt);}
     let o=step(&mut c,vec![],alt);assert!(labels(&o).iter().any(|t|t=="New sheet"));assert!(labels(&o).iter().any(|t|t=="Create blank A3 frame without views."));dump(&ctx,o,"UI04A_03_en_option");assert_eq!(serde_json::to_value(&c.doc).unwrap(),doc);
 }
+
+#[test]
+fn ui04b_secondary_and_module04_primary_no_persistent_action_text(){
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);let mut a=EngCraftDesktopApp::initial();a.switch_module(ModuleId::Sketch);a.sidebar.pages[0]=4;
+    for _ in 0..4{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
+    assert!(!o.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="检查闭合轮廓与面积")),"real secondary sketch action still text");
+    a.switch_module(ModuleId::Props);for _ in 0..4{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
+    assert!(!o.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="清空Draft")),"real properties action still text");
+}
+
+#[test]
+fn ui04b_actual_secondary_and_cross_module_context_help(){
+    fn run(a:&mut EngCraftDesktopApp,key:&str,name:&str,english:bool,alt:bool,expect:[&str;3],click_action:bool){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);let mut time=0.;
+        let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,mods:egui::Modifiers|{time+=0.7;full_frame_input(a,&ctx,events,mods,Some(time))};
+        let texts=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        for _ in 0..5{let _=step(a,vec![],Default::default());}
+        let o=step(a,vec![],Default::default());assert!(!texts(&o).iter().any(|t|t==key),"persistent action text {key}");dump(&ctx,o,&format!("UI04B_{name}_idle"));
+        let target=crate::action_help::test_position(&ctx,key).unwrap_or_else(||panic!("actual response unavailable {key}"));
+        let before=serde_json::to_value(&a.doc).unwrap();
+        let _=step(a,vec![egui::Event::PointerMoved(target)],Default::default());
+        for _ in 0..4{let _=step(a,vec![],Default::default());}
+        let o=step(a,vec![],Default::default());let l=texts(&o);let help=crate::action_help::lookup(key,english).unwrap();
+        assert!(l.iter().any(|t|t==help.title),"missing normal hover {}",help.title);
+        assert!(!l.iter().any(|t|t==if english{"How to use"}else{"操作指南"}));
+        let mods=if alt{egui::Modifiers{alt:true,..Default::default()}}else{egui::Modifiers{shift:true,..Default::default()}};
+        for _ in 0..4{let _=step(a,vec![],mods);}
+        let o=step(a,vec![],mods);let l=texts(&o);
+        let headings=if english{["Function","How to use","Example"]}else{["功能","操作指南","功能示例"]};
+        for key in headings.into_iter().chain(expect){assert!(l.iter().any(|t|t==key),"missing detail {key}: {l:?}");}
+        dump(&ctx,o,&format!("UI04B_{name}_detail"));
+        assert_eq!(serde_json::to_value(&a.doc).unwrap(),before,"hover must not commit");
+        let o=step(a,vec![],Default::default());assert!(!texts(&o).iter().any(|t|t==headings[1]));
+        if click_action{for pressed in [true,false]{let _=step(a,vec![egui::Event::PointerButton{pos:target,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}],Default::default());}}
+    }
+    let mut sketch=EngCraftDesktopApp::initial();sketch.switch_module(ModuleId::Sketch);sketch.sidebar.pages[0]=4;
+    run(&mut sketch,"检查闭合轮廓与面积","01_zh_profile",false,false,["检查草图闭合拓扑和数值净面积，不提交特征。","完成绘制后点击，处理不闭合或相交问题。","100×60mm矩形面积6000mm²。"],true);
+    let mut drawing=EngCraftDesktopApp::blank();drawing.ui_lang=UiLang::EnUs;drawing.switch_module(ModuleId::Drawing2D);
+    run(&mut drawing,"放大","03_en_zoom",true,true,["Increase sheet display zoom without changing drawing scale.","Click once to zoom in by factor 1.25.","Inspect title-block details."],true);
+    let mut props=EngCraftDesktopApp::initial();props.switch_module(ModuleId::Props);let before=props.doc.entities.clone();
+    run(&mut props,"清空Draft","04_zh_clear",false,false,["生成移除选中构件双标签的审核候选。","选构件，检查锁及量价变化后确认。","将待复核分类退回草稿。"],true);
+    assert_eq!(props.doc.entities,before);assert!(props.manager.rules.is_some(),"actual clearing must stage review, not mutate source");
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut props,&ctx,"取消批配");assert_eq!(props.doc.entities,before);assert!(props.manager.rules.is_none());
+    let mut analysis=EngCraftDesktopApp::blank();analysis.ui_lang=UiLang::EnUs;analysis.switch_module(ModuleId::Simulation);
+    run(&mut analysis,"▶ 运行算例","05_en_run",true,true,["Run supported analytical screening for current inputs.","Review model, material, boundary/load/limit, run; invalid inputs refused.","Run structural case for a 4 m solid rectangular beam."],true);
+    assert!(analysis.sim_result.is_none());assert!(analysis.doc.simulation_cases.is_empty());
+    let mut assembly=EngCraftDesktopApp::initial();assembly.switch_module(ModuleId::Assembly);
+    run(&mut assembly,"配合","06_zh_mates",false,false,["打开可支持的配合类型选择。","选目标与参考面，预览定位并确认。","建立受支持的单轴面对面配合。"],false);
+}

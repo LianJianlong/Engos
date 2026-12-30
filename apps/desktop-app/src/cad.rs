@@ -2192,8 +2192,7 @@ impl Cad {
                 }
             }
             ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(self.selected.is_some(), egui::Button::new(crate::localize::tr(ui.ctx(),"✓ 应用")))
+                if crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"✓ 应用",self.selected.is_some(),false)
                     .clicked()
                 {
                     match self.modify(name) {
@@ -2204,7 +2203,7 @@ impl Cad {
                         Err(e) => self.message = e.into(),
                     }
                 }
-                if ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消",true,false).clicked() {
                     self.pending_edit = None;
                     self.message.clear();
                 }
@@ -2213,20 +2212,20 @@ impl Cad {
         }}
         if page.is_none_or(|p|p==4){
         ui.small(crate::localize::tr(ui.ctx(),"尺寸 mm"));
-        if ui.button(crate::localize::tr(ui.ctx(),"检查闭合轮廓与面积")).clicked() {
+        if crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"检查闭合轮廓与面积",true,false).clicked() {
             self.message = match self.profile() {
                 Ok(r) => format!("{} 个闭合区域，净面积 {:.3} mm²（离散轮廓；构造线除外）", r.0.len(), r.unsigned_area()),
                 Err(e) => format!("轮廓待修正：{e}"),
             };
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button(crate::localize::tr(ui.ctx(),"撤销")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Undo,"撤销",true,false).clicked() {
                 self.history(false)
             }
-            if ui.button(crate::localize::tr(ui.ctx(),"重做")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Redo,"重做",true,false).clicked() {
                 self.history(true)
             }
-            if ui.button(crate::localize::tr(ui.ctx(),"适配 F")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ZoomFit,"适配 F",true,false).clicked() {
                 self.fit = true
             }
         });
@@ -2238,13 +2237,13 @@ impl Cad {
             let mut changed=number(ui,"原点 X（工程mm）",&mut f.origin_x_mm,-1e7);
             changed|=number(ui,"原点 Y（工程mm）",&mut f.origin_y_mm,-1e7);
             changed|=ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"绕Z旋转角（°，逆时针为正）"));ui.add(egui::DragValue::new(&mut f.rotation_deg).range(-360.0..=360.0).max_decimals(3)).changed()}).inner;
-            if ui.button(crate::localize::tr(ui.ctx(),"重置工作平面XY坐标")).clicked() { f=XYFrame::default(); changed=true; }
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Reopen,"重置工作平面XY坐标",true,false).clicked() { f=XYFrame::default(); changed=true; }
             if changed { let mut d=self.drawing.clone();d.frame=f;if let Err(e)=self.change(d){self.message=e.into();}else{self.fit=true;} }
         });
         ui.horizontal(|ui| {
             ui.label(crate::localize::tr(ui.ctx(),"草图名称"));
             ui.add(egui::TextEdit::singleline(&mut self.sketch_name_draft).desired_width(104.));
-            if ui.button(crate::localize::tr(ui.ctx(),"设置名称")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::NoteAnnotation,"设置名称",true,false).clicked() {
                 let mut d = self.drawing.clone(); d.name = self.sketch_name_draft.trim().into();
                 if let Err(e) = self.change(d) { self.message = e.into(); }
             }
@@ -2258,7 +2257,7 @@ impl Cad {
         if page.is_none_or(|p|p==3){egui::CollapsingHeader::new(crate::localize::tr(ui.ctx(),"草图参数与方程式（mm）")).default_open(page==Some(3)).show(ui, |ui| {
             let defs: Vec<_> = self.drawing.params.defs.values().cloned().collect();
             for param in defs {
-                if ui.button(format!("{} = {} → {} mm", param.name, param.expression, self.drawing.params.get(&param.name).unwrap_or_default())).clicked() {
+                if ui.selectable_label(false,format!("{} = {} → {} mm", param.name, param.expression, self.drawing.params.get(&param.name).unwrap_or_default())).clicked() {
                     self.parameter_name = param.name;
                     self.parameter_expression = param.expression;
                 }
@@ -2268,14 +2267,14 @@ impl Cad {
             ui.label(crate::localize::tr(ui.ctx(),"表达式，如 span_mm * 2 + 20"));
             ui.text_edit_singleline(&mut self.parameter_expression);
             ui.horizontal(|ui| {
-                if ui.button(crate::localize::tr(ui.ctx(),"保存草图参数")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::SaveDisk,"保存草图参数",true,false).clicked() {
                     let name = self.parameter_name.clone(); let expr = self.parameter_expression.clone();
                     match self.set_sketch_parameter(&name, &expr) {
                         Ok(()) => self.message = "草图参数已重算；应用草图后才写入工程".into(),
                         Err(e) => self.message = e,
                     }
                 }
-                if ui.button(crate::localize::tr(ui.ctx(),"删除草图参数")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"删除草图参数",true,false).clicked() {
                     let name = self.parameter_name.clone();
                     if let Err(e) = self.delete_sketch_parameter(&name) { self.message = e.into(); }
                 }
@@ -2457,21 +2456,21 @@ impl Cad {
                     ui.label(crate::localize::tr(ui.ctx(),"尺寸表达式 mm"));
                     ui.text_edit_singleline(&mut self.binding_expression);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button(crate::localize::tr(ui.ctx(),"应用尺寸表达式")).clicked() {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::Chain,"应用尺寸表达式",true,false).clicked() {
                             let expr = self.binding_expression.clone();
                             match self.bind_selected_dimension(&expr) {
                                 Ok(()) => self.message = "尺寸表达式已重算".into(),
                                 Err(e) => self.message = e.into(),
                             }
                         }
-                        if ui.button(crate::localize::tr(ui.ctx(),"解除尺寸表达式")).clicked() {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"解除尺寸表达式",true,false).clicked() {
                             self.binding_expression.clear();
                             if let Err(e) = self.bind_selected_dimension("") { self.message = e.into(); }
                         }
                     });
                 }
             }
-            if ui.button(crate::localize::tr(ui.ctx(),"删除对象  Del")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"删除对象  Del",true,false).clicked() {
                 self.remove(i);
             }
         }
@@ -2592,9 +2591,9 @@ impl EngCraftDesktopApp {
         let mut entries: Vec<_> = self.cad.archive.iter().chain(active).map(|d| (d.id,format!("{} · v{} · {}",d.name,d.version,&d.id.to_string()[..8]))).collect();
         entries.sort_by(|a,b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
         ui.label(crate::localize::tr_message(ui.ctx(),format!("已应用草图库：{} 项", entries.len())));
-        if ui.add_enabled(!in_draft,egui::Button::new(crate::localize::tr(ui.ctx(),"新草图"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"先应用或放弃当前工作草图 / 取消预览")).clicked() { self.new_working_sketch(); }
+        if crate::icons::action_button(ui,crate::icons::SwIcon::NewDoc,"新草图",!in_draft,false).clicked() { self.new_working_sketch(); }
         for (id,label) in entries {
-            if ui.add_enabled(!in_draft,egui::Button::new(label).selected(self.cad.drawing.id == id)).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"先应用或放弃当前工作草图 / 取消预览")).clicked() {
+            if ui.add_enabled_ui(!in_draft,|ui|ui.selectable_label(self.cad.drawing.id == id,label)).inner.on_disabled_hover_text(crate::localize::tr(ui.ctx(),"先应用或放弃当前工作草图 / 取消预览")).clicked() {
                 self.select_committed_sketch(id);
             }
         }
@@ -2771,7 +2770,7 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn sketch_ribbon(&mut self, ui: &mut Ui) {
         for (tool, icon, title) in [
-            (Pick, SwIcon::SketchRect, "草图绘制"),
+            (Pick, SwIcon::TreePlane, "草图绘制"),
             (Dim, SwIcon::SmartDimension, "智能尺寸"),
             (Line, SwIcon::SketchLine, "直线"),
             (Rect, SwIcon::SketchRect, "矩形"),
@@ -2815,8 +2814,8 @@ impl EngCraftDesktopApp {
             (SwIcon::SketchFillet, "草图圆角"),
             (SwIcon::FeatureChamfer, "草图倒角"),
             (SwIcon::SketchOffset, "等距实体"),
-            (SwIcon::SketchLine, "延伸实体"),
-            (SwIcon::SketchTrim, "分割实体"),
+            (SwIcon::ExtendLine, "延伸实体"),
+            (SwIcon::SplitLine, "分割实体"),
             (SwIcon::SketchMirror, "镜像实体"),
             (SwIcon::SketchPattern, "草图阵列"),
         ] {
@@ -3175,12 +3174,12 @@ impl EngCraftDesktopApp {
                     .iter()
                     .find(|e| Some(e.id) == self.selected_id)
                 {
-                    if ui.button(crate::localize::tr(ui.ctx(),"起点设为目标顶面")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::RefPlane,"起点设为目标顶面",true,false).clicked() {
                         self.cad.elevation = mm(target.origin.z) + mm(target.dims.height);
                     }
                 }
             }
-            if op!=Op::CircularPattern && ui.button(crate::localize::tr(ui.ctx(),"取消特征预览并返回编辑草图")).clicked() {
+            if op!=Op::CircularPattern && crate::icons::action_button(ui,crate::icons::SwIcon::Undo,"取消特征预览并返回编辑草图",true,false).clicked() {
                 self.discard_feature();
                 self.cad_open(Pick);
                 return;
@@ -4510,7 +4509,7 @@ mod sketch_acceptance {
         let render=|app:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput {screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1500.,900.))),events,..Default::default()}, |ctx|{egui::CentralPanel::default().show(ctx,|ui|app.sketch_library_ui(ui));});
         let click=|app:&mut EngCraftDesktopApp, needle:&str| {
             let _=render(app,vec![]); let o=render(app,vec![]);
-            let pos=o.shapes.iter().find_map(|s|match &s.shape {egui::Shape::Text(t) if t.galley.text().contains(needle) && s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap();
+            let pos=o.shapes.iter().find_map(|s|match &s.shape {egui::Shape::Text(t) if t.galley.text().contains(needle) && s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,needle)).unwrap();
             let _=render(app,vec![egui::Event::PointerMoved(pos)]);
             for pressed in [true,false] { let _=render(app,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]); }
         };
@@ -4583,7 +4582,7 @@ mod sketch_acceptance {
             let pos = output.shapes.iter().find_map(|s| match &s.shape {
                 egui::Shape::Text(t) if t.galley.text() == label && s.clip_rect.contains(t.pos) => Some(t.pos + t.galley.size()*0.5),
                 _ => None,
-            }).unwrap_or_else(|| panic!("missing UI button {label}"));
+            }).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing UI button {label}"));
             let _ = render(cad, vec![egui::Event::PointerMoved(pos)]);
             for pressed in [true, false] {
                 let _ = render(cad, vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);

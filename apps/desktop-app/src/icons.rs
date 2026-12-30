@@ -16,7 +16,7 @@ pub const ICON_GREY_LIGHT: Color32 = Color32::from_rgb(206, 214, 224);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwIcon {
-    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody,
+    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody, Trash, ZoomIn, ZoomOut, Move, Copy, Lock, Play, Chain, ExtendLine, SplitLine,
     // Standard Toolbar
     WelcomeHome,
     NewDoc,
@@ -185,6 +185,38 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
             for (a,b) in [(0.13,0.41),(0.59,0.87)]{painter.rect(Rect::from_min_max(p(a,0.24),p(b,0.76)),Rounding::ZERO,ICON_BLUE_LIGHT,sb);}
             if icon==SwIcon::SplitBody{painter.line_segment([p(0.5,0.09),p(0.5,0.91)],Stroke::new(1.6_f32,ICON_RED));}
             else{painter.line_segment([p(0.31,0.5),p(0.69,0.5)],Stroke::new(2.2_f32,ICON_GREEN));painter.circle_filled(p(0.5,0.5),w*0.10,ICON_GREEN);}
+        }
+        SwIcon::Trash=>{
+            painter.rect(Rect::from_min_max(p(0.26,0.31),p(0.74,0.88)),Rounding::same(1.),Color32::from_rgb(255,235,235),Stroke::new(1.4_f32,ICON_RED));
+            painter.line_segment([p(0.17,0.25),p(0.83,0.25)],Stroke::new(1.6_f32,ICON_RED));
+            painter.line_segment([p(0.39,0.14),p(0.61,0.14)],s1);
+            for f in [0.42,0.58]{painter.line_segment([p(f,0.42),p(f,0.75)],s1);}
+        }
+        SwIcon::ZoomIn|SwIcon::ZoomOut=>{
+            painter.circle_stroke(p(0.43,0.43),w*0.30,sblue);painter.line_segment([p(0.64,0.64),p(0.90,0.90)],sblue);
+            painter.line_segment([p(0.25,0.43),p(0.61,0.43)],sblue);
+            if icon==SwIcon::ZoomIn{painter.line_segment([p(0.43,0.25),p(0.43,0.61)],sblue);}
+        }
+        SwIcon::Move=>{
+            for (a,b) in [(0.5,0.10),(0.5,0.90),(0.10,0.5),(0.90,0.5)]{painter.line_segment([p(0.5,0.5),p(a,b)],sblue);let dx=0.5-a;let dy=0.5-b;let head=p(a,b);painter.add(Shape::line(vec![p(a+dx*0.35-dy*0.2,b+dy*0.35+dx*0.2),head,p(a+dx*0.35+dy*0.2,b+dy*0.35-dx*0.2)],sblue));}
+        }
+        SwIcon::Copy=>{
+            painter.rect(Rect::from_min_max(p(0.12,0.11),p(0.67,0.66)),Rounding::same(1.),Color32::WHITE,s1);
+            painter.rect(Rect::from_min_max(p(0.33,0.34),p(0.88,0.89)),Rounding::same(1.),ICON_BLUE_LIGHT,sblue);
+        }
+        SwIcon::Lock=>{
+            painter.circle_stroke(p(0.50,0.32),w*0.23,sb);
+            painter.rect(Rect::from_min_max(p(0.20,0.38),p(0.80,0.88)),Rounding::same(2.),ICON_AMBER_LIGHT,sb);
+            painter.circle_filled(p(0.5,0.60),w*0.062,ICON_GREY);
+        }
+        SwIcon::Play=>{painter.add(Shape::convex_polygon(vec![p(0.24,0.14),p(0.85,0.50),p(0.24,0.86)],ICON_GREEN,Stroke::new(1.4_f32,ICON_BLUE_DARK)));}
+        SwIcon::Chain=>{
+            painter.circle_stroke(p(0.35,0.35),w*0.22,sblue);painter.circle_stroke(p(0.65,0.65),w*0.22,sblue);painter.line_segment([p(0.38,0.38),p(0.62,0.62)],Stroke::new(2_f32,ICON_BLUE));
+        }
+        SwIcon::ExtendLine|SwIcon::SplitLine=>{
+            painter.line_segment([p(0.12,0.80),p(0.63,0.29)],sblue);
+            if icon==SwIcon::ExtendLine{painter.line_segment([p(0.69,0.23),p(0.78,0.14)],Stroke::new(1.2_f32,ICON_AMBER));painter.line_segment([p(0.83,0.09),p(0.92,0.0)],Stroke::new(1.2_f32,ICON_AMBER));}
+            else{painter.circle_filled(p(0.40,0.52),w*0.08,ICON_RED);painter.line_segment([p(0.69,0.23),p(0.90,0.02)],sblue);}
         }
         // ===== STANDARD TOOLBAR =====
         SwIcon::WelcomeHome => {
@@ -764,7 +796,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
 pub fn action_button(ui:&mut Ui,icon:SwIcon,key:&str,enabled:bool,active:bool)->egui::Response{
     ui.add_enabled_ui(enabled,|ui|icon_control(ui,icon,key,Vec2::new(30.,27.),18.,active,false)).inner
 }
+pub fn action_button_target(ui:&mut Ui,icon:SwIcon,key:&str,target:&str,legacy_alias:&str,enabled:bool,active:bool)->egui::Response{
+    ui.add_enabled_ui(enabled,|ui|{
+        let resp=icon_control_raw(ui,icon,Vec2::new(30.,27.),18.,active,false);
+        crate::action_help::attach_target(ui,resp,key,Some(target),Some(legacy_alias))
+    }).inner
+}
 fn icon_control(ui:&mut Ui,icon:SwIcon,key:&str,desired:Vec2,size:f32,active:bool,flyout:bool)->egui::Response{
+    let resp=icon_control_raw(ui,icon,desired,size,active,flyout);
+    crate::action_help::attach(ui,resp,key)
+}
+fn icon_control_raw(ui:&mut Ui,icon:SwIcon,desired:Vec2,size:f32,active:bool,flyout:bool)->egui::Response{
     let (rect,resp)=ui.allocate_exact_size(desired,Sense::click());
     if active||resp.hovered()||resp.has_focus(){
         let fill=if active{Color32::from_rgb(204,228,250)}else{Color32::from_rgb(225,239,252)};
@@ -777,7 +819,7 @@ fn icon_control(ui:&mut Ui,icon:SwIcon,key:&str,desired:Vec2,size:f32,active:boo
         let at=Pos2::new(rect.right()-5.,rect.center().y+6.);
         ui.painter().add(Shape::convex_polygon(vec![at+Vec2::new(-3.,-2.),at+Vec2::new(3.,-2.),at+Vec2::new(0.,2.)],ICON_GREY,Stroke::NONE));
     }
-    crate::action_help::attach(ui,resp,key)
+    resp
 }
 /// Covered Ribbon actions use only a vector icon. Unreviewed modules keep
 /// their original labels until their specific command-help batch is complete.

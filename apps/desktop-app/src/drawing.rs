@@ -1233,28 +1233,26 @@ impl Drawing {
     ) {
         let scene = self.scene(doc, hidden, limit);
         ui.horizontal(|ui| {
-            if ui.small_button(crate::localize::tr(ui.ctx(),"适配 F")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ZoomFit,"适配 F",true,false).clicked() {
                 self.reset_camera();
             }
-            for (t, k) in [("−", 0.8), ("+", 1.25)] {
-                if ui.small_button(t).clicked() {
+            for (t,k,ic) in [("缩小",0.8,SwIcon::ZoomOut),("放大",1.25,SwIcon::ZoomIn)] {
+                if crate::icons::action_button(ui,ic,t,true,false).clicked() {
                     self.zoom = (self.zoom * k).clamp(0.5, 12.);
                 }
             }
             ui.label(format!("{:.0}%", self.zoom * 100.));
-            if ui
-                .add_enabled(!self.undo.is_empty(), egui::Button::new(crate::localize::tr(ui.ctx(),"撤销")))
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Undo,"撤销",!self.undo.is_empty(),false)
                 .clicked()
             {
                 self.history(false, doc);
             }
-            if ui
-                .add_enabled(!self.redo.is_empty(), egui::Button::new(crate::localize::tr(ui.ctx(),"重做")))
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Redo,"重做",!self.redo.is_empty(),false)
                 .clicked()
             {
                 self.history(true, doc);
             }
-            if ui.small_button(crate::localize::tr(ui.ctx(),"选择 / Esc")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::TabFeatureTree,"选择 / Esc",true,false).clicked() {
                 self.cancel_tool();
             }
         });
@@ -1644,7 +1642,7 @@ impl EngCraftDesktopApp {
                             ui.selectable_value(&mut d.sheet.scope, Some(e.id), &e.name);
                         }
                     });
-                if ui.button(crate::localize::tr(ui.ctx(),"仅显示当前选中构件")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::EyeVisible,"仅显示当前选中构件",true,false).clicked() {
                     d.sheet.scope = self.selected_id;
                 }
                 ui.horizontal(|ui| {
@@ -1686,28 +1684,28 @@ impl EngCraftDesktopApp {
                     ui.add(egui::DragValue::new(&mut d.sheet.level).speed(5.));
                 });
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(visible_model,egui::Button::new(crate::localize::tr(ui.ctx(),"按高度生成"))).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::SectionCut,"按高度生成",visible_model,false).clicked() {
                         d.sheet.extra = View::Section;
                         d.sheet.section_basis=Some(SectionBasis{model_revision:self.doc.revision,world_z_mm:d.sheet.level,sources:source_basis(&d.list(&self.doc,&self.hidden_ids,self.rollback_limit))});
                         d.sheet.local = false;
                         d.set_tool(Tool::Select);
                     }
-                    if ui.add_enabled(has_top,egui::Button::new(crate::localize::tr(ui.ctx(),"主视图取高度"))).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::RefPlane,"主视图取高度",has_top,false).clicked() {
                         d.set_tool(Tool::Section);
                     }
-                    if ui.add_enabled(has_top,egui::Button::new(crate::localize::tr(ui.ctx(),"局部剖面"))).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::DetailCircleView,"局部剖面",has_top,false).clicked() {
                         d.set_tool(Tool::Local);
                     }
                 });
                 ui.separator();
                 ui.strong(crate::localize::tr(ui.ctx(),"局部放大 B"));
                 ui.add(egui::Slider::new(&mut d.sheet.magnify, 1.25..=12.).text(crate::localize::tr(ui.ctx(),"放大倍数")));
-                if ui.add_enabled(has_top,egui::Button::new(crate::localize::tr(ui.ctx(),"点选放大中心"))).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::ZoomIn,"点选放大中心",has_top,false).clicked() {
                     d.set_tool(Tool::Detail);
                 }
                 if !has_top{ui.small(crate::localize::tr(ui.ctx(),"取点剖面/局部放大须先插入标准三视图。"));}
                 ui.small(crate::localize::tr(ui.ctx(),"局部图与剖面共用第四个视图位置，切换后原视图标注会暂时隐藏。"));
-                if ui.button(crate::localize::tr(ui.ctx(),"移除辅助视图")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"移除辅助视图",true,false).clicked() {
                     d.sheet.extra = View::Blank;
                     d.set_tool(Tool::Select);
                 }
@@ -1730,7 +1728,7 @@ impl EngCraftDesktopApp {
                             .char_limit(60)
                             .desired_width(158.),
                     );
-                    if ui.button(crate::localize::tr(ui.ctx(),"注释")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::NoteAnnotation,"注释",true,false).clicked() {
                         d.set_tool(Tool::Note);
                     }
                 });
@@ -1741,7 +1739,7 @@ impl EngCraftDesktopApp {
                             .char_limit(3)
                             .desired_width(55.),
                     );
-                    if ui.button(crate::localize::tr(ui.ctx(),"基准")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::DatumFeature,"基准",true,false).clicked() {
                         d.set_tool(Tool::Datum);
                     }
                 });
@@ -1761,16 +1759,16 @@ impl EngCraftDesktopApp {
                             .range(0.001..=100.)
                             .suffix(" mm"),
                     );
-                    if ui.button(crate::localize::tr(ui.ctx(),"公差")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::GdtTolerance,"公差",true,false).clicked() {
                         d.set_tool(Tool::Tolerance);
                     }
                 });
                 ui.checkbox(&mut d.sheet.auto, crate::localize::tr(ui.ctx(),"按明细表页自动编号"));
                 ui.horizontal(|ui| {
-                    if ui.button(crate::localize::tr(ui.ctx(),"手动序号")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::BalloonCallout,"手动序号",true,false).clicked() {
                         d.set_tool(Tool::Balloon);
                     }
-                    if ui.button(crate::localize::tr(ui.ctx(),"中心线")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::CenterlineMark,"中心线",true,false).clicked() {
                         d.set_tool(Tool::Center);
                     }
                 });
@@ -1817,7 +1815,7 @@ impl EngCraftDesktopApp {
                                 if crate::icons::action_button(ui,SwIcon::CheckOk,"确认复核尺寸",true,false).clicked(){review_action=Some((i,true));}
                             }
                         }
-                        if ui.button(crate::localize::tr(ui.ctx(),"重新取点 · 保留原尺寸直到确认")).clicked(){
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::SmartDimension,"重新取点 · 保留原尺寸直到确认",true,false).clicked(){
                             d.axis=m.axis;d.manual_dimensions=false;d.set_tool(Tool::Dim);d.replace_dimension=Some(i);d.replace_original=Some(m.clone());
                             d.message="依次选取两个真实顶点及尺寸线位置；取消不改变原尺寸".into();
                         }
@@ -1828,14 +1826,14 @@ impl EngCraftDesktopApp {
                         if self.doc.entities.iter().any(|e|e.id==id){continue}
                         ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("锚点 {} 的原构件已删除",n+1)));
                         if let Some(e)=self.doc.entities.iter().find(|e|Some(e.id)==self.selected_id){
-                            if ui.button(crate::localize::tr_message(ui.ctx(),format!("改关联至 {}",e.name))).on_hover_text(crate::localize::tr(ui.ctx(),"保留原视图和相对位置，关联后请核对尺寸")).clicked(){repair=Some((i,id,e.id));}
+                            if crate::icons::action_button_target(ui,SwIcon::Chain,"改关联至",&e.name,&crate::localize::tr_message(ui.ctx(),format!("改关联至 {}",e.name)),true,false).clicked(){repair=Some((i,id,e.id));}
                         }else{ui.label(crate::localize::tr(ui.ctx(),"请先在构件树选中替代构件"));}
                     }
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(movable, egui::Button::new(crate::localize::tr(ui.ctx(),"移动"))).clicked() {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::Move,"移动",movable,false).clicked() {
                             d.set_tool(Tool::Move);
                         }
-                        if ui.button(crate::localize::tr(ui.ctx(),"删除")).clicked() {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"删除",true,false).clicked() {
                             d.sheet.marks.remove(i);
                             d.set_tool(Tool::Select);
                         }
@@ -1854,7 +1852,7 @@ impl EngCraftDesktopApp {
                 });
                 if d.sheet.table == 2 {
                     ui.text_edit_singleline(&mut d.revision);
-                    if ui.button(crate::localize::tr(ui.ctx(),"添加修订记录")).clicked() && !d.revision.trim().is_empty() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::NoteAnnotation,"添加修订记录",true,false).clicked() && !d.revision.trim().is_empty() {
                         d.sheet.changes.push(format!(
                             "R{}  {}",
                             self.doc.revision,
@@ -1875,15 +1873,13 @@ impl EngCraftDesktopApp {
                 let pages = n.div_ceil(ROWS).max(1);
                 d.sheet.page = d.sheet.page.min(pages - 1);
                 ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(d.sheet.page > 0, egui::Button::new(crate::localize::tr(ui.ctx(),"上一页")))
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::Previous,"上一页",d.sheet.page > 0,false)
                         .clicked()
                     {
                         d.sheet.page -= 1;
                     }
                     ui.label(format!("{} / {}", d.sheet.page + 1, pages));
-                    if ui
-                        .add_enabled(d.sheet.page + 1 < pages, egui::Button::new(crate::localize::tr(ui.ctx(),"下一页")))
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::Skip,"下一页",d.sheet.page + 1 < pages,false)
                         .clicked()
                     {
                         d.sheet.page += 1;

@@ -277,9 +277,9 @@ impl EngCraftDesktopApp {
             ui.label(crate::localize::tr_message(ui.ctx(),format!("净体积 {} → {} m³",eng_qto::measure_entity_exact(&preview.old_entity).net_volume_m3,eng_qto::measure_entity_exact(&preview.new_entity).net_volume_m3)));
             for (_,r) in &preview.changed_records{ui.small(crate::localize::tr_message(ui.ctx(),format!("{} v{} → v{} / 来源 v{}",crate::localize::tr(ui.ctx(),&r.title),r.version-1,r.version,r.sketch.as_ref().map(|s|s.version).unwrap_or(0))));}
         }
-        let generate=ui.button(crate::localize::tr(ui.ctx(),"生成重建预览")).clicked();
-        let confirm=ui.add_enabled(d.preview.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),if d.request.restore_version.is_some(){"应用还原（新版本，一次提交）"}else{"应用重建（一次提交）"}))).clicked();
-        let cancel=ui.button(crate::localize::tr(ui.ctx(),"取消重建")).clicked()||(!ui.ctx().wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::Escape)));
+        let generate=crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"生成重建预览",true,false).clicked();
+        let confirm=crate::icons::action_button(ui,SwIcon::CheckOk,if d.request.restore_version.is_some(){"应用还原（新版本，一次提交）"}else{"应用重建（一次提交）"},d.preview.is_some(),false).clicked();
+        let cancel=crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消重建",true,false).clicked()||(!ui.ctx().wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::Escape)));
         if cancel{self.discard_feature();self.left_tab=LeftTab::FeaturePbs;return;}
         if generate{self.preview_model_rebuild();}
         if confirm{if let Err(e)=self.confirm_model_rebuild(){if let Some(d)=&mut self.cad.model.rebuild{d.preview=None;d.error=Some(e);}}}

@@ -408,9 +408,9 @@ impl EngCraftDesktopApp{
         let d=self.doc.assembly_instances.clone();let r=self.current_instance_report();
         if let Err(e)=validate_audit(&d){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}
         ui.horizontal_wrapped(|ui|{
-            if ui.button(crate::localize::tr(ui.ctx(),"撤销实例操作")).clicked(){self.instance_history(false);}
-            if ui.button(crate::localize::tr(ui.ctx(),"重做实例操作")).clicked(){self.instance_history(true);}
-            if ui.button(crate::localize::tr(ui.ctx(),"导出实例装配JSON")).clicked(){self.export_instances();}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Undo,"撤销实例操作",true,false).clicked(){self.instance_history(false);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Redo,"重做实例操作",true,false).clicked(){self.instance_history(true);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出实例装配JSON",true,false).clicked(){self.export_instances();}
         });
         if page==10{
         Self::group_box(ui,crate::localize::tr(ui.ctx(),"1. 稳定装配节点树"),|ui|{
@@ -446,9 +446,9 @@ impl EngCraftDesktopApp{
                 ui.label(crate::localize::tr(ui.ctx(),"世界 Z 朝向"));
                 for k in 0..4u8{ui.selectable_value(&mut s.turns,k,format!("{}°",u16::from(k)*90));}
             });
-            if ui.button(crate::localize::tr(ui.ctx(),"预览旋转实例")).clicked(){todo=Some(Op::Rotate);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Reopen,"预览旋转实例",true,false).clicked(){todo=Some(Op::Rotate);}
             ui.horizontal_wrapped(|ui|{
-                for (b,o) in [("预览新组",Op::Group),("预览移动组",Op::MoveGroup),("预览删除空组",Op::DeleteGroup),("预览插入实例",Op::Insert),("预览复制实例",Op::Duplicate),("预览移动实例",Op::Move),("预览更新源绑定",Op::Rebind),("预览固定/解固",Op::Fix),("预览抑制/恢复",Op::Suppress),("预览删除实例",Op::Delete)]{if ui.button(crate::localize::tr(ui.ctx(),b)).clicked(){todo=Some(o);}}
+                for (b,o) in [("预览新组",Op::Group),("预览移动组",Op::MoveGroup),("预览删除空组",Op::DeleteGroup),("预览插入实例",Op::Insert),("预览复制实例",Op::Duplicate),("预览移动实例",Op::Move),("预览更新源绑定",Op::Rebind),("预览固定/解固",Op::Fix),("预览抑制/恢复",Op::Suppress),("预览删除实例",Op::Delete)]{if crate::icons::action_button(ui,match b{"预览新组"=>SwIcon::TreeFolder,"预览移动组"=>SwIcon::Move,"预览删除空组"=>SwIcon::Trash,"预览插入实例"=>SwIcon::InsertComponent,"预览复制实例"=>SwIcon::Copy,"预览移动实例"=>SwIcon::ExplodedView,"预览更新源绑定"=>SwIcon::Chain,"预览固定/解固"=>SwIcon::Lock,"预览抑制/恢复"=>SwIcon::EyeHidden,_=>SwIcon::ClearX},b,true,false).clicked(){todo=Some(o);}}
             });
         });
         }
@@ -459,11 +459,11 @@ impl EngCraftDesktopApp{
             egui::ComboBox::from_id_salt("inst_partner").selected_text(format!("B：{}",d.layout.instances.iter().find(|i|Some(i.id)==s.partner).map(|i|i.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"请选择")))).show_ui(ui,|ui|for i in &d.layout.instances{if Some(i.id)!=s.selected{ui.selectable_value(&mut s.partner,Some(i.id),format!("{} · {:.8}",i.name,i.id.to_string()));}});
             ui.horizontal(|ui|for(i,label)in ["+X","−X","+Y","−Y","+Z","−Z"].iter().enumerate(){ui.selectable_value(&mut s.face,i,*label);});
             Self::inst_field(ui,"真实轴向间隔 mm",&mut s.gap);
-            if ui.button(crate::localize::tr(ui.ctx(),"预览实例轴向配合")).clicked(){todo=Some(Op::Mate);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::AssemblyMates,"预览实例轴向配合",true,false).clicked(){todo=Some(Op::Mate);}
             for m in &d.layout.mates{if let Some(axis)=&m.axis{
                 ui.label(format!("{} ↔ {} · {}mm · ID {:.8}",m.entity_a_name,m.entity_b_name,axis.gap_mm,axis.id.to_string()));
                 ui.small(crate::localize::tr_message(ui.ctx(),r.mates.get(&axis.id).map(String::as_str).unwrap_or("待复核")));
-                ui.horizontal_wrapped(|ui|{if ui.small_button(crate::localize::tr(ui.ctx(),if m.suppressed{"预览恢复"}else{"预览暂停"})).clicked(){todo=Some(Op::ToggleMate(axis.id));}if ui.small_button(crate::localize::tr(ui.ctx(),"预览删除关系")).clicked(){todo=Some(Op::DeleteMate(axis.id));}});
+                ui.horizontal_wrapped(|ui|{if crate::icons::action_button(ui,if m.suppressed{SwIcon::Play}else{SwIcon::EyeHidden},if m.suppressed{"预览恢复"}else{"预览暂停"},true,false).clicked(){todo=Some(Op::ToggleMate(axis.id));}if crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"预览删除关系",true,false).clicked(){todo=Some(Op::DeleteMate(axis.id));}});
             }}
         });
         }
@@ -489,7 +489,7 @@ impl EngCraftDesktopApp{
                     ui.colored_label(SW_ERR,format!("{}：{} ↔ {} · {} · {} m³",crate::localize::tr(ui.ctx(),"新增/增加相交或候选"),c.entity_a_name,c.entity_b_name,crate::localize::tr(ui.ctx(),c.basis.label()),c.overlap_volume_m3));
                 }
                 if !current{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),if self.instance_pattern_pending(){"阵列/镜像基准或输入变化；源变更须取消重选"}else{"来源或输入过期，请重新预览"}));}
-                ui.horizontal_wrapped(|ui|{confirm=ui.add_enabled(current&&p.blockers.is_empty(),egui::Button::new(crate::localize::tr(ui.ctx(),"确认实例事务"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消实例预览")).clicked();});
+                ui.horizontal_wrapped(|ui|{confirm=crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认实例事务",current&&p.blockers.is_empty(),false).clicked();cancel=crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消实例预览",true,false).clicked();});
             });
             }
         }
@@ -539,7 +539,7 @@ mod tests{
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,1700.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.assembly_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
-        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing control {label}"));
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }
@@ -675,8 +675,8 @@ mod tests{
         assert_eq!(p.after.entities[0].origin,FixedPoint3D::ORIGIN);assert_eq!(p.after.entities[0].dims,ExactDimension3D::from_mm(1000,2000,1000));
         capture(&mut a,"06C_zh_rotation_interference");a.ui_lang=UiLang::EnUs;capture(&mut a,"06C_en_rotation_interference");
         let compact=egui::Context::default();install_solidworks_theme(&compact);crate::localize::set_context(&compact,UiLang::EnUs);
-        let out=compact.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(276.,1100.))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.instance_panel(ui));});
-        assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Cancel instance preview"&&s.clip_rect.contains(t.pos+t.galley.size()*0.5))),"compact cancel must remain reachable");
+        let _out=compact.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(276.,1100.))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.instance_panel(ui));});
+        assert!(crate::action_help::test_position(&compact,"取消实例预览").is_some_and(|p|p.x>=0.&&p.x<=276.&&p.y>=0.&&p.y<=1100.),"compact icon cancel must remain reachable");
         a.ui_lang=UiLang::ZhCn;click(&mut a,"取消实例预览");assert_eq!(a.doc.assembly_instances,layout);
         a.instance_pick(bi);fields(&mut a,"B · fixed geometry","2000","1500","0");commit(&mut a,"预览移动实例");
         a.instance_pick(ai);click(&mut a,"实例与位姿");click(&mut a,"90°");capture(&mut a,"06C_zh_rotation_inputs");click(&mut a,"预览旋转实例");

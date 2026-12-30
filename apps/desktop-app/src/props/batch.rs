@@ -208,7 +208,7 @@ impl EngCraftDesktopApp{
             egui::ComboBox::from_id_salt("batch-material").selected_text(self.doc.property_library.get(&current).map_or(crate::localize::tr(ui.ctx(),"选择目标材料"),|p|p.name.as_str())).show_ui(ui,|ui|{
                 for p in self.doc.property_library.profiles.values(){ui.selectable_value(&mut self.props_state.batch_material_id,p.id.clone(),&p.name);}
             });
-            if ui.button(crate::localize::tr(ui.ctx(),"预览范围材料赋值")).clicked(){let r=self.batch_request(BatchKind::Material(self.props_state.batch_material_id.clone()),scope);self.stage_batch(r);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::TreeMaterial,"预览范围材料赋值",true,false).clicked(){let r=self.batch_request(BatchKind::Material(self.props_state.batch_material_id.clone()),scope);self.stage_batch(r);}
             ui.separator();let templates=default_paired_templates();let t=self.selected_tpl_idx.and_then(|i|templates.get(i));
             egui::ComboBox::from_id_salt("batch-template").selected_text(t.map_or(crate::localize::tr(ui.ctx(),"选择赋码模板"),|t|t.label.as_str())).show_ui(ui,|ui|{
                 for (i,t) in templates.iter().enumerate(){ui.selectable_value(&mut self.selected_tpl_idx,Some(i),format!("{} · {}",t.label,t.unit));}
@@ -217,10 +217,10 @@ impl EngCraftDesktopApp{
                 for (i,s) in [RibaStage::S0StrategicDefinition,RibaStage::S1PreparationAndBrief,RibaStage::S2ConceptDesign,RibaStage::S3SpatialCoordination,RibaStage::S4TechnicalDesign,RibaStage::S5ManufacturingAndConstruction,RibaStage::S6Handover,RibaStage::S7Use].iter().enumerate(){ui.selectable_value(&mut self.props_state.riba_stage,*s,format!("RIBA {i}"));}
             });
             ui.checkbox(&mut self.props_state.batch_replace_tags,crate::localize::tr(ui.ctx(),"允许替换已有成对标签（保留PBS序号）"));
-            if ui.button(crate::localize::tr(ui.ctx(),"预览范围成对赋码")).clicked(){self.preview_classify(scope,self.props_state.batch_replace_tags);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::DualTags,"预览范围成对赋码",true,false).clicked(){self.preview_classify(scope,self.props_state.batch_replace_tags);}
             ui.small(crate::localize::tr(ui.ctx(),"同类模板 · 锁定项跳过"));
             ui.checkbox(&mut self.props_state.batch_priority_conflicts,crate::localize::tr(ui.ctx(),"明确采用最高列表优先级解决冲突"));
-            if ui.button(crate::localize::tr(ui.ctx(),"预览规则批配")).clicked(){self.preview_rules();}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::RuleBolt,"预览规则批配",true,false).clicked(){self.preview_rules();}
 
         });
         ui.collapsing(crate::localize::tr(ui.ctx(),"规则库 · 优先级"),|ui|{
@@ -229,7 +229,7 @@ impl EngCraftDesktopApp{
             for (i,r) in rules.iter_mut().enumerate(){
                 ui.horizontal(|ui|{
                     ui.checkbox(&mut r.enabled,"");
-                    if i>0&&ui.small_button("↑").clicked(){move_op=Some((i,i-1));}
+                    if i>0&&crate::icons::action_button_target(ui,SwIcon::RebuildTrafficLight,"规则优先级上移",&r.name,"↑",true,false).clicked(){move_op=Some((i,i-1));}
                     let title=if r.name.chars().count()>37{format!("{}…",r.name.chars().take(37).collect::<String>())}else{r.name.clone()};
                     ui.label(format!("#{} {} v{}",i+1,title,r.version)).on_hover_text(&r.name);
                 });
@@ -249,7 +249,7 @@ impl EngCraftDesktopApp{
                 for p in self.doc.property_library.profiles.values(){ui.selectable_value(&mut self.props_state.new_rule_prop_id,p.id.clone(),&p.name);}
             });
             ui.checkbox(&mut self.props_state.allow_global_rule,crate::localize::tr(ui.ctx(),"明确允许空条件规则匹配所有范围内构件"));
-            if ui.button(crate::localize::tr(ui.ctx(),"+ 添加规则")).clicked(){
+            if crate::icons::action_button(ui,SwIcon::InsertComponent,"+ 添加规则",true,false).clicked(){
                 fn opt(s:&str)->Option<String>{(!s.trim().is_empty()).then(||s.trim().to_owned())}
                 let rule=BatchAssignmentRule{id:format!("rule-custom-{}",Uuid::new_v4()),version:1,name:self.props_state.new_rule_name.trim().into(),match_category:opt(&self.props_state.new_rule_cat),match_uniclass_prefix:opt(&self.props_state.new_rule_uniclass),match_cbs_prefix:opt(&self.props_state.new_rule_cbs),assign_property_id:self.props_state.new_rule_prop_id.clone(),enabled:true};
                 if rule.match_category.is_none()&&rule.match_uniclass_prefix.is_none()&&rule.match_cbs_prefix.is_none()&&!self.props_state.allow_global_rule{self.notify("空条件须明确允许全匹配",true);}
@@ -279,9 +279,9 @@ impl EngCraftDesktopApp{
             if p.changes.is_empty(){ui.small(crate::localize::tr(ui.ctx(),"本候选无可确认变更。"));}
             for error in &p.errors{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),error));}
             ui.horizontal(|ui|{
-                apply=ui.add_enabled(p.errors.is_empty()&&!p.changes.is_empty()&&current,egui::Button::new(crate::localize::tr(ui.ctx(),"确认批配"))).clicked();
-                refresh=ui.add_enabled(same_target&&self.batch_guard(true).is_ok(),egui::Button::new(crate::localize::tr(ui.ctx(),"刷新预览"))).clicked();
-                if ui.button(crate::localize::tr(ui.ctx(),"取消批配")).clicked(){cancel=true;}
+                apply=crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认批配",p.errors.is_empty()&&!p.changes.is_empty()&&current,false).clicked();
+                refresh=crate::icons::action_button(ui,crate::icons::SwIcon::RebuildTrafficLight,"刷新预览",same_target&&self.batch_guard(true).is_ok(),false).clicked();
+                if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消批配",true,false).clicked(){cancel=true;}
             });
             egui::ScrollArea::vertical().max_height(430.).show(ui,|ui|{
                 for (zh,en) in &p.rows{ui.label(if crate::localize::english(ui.ctx()){en}else{zh});ui.separator();}
@@ -334,7 +334,7 @@ mod tests{
             egui::CentralPanel::default().show(ctx,|ui|{if !modal{a.props_dimension_editor(ui);}});if modal{a.rule_window(ctx);}
         });
         let _=run(a,vec![]);let out=run(a,vec![]);
-        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing control {label}"));
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }
@@ -508,7 +508,7 @@ mod tests{
         a.catalog.query="test-04b-a".into();let c=egui::Context::default();install_solidworks_theme(&c);crate::localize::set_context(&c,a.ui_lang);
         let render=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|c.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1000.,1500.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.props_library_panel(ui));});
         for _ in 0..4{let _=render(&mut a,vec![]);}let o=render(&mut a,vec![]);
-        let pos=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()=="赋予"=>Some(t.pos+t.galley.size()*0.5),_=>None}).expect("actual library assignment button");
+        let pos=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()=="赋予"=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&c,"赋予")).expect("actual library assignment button");
         let _=render(&mut a,vec![egui::Event::PointerMoved(pos)]);for pressed in [true,false]{let _=render(&mut a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
         assert_eq!(a.manager.rules.as_ref().unwrap().request.kind,BatchKind::Material("test-04b-a".into()));assert_eq!(a.doc.entities[3].property_id.as_deref(),Some("test-04b-b"));click(&mut a,"取消批配",true);
         // Later shared-profile editing must not rewrite earlier audit-rate/quantity snapshots.
