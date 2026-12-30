@@ -898,48 +898,8 @@ impl EngCraftDesktopApp {
         }
     }
 
-    fn linear_pattern_selected(&mut self) {
-        let Some(sel_id) = self.selected_id else {
-            self.notify("线性阵列: 请先选中一个构件", true);
-            return;
-        };
-        let Some(src) = self.doc.entities.iter().find(|e| e.id == sel_id).cloned() else {
-            return;
-        };
-        if src.is_reference_geometry(){self.notify("参照几何不得生成实体阵列 / Reference geometry cannot form a solid pattern",true);return;}
-        let mut copy = src.clone();
-        copy.id = Uuid::new_v4();
-        copy.name = format!("{} [Pattern-{}]", src.name, self.doc.entities.len() + 1);
-        copy.origin.x = FixedLength::from_nm(src.origin.x.as_nm() + src.dims.length.as_nm() + 1_200_000_000);
-        let new_id = copy.id;
-        self.doc.entities.push(copy);
-        self.selected_id = Some(new_id);
-        self.recompute_all();
-        self.notify("线性阵列成功: 已按零浮点精确间距生成阵列副本并联动重算 BOQ", false);
-    }
-
-    fn mirror_selected(&mut self) {
-        let Some(sel_id) = self.selected_id else {
-            self.notify("镜像特征: 请先选中一个构件", true);
-            return;
-        };
-        let Some(src) = self.doc.entities.iter().find(|e| e.id == sel_id).cloned() else {
-            return;
-        };
-        if src.is_reference_geometry(){self.notify("参照几何不得镜像为实体 / Reference geometry cannot be mirrored as a solid",true);return;}
-        let mut copy = src.clone();
-        copy.id = Uuid::new_v4();
-        Self::mirror_profile(&mut copy);
-        copy.name = format!("{} [Mirror]", src.name);
-        // Mirror across Y = 5000 mm midplane (exact i128 nm)
-        let center_y_nm = 5_000_000_000_i128;
-        copy.origin.y = FixedLength::from_nm(2 * center_y_nm - src.origin.y.as_nm() - src.dims.width.as_nm());
-        let new_id = copy.id;
-        self.doc.entities.push(copy);
-        self.selected_id = Some(new_id);
-        self.recompute_all();
-        self.notify("镜像完成: 已沿中心基准面 (Y=5000mm) 零浮点对称生成构件", false);
-    }
+    fn linear_pattern_selected(&mut self) {self.begin_instance_pattern(false);}
+    fn mirror_selected(&mut self) {self.begin_instance_pattern(true);}
 
     fn add_opening_cut_selected(&mut self) {
         let Some(sel_id) = self.selected_id else {

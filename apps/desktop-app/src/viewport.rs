@@ -384,7 +384,10 @@ fn render_3d_scene_in_rect(
 
     for (e, ox, oy, oz, lx, ly, lz, depth, base_ox, base_oy, base_oz) in items {
         let is_selected = selected_id == Some(e.id);
-        let is_draft = matches!(e.classification, TagClassification::Draft);
+        // Independent materialized occurrences have no commercial tag by design;
+        // never paint them as unclassified design drafts or fake clashes.
+        let is_occurrence = e.property_overrides.get("assembly.scene_occurrence").is_some_and(|v|v=="true");
+        let is_draft = matches!(e.classification, TagClassification::Draft)&&!is_occurrence;
         let is_sim_target = sim_result.map(|s| s.entity_id == e.id).unwrap_or(false);
         let is_transparent = transparent_ids.contains(&e.id);
         let is_sectioned = section_z_mm
@@ -904,12 +907,12 @@ pub fn show_viewport(
     if let Some(sel) = selected_id.and_then(|id| entities.iter().find(|e| e.id == id)) {
         let max_bc_w = (hud_rect.left() - rect.left() - 16.0).min(360.0);
         if max_bc_w > 120.0 {
-            let tag_summary = match &sel.classification {
+            let tag_summary = if sel.property_overrides.get("assembly.scene_occurrence").is_some_and(|v|v=="true"){crate::localize::tr(ui.ctx(),"独立实例").to_string()}else{match &sel.classification {
                 TagClassification::Classified { pbs, cbs } => {
                     format!("{} | {}", pbs.uniclass_code, cbs.cbs_code)
                 }
                 TagClassification::Draft => "DRAFT".to_string(),
-            };
+            }};
             let bc_rect = Rect::from_min_size(
                 Pos2::new(rect.left() + 8.0, rect.top() + 8.0),
                 Vec2::new(max_bc_w, 22.0),

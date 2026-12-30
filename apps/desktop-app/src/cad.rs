@@ -3288,17 +3288,7 @@ impl EngCraftDesktopApp {
                 .is_some_and(|k| *k == self.cad.feature_preview_key(self.selected_id,self.doc.revision))
         })
     }
-    pub(super) fn mirror_profile(copy: &mut EngineeringEntity) {
-        if copy.property_overrides.contains_key(KEY) {
-            if let Ok(mut body) = Body::load(copy) {
-                let width = mm(copy.dims.width);
-                for l in &mut body.0 {
-                    l.area = l.area.map_coords(|q| p(q.x, width - q.y));
-                }
-                let _ = body.store(copy);
-            }
-        }
-    }
+
 }
 
 impl EngCraftDesktopApp {

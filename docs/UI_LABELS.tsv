@@ -449,3 +449,36 @@ OBJ 参照外包（非实体）	OBJ reference envelopes (not solids)
 固定加成（非统计分位）: 基础={} | +6.5%={} | +12.5%={}	Fixed uplifts (not statistical quantiles): base={0} | +6.5%={1} | +12.5%={2}
 造价体系与币种（预览确认）	Cost standard & currency (preview/confirm)
 1. 标准与币种（预览确认）	1. Standard & currency (preview/confirm)
+阵列与镜像	Array & mirror
+独立实例线性阵列	Independent instance array
+对称长方体镜像	Symmetric solid-box mirror
+阵列间距或镜像平面须为精确十进制毫米	Enter exact decimal millimetres for pitch or mirror plane
+阵列间距或镜像平面超出±10^9 mm	Array pitch or mirror plane exceeds ±10^9 mm
+镜像仅支持已验证实心长方体；洞口、非对称轮廓、圆管或网格不支持	Mirror supports verified solid boxes only; openings, asymmetric profiles, pipes and meshes are unsupported
+线性阵列仅支持可核验长方体或水平层体；包络候选不生成新实例	Array supports verified boxes or horizontal layers only; envelope candidates cannot create instances
+固定或抑制实例不能作为阵列/镜像基准	Fixed or suppressed instance cannot be the array/mirror base
+阵列/镜像基准已过期；取消后重新选择	Array/mirror base is stale; cancel and reselect
+阵列总数须为2–20的整数	Array total must be an integer from 2 to 20
+阵列轴向无效	Invalid array axis
+阵列有符号间距不得为零	Signed array pitch must be nonzero
+阵列/镜像仅在装配模块执行	Array/mirror is available only in Assembly
+请选择源构件或独立实例	Select a source component or independent instance
+设计源位置作为首个独立实例；源CAD与工程量不变。	Source position becomes the first independent instance; source CAD and quantities stay unchanged.
+复用选中实例位姿；不复制配合、锁或施工绑定。	Reuse selected pose; no copied mates, locks or construction bindings.
+世界轴	World axis
+总数（含基准）	Total (incl. base)
+有符号间距 mm	Signed pitch mm
+2–20个；外包最小点间距，非净间隙。	2–20 total; bounding-minimum anchor pitch, not clear gap.
+世界 Y 平面 mm	World Y plane mm
+仅对称实心长方体；非通用实体镜像。	Symmetric solid boxes only; not general solid mirroring.
+独立UUID · 不继承PBS/CBS或施工身份 · 不计项目BOQ	Independent UUIDs; no inherited PBS/CBS or schedule identity; excluded from project BOQ
+预览阵列/镜像	Preview array/mirror
+取消阵列/镜像	Cancel array/mirror
+选中独立实例，再选择线性阵列或镜像。	Select an independent instance, then choose array or mirror.
+先取消或确认阵列/镜像	Cancel or confirm array/mirror first
+请选择阵列/镜像	Choose array/mirror
+阵列/镜像候选类型不一致	Array/mirror proposal type mismatch
+另有 {} 个新实例	{0} additional new instances
+阵列/镜像基准或输入变化；源变更须取消重选	Array/mirror base or input changed; cancel and reselect if the source changed
+工程修订已达上限，旧布局保留	Project revision limit reached; previous layout preserved
+独立实例	Instance

@@ -100,7 +100,9 @@ impl EngCraftDesktopApp {
     pub(super) fn assembly_ribbon(&mut self, ui: &mut Ui) {
         if self.instance_mode(){
             if sw_ribbon_btn(ui,SwIcon::AssemblyMates,"实例装配",true).clicked(){self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;}
-            if sw_ribbon_btn(ui,SwIcon::InsertComponent,"源构件空间",false).clicked(){self.assembly_state.instances.mode=false;self.vp.fit_next=true;}
+            if sw_ribbon_btn(ui,SwIcon::InsertComponent,"源构件空间",false).clicked(){if self.instance_pattern_pending(){self.notify("先取消或确认阵列/镜像",true);}else{self.assembly_state.instances.mode=false;self.vp.fit_next=true;}}
+            if sw_ribbon_btn(ui,SwIcon::LinearPattern,"线性阵列",false).clicked(){self.linear_pattern_selected();}
+            if sw_ribbon_btn(ui,SwIcon::MirrorFeature,"镜像零件",false).clicked(){self.mirror_selected();}
             if sw_ribbon_btn(ui,SwIcon::ExportArrow,"导出实例",false).clicked(){self.export_instances();}
             if sw_ribbon_btn(ui,SwIcon::FeaStress,"刷新检查",false).clicked(){self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;self.refresh_document();}
             if sw_ribbon_btn(ui,SwIcon::ExplodedView,"爆炸视图",self.vp.exploded_view).clicked(){self.vp.exploded_view=!self.vp.exploded_view;}
@@ -258,6 +260,7 @@ impl EngCraftDesktopApp {
             ui.selectable_value(&mut self.assembly_state.instances.mode,false,crate::localize::tr(ui.ctx(),"设计构件定位"));
             ui.selectable_value(&mut self.assembly_state.instances.mode,true,crate::localize::tr(ui.ctx(),"独立实例装配"));
         });
+        if was!=self.assembly_state.instances.mode&&self.instance_pattern_pending(){self.assembly_state.instances.mode=was;self.notify("先取消或确认阵列/镜像",true);}
         if was!=self.assembly_state.instances.mode{self.vp.fit_next=true;self.vp.context_menu_entity=None;if self.assembly_state.instances.mode{self.selected_id=None;}}
         if self.assembly_state.instances.mode{self.instance_panel(ui);return;}
         let mut page=self.sidebar.pages[5].min(2);
