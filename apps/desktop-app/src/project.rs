@@ -64,20 +64,21 @@ impl EngCraftDesktopApp {
         let nodes=[crate::compact_ui::TreeEntry::new(0,"规则检查",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(1,"问题定位",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(2,"量价核对",SwIcon::CostingBoq)];
         crate::compact_ui::tree(ui,"工程审计",&nodes,&mut page);self.sidebar.pages[9]=page;ui.separator();
 
-        if ui.button("导出可打印报告（HTML）").clicked() {
+        if ui.button(crate::localize::tr(ui.ctx(),"导出可打印报告（HTML）")).clicked() {
             self.export_audit();
         }
-        ui.small("需人工复核");
-        if ui.button("重新核算").clicked() {
+        ui.small(crate::localize::tr(ui.ctx(),"需人工复核"));
+        ui.small(crate::localize::tr(ui.ctx(),"项目限值为当前设定，不代表通用规范。"));
+        if ui.button(crate::localize::tr(ui.ctx(),"重新核算")).clicked() {
             self.refresh_document();
         }
         if page==0{for c in &self.constraints.checks {
             ui.colored_label(
                 if c.passed { SW_OK } else { Color32::DARK_RED },
-                format!("{} · {}", if c.passed { "通过" } else { "复核" }, c.title),
+                format!("{} · {}", crate::localize::tr(ui.ctx(),if c.passed { "通过" } else { "复核" }),if c.id.starts_with("chk-")||matches!(c.id.as_str(),"rule-budget"|"rule-carbon"){crate::localize::tr_engine(ui.ctx(),&c.title)}else{c.title.clone()}),
             );
-            ui.label(format!("实测 {} / 阈值 {}", c.actual_value, c.threshold))
-                .on_hover_text(&c.message);
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("实测 {} / 阈值 {}", crate::localize::tr_engine(ui.ctx(),&c.actual_value), crate::localize::tr_engine(ui.ctx(),&c.threshold))))
+                .on_hover_text(crate::localize::tr_engine(ui.ctx(),&c.message));
         }}
         ui.separator();
         if page==1{let hard = self
@@ -86,27 +87,27 @@ impl EngCraftDesktopApp {
             .iter()
             .filter(|c| c.severity == "HARD_CLASH")
             .count();
-        if ui.button(format!("4D 干涉/候选 · {hard}")).clicked() {
+        if ui.button(crate::localize::tr_message(ui.ctx(),format!("4D 干涉/候选 · {hard}"))).clicked() {
             self.switch_module(ModuleId::Motion4D);
         }
         if ui
-            .button(format!(
+            .button(crate::localize::tr_message(ui.ctx(),format!(
                 "未赋码 · {}",
                 self.qto.unclassified_draft_ids.len()
-            ))
+            )))
             .clicked()
         {
             self.switch_module(ModuleId::Props);
         }
         }
         if page==2{let total: Decimal = self.cost.boq_lines.iter().map(|l| l.line_total).sum();
-        ui.label(format!(
+        ui.label(crate::localize::tr_message(ui.ctx(),format!(
             "BOQ 明细合计 {} {}\n与直接费差额 {}",
             self.cost.currency_symbol,
             total,
             total - self.cost.direct_cost_total
-        ));
-        if ui.button("核对项目造价").clicked() {
+        )));
+        if ui.button(crate::localize::tr(ui.ctx(),"核对项目造价")).clicked() {
             self.switch_module(ModuleId::Costing);
         }}
     }
@@ -116,19 +117,19 @@ pub(super) const NOTES: [&str; 3] = ["BOQ.备品备件", "BOQ.标签", "BOQ.自�
 
 impl EngCraftDesktopApp {
     pub(super) fn boq_notes(&mut self, ui: &mut Ui) {
-        ui.collapsing("清单附注（不参与计价）", |ui| {
+        ui.collapsing(crate::localize::tr(ui.ctx(),"清单附注（不参与计价）"), |ui| {
             let Some(e) = self
                 .doc
                 .entities
                 .iter_mut()
                 .find(|e| Some(e.id) == self.selected_id)
             else {
-                ui.label("先在清单中选择构件");
+                ui.label(crate::localize::tr(ui.ctx(),"先在清单中选择构件"));
                 return;
             };
             ui.strong(&e.name);
             for key in NOTES {
-                ui.label(&key[4..]);
+                ui.label(crate::localize::tr(ui.ctx(),&key[4..]));
                 let mut value = e.property_overrides.get(key).cloned().unwrap_or_default();
                 if ui.text_edit_singleline(&mut value).changed() {
                     if value.is_empty() {

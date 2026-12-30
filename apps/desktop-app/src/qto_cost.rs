@@ -10,6 +10,12 @@ fn compact_fee_label(item:&CostFeeItem)->String{
  format!("{category} · {basis}")
 }
 
+fn localized_fee_label(ctx:&egui::Context,item:&CostFeeItem)->String{
+ if !crate::localize::english(ctx){return compact_fee_label(item);}
+ let cat=match item.category.as_str(){"Indirects"=>"Preliminaries","Overheads"=>"Overheads","Testing"=>"Testing/commissioning","Risk"=>"Risk allowance","Provisional"=>"Provisional sum","Profit"=>"Profit","Tax"=>"Tax",_=>item.name.as_str()};
+ let v=item.value.normalize();let basis=match item.basis{FeeBasis::PercentOfDirect=>format!("{v}% direct cost"),FeeBasis::PercentOfSubtotal=>format!("{v}% subtotal"),FeeBasis::FixedAmount=>format!("{v} USD"),FeeBasis::PerScheduleDay=>format!("{v} USD/day")};
+ format!("{cat} · {basis}")
+}
 #[derive(Debug, Clone)]
 pub(super) struct QtoCostState {
     pub(super) qto_filter: String,
@@ -242,15 +248,15 @@ impl EngCraftDesktopApp {
         crate::compact_ui::tree(ui,"算价",&nodes,&mut page);self.sidebar.pages[8]=page;ui.separator();
 
         if !self.cost.pricing_issues.is_empty(){
-            ui.colored_label(SW_ERR,format!("未计价 {} 项 · 非完整预算",self.cost.pricing_issues.len()));
-            ui.collapsing("异常明细",|ui|for issue in &self.cost.pricing_issues{ui.small(issue);});
+            ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("未计价 {} 项 · 非完整预算",self.cost.pricing_issues.len())));
+            ui.collapsing(crate::localize::tr(ui.ctx(),"异常明细"),|ui|for issue in &self.cost.pricing_issues{ui.small(crate::localize::tr_engine(ui.ctx(),issue));});
         }
         if page==3{let cfg=&mut self.doc.costing_config;
-        let mut changed=ui.checkbox(&mut cfg.follow_schedule,"按 4D 工期计算每日费用").changed();
+        let mut changed=ui.checkbox(&mut cfg.follow_schedule,crate::localize::tr(ui.ctx(),"按 4D 工期计算每日费用")).changed();
         if !cfg.follow_schedule {
-            changed |= ui.add(egui::DragValue::new(&mut cfg.schedule_duration_days).range(1..=36500).prefix("固定计费天数 ")).changed();
+            changed |= ui.add(egui::DragValue::new(&mut cfg.schedule_duration_days).range(1..=36500).prefix(format!("{} ",crate::localize::tr(ui.ctx(),"固定计费天数")))).changed();
         }
-        ui.label(format!("排期 {} 天 · 计费 {} 天",self.qto.schedule_days,cfg.billing_days(&self.qto)));
+        ui.label(crate::localize::tr_message(ui.ctx(),format!("排期 {} 天 · 计费 {} 天",self.qto.schedule_days,cfg.billing_days(&self.qto))));
         if changed {self.recompute_all();}
         self.boq_notes(ui);}
         Frame::none()
@@ -260,19 +266,19 @@ impl EngCraftDesktopApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("✓ 刷新造价").strong().color(SW_OK))
+                        .button(RichText::new(crate::localize::tr(ui.ctx(),"✓ 刷新造价")).strong().color(SW_OK))
                         .clicked()
                     {
                         self.recompute_all();
                         self.notify("已刷新全费用算价与 6D 全生命周期成本", false);
                     }
-                    ui.label(RichText::new("Costing 全费用算价").strong().size(11.5));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"Costing 全费用算价")).strong().size(11.5));
                 });
             });
         ui.add_space(4.0);
 
         if page==1{
-        Self::group_box(ui, "1. 计价标准与币种 (热插拔)", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 计价标准与币种 (热插拔)"), |ui| {
             let packs = available_standard_packs();
             let cur_pack = self.doc.costing_config.standard_pack_id.clone();
             let mut next_pack = None;
@@ -295,11 +301,11 @@ impl EngCraftDesktopApp {
             let mut next_cur = self.doc.costing_config.display_currency;
             egui::ComboBox::from_id_salt("cost_panel_cur_cb")
                 .width(235.0)
-                .selected_text(format!(
+                .selected_text(crate::localize::tr_message(ui.ctx(),format!(
                     "显示币种: {:?} ({})",
                     next_cur,
                     next_cur.symbol()
-                ))
+                )))
                 .show_ui(ui, |ui| {
                     for c in [
                         Currency::USD,
@@ -320,53 +326,31 @@ impl EngCraftDesktopApp {
         }
 
         if page==0{
-        Self::group_box(ui, "2. 造价汇总与 30 年全生命周期 (LCC)", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 造价汇总与 30 年全生命周期 (LCC)"), |ui| {
             let sym = &self.cost.currency_symbol;
-            ui.label(
-                RichText::new(format!(
-                    "直接工程费 BOQ:  {sym}{}\n措施/管理/利润:  {sym}{}\n不含税总造价:    {sym}{}\n税金 VAT/Tax:    {sym}{}",
-                    self.cost.direct_cost_total,
-                    self.cost.indirect_and_fees_total,
-                    self.cost.grand_total_excl_tax,
-                    self.cost.tax_total,
-                ))
-                .monospace()
-                .size(10.0),
-            );
-            ui.separator();
-            ui.label(
-                RichText::new(format!(
-                    "含税总造价: {sym}{}",
-                    self.cost.grand_total_incl_tax
-                ))
-                .strong()
-                .color(SW_OK)
-                .monospace()
-                .size(11.0),
-            );
-            ui.label(
-                RichText::new(format!(
-                    "6D 隐含碳排: {} tCO2e\n30年运维 OPEX: {sym}{}\n30年全寿命 LCC: {sym}{}",
-                    self.cost.total_embodied_carbon_tco2e,
-                    self.cost.total_nrm3_30yr_opex,
-                    self.cost.whole_life_cost_30yr
-                ))
-                .monospace()
-                .size(9.8)
-                .color(SW_MUTED),
-            );
+            for (name,amount) in [
+             ("直接工程费 BOQ",self.cost.direct_cost_total),("措施/管理/利润",self.cost.indirect_and_fees_total),
+             ("不含税总造价",self.cost.grand_total_excl_tax),("税金 VAT/Tax",self.cost.tax_total),
+             ("含税总造价",self.cost.grand_total_incl_tax),("30年运维 OPEX",self.cost.total_nrm3_30yr_opex),
+             ("30年全寿命 LCC",self.cost.whole_life_cost_30yr)] {
+               if name=="含税总造价"{ui.separator();}
+               let mut txt=RichText::new(format!("{}: {sym}{amount}",crate::localize::tr(ui.ctx(),name))).size(10.0).monospace();
+               if name=="含税总造价"{txt=txt.strong().color(SW_OK);}
+               ui.label(txt);
+             }
+             ui.small(format!("{}: {} tCO2e",crate::localize::tr(ui.ctx(),"6D 隐含碳排"),self.cost.total_embodied_carbon_tco2e));
         });
         }
 
         if page==2{
-        Self::group_box(ui, "3. 费率管理与 BOQ 导出", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"3. 费率管理与 BOQ 导出"), |ui| {
             let mut changed = false;
             for item in &mut self.doc.costing_config.fee_items {
                 ui.horizontal(|ui| {
-                    if ui.checkbox(&mut item.enabled, "").changed() {
+                    if ui.checkbox(&mut item.enabled, crate::localize::tr(ui.ctx(),"")).changed() {
                         changed = true;
                     }
-                    ui.label(RichText::new(compact_fee_label(item)).size(10.5)).on_hover_text(format!("{} · {}",item.name,item.code));
+                    ui.label(RichText::new(localized_fee_label(ui.ctx(),item)).size(10.5)).on_hover_text(format!("{} · {}",item.name,item.code));
                 });
             }
             if changed {
@@ -377,14 +361,14 @@ impl EngCraftDesktopApp {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.qto_cost_state.new_fee_name)
                         .desired_width(110.0)
-                        .hint_text("费用名称"),
+                        .hint_text(crate::localize::tr(ui.ctx(),"费用名称")),
                 );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.qto_cost_state.new_fee_pct)
                         .desired_width(45.0)
-                        .hint_text("%"),
+                        .hint_text(crate::localize::tr(ui.ctx(),"%")),
                 );
-                if ui.small_button("+ 添加").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"+ 添加")).clicked() {
                     match QtoCostState::parse_fee_pct(&self.qto_cost_state.new_fee_pct) {
                         Ok(pct) => {
                             let code = self.qto_cost_state.new_fee_code.clone();
@@ -396,7 +380,7 @@ impl EngCraftDesktopApp {
                 }
             });
             ui.separator();
-            if ui.small_button("导出 BOQ CSV").on_hover_text("boq_priced_export.csv · 全费用清单").clicked() {
+            if ui.small_button(crate::localize::tr(ui.ctx(),"导出 BOQ CSV")).on_hover_text(crate::localize::tr(ui.ctx(),"boq_priced_export.csv · 全费用清单")).clicked() {
                 let csv = self.project_csv();
                 self.save_export_file("boq_priced_export.csv", csv.as_bytes());
             }
@@ -428,4 +412,34 @@ mod tests {
         assert!(QtoCostState::parse_fee_pct("-1").is_err());
         assert!(QtoCostState::parse_fee_pct("150").is_err());
     }
+}
+
+#[test]
+fn bilingual_cost_audit_exact_fee_and_incomplete_budget(){
+ use crate::compact_ui_tests::{capture,click};
+ let mut a=EngCraftDesktopApp::blank();
+ let seed=seed::build_seed_project();
+ let mut e=seed.entities.iter().find(|e|e.category==EntityCategory::BimWall).unwrap().clone();
+ e.id=Uuid::new_v4();e.name="客户原名 A".into();e.origin=FixedPoint3D::ORIGIN;e.dims=ExactDimension3D::from_mm(1000,1000,1000);e.openings.clear();e.param_bindings=Default::default();e.property_overrides.clear();
+ let mut mat=seed.property_library.get("mat-concrete-c35").unwrap().clone();mat.id="synthetic-cost".into();mat.name="验收合成费率".into();mat.physical.density_kg_m3=dec!(2000);mat.cost.unit="m3".into();mat.cost.currency=Currency::USD;mat.cost.labor_rate=Decimal::ZERO;mat.cost.material_rate=dec!(100);mat.cost.plant_rate=Decimal::ZERO;mat.cost.subcontract_rate=Decimal::ZERO;mat.cost.wastage_pct=Decimal::ZERO;
+ e.property_id=Some(mat.id.clone());a.doc.property_library.profiles.insert(mat.id.clone(),mat);
+ if let TagClassification::Classified{ref mut cbs,..}=e.classification{cbs.unit="m3".into();cbs.composite_recipe=None;}
+ a.doc.entities=vec![e.clone()];
+ let cfg=&mut a.doc.costing_config;cfg.follow_schedule=false;cfg.schedule_duration_days=10;
+ cfg.fee_items=[("fixed", "Custom",FeeBasis::FixedAmount,dec!(20)),("days","Custom",FeeBasis::PerScheduleDay,dec!(10)),("pct","Custom",FeeBasis::PercentOfDirect,dec!(5)),("tax","Tax",FeeBasis::PercentOfSubtotal,dec!(10))].into_iter().map(|(id,category,basis,value)|CostFeeItem{id:id.into(),code:id.into(),name:id.into(),category:category.into(),basis,value,enabled:true}).collect();
+ a.recompute_all();a.switch_module(ModuleId::Costing);
+ assert_eq!(a.cost.direct_cost_total,dec!(100));assert_eq!(a.cost.grand_total_incl_tax,dec!(247.50));
+ capture(&mut a,"UI02D_09_zh_cost");
+ let before=serde_json::to_value(&a.doc).unwrap();a.ui_lang=UiLang::EnUs;capture(&mut a,"UI02D_09_en_cost");assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
+ click(&mut a,"Rates & export");a.qto_cost_state.new_fee_name="客户原名费用".into();a.qto_cost_state.new_fee_pct="10".into();
+ capture(&mut a,"UI02D_09_en_fees");
+ click(&mut a,"+ Add");assert_eq!(a.doc.costing_config.fee_items.last().unwrap().name,"客户原名费用");// Known legacy limitation: custom fee is appended after subtotal tax.
+ assert_eq!(a.cost.grand_total_incl_tax,dec!(257.50));
+ a.switch_module(ModuleId::Audit);click(&mut a,"Quantity / cost check");capture(&mut a,"UI02D_10_en_reconciliation");
+ assert_eq!(a.cost.boq_lines.iter().map(|l|l.line_total).sum::<Decimal>(),a.cost.direct_cost_total);
+ a.doc.entities[0].property_id=None;a.recompute_all();
+ assert!(!a.cost.pricing_issues.is_empty());assert!(a.constraints.checks.iter().filter(|c|c.kind=="CUSTOM").any(|c|!c.passed));
+ click(&mut a,"Rule checks");capture(&mut a,"UI02D_10_en_incomplete");
+ a.ui_lang=UiLang::ZhCn;capture(&mut a,"UI02D_10_zh_incomplete");
+ let ctx=egui::Context::default();assert_eq!(crate::localize::tr_engine(&ctx,"客户原名 A / 材料ID: CBS unit m3 vs material rate/carbon unit kg, not priced"),"客户原名 A / 材料ID：CBS单位 m3 与材料计价/碳因子单位 kg 不一致，未计价");
 }

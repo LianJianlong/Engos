@@ -249,18 +249,18 @@ impl EngCraftDesktopApp {
         let mut refresh = false;
         let mut go = false;
         let mut locate = None;
-        egui::Window::new("12 模块验收")
+        egui::Window::new(crate::localize::tr(ctx,"12 模块验收")).id(egui::Id::new("review-window"))
             .open(&mut open)
             .default_width(550.)
             .show(ctx, |ui| {
-                ui.label(format!(
+                ui.label(crate::localize::tr_message(ui.ctx(),format!(
                     "R{} 检查快照 · 共 {} 项待复核 · 切换选择或协同状态后请重新检查",
                     r.revision,
                     r.rows.iter().map(Vec::len).sum::<usize>()
-                ));
-                refresh = ui.button("重新检查").clicked();
+                )));
+                refresh = ui.button(crate::localize::tr(ui.ctx(),"重新检查")).clicked();
                 if r.revision != self.doc.revision {
-                    ui.colored_label(SW_ERR, "工程已修改，请重新检查");
+                    ui.colored_label(SW_ERR, crate::localize::tr(ui.ctx(),"工程已修改，请重新检查"));
                     return;
                 }
                 ui.horizontal_wrapped(|ui| {
@@ -268,7 +268,7 @@ impl EngCraftDesktopApp {
                         if ui
                             .selectable_label(
                                 i == r.module,
-                                format!("{:02} {} ({})", i + 1, workflow::STEPS[i].0, notes.len()),
+                                format!("{} ({})",crate::localize::module_label(ModuleId::ALL[i],self.ui_lang),notes.len()),
                             )
                             .clicked()
                         {
@@ -277,8 +277,8 @@ impl EngCraftDesktopApp {
                     }
                 });
                 ui.horizontal(|ui| {
-                    go = ui.button("进入该模块").clicked();
-                    if ui.button("导出全部验收 CSV").clicked() {
+                    go = ui.button(crate::localize::tr(ui.ctx(),"进入该模块")).clicked();
+                    if ui.button(crate::localize::tr(ui.ctx(),"导出全部验收 CSV")).clicked() {
                         self.save_export_file(
                             &format!("review-r{}.csv", r.revision),
                             r.csv().as_bytes(),
@@ -286,7 +286,7 @@ impl EngCraftDesktopApp {
                     }
                 });
                 if r.rows[r.module].is_empty() {
-                    ui.label("本轮自动检查未发现异常，仍需人工复核。");
+                    ui.label(crate::localize::tr(ui.ctx(),"本轮自动检查未发现异常，仍需人工复核。"));
                 }
                 egui::ScrollArea::vertical()
                     .max_height(340.)
@@ -294,11 +294,12 @@ impl EngCraftDesktopApp {
                         for (id, text) in &r.rows[r.module] {
                             ui.horizontal_wrapped(|ui| {
                                 if let Some(id) = id {
-                                    if ui.small_button("定位").clicked() {
+                                    if ui.small_button(crate::localize::tr(ui.ctx(),"定位")).clicked() {
                                         locate = Some(*id)
                                     }
                                 }
-                                ui.label(text);
+                                let localized=id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)).and_then(|e|text.strip_prefix(&e.name).and_then(|s|s.strip_prefix(" · ")).map(|reason|format!("{} · {}",e.name,crate::localize::tr_engine(ui.ctx(),reason)))).unwrap_or_else(||crate::localize::tr_engine(ui.ctx(),text));
+                                ui.label(localized);
                             });
                         }
                     });

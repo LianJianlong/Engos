@@ -1582,7 +1582,7 @@ impl EngCraftDesktopApp {
                                                     }
                                                     ui.separator();
                                                     sw_ribbon_flyout_btn(ui, "fly_cost_fx", SwIcon::CurrencyFx, "多币种", false, is_demo("cost_fx"), |ui| {
-                                                        ui.label(RichText::new("零浮点汇兑切换 (Decimal FX)").strong().size(11.0).color(SW_BLUE));
+                                                        ui.label(RichText::new(crate::localize::tr(ui.ctx(),"零浮点汇兑切换 (Decimal FX)")).strong().size(11.0).color(SW_BLUE));
                                                         ui.separator();
                                                         for cur in [Currency::USD, Currency::SAR, Currency::GBP, Currency::EUR, Currency::AED, Currency::CNY] {
                                                             if ui.selectable_label(self.doc.costing_config.display_currency == cur, format!("{} ({})", cur.code(), cur.symbol())).clicked() {
@@ -1597,13 +1597,13 @@ impl EngCraftDesktopApp {
                                                         self.drawer_mode = DrawerMode::Costing;
                                                     }
                                                     sw_ribbon_flyout_btn(ui, "fly_cost_fee", SwIcon::InsertComponent, "新增费用", false, is_demo("cost_fee"), |ui| {
-                                                        ui.label(RichText::new("快捷追加工程费用子目").strong().size(11.0).color(SW_BLUE));
+                                                        ui.label(RichText::new(crate::localize::tr(ui.ctx(),"快捷追加工程费用子目")).strong().size(11.0).color(SW_BLUE));
                                                         ui.separator();
-                                                        if ui.button("+ 间接与措施费 (Indirects 3.5%)").clicked() { self.add_quick_custom_fee("CUST-IND", "Site Indirects & Preliminaries", "Indirects", dec!(3.5)); }
-                                                        if ui.button("+ 企业管理费 (Management 4.0%)").clicked() { self.add_quick_custom_fee("CUST-MGT", "HQ Management Overhead", "Overheads", dec!(4.0)); }
-                                                        if ui.button("+ 风险包干费 (Risk 5.0%)").clicked() { self.add_quick_custom_fee("CUST-RSK", "EPC Risk & Escalation", "Risk", dec!(5.0)); }
-                                                        if ui.button("+ 试验检测费 (Testing 1.2%)").clicked() { self.add_quick_custom_fee("CUST-TST", "Third-Party NDT & Commissioning", "Testing", dec!(1.2)); }
-                                                        if ui.button("+ 暂列金 / 利润 (Provisional 2.0%)").clicked() { self.add_quick_custom_fee("CUST-PRV", "Employer Provisional Sum", "Provisional", dec!(2.0)); }
+                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 间接与措施费 (Indirects 3.5%)")).clicked() { self.add_quick_custom_fee("CUST-IND", "Site Indirects & Preliminaries", "Indirects", dec!(3.5)); }
+                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 企业管理费 (Management 4.0%)")).clicked() { self.add_quick_custom_fee("CUST-MGT", "HQ Management Overhead", "Overheads", dec!(4.0)); }
+                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 风险包干费 (Risk 5.0%)")).clicked() { self.add_quick_custom_fee("CUST-RSK", "EPC Risk & Escalation", "Risk", dec!(5.0)); }
+                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 试验检测费 (Testing 1.2%)")).clicked() { self.add_quick_custom_fee("CUST-TST", "Third-Party NDT & Commissioning", "Testing", dec!(1.2)); }
+                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 暂列金 / 利润 (Provisional 2.0%)")).clicked() { self.add_quick_custom_fee("CUST-PRV", "Employer Provisional Sum", "Provisional", dec!(2.0)); }
                                                     });
                                                     if sw_ribbon_btn(ui, SwIcon::DualTags, "CBS汇总", self.left_tab == LeftTab::CbsCost).clicked() {
                                                         self.left_pane_visible = true;
@@ -1616,7 +1616,7 @@ impl EngCraftDesktopApp {
                                                         self.notify(format!("固定系数风险估算: P50={} | P80={} | P90={}", self.cost.risk_band.p50_estimate, self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::CarbonLeaf, "NRM3 LCC", false).clicked() {
-                                                        self.notify(format!("NRM3 30年全寿命周期成本 (WLC): {}{} (含30年运维 OPEX: {}{})", self.cost.currency_symbol, self.cost.whole_life_cost_30yr, self.cost.currency_symbol, self.cost.total_nrm3_30yr_opex), false);
+                                                        self.notify(format!("{}: {}{} ({}: {}{})",crate::localize::tr(ui.ctx(),"30年全寿命 LCC"),self.cost.currency_symbol,self.cost.whole_life_cost_30yr,crate::localize::tr(ui.ctx(),"30年运维 OPEX"),self.cost.currency_symbol,self.cost.total_nrm3_30yr_opex), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "预算红线", false).clicked() {
                                                         self.drawer_open = true;
@@ -2162,7 +2162,7 @@ impl eframe::App for EngCraftDesktopApp {
                             }
 
                             LeftTab::CbsCost => {
-                                Self::group_box(ui, "造价体系与币种 (热插拔)", |ui| {
+                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"造价体系与币种 (热插拔)"), |ui| {
                                     let packs = available_standard_packs();
                                     let cur_pack = self.doc.costing_config.standard_pack_id.clone();
                                     let mut next_pack = None;
@@ -2186,7 +2186,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     let mut next_cur = None;
                                     egui::ComboBox::from_id_salt("currency_cb")
                                         .width(245.0)
-                                        .selected_text(format!("显示币种: {}", cur.code()))
+                                        .selected_text(crate::localize::tr_message(ui.ctx(),format!("显示币种: {}", cur.code())))
                                         .show_ui(ui, |ui| {
                                             for c in [Currency::USD, Currency::SAR, Currency::GBP, Currency::EUR, Currency::AED, Currency::CNY] {
                                                 if ui.selectable_label(c == cur, c.code()).clicked() {
@@ -2201,7 +2201,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     }
                                 });
 
-                                Self::group_box(ui, "CBS 科目汇总", |ui| {
+                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"CBS 科目汇总"), |ui| {
                                     for (k, v) in &self.cost.cbs_rollup {
                                         ui.horizontal(|ui| {
                                             ui.label(RichText::new(k).strong().monospace().color(SW_BLUE));
@@ -2212,12 +2212,12 @@ impl eframe::App for EngCraftDesktopApp {
                                     }
                                 });
 
-                                Self::group_box(ui, "添加自定义费用子目", |ui| {
+                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"添加自定义费用子目"), |ui| {
                                     ui.text_edit_singleline(&mut self.custom_fee_name);
                                     ui.horizontal(|ui| {
                                         ui.add(egui::TextEdit::singleline(&mut self.custom_fee_pct).desired_width(60.0));
-                                        ui.label("% Direct");
-                                        if ui.button("添加").clicked() {
+                                        ui.label(crate::localize::tr(ui.ctx(),"% Direct"));
+                                        if ui.button(crate::localize::tr(ui.ctx(),"添加")).clicked() {
                                             if let Ok(pct) = Decimal::from_str_exact(&self.custom_fee_pct) {
                                                 let idx = self.doc.costing_config.fee_items.len() + 1;
                                                 self.doc.costing_config.fee_items.push(CostFeeItem {
@@ -2560,10 +2560,10 @@ impl eframe::App for EngCraftDesktopApp {
                                     egui::vec2(left_w, ui.available_height()),
                                     egui::Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        ui.label(RichText::new(if self.cost.pricing_issues.is_empty(){"BOQ 工程量清单明细"}else{"BOQ 已计价明细（存在未计价项，非完整预算）"}).strong());
+                                        ui.label(RichText::new(crate::localize::tr(ui.ctx(),if self.cost.pricing_issues.is_empty(){"BOQ 工程量清单明细"}else{"BOQ 已计价明细（存在未计价项，非完整预算）"})).strong());
                                         ScrollArea::both().id_salt("boq_left_scroll").show(ui, |ui| {
                                             egui::Grid::new("boq_grid").striped(true).spacing([8.0, 3.0]).show(ui, |ui| {
-                                                for h in ["序号","构件","分部","PBS","CBS","描述","单位","数量","单价","合价","损耗率%","备品备件","标签","自定义"]{ui.strong(h);}
+                                                for h in ["序号","构件","分部","PBS","CBS","描述","单位","数量","单价","合价","损耗率%","备品备件","标签","自定义"]{ui.strong(crate::localize::tr(ui.ctx(),h));}
                                                 ui.end_row();
                                                 for (i,l) in self.cost.boq_lines.iter().enumerate() {
                                                     ui.label((i+1).to_string());
@@ -2593,27 +2593,28 @@ impl eframe::App for EngCraftDesktopApp {
                                     egui::vec2(right_w, ui.available_height()),
                                     egui::Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        ui.label(RichText::new(format!("全费用汇总 ({})", self.cost.standard_pack_name)).strong());
+                                        ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("全费用汇总 ({})", self.cost.standard_pack_name))).strong());
                                         ScrollArea::both().id_salt("boq_right_scroll").show(ui, |ui| {
                                             egui::Grid::new("fee_grid").striped(true).spacing([8.0, 3.0]).show(ui, |ui| {
-                                                ui.strong("费用项目");
-                                                ui.strong("金额");
-                                                ui.strong("计费依据");
+                                                ui.strong(crate::localize::tr(ui.ctx(),"费用项目"));
+                                                ui.strong(crate::localize::tr(ui.ctx(),"金额"));
+                                                ui.strong(crate::localize::tr(ui.ctx(),"计费依据"));
                                                 ui.end_row();
-                                                ui.strong("直接 BOQ 合计");
+                                                ui.strong(crate::localize::tr(ui.ctx(),"直接 BOQ 合计"));
                                                 ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, self.cost.direct_cost_total)).monospace().strong().color(SW_BLUE));
-                                                ui.label(RichText::new("Direct L/M/P/S").size(10.0).color(SW_MUTED));
+                                                ui.label(RichText::new(crate::localize::tr_engine(ui.ctx(),"Direct L/M/P/S")).size(10.0).color(SW_MUTED));
                                                 ui.end_row();
                                                 for f in &self.cost.fee_lines {
                                                     ui.label(RichText::new(&f.name).size(11.0));
                                                     ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, f.amount)).monospace().size(10.5));
-                                                    ui.label(RichText::new(&f.basis_label).monospace().size(10.0).color(SW_MUTED));
+                                                    ui.label(RichText::new(crate::localize::tr_engine(ui.ctx(),&f.basis_label)).monospace().size(10.0).color(SW_MUTED));
                                                     ui.end_row();
                                                 }
-                                                ui.label(RichText::new("含税总造价 (Grand Total)").strong().color(SW_OK));
+                                                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"含税总造价 (Grand Total)")).strong().color(SW_OK));
                                                 ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, self.cost.grand_total_incl_tax)).monospace().strong().color(SW_OK));
                                                 ui.label(RichText::new(format!("P80={} / P90={}", self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate)).monospace().size(10.0));
                                                 ui.end_row();
+                                                ui.small(crate::localize::tr(ui.ctx(),"固定系数估算（非概率模拟）"));
                                             });
                                         });
                                     },

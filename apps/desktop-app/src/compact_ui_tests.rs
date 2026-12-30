@@ -8,7 +8,7 @@ fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Even
         if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::SidePanel::left("compact-panel").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|panel(a,ui));});}
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
             if a.active_module==ModuleId::Drawing2D{a.drawing_canvas(ui);}else if a.cad_canvas(ui){}else{let preview=a.model_scene();let preview_id=a.cad_preview().map(|e|e.id).or(a.selected_id);let items=preview.as_deref().unwrap_or(&a.doc.entities);let empty=HashSet::new();show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,items,if preview.is_some(){&empty}else{&a.hidden_ids},&a.transparent_ids,items.len(),preview_id,None,None,None,None,true);}
-        });if a.guide_open{a.user_guide_window(ctx);}
+        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}
     })
 }
 pub(crate) fn capture(a:&mut EngCraftDesktopApp,name:&str){

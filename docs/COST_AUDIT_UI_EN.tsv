@@ -1,0 +1,128 @@
+措施费	Preliminaries
+管理费	Overheads
+检测调试	Testing/commissioning
+风险费	Risk allowance
+暂列金	Provisional sum
+利润	Profit
+税费	Tax
+{v}% 直接费	{0}% direct cost
+{v}% 小计	{0}% subtotal
+{v} USD/天	{0} USD/day
+费率必须为精确十进制百分比: '{raw}'	Fee rate must be an exact decimal percentage: '{0}'
+费率必须在 0% – 100% 之间	Fee rate must be 0%–100%
+未计价 {} 项 · 非完整预算	{0} unpriced items · Incomplete budget
+异常明细	Issue details
+按 4D 工期计算每日费用	Use 4D duration for daily fees
+固定计费天数	Fixed billing days
+排期 {} 天 · 计费 {} 天	Schedule {0} days · Billing {1} days
+✓ 刷新造价	✓ Recalculate costs
+已刷新全费用算价与 6D 全生命周期成本	Total cost and 6D lifecycle cost recalculated
+Costing 全费用算价	Total cost
+1. 计价标准与币种 (热插拔)	1. Cost standard & currency
+已切换造价标准体系: {pid}	Cost standard changed: {0}
+显示币种: {:?} ({})	Display currency: {0} ({1})
+已切换显示币种为 {:?}	Display currency changed to {0}
+2. 造价汇总与 30 年全生命周期 (LCC)	2. Cost summary & 30-year LCC
+3. 费率管理与 BOQ 导出	3. Fees & BOQ export
+费用名称	Fee name
+导出 BOQ CSV	Export BOQ CSV
+boq_priced_export.csv · 全费用清单	boq_priced_export.csv · Total cost schedule
+设计与定义	Design & definition
+验证与施工	Verification & construction
+商务与交付	Commercial & delivery
+导出可打印报告（HTML）	Export printable report (HTML)
+需人工复核	Manual review required
+重新核算	Recalculate
+通过	Pass
+复核	Review
+实测 {} / 阈值 {}	Actual {0} / Limit {1}
+4D 干涉/候选 · {hard}	4D interference/candidates · {0}
+未赋码 · {}	Uncoded · {0}
+BOQ 明细合计 {} {}\n与直接费差额 {}	BOQ line sum {0} {1}\nDifference from direct cost {2}
+核对项目造价	Review project cost
+清单附注（不参与计价）	BOQ notes (not priced)
+先在清单中选择构件	Select a component in the BOQ first
+备品备件	Spares
+标签	Labels
+自定义	Custom
+无已保存草图，请确认是否直接使用导入模型	No saved sketch; confirm whether using imported geometry
+有未提交草图操作	Uncommitted sketch operation
+{} · 检查重复编号、点数或零面积轮廓	{0} · Check duplicate ID, point count or zero-area profile
+有未确认特征	Unconfirmed feature
+没有可供检查的构件	No components to inspect
+构件 ID 重复	Duplicate component ID
+尺寸或坐标无效	Invalid dimensions or coordinates
+未赋 PBS/CBS	PBS/CBS not assigned
+PBS 编码重复	Duplicate PBS code
+缺少有效材料档案	Valid material profile missing
+开工早于 {} 的交接日	Start precedes handoff from {0}
+未运行当前修订算例	Current revision analysis case not run
+算例结果与当前选择不匹配	Analysis result and current selection differ
+算例超出限值	Analysis exceeds limit
+装配配合引用无效	Assembly mate references invalid
+{} · {} 与 {}	{0} · {1} and {2}
+没有算量行	No quantity rows
+未赋码草稿未纳入计量	Uncoded draft excluded from takeoff
+{} · 检查计量行、单位或数量	{0} · Review quantity row, unit or quantity
+没有计价行	No priced rows
+{} · BOQ 与算量来源不符	{0} · BOQ and takeoff source mismatch
+{} · 复核单价和合价	{0} · Review unit rate and line total
+{} · 缺少计价行	{0} · Priced row missing
+BOQ 合计 {total} 与直接费 {} 不符	BOQ sum {0} differs from direct cost {1}
+请按当前基准与修订执行变更核算	Calculate variation against current baseline and revision
+R{} 检查快照 · 共 {} 项待复核 · 切换选择或协同状态后请重新检查	R{0} review snapshot · {1} issues · Recheck after selection or collaboration changes
+重新检查	Recheck
+工程已修改，请重新检查	Project changed; recheck
+进入该模块	Open module
+导出全部验收 CSV	Export full review CSV
+本轮自动检查未发现异常，仍需人工复核。	No issues in this automated review; manual review still required.
+构件已不存在，请重新检查	Component no longer exists; recheck
+已热切换造价体系: {}	Cost standard switched: {0}
+零浮点汇兑切换 (Decimal FX)	Decimal FX conversion
+造价显示币种已切换为 {}	Cost display currency changed to {0}
+快捷追加工程费用子目	Add fee items
++ 间接与措施费 (Indirects 3.5%)	+ Indirects/preliminaries (3.5%)
++ 企业管理费 (Management 4.0%)	+ Management overhead (4.0%)
++ 风险包干费 (Risk 5.0%)	+ Risk allowance (5.0%)
++ 试验检测费 (Testing 1.2%)	+ Testing (1.2%)
++ 暂列金 / 利润 (Provisional 2.0%)	+ Provisional sum (2.0%)
+固定系数风险估算: P50={} | P80={} | P90={}	Fixed-factor risk estimate: P50={0} | P80={1} | P90={2}
+含税造价 {} {} / 预算上限 {} · 余额 {}	Total incl. tax {0} {1} / Budget limit {2} · Balance {3}
+未设置含税预算规则	No incl.-tax budget rule configured
+已完成零浮点 Decimal BOQ 全费用重算	Decimal total-cost recalculation complete
+造价体系与币种 (热插拔)	Cost standard & currency
+已切换造价体系包: {pid}	Cost standard changed: {0}
+显示币种: {}	Display currency: {0}
+已切换显示币种: {}	Display currency changed: {0}
+CBS 科目汇总	CBS summary
+添加自定义费用子目	Add custom fee item
+已新增自定义费用子目并实时重算	Custom fee added and recalculated
+已新增费用子目 [{code}] {name} ({pct}% Direct BOQ)	Fee added [{0}] {1} ({2}% direct BOQ)
+BOQ 工程量清单明细	BOQ line items
+BOQ 已计价明细（存在未计价项，非完整预算）	BOQ priced items (unpriced items remain; not complete)
+分部	Section
+描述	Description
+数量	Quantity
+单价	Unit rate
+合价	Line total
+损耗率%	Waste %
+全费用汇总 ({})	Total cost summary ({0})
+费用项目	Fee item
+金额	Amount
+计费依据	Charging basis
+直接 BOQ 合计	Direct BOQ total
+含税总造价 (Grand Total)	Grand total incl. tax
+项目限值为当前设定，不代表通用规范。	Project thresholds are settings, not universal code requirements.
+固定系数估算（非概率模拟）	Fixed-factor estimate (not probabilistic simulation)
+直接工程费 BOQ	Direct BOQ
+措施/管理/利润	Preliminaries / overhead / profit
+不含税总造价	Total excl. tax
+税金 VAT/Tax	VAT / tax
+含税总造价	Total incl. tax
+6D 隐含碳排	6D embodied carbon
+30年运维 OPEX	30-year OPEX
+30年全寿命 LCC	30-year LCC
+12 模块验收	12-module review
++ 添加	+ Add
+添加	Add
+% Direct	% of direct cost

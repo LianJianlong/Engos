@@ -1,0 +1,24 @@
+Spatial interference / unresolved envelope candidate gate	空间实体干涉 / 未证实外包候选检查
+{} simultaneous interference/candidates; {} invalid/stale extents	{0} 对同时存在干涉/候选；{1} 件无效/陈旧外界
+0 simultaneous interference or unresolved candidates	0 对同时存在干涉或未证实候选
+No simultaneous overlap/candidate detected within supported geometry and supplied bounds; not universal clearance certification	已支持几何与输入外界未检出同时重叠/候选；不是全面净距认证
+{} actual/unresolved envelope overlaps; {} invalid/stale extents require review	{0} 对实体/未证实外包重叠；{1} 件无效/陈旧外界须复核
+4D Predecessor & Lag Schedule Integrity	旧构件时段前置与滞后完整性
+{} sequence violations ({} days)	{0} 项时序违规（{1} 天）
+0 violations	0 项违规
+All 4D construction/assembly dependencies satisfied	已记录的构件时段依赖满足
+{} tasks start before predecessor completion + lag	{0} 个任务开工早于前置完工加滞后
+DfMA ISO 40ft HC Transport Check: {}	DfMA ISO 40尺高柜运输包络：{0}
+Project Budget Cap (Incl. Tax)	项目含税预算上限
+RIBA 2030 Embodied Carbon Cap (tCO2e)	项目隐含碳上限（tCO₂e）
+{} (partial; unpriced items)	{0}（仅部分已计价）
+Incomplete material/pricing basis; cannot verify threshold	材料/计价依据不完整，无法确认阈值
+Within custom engineering threshold	在项目设定阈值内
+Exceeded limit by {}	超出阈值 {0}
+{}% of Direct BOQ	直接费的 {0}%
+{}% of Running Subtotal	当前小计的 {0}%
+Fixed Provisional / Lump Sum	固定暂列金额 / 总价
+{} {}/day x {} days	{0} {1}/天 × {2} 天
+{} / {}: missing or invalid material, excluded from priced subtotal	{0} / {1}：材料缺失或无效，未计入已计价小计
+{} / {}: CBS unit {} vs material rate/carbon unit {}, not priced	{0} / {1}：CBS单位 {2} 与材料计价/碳因子单位 {3} 不一致，未计价
+Direct L/M/P/S	直接人工/材料/机械/分包

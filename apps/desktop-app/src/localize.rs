@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 const KEY:&str="engos.ui.language";
 pub(super) fn set_context(ctx:&egui::Context,lang:UiLang){ctx.data_mut(|d|d.insert_temp(egui::Id::new(KEY),lang==UiLang::EnUs));}
 pub(super) fn english(ctx:&egui::Context)->bool{ctx.data(|d|d.get_temp::<bool>(egui::Id::new(KEY)).unwrap_or(false))}
-fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROPS_ANALYSIS_ASSEMBLY_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MOTION_QTO_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
+fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROPS_ANALYSIS_ASSEMBLY_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MOTION_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/COST_AUDIT_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
 pub(super) fn tr<'a>(ctx:&egui::Context,s:&'a str)->&'a str{if english(ctx){labels().get(s).copied().unwrap_or(s)}else{s}}
 /// Dynamic UI-owned diagnostics are translated by complete literal templates.
 /// Captures are opaque data (IDs, names, exact quantities) and are never replaced.
@@ -45,6 +45,18 @@ fn diagnostic(ctx:&egui::Context,s:&str,depth:usize)->String{
 }
 pub(super) fn tr_message(ctx:&egui::Context,s:impl AsRef<str>)->String{diagnostic(ctx,s.as_ref(),0)}
 pub(super) fn tr_report(ctx:&egui::Context,s:&str)->String{if !english(ctx){return s.into();}let whole=tr_message(ctx,s);if whole!=s{return whole;}s.lines().map(|l|tr_message(ctx,l)).collect::<Vec<_>>().join("\n")}
+/// Translate recognized engine-owned cost and audit messages only. Raw captures
+/// remain in their exact original form and project records are never changed.
+pub(super) fn tr_engine(ctx:&egui::Context,s:&str)->String{
+ if english(ctx){return tr_message(ctx,s);}
+ static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();
+ static PAT:OnceLock<Vec<Pattern>>=OnceLock::new();
+ let map=MAP.get_or_init(||include_str!("../../../docs/COST_AUDIT_ENGINE_ZH.tsv").lines().filter_map(|l|l.split_once('\t')).collect());
+ if let Some(v)=map.get(s){return (*v).into();}
+ let pats=PAT.get_or_init(||{let mut p=map.iter().filter_map(|(a,b)|make_pattern(a,b)).collect::<Vec<_>>();p.sort_by(|a,b|b.score.cmp(&a.score).then(a.pieces.cmp(&b.pieces)));p});
+ for p in pats{if let Some(v)=p.captures(s){if let Some(t)=p.render(ctx,&v,0){return t;}}}
+ s.into()
+}
 pub(super) fn module_label(m:ModuleId,lang:UiLang)->&'static str{if lang==UiLang::ZhCn{return m.label()}match m{
  ModuleId::Sketch=>"01 Sketch",ModuleId::Features=>"02 Model / 3D BIM",ModuleId::Drawing2D=>"03 Drawings",ModuleId::Props=>"04 Properties / PBS-CBS",ModuleId::Simulation=>"05 Analysis / Screening",ModuleId::Assembly=>"06 Assembly",ModuleId::Motion4D=>"07 Construction & Collision",ModuleId::Qto=>"08 Quantities (QTO)",ModuleId::Costing=>"09 Costing (BOQ)",ModuleId::Audit=>"10 Audit & Compliance",ModuleId::Phase4Vo=>"11 Variations / Options",ModuleId::SyncOperation=>"12 Collaboration"}}
 pub(super) fn industry_label(s:IndustrySector,lang:UiLang)->&'static str{if lang==UiLang::ZhCn{return s.label()}match s{IndustrySector::Comprehensive=>"All industries",IndustrySector::SitePlanning=>"Site planning",IndustrySector::BuildingStructure=>"Building / BIM",IndustrySector::Roadway=>"Roads",IndustrySector::Bridge=>"Bridges",IndustrySector::Manufacturing=>"Manufacturing / MEP"}}
