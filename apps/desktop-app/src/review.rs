@@ -154,6 +154,7 @@ impl EngCraftDesktopApp {
         }
         for issue in self.instance_review_issues(){rows[5].push((None,issue));}
         for issue in self.activity_review_issues(){rows[6].push((None,issue));}
+        for issue in self.external_review_issues(){rows[6].push((None,issue));}
         if let Err(e) = schedule::plan(items) {
             rows[6].push((None, e))
         }

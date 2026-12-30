@@ -504,3 +504,44 @@ pub struct ActivitySchedule{
     pub progress:Vec<ActivityProgress>,pub keyframes:Vec<ActivityKeyframe>,pub audit:Vec<ActivityAudit>,
 }
 impl ActivitySchedule{pub fn references_source(&self,id:Uuid)->bool{self.current.as_ref().is_some_and(|p|p.data.rows.iter().any(|r|r.task.entity_ids.contains(&id)))}pub fn is_empty(&self)->bool{self.revision==0&&self.current.is_none()&&self.baseline.is_none()&&self.prior_plans.is_empty()&&self.progress.is_empty()&&self.keyframes.is_empty()&&self.audit.is_empty()}}
+
+/// 4D external-schedule simulation, independent from the legacy planner.
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize,Default)]
+pub enum MotionSpace{#[default] Design,Assembly}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ImportedMotionTask{
+    pub key:String,pub code:String,pub name:String,pub wbs:String,
+    /// Civil clock encoded as epoch seconds solely for deterministic arithmetic;
+    /// no timezone conversion or calendar rescheduling is applied.
+    pub start_second:i64,pub finish_second:i64,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ImportedMotionPlan{
+    pub id:Uuid,pub format:String,pub project_key:String,pub source_name:String,pub source_sha256:String,
+    pub date_basis:String,pub tasks:Vec<ImportedMotionTask>,pub ignored_summary_count:u32,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MotionWaypoint{pub progress_ppm:u32,pub origin:FixedPoint3D}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub enum ImportedMotionKind{
+    InstallAtFinish,TranslatePath{waypoints:Vec<MotionWaypoint>},
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ImportedMotionAction{
+    pub id:Uuid,pub plan_id:Uuid,pub task_key:String,pub target_id:Uuid,pub target_geometry_sha256:String,
+    pub kind:ImportedMotionKind,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MotionScenario{
+    pub import:ImportedMotionPlan,pub space:MotionSpace,pub actions:Vec<ImportedMotionAction>,
+    /// Full input source geometry scope is frozen with the scenario. Source
+    /// revisions must be explicitly re-reviewed, never silently remapped.
+    pub scene_sha256:String,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MotionScenarioRecord{pub scenario:MotionScenario,pub sha256:String}
+#[derive(Debug,Clone,Default,PartialEq,Eq,Serialize,Deserialize)]
+pub struct ImportedMotionDocument{
+    pub revision:u32,pub current:Option<MotionScenarioRecord>,pub history:Vec<MotionScenarioRecord>,
+}
+impl ImportedMotionDocument{pub fn is_empty(&self)->bool{self.current.is_none()&&self.history.is_empty()&&self.revision==0}}

@@ -68,7 +68,7 @@ fn dropdowns_change_visible_tools_at_minimum_window_width() {
         "成对赋码",
         "新算例",
         "插入部件",
-        "播放4D",
+        "施工模拟",
         "测量",
         "国际NRM",
         "重新审计",

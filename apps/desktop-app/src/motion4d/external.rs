@@ -1,0 +1,538 @@
+//! Imported schedule → explicit model binding → kinematic translation/show
+//! → snapshot and sampled-time intersection. Never modifies source geometry,
+//! reschedules imported dates, or manufactures solver/dynamics results.
+use super::*;
+use super::imported_schedule::{import,clock_label,clock,SIZE_LIMIT};
+use eng_bim::{ImportedMotionAction,ImportedMotionKind,MotionScenario,MotionScenarioRecord,MotionSpace,MotionWaypoint,ImportedMotionTask};
+use rust_decimal::Decimal;
+use std::collections::{BTreeMap,BTreeSet};
+use std::path::Path;
+use std::io::Read;
+
+#[derive(Debug,Clone)]
+pub(crate) struct ExternalUi{
+    pub mode:bool,collision_tab:bool,dynamic_tab:bool,path:String,space:MotionSpace,selected_task:Option<String>,target:Option<Uuid>,move_path:bool,
+    waypoints:String,selected_action:Option<Uuid>,preview:Option<Proposal>,error:Option<String>,
+    instant:Option<i64>,seek:String,step_seconds:String,dynamic:Option<Scan>,static_result:Option<Scan>,
+}
+impl Default for ExternalUi{fn default()->Self{Self{mode:true,collision_tab:false,dynamic_tab:false,path:String::new(),space:MotionSpace::Design,selected_task:None,target:None,move_path:true,waypoints:String::new(),selected_action:None,preview:None,error:None,instant:None,seek:String::new(),step_seconds:"3600".into(),dynamic:None,static_result:None}}}
+#[derive(Debug,Clone)]
+struct Proposal{base_revision:u32,book_sha:String,source_sha:String,draft_sha:String,record:MotionScenarioRecord}
+#[derive(Debug,Clone,serde::Serialize)]
+struct Finding{
+    second:i64,a:Uuid,b:Uuid,a_name:String,b_name:String,task_a:String,task_b:String,basis:eng_constraints::SpatialBasis,overlap_m3:Decimal,location_mm:[Decimal;3],
+}
+#[derive(Debug,Clone,serde::Serialize)]
+struct Clearance{a_name:String,b_name:String,basis:eng_constraints::SpatialBasis,clearance_mm:Decimal}
+#[derive(Debug,Clone,serde::Serialize)]
+struct Scan{signature:String,frames:usize,pairs:usize,findings:Vec<Finding>,truncated:bool,sampled:bool,unknown_pairs:usize,nearest:Option<Clearance>,interval_seconds:Option<i64>}
+fn sha<T:serde::Serialize>(v:&T)->String{eng_bundle::sha256_bytes(&serde_json::to_vec(v).expect("serializable scenario"))}
+fn scene_sha(es:&[EngineeringEntity])->String{
+    let mut list=es.iter().map(|e|(e.id,eng_bundle::model_geometry_sha256(e),eng_constraints::valid_spatial_source(e))).collect::<Vec<_>>();list.sort();sha(&list)
+}
+fn record(s:MotionScenario)->MotionScenarioRecord{MotionScenarioRecord{sha256:sha(&s),scenario:s}}
+fn task<'a>(s:&'a MotionScenario,key:&str)->Result<&'a ImportedMotionTask,String>{s.import.tasks.iter().find(|t|t.key==key).ok_or("活动唯一ID不存在".into())}
+fn bounds(s:&MotionScenario)->(i64,i64){(s.import.tasks.iter().map(|t|t.start_second).min().unwrap_or(0),s.import.tasks.iter().map(|t|t.finish_second).max().unwrap_or(0))}
+fn point_nm(p:FixedPoint3D)->[i128;3]{[p.x.as_nm(),p.y.as_nm(),p.z.as_nm()]}
+fn point_from(v:[i128;3])->FixedPoint3D{FixedPoint3D{x:FixedLength::from_nm(v[0]),y:FixedLength::from_nm(v[1]),z:FixedLength::from_nm(v[2])}}
+fn point_text(p:FixedPoint3D)->String{format!("({}, {}, {}) mm",p.x.to_decimal_mm(),p.y.to_decimal_mm(),p.z.to_decimal_mm())}
+fn path_parse(raw:&str)->Result<Vec<MotionWaypoint>,String>{
+    let mut points=vec![];
+    for line in raw.lines().filter(|l|!l.trim().is_empty()){
+        let fields:Vec<_>=line.split(',').map(str::trim).collect();
+        if fields.len()!=4{return Err("每行路径点：时间百分比,X毫米,Y毫米,Z毫米".into())}
+        let dec=|s:&str|s.parse::<Decimal>().map_err(|_|format!("无效十进制数：{s}"));
+        let ppm=dec(fields[0])?*dec!(10000);
+        use rust_decimal::prelude::ToPrimitive;
+        if ppm.fract()!=Decimal::ZERO||ppm<Decimal::ZERO||ppm>dec!(1000000){return Err("百分比0–100，最多4位小数".into())}
+        let mut xyz=[0i128;3];for i in 0..3{
+            let d=dec(fields[i+1])?;
+            if !(-dec!(10000000000)..=dec!(10000000000)).contains(&d){return Err("路径坐标超限".into())}
+            let nm=d*dec!(1000000);if nm.fract()!=Decimal::ZERO{return Err("坐标必须可精确表示为整数纳米".into())}
+            xyz[i]=nm.to_i128().ok_or("坐标溢出")?;
+        }
+        points.push(MotionWaypoint{progress_ppm:ppm.to_u32().unwrap(),origin:point_from(xyz)});
+    }
+    validate_path(&points)?;Ok(points)
+}
+fn validate_path(points:&[MotionWaypoint])->Result<(),String>{
+    if points.len()<2||points.len()>64||points.first().unwrap().progress_ppm!=0||points.last().unwrap().progress_ppm!=1_000_000||points.windows(2).any(|p|p[0].progress_ppm>=p[1].progress_ppm)||points.iter().flat_map(|p|point_nm(p.origin)).any(|v|!(-10_000_000_000_000_000..=10_000_000_000_000_000).contains(&v)){return Err("路径须2–64点，首0%、末100%，时间严格递增，坐标有限".into())}Ok(())
+}
+fn path_at(points:&[MotionWaypoint],start:i64,end:i64,t:i64)->Result<FixedPoint3D,String>{
+    validate_path(points)?;if end<=start{return Err("移动活动必须有正时间跨度".into())}
+    if t<=start{return Ok(points[0].origin)}if t>=end{return Ok(points.last().unwrap().origin)}
+    let d=i128::from(end-start);let q=i128::from(t-start)*1_000_000;
+    let seg=points.windows(2).find(|p|q<=i128::from(p[1].progress_ppm)*d).ok_or("路径时间区间无效")?;
+    let n=q-i128::from(seg[0].progress_ppm)*d;let den=i128::from(seg[1].progress_ppm-seg[0].progress_ppm)*d;
+    let a=point_nm(seg[0].origin);let b=point_nm(seg[1].origin);
+    // Exact integer nanometre interpolation, truncation < 1 nm.
+    Ok(point_from(std::array::from_fn(|i|a[i]+(b[i]-a[i])*n/den)))
+}
+fn verify(s:&MotionScenario,es:&[EngineeringEntity])->Result<(),String>{
+    if s.import.tasks.is_empty()||s.import.tasks.len()>4096||s.actions.len()>512||es.len()>512||s.scene_sha256!=scene_sha(es){return Err("场景来源/数量变化，须重新复核链接；不自动使用过期位置".into())}
+    let mut ids=BTreeSet::new();let mut actions=BTreeSet::new();let mut task_ids=BTreeSet::new();
+    if s.import.tasks.iter().any(|t|t.key.is_empty()||t.finish_second<t.start_second||!task_ids.insert(&t.key)){return Err("外部活动ID/日期异常".into())}
+    if es.iter().any(|e|!ids.insert(e.id)||!eng_constraints::valid_spatial_source(e)){return Err("模型ID重复、几何陈旧或源不合法".into())}
+    let by_id:BTreeMap<_,_>=es.iter().map(|e|(e.id,e)).collect();let mut per_target=BTreeMap::<Uuid,Vec<(&ImportedMotionAction,&ImportedMotionTask)>>::new();
+    for a in &s.actions{
+        let e=by_id.get(&a.target_id).ok_or("动作源构件/实例已不存在")?;
+        if a.plan_id!=s.import.id||a.id.is_nil()||!actions.insert(a.id)||a.target_geometry_sha256!=eng_bundle::model_geometry_sha256(e){return Err("动作重复或源/计划版本不匹配".into())}
+        let t=task(s,&a.task_key)?;
+        if let ImportedMotionKind::TranslatePath{waypoints}=&a.kind{validate_path(waypoints)?;if t.finish_second<=t.start_second{return Err("零工期里程碑不能设置移动".into())}
+            let dims=[e.dims.length.as_nm(),e.dims.width.as_nm(),e.dims.height.as_nm()];
+            for w in waypoints{let p=point_nm(w.origin);if (0..3).any(|i|p[i].checked_add(dims[i]).is_none_or(|v|v>10_000_000_000_000_000)){return Err("移动实体在路径端点的完整外包几何超出验证范围".into())}}}
+        per_target.entry(a.target_id).or_default().push((a,t));
+    }
+    for (id,mut entries) in per_target{
+        entries.sort_by_key(|(_,t)|t.start_second);let mut prior:Option<(i64,FixedPoint3D)>=None;
+        for (a,t) in entries{
+            let (start,end)=match &a.kind{ImportedMotionKind::InstallAtFinish=>(by_id[&id].origin,by_id[&id].origin),ImportedMotionKind::TranslatePath{waypoints}=>(waypoints[0].origin,waypoints.last().unwrap().origin)};
+            if let Some((finish,end_pos))=prior{
+                if t.start_second<finish||start!=end_pos||matches!(a.kind,ImportedMotionKind::InstallAtFinish){return Err("同一目标的动作时间重叠、重复安装或路径断开；不自动调计划".into())}
+            }
+            prior=Some((t.finish_second,end));
+        }
+    }
+    Ok(())
+}
+fn pose_scene(s:&MotionScenario,es:&[EngineeringEntity],t:i64)->Result<Vec<EngineeringEntity>,String>{
+    verify(s,es)?;
+    let mut scene=vec![];
+    for e in es{
+        let mut actions=s.actions.iter().filter(|a|a.target_id==e.id).map(|a|Ok((a,task(s,&a.task_key)?))).collect::<Result<Vec<_>,String>>()?;
+        if actions.is_empty(){scene.push(e.clone());continue}
+        actions.sort_by_key(|(_,t)|t.start_second);
+        let mut pose=None;
+        for (a,at) in actions{
+            if t<at.start_second{break}
+            match &a.kind{
+                ImportedMotionKind::InstallAtFinish=>if t>=at.finish_second{pose=Some(e.origin)},
+                ImportedMotionKind::TranslatePath{waypoints}=>{pose=Some(path_at(waypoints,at.start_second,at.finish_second,t)?);}
+            }
+        }
+        if let Some(p)=pose{let mut e=e.clone();e.origin=p;scene.push(e);}
+    }
+    Ok(scene)
+}
+fn collision_at(es:&[EngineeringEntity],s:Option<&MotionScenario>,t:i64,linked_only:bool)->(Vec<Finding>,usize,usize,Option<Clearance>){
+    let task_for=|id|s.map(|s|s.actions.iter().filter(|a|a.target_id==id).filter_map(|a|task(s,&a.task_key).ok()).filter(|a|a.start_second<=t&&t<=a.finish_second).map(|a|a.code.clone()).collect::<Vec<_>>().join(";")).unwrap_or_default();
+    let mut out=vec![];let mut pairs=0;let mut unknown=0;let mut nearest:Option<Clearance>=None;
+    for i in 0..es.len(){for j in i+1..es.len(){
+        let a=&es[i];let b=&es[j];
+        if linked_only&&s.is_some_and(|s|!s.actions.iter().any(|v|v.target_id==a.id||v.target_id==b.id)){continue}
+        pairs+=1;let p=eng_constraints::spatial_pair(a,b);
+        if p.basis==eng_constraints::SpatialBasis::BoundsOnly{unknown+=1;}
+        if nearest.as_ref().is_none_or(|n|p.clearance_mm<n.clearance_mm){nearest=Some(Clearance{a_name:a.name.clone(),b_name:b.name.clone(),basis:p.basis,clearance_mm:p.clearance_mm});}
+        if p.overlap_volume_m3<=Decimal::ZERO{continue}
+        let Some(bb)=a.bbox().intersection(&b.bbox())else{continue};
+        let location_mm=std::array::from_fn(|k|FixedLength::from_nm((point_nm(bb.min)[k]+point_nm(bb.max)[k])/2).to_decimal_mm());
+        out.push(Finding{second:t,a:a.id,b:b.id,a_name:a.name.clone(),b_name:b.name.clone(),task_a:task_for(a.id),task_b:task_for(b.id),basis:p.basis,overlap_m3:p.overlap_volume_m3,location_mm});
+    }}
+    (out,pairs,unknown,nearest)
+}
+fn scan(s:&MotionScenario,es:&[EngineeringEntity],interval:i64)->Result<Scan,String>{
+    verify(s,es)?;if s.actions.is_empty(){return Err("先链接活动并设置动作".into())}
+    if !(1..=86400*30).contains(&interval){return Err("采样步长须1秒–30天".into())}
+    let (a,b)=bounds(s);if (b-a)/interval>2048{return Err("采样超过2048时点，请提高步长/缩小计划范围".into())}
+    let mut ticks=BTreeSet::new();let mut t=a;while t<b{ticks.insert(t);t+=interval}ticks.insert(b);
+    for action in &s.actions{let t=task(s,&action.task_key)?;ticks.insert(t.start_second);ticks.insert(t.finish_second);if let ImportedMotionKind::TranslatePath{waypoints}=&action.kind{for w in waypoints{ticks.insert(t.start_second+((t.finish_second-t.start_second)*i64::from(w.progress_ppm))/1_000_000);}}}
+    if ticks.len()>2048||ticks.len().saturating_mul(es.len().saturating_mul(es.len().saturating_sub(1))/2)>500_000{return Err("动态采样或实体配对超出本阶段预算".into())}
+    let mut result=Scan{signature:sha(s),frames:0,pairs:0,findings:vec![],truncated:false,sampled:true,unknown_pairs:0,nearest:None,interval_seconds:Some(interval)};
+    for t in ticks{
+        let posed=pose_scene(s,es,t)?;let (mut found,n,u,near)=collision_at(&posed,Some(s),t,true);result.frames+=1;result.pairs+=n;result.unknown_pairs+=u;
+        if let Some(near)=near{if result.nearest.as_ref().is_none_or(|n|near.clearance_mm<n.clearance_mm){result.nearest=Some(near);}}
+        let remaining=1000usize.saturating_sub(result.findings.len());if found.len()>remaining{found.truncate(remaining);result.truncated=true;}result.findings.extend(found);
+    }
+    Ok(result)
+}
+impl ExternalUi{
+    fn draft_sha(&self)->String{sha(&(&self.path,self.space,&self.selected_task,self.target,self.move_path,&self.waypoints,self.selected_action))}
+    pub(crate) fn restore(&mut self,doc:&eng_bundle::ProjectDocument){
+        if let Some(r)=&doc.imported_motion.current{self.space=r.scenario.space;self.instant=Some(bounds(&r.scenario).0);}
+        else if !doc.activity_schedule.is_empty(){self.mode=false;}
+    }
+}
+impl EngCraftDesktopApp{
+    pub(crate) fn external_mode(&self)->bool{self.active_module==ModuleId::Motion4D&&self.motion4d_state.external.mode&&!self.motion4d_state.activities.mode}
+    fn motion_source(&self,space:MotionSpace)->Result<Vec<EngineeringEntity>,String>{match space{MotionSpace::Design=>Ok(self.doc.entities.clone()),MotionSpace::Assembly=>self.instance_scene_for_motion()}}
+    fn imported_preview_valid(&self)->bool{
+        let u=&self.motion4d_state.external;u.preview.as_ref().is_some_and(|p|p.base_revision==self.doc.revision&&p.book_sha==sha(&self.doc.imported_motion)&&p.draft_sha==u.draft_sha()&&p.record.sha256==sha(&p.record.scenario)&&self.motion_source(p.record.scenario.space).is_ok_and(|es|scene_sha(&es)==p.source_sha&&verify(&p.record.scenario,&es).is_ok()))
+    }
+    pub(crate) fn external_pending(&self)->bool{self.motion4d_state.external.preview.is_some()}
+    fn motion_record(&self)->Option<&MotionScenarioRecord>{
+        let b=&self.doc.imported_motion;let r=b.current.as_ref()?;
+        if r.sha256!=sha(&r.scenario)||b.history.iter().any(|r|r.sha256!=sha(&r.scenario))||b.revision as usize!=b.history.len()+1{return None}
+        let es=self.motion_source(r.scenario.space).ok()?;verify(&r.scenario,&es).ok()?;Some(r)
+    }
+    fn motion_display(&self)->Option<&MotionScenarioRecord>{if self.imported_preview_valid(){self.motion4d_state.external.preview.as_ref().map(|p|&p.record)}else{self.motion_record()}}
+    fn motion_time(&self,s:&MotionScenario)->i64{let (a,b)=bounds(s);self.motion4d_state.external.instant.unwrap_or(a).clamp(a.saturating_sub(1),b)}
+    fn make_motion_preview(&mut self,s:MotionScenario)->Result<(),String>{
+        if self.cad_active(){return Err("先提交或取消CAD草稿".into())}
+        let es=self.motion_source(s.space)?;verify(&s,&es)?;
+        let p=Proposal{base_revision:self.doc.revision,book_sha:sha(&self.doc.imported_motion),source_sha:scene_sha(&es),draft_sha:self.motion4d_state.external.draft_sha(),record:record(s)};
+        let t=bounds(&p.record.scenario).0;self.motion4d_state.external.preview=Some(p);self.motion4d_state.external.error=None;self.motion4d_state.external.instant=Some(t);self.playing_4d=false;self.vp.fit_next=true;Ok(())
+    }
+    fn preview_import_file(&mut self)->Result<(),String>{
+        let u=&self.motion4d_state.external;let p=Path::new(u.path.trim());
+        let name=p.file_name().and_then(|v|v.to_str()).ok_or("请输入本地计划文件路径")?;
+        let f=std::fs::File::open(p).map_err(|e|format!("无法打开计划文件：{e}"))?;let mut bytes=Vec::new();f.take((SIZE_LIMIT+1) as u64).read_to_end(&mut bytes).map_err(|e|format!("计划读取失败：{e}"))?;
+        let imported=import(name,&bytes)?;let space=u.space;let es=self.motion_source(space)?;
+        self.make_motion_preview(MotionScenario{import:imported,space,actions:vec![],scene_sha256:scene_sha(&es)})
+    }
+    fn preview_motion_action(&mut self,delete:bool)->Result<(),String>{
+        let r=self.motion_record().ok_or("先提交有效外部计划；模型变更需重新导入/复核")?;
+        let mut s=r.scenario.clone();let u=&self.motion4d_state.external;
+        if delete{let id=u.selected_action.ok_or("请选择已有动作")?;s.actions.retain(|a|a.id!=id);}
+        else{
+            let id=u.target.ok_or("请选择模型构件或实例")?;
+            let key=u.selected_task.clone().ok_or("请选择外部任务")?;
+            let es=self.motion_source(s.space)?;let e=es.iter().find(|e|e.id==id).ok_or("目标不存在")?;
+            let kind=if u.move_path{ImportedMotionKind::TranslatePath{waypoints:path_parse(&u.waypoints)?}}else{ImportedMotionKind::InstallAtFinish};
+            let aid=u.selected_action.unwrap_or_else(Uuid::new_v4);s.actions.retain(|a|a.id!=aid);
+            s.actions.push(ImportedMotionAction{id:aid,plan_id:s.import.id,task_key:key,target_id:id,target_geometry_sha256:eng_bundle::model_geometry_sha256(e),kind});
+        }
+        self.make_motion_preview(s)
+    }
+    fn commit_motion(&mut self)->Result<(),String>{
+        if !self.imported_preview_valid(){return Err("预览输入、工程/源版本已变化；重新预览".into())}
+        let mut next=self.doc.imported_motion.clone();if next.history.len()>=256{return Err("场景档案达256版，不覆盖旧记录".into())}
+        let p=self.motion4d_state.external.preview.take().unwrap();let r=p.record;let new_import=next.current.as_ref().is_none_or(|old|old.scenario.import.id!=r.scenario.import.id);
+        if let Some(old)=next.current.take(){next.history.push(old)}next.current=Some(r);next.revision=next.revision.checked_add(1).ok_or("场景修订溢出")?;
+        if serde_json::to_vec(&next).map_err(|e|e.to_string())?.len()>32*1024*1024{return Err("4D历史档案超过32MiB；未覆盖旧记录".into())}
+        self.doc.revision=self.doc.revision.checked_add(1).ok_or("工程修订溢出")?;self.doc.imported_motion=next;self.doc.updated_at=Utc::now();self.doc.workflow.steps[6]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[6]=true;
+        let u=&mut self.motion4d_state.external;u.dynamic=None;u.static_result=None;u.selected_action=None;if new_import{u.selected_task=None;u.target=None;u.waypoints.clear();}u.error=None;self.playing_4d=false;Ok(())
+    }
+    pub(crate) fn imported_tick(&mut self){
+        if let Some(s)=self.motion_display().map(|r|&r.scenario){let (_,b)=bounds(s);let t=self.motion_time(s);let step=self.motion4d_state.external.step_seconds.parse::<i64>().ok().filter(|v|*v>0&&*v<=86400*30).unwrap_or(3600);
+            let next=t.saturating_add(step).min(b);self.motion4d_state.external.instant=Some(next);if next>=b{self.playing_4d=false}
+        }else{self.playing_4d=false;}
+    }
+    pub(crate) fn motion_overlays(&self)->(Vec<Vec<FixedPoint3D>>,Vec<FixedPoint3D>,Vec<FixedPoint3D>){
+        if !self.external_mode(){return (vec![],vec![],vec![])}
+        let Some(r)=self.motion_display()else{return (vec![],vec![],vec![])};let s=&r.scenario;let t=self.motion_time(s);
+        let paths=s.actions.iter().filter_map(|a|match &a.kind{ImportedMotionKind::TranslatePath{waypoints}=>Some(waypoints.iter().map(|p|p.origin).collect()),_=>None}).collect();
+        let sources=self.motion_source(s.space).unwrap_or_default();
+        let es=pose_scene(s,&sources,t).unwrap_or_default();
+        // Camera fit only: include whole body extents over waypoint bounds,
+        // never use this as a collision volume.
+        let mut fit=vec![];
+        if self.vp.fit_next{for action in &s.actions{
+            if let ImportedMotionKind::TranslatePath{waypoints}=&action.kind{
+                if let Some(e)=sources.iter().find(|e|e.id==action.target_id){
+                    let dims=[e.dims.length.as_nm(),e.dims.width.as_nm(),e.dims.height.as_nm()];
+                    let lo:[i128;3]=std::array::from_fn(|i|waypoints.iter().map(|w|point_nm(w.origin)[i]).min().unwrap_or(0));
+                    let hi:[i128;3]=std::array::from_fn(|i|waypoints.iter().map(|w|point_nm(w.origin)[i]).max().unwrap_or(0)+dims[i]);
+                    for x in [lo[0],hi[0]]{for y in [lo[1],hi[1]]{for z in [lo[2],hi[2]]{fit.push(point_from([x,y,z]));}}}
+                }
+            }
+        }}
+
+        let findings=if let Some(scan)=self.motion4d_state.external.static_result.as_ref().filter(|v|v.signature==sha(&(s,t))){scan.findings.clone()}else if es.len()<=128{collision_at(&es,Some(s),t,true).0}else{vec![]};
+        let markers=findings.iter().filter_map(|f|Some(FixedPoint3D{x:FixedLength::from_decimal_mm(f.location_mm[0]).ok()?,y:FixedLength::from_decimal_mm(f.location_mm[1]).ok()?,z:FixedLength::from_decimal_mm(f.location_mm[2]).ok()?})).collect();
+        (paths,markers,fit)
+    }
+    pub(crate) fn external_scene(&self)->Option<Vec<EngineeringEntity>>{
+        if !self.external_mode(){return None}
+        let Some(r)=self.motion_display()else{
+            if self.doc.imported_motion.current.is_some(){return Some(vec![])}
+            let mut es=self.motion_source(self.motion4d_state.external.space).unwrap_or_default();let sig=scene_sha(&es);
+            if let Some(scan)=self.motion4d_state.external.static_result.as_ref().filter(|v|v.signature==sig){
+                for e in &mut es{if scan.findings.iter().any(|f|f.a==e.id||f.b==e.id){e.color_hex="#dc2626".into();}}
+            }return Some(es)
+        };
+        let s=&r.scenario;let Ok(es)=self.motion_source(s.space)else{return Some(vec![])};let t=self.motion_time(s);let Ok(mut posed)=pose_scene(s,&es,t)else{return Some(vec![])};
+        // Actual current geometry interference marks, not a fictional cloud plot.
+        let findings=if let Some(scan)=self.motion4d_state.external.static_result.as_ref().filter(|v|v.signature==sha(&(s,t))){scan.findings.clone()}else if posed.len()<=128{collision_at(&posed,Some(s),t,true).0}else{vec![]};
+        for e in &mut posed{if findings.iter().any(|f|f.a==e.id||f.b==e.id){e.color_hex="#dc2626".into();}}
+        Some(posed)
+    }
+    pub(crate) fn external_completion_check(&self)->Result<(),String>{
+        if self.external_pending(){return Err("4D场景尚未确认".into())}
+        let r=self.motion_record().ok_or("须有有效导入计划与场景")?;
+        if r.scenario.actions.is_empty(){return Err("尚未配置施工动作".into())}
+        let scan=self.motion4d_state.external.dynamic.as_ref().filter(|s|s.signature==sha(&r.scenario)).ok_or("先运行当前场景动态采样检查；不能证明连续路径安全")?;
+        if !scan.findings.is_empty()||scan.unknown_pairs>0||scan.truncated{return Err("采样存在碰撞、未证实几何或截断，须复核后再完成".into())}
+        Ok(())
+    }
+    pub(crate) fn external_review_issues(&self)->Vec<String>{
+        if self.doc.imported_motion.is_empty(){return vec![]}
+        if let Some(r)=self.motion_record(){
+            let mut out=vec![];
+            if r.scenario.actions.is_empty(){out.push("外部4D场景尚无施工动作".into());}
+            if let Some(scan)=self.motion4d_state.external.dynamic.as_ref().filter(|s|s.signature==sha(&r.scenario)){
+                if !scan.findings.is_empty()||scan.unknown_pairs>0||scan.truncated{out.push(format!("4D采样 {} 条重叠/候选、{} 未证实几何对；非连续安全证明",scan.findings.len(),scan.unknown_pairs));}
+            }else{out.push("外部4D当前场景尚未执行动态采样".into())}
+            out
+        }else{vec!["外部4D场景来源过期或档案异常".into()]}
+    }
+    pub(crate) fn external_static(&mut self)->Result<(),String>{
+        self.motion4d_state.external.collision_tab=true;self.motion4d_state.external.dynamic_tab=false;
+        let (es,sig,t,scenario)=if let Some(r)=self.motion_display(){
+            let s=r.scenario.clone();let t=self.motion_time(&s);let es=pose_scene(&s,&self.motion_source(s.space)?,t)?;(es,sha(&(&s,t)),t,Some(s))
+        }else if self.doc.imported_motion.current.is_some(){return Err("当前场景已过期".into())}else{let es=self.motion_source(self.motion4d_state.external.space)?;(es.clone(),scene_sha(&es),0,None)};
+        if es.len()>512||es.iter().any(|e|!eng_constraints::valid_spatial_source(e)){return Err("静态场景超限或来源无效".into())}
+        let (findings,pairs,unknown_pairs,nearest)=collision_at(&es,scenario.as_ref(),t,false);
+        self.motion4d_state.external.static_result=Some(Scan{signature:sig,frames:1,pairs,findings,truncated:false,sampled:false,unknown_pairs,nearest,interval_seconds:None});Ok(())
+    }
+    fn external_dynamic(&mut self)->Result<(),String>{
+        let r=self.motion_record().ok_or("先确认有效外部计划和动作")?;let step=self.motion4d_state.external.step_seconds.parse::<i64>().map_err(|_|"采样步长须整数秒")?;
+        let result=scan(&r.scenario,&self.motion_source(r.scenario.space)?,step)?;self.motion4d_state.external.dynamic=Some(result);Ok(())
+    }
+}
+impl EngCraftDesktopApp{
+    fn external_error(&mut self,r:Result<(),String>){if let Err(e)=r{self.motion4d_state.external.error=Some(e.clone());self.notify(e,true);}else{self.motion4d_state.external.error=None;}}
+    pub(crate) fn external_export_plan(&mut self){
+        let Some(r)=self.motion_record().cloned()else{self.notify("先确认有效外部计划",true);return;};
+        let escape=|s:&str|{let v=if s.trim_start().starts_with(['=','+','-','@']){format!("'{s}")}else{s.to_owned()};format!("\"{}\"",v.replace('"',"\"\""))};
+        let mut out=String::from("ActivityUID,ActivityCode,Name,WBS,Start,Finish,DateBasis,SourceSHA256\n");
+        for t in &r.scenario.import.tasks{
+            out+=&format!("{},{},{},{},{},{},{},{}\n",escape(&t.key),escape(&t.code),escape(&t.name),escape(&t.wbs),clock_label(t.start_second),clock_label(t.finish_second),escape(&r.scenario.import.date_basis),r.scenario.import.source_sha256);
+        }
+        self.save_export_file("imported-motion-source-dates.csv",out.as_bytes());
+    }
+    pub(crate) fn external_drawer(&mut self,ui:&mut Ui){
+        ui.strong("导入活动时间表（只读）");
+        if let Some(r)=self.motion_display().cloned(){
+            let t=self.motion_time(&r.scenario);
+            ui.label(format!("{} · 当前模拟时点 {}",r.scenario.import.format,clock_label(t)));
+            egui::ScrollArea::both().id_salt("imported_motion_readonly").show(ui,|ui|{
+                egui::Grid::new("imported_motion_dates").striped(true).show(ui,|ui|{
+                    for h in ["活动编号 / 名称","WBS","外部开始","外部完成","动作数"]{ui.strong(h);}ui.end_row();
+                    for task in &r.scenario.import.tasks{
+                        ui.label(format!("{} {}",task.code,task.name));ui.label(&task.wbs);ui.label(clock_label(task.start_second));ui.label(clock_label(task.finish_second));ui.label(r.scenario.actions.iter().filter(|a|a.task_key==task.key).count().to_string());ui.end_row();
+                    }
+                });
+            });
+        }else{ui.small("导入并确认P6/Project计划后显示源日期；不编辑或重排。");}
+    }
+    pub(crate) fn external_ribbon(&mut self,ui:&mut Ui){
+        if sw_ribbon_btn(ui,SwIcon::Motion4D,"施工模拟",!self.motion4d_state.external.collision_tab).clicked(){self.motion4d_state.external.collision_tab=false;}
+        if sw_ribbon_btn(ui,SwIcon::AssemblyMates,"碰撞检测",self.motion4d_state.external.collision_tab).clicked(){self.motion4d_state.external.collision_tab=true;}
+        ui.separator();
+        if self.motion4d_state.external.collision_tab{
+            if sw_ribbon_btn(ui,SwIcon::AssemblyMates,"静态检测",!self.motion4d_state.external.dynamic_tab).clicked(){self.motion4d_state.external.dynamic_tab=false;let r=self.external_static();self.external_error(r);}
+            if sw_ribbon_btn(ui,SwIcon::Motion4D,"动态检测",self.motion4d_state.external.dynamic_tab).clicked(){self.motion4d_state.external.dynamic_tab=true;}
+        }else{
+            if sw_ribbon_btn(ui,SwIcon::Motion4D,if self.playing_4d{"暂停"}else{"播放"},self.playing_4d).clicked(){if self.motion_display().is_some(){self.playing_4d=!self.playing_4d;}}
+            if sw_ribbon_btn(ui,SwIcon::RuleBolt,"后一步",false).clicked(){self.imported_tick();}
+        }
+    }
+    fn motion_timeline(&mut self,ui:&mut Ui,r:&MotionScenarioRecord){
+        let s=&r.scenario;let (a,b)=bounds(s);let t=self.motion_time(s);
+        ui.strong(format!("{}  ·  {}",if self.imported_preview_valid(){"候选场景（未提交）"}else{"已提交场景"},clock_label(t)));
+        ui.small(format!("开始 {}  /  完工 {}",clock_label(a),clock_label(b)));
+        let mut offset=t-a;if ui.add(egui::Slider::new(&mut offset,-1..=(b-a)).text("计划秒偏移")).changed(){self.motion4d_state.external.instant=Some(a+offset);self.playing_4d=false;}
+        ui.horizontal_wrapped(|ui|{
+            if ui.button("开始前").clicked(){self.motion4d_state.external.instant=Some(a-1);self.playing_4d=false;}
+            if ui.button("开始").clicked(){self.motion4d_state.external.instant=Some(a);self.playing_4d=false;}
+            if ui.button(if self.playing_4d{"暂停"}else{"播放"}).clicked(){if t>=b{self.motion4d_state.external.instant=Some(a);}self.playing_4d=!self.playing_4d;}
+            if ui.button("后一步").clicked(){self.imported_tick();self.playing_4d=false;}
+            if ui.button("结束").clicked(){self.motion4d_state.external.instant=Some(b);self.playing_4d=false;}
+        });
+        let mut goto=false;ui.horizontal(|ui|{
+            ui.label("时间定位");ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.seek).desired_width(180.).hint_text("YYYY-MM-DD HH:MM:SS"));goto=ui.button("跳转").clicked();
+        });
+        if goto{match clock(&self.motion4d_state.external.seek){Ok(t) if (a-1..=b).contains(&t)=>{self.motion4d_state.external.instant=Some(t);self.playing_4d=false;},_=>self.motion4d_state.external.error=Some("定位时点格式错误或超出导入计划范围".into())}}
+        ui.horizontal(|ui|{ui.label("播放/采样步长（秒）");ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.step_seconds).desired_width(75.));});
+        ui.small("保留导入源当地日期时钟；路径按计划区间的实际经过时间线性插值，不重排、不物理动力学。超过128实体不逐帧自动着色，仍可运行显式检查。");
+        if let Ok(es)=self.motion_source(s.space){if let Ok(posed)=pose_scene(s,&es,t){
+            for e in posed.iter().filter(|e|s.actions.iter().any(|a|a.target_id==e.id)).take(8){
+                ui.label(format!("{} · 当前原点 {}",e.name,point_text(e.origin)));
+            }
+        }}
+    }
+    pub(crate) fn external_panel(&mut self,ui:&mut Ui){
+        ui.horizontal(|ui|{
+            let u=&mut self.motion4d_state.external;
+            ui.selectable_value(&mut u.collision_tab,false,"施工模拟");
+            ui.selectable_value(&mut u.collision_tab,true,"碰撞检测");
+        });
+        let current=self.motion_record().cloned();let displayed=self.motion_display().cloned();let pending=self.external_pending();
+        if self.doc.imported_motion.current.is_some()&&current.is_none(){ui.colored_label(SW_ERR,"场景来源过期/摘要异常。原档案保留，禁止使用旧运动结果；请重新导入/复核。");}
+        if self.motion4d_state.external.collision_tab&&current.is_none()&&!pending{ui.horizontal(|ui|{let u=&mut self.motion4d_state.external;ui.selectable_value(&mut u.space,MotionSpace::Design,"源设计模型");ui.selectable_value(&mut u.space,MotionSpace::Assembly,"独立装配实例");});}
+        if self.motion4d_state.external.collision_tab{
+            ui.horizontal(|ui|{let u=&mut self.motion4d_state.external;ui.selectable_value(&mut u.dynamic_tab,false,"静态");ui.selectable_value(&mut u.dynamic_tab,true,"动态");});
+            if let Some(r)=&displayed{self.motion_timeline(ui,r);}
+            if !self.motion4d_state.external.dynamic_tab{
+                ui.strong("静态碰撞检测 · 当前时点/模型");
+                ui.small("不需外部计划即可检查源模型；有计划时检查当前计算位姿。真实层体/实心长方体与保守包围盒候选分开。");
+                if ui.button("运行静态碰撞检测").clicked(){let r=self.external_static();self.external_error(r);}
+                let sig=if let Some(r)=&displayed{sha(&(&r.scenario,self.motion_time(&r.scenario)))}else{self.motion_source(self.motion4d_state.external.space).map(|e|scene_sha(&e)).unwrap_or_default()};
+                if let Some(scan)=self.motion4d_state.external.static_result.clone(){if scan.signature==sig{self.show_motion_findings(ui,&scan);}else{ui.colored_label(SW_ERR,"静态检测结果已过期，请重新运行。");}}
+            }else{
+                ui.strong("动态碰撞检测 · 施工动作路径采样");
+                ui.small("扫描各采样时点及活动/路径边界；未连续扫掠，可能漏掉采样间碰撞。未检出不等于安全；仅检查至少一个已链接目标的实体对。");
+                ui.horizontal(|ui|{ui.label("时间步长（秒）");ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.step_seconds).desired_width(80.));});
+                if ui.button("运行动态路径碰撞扫描").clicked(){let r=self.external_dynamic();self.external_error(r);}
+                if let Some(scan)=self.motion4d_state.external.dynamic.clone(){if current.as_ref().is_some_and(|r|scan.signature==sha(&r.scenario)){if scan.interval_seconds!=self.motion4d_state.external.step_seconds.parse::<i64>().ok(){ui.colored_label(SW_ERR,"步长已编辑；以下为上次检测结果，须重新扫描新步长。");}self.show_motion_findings(ui,&scan);}else{ui.colored_label(SW_ERR,"动态扫描已过期，须重新计算。");}}
+            }
+        }else{
+            ui.strong("施工模拟 · 外部计划与模型动作");
+            ui.label("只读取P6 XER或Microsoft Project XML，保留活动日期，不在Engos编制/调整计划。");
+            let mut import_clicked=false;
+            Self::group_box(ui,"1. 导入计划（外部原始文件不修改）",|ui|{
+                ui.horizontal(|ui|{let u=&mut self.motion4d_state.external;ui.label("新导入场景空间");ui.selectable_value(&mut u.space,MotionSpace::Design,"源设计模型");ui.selectable_value(&mut u.space,MotionSpace::Assembly,"独立装配实例");});
+                ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.path).hint_text("本地 .xer / .xml 完整路径").desired_width(ui.available_width()));
+                ui.small("UTF-8；P6使用原计划起止 target_start_date/target_end_date；Project使用Start/Finish；.mpp需先导出XML。");
+                if current.is_some(){ui.small("新计划导入将旧版本与动作归档；不自动将原动作重绑到新计划。");}
+                import_clicked=ui.button("预览导入计划").clicked();
+            });
+            if import_clicked{let r=self.preview_import_file();self.external_error(r);}
+            if let Some(r)=&displayed{
+                let s=&r.scenario;
+                Self::group_box(ui,"2. 外部活动与模型链接",|ui|{
+                    ui.strong(format!("{} · {} 项明细 · 忽略汇总 {}",s.import.format,s.import.tasks.len(),s.import.ignored_summary_count));
+                    ui.small(format!("{}  ·  源SHA {}…",s.import.source_name,&s.import.source_sha256[..12]));
+                    ui.small(&s.import.date_basis);
+                    let u=&mut self.motion4d_state.external;
+                    egui::ComboBox::from_id_salt("imported_tasks").selected_text(u.selected_task.as_ref().and_then(|k|s.import.tasks.iter().find(|t|t.key==*k)).map(|t|format!("{} {}",t.code,t.name)).unwrap_or("选择外部活动".into())).show_ui(ui,|ui|{
+                        for t in &s.import.tasks{ui.selectable_value(&mut u.selected_task,Some(t.key.clone()),format!("{} {} · {}",t.code,t.name,t.wbs));}
+                    });
+                    if let Some(t)=u.selected_task.as_ref().and_then(|key|s.import.tasks.iter().find(|t|t.key==*key)){ui.small(format!("UID {} · WBS {}\n{} → {}",t.key,t.wbs,clock_label(t.start_second),clock_label(t.finish_second)));}
+                });
+                let es=self.motion_source(s.space).unwrap_or_default();
+                let mut edit=false;let mut delete=false;
+                Self::group_box(ui,"3. 模型动作与世界路径（mm）",|ui|{
+                    let u=&mut self.motion4d_state.external;
+                    ui.label(format!("{} · 未链接对象作为静态背景，不计施工动作",if s.space==MotionSpace::Design{"源设计空间"}else{"独立实例空间"}));
+                    if ui.button("新建动作").clicked(){u.selected_action=None;u.waypoints.clear();u.target=None;}
+                    egui::ComboBox::from_id_salt("motion_targets").selected_text(u.target.and_then(|id|es.iter().find(|e|e.id==id)).map(|e|e.name.as_str()).unwrap_or("选择构件/实例")).show_ui(ui,|ui|for e in &es{ui.selectable_value(&mut u.target,Some(e.id),format!("{} · {:.8}",e.name,e.id.to_string()));});
+                    ui.horizontal(|ui|{ui.selectable_value(&mut u.move_path,true,"路径移动");ui.selectable_value(&mut u.move_path,false,"安装完工显示");});
+                    if u.move_path{
+                        ui.small("每行：时间百分比,X毫米,Y毫米,Z毫米；绝对世界原点，0至100%，可多段平移；开工前隐藏，完工后停在末点。");
+                        if let Some(e)=u.target.and_then(|id|es.iter().find(|e|e.id==id)){if ui.button("读取模型原点为首末点").clicked(){let p=e.origin;let xyz=format!("{},{},{}",p.x.to_decimal_mm(),p.y.to_decimal_mm(),p.z.to_decimal_mm());u.waypoints=format!("0,{xyz}\n100,{xyz}");}}
+                        ui.add(egui::TextEdit::multiline(&mut u.waypoints).desired_rows(4).desired_width(ui.available_width()).hint_text("0,X,Y,Z\n50,X,Y,Z\n100,X,Y,Z"));
+                    }else{ui.small("任务完工时显示模型原点位置；不修改模型。");}
+                    ui.horizontal(|ui|{edit=ui.add_enabled(!pending,egui::Button::new("预览动作与路径")).clicked();delete=ui.add_enabled(!pending&&u.selected_action.is_some(),egui::Button::new("预览删除动作")).clicked();});
+                    ui.label(format!("已配置动作 {}；未链接活动 {}",s.actions.len(),s.import.tasks.iter().filter(|t|!s.actions.iter().any(|a|a.task_key==t.key)).count()));
+                    for a in &s.actions{
+                        let target=es.iter().find(|v|v.id==a.target_id).map(|e|e.name.as_str()).unwrap_or("目标过期");
+                        let code=task(s,&a.task_key).map(|t|t.code.as_str()).unwrap_or("活动缺失");
+                        if ui.selectable_label(u.selected_action==Some(a.id),format!("{code} → {target} · {}",if matches!(a.kind,ImportedMotionKind::InstallAtFinish){"安装显示"}else{"路径移动"})).clicked(){
+                            u.selected_action=Some(a.id);u.target=Some(a.target_id);u.selected_task=Some(a.task_key.clone());
+                            match &a.kind{ImportedMotionKind::InstallAtFinish=>u.move_path=false,ImportedMotionKind::TranslatePath{waypoints}=>{u.move_path=true;u.waypoints=waypoints.iter().map(|w|format!("{},{},{},{}",Decimal::from(w.progress_ppm)/dec!(10000),w.origin.x.to_decimal_mm(),w.origin.y.to_decimal_mm(),w.origin.z.to_decimal_mm())).collect::<Vec<_>>().join("\n");}}
+                        }
+                    }
+                });
+                if edit||delete{let r=self.preview_motion_action(delete);self.external_error(r);}
+                Self::group_box(ui,"4. 施工模拟时间轴",|ui|self.motion_timeline(ui,r));
+            }else{ui.label("未导入计划。初始模型保持原状。");}
+            if current.is_some()&&ui.button("导出已提交4D场景 JSON").clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.imported_motion){self.save_export_file("imported-motion-scenario.json",&bytes);}}
+            if self.external_pending(){ui.separator();ui.colored_label(SW_BLUE,"候选场景：尚未提交，不修改源CAD/QTO/BOQ，普通Save不包含。");
+                let valid=self.imported_preview_valid();if !valid{ui.colored_label(SW_ERR,"预览输入/来源已变，重新预览");}
+                ui.horizontal(|ui|{if ui.add_enabled(valid,egui::Button::new("确认4D场景")).clicked(){let r=self.commit_motion();self.external_error(r);}if ui.button("取消4D预览").clicked(){self.motion4d_state.external.preview=None;self.playing_4d=false;}});
+            }
+            ui.collapsing("旧排程/旧构件时段兼容（非施工模拟主要功能）",|ui|{if ui.button("进入旧计划兼容模式").clicked(){self.motion4d_state.external.mode=false;self.playing_4d=false;self.active_day=None;self.vp.fit_next=true;}});
+        }
+        if let Some(e)=&self.motion4d_state.external.error{ui.colored_label(SW_ERR,e);}
+    }
+    fn show_motion_findings(&mut self,ui:&mut Ui,scan:&Scan){
+        if let Some(step)=scan.interval_seconds{ui.label(format!("本次检测采样间隔 {} 秒，另含活动/路径边界",step));}
+        ui.label(format!("{} 时点 · {} 实体对 · {} 个重叠/候选 · {} 未证实几何对",scan.frames,scan.pairs,scan.findings.len(),scan.unknown_pairs));
+        if let Some(n)=&scan.nearest{ui.small(format!("最小净距/下界：{} ↔ {} · {} mm · {}",n.a_name,n.b_name,n.clearance_mm,n.basis.label()));}
+        if scan.truncated{ui.colored_label(SW_ERR,"结果只保存前1000条，已截断，不表示全部。");}
+        if scan.findings.is_empty(){ui.small(if scan.sampled{"本次采样未检出重叠；采样间仍可能发生。"}else{"本时点未检出重叠；不证明连续路径安全。"});}
+        for f in scan.findings.iter().take(40){
+            ui.colored_label(SW_ERR,format!("{} ↔ {} · {} · {} m³",f.a_name,f.b_name,f.basis.label(),f.overlap_m3));
+            ui.small(format!("{} · 活动 {} / {} · 交叠外包中心 ({}, {}, {}) mm",if f.second==0{"原模型".into()}else{clock_label(f.second)},f.task_a,f.task_b,f.location_mm[0],f.location_mm[1],f.location_mm[2]));
+            if f.second!=0&&ui.small_button("跳转碰撞时点").clicked(){self.motion4d_state.external.instant=Some(f.second);self.playing_4d=false;}
+        }
+        if ui.button("导出碰撞检测 JSON").clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(scan){self.save_export_file(if scan.sampled{"motion-dynamic-sampled.json"}else{"motion-static-snapshot.json"},&bytes);}}
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn fixture()->EngCraftDesktopApp{
+        let mut a=EngCraftDesktopApp::blank();let base=seed::build_seed_project().entities[1].clone();
+        for (i,x) in [0,2000,6000].into_iter().enumerate(){let mut e=base.clone();e.id=Uuid::new_v4();e.name=["吊装模块 A","固定障碍 B","后续安装 C"][i].into();e.origin=FixedPoint3D::from_mm(x,0,0);e.dims=ExactDimension3D::from_mm(1000,1000,1000);e.category=eng_bim::EntityCategory::BimColumn;e.cylinder=None;e.openings.clear();e.param_bindings=Default::default();e.property_overrides.clear();if let TagClassification::Classified{ref mut pbs,..}=e.classification{pbs.sequence+=i as u32;}
+            a.doc.entities.push(e);}
+        a.recompute_all();a.switch_module(ModuleId::Motion4D);a
+    }
+    fn click(a:&mut EngCraftDesktopApp,label:&str){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,2150.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.motion4d_panel(ui));});
+        let _=run(a,vec![]);let out=run(a,vec![]);
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+    }
+    fn capture(a:&mut EngCraftDesktopApp,name:&str){
+        let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE")else{return};
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);ctx.set_pixels_per_point(1.);
+        let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1920.,1480.))),..Default::default()},|ctx|{
+            a.top_bar(ctx);egui::SidePanel::left("motion-capture").exact_width(720.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.motion4d_panel(ui));});
+            egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
+                let items=a.external_scene().unwrap_or_default();let (paths,markers,fit)=a.motion_overlays();a.vp.motion_paths=paths;a.vp.motion_markers=markers;a.vp.motion_fit_points=fit;
+                ui.colored_label(SW_BLUE,"施工模拟 · 当前计算位姿（红色为重叠/候选）");
+                show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,&items,&a.hidden_ids,&a.transparent_ids,items.len(),None,None,None,None,None,true);
+            });
+        });
+        for _ in 0..10{let _=render(a);}let out=render(a);
+        let mesh=ctx.tessellate(out.shapes,out.pixels_per_point);let font=ctx.fonts(|f|f.image());let pixels:Vec<u8>=font.srgba_pixels(None).flat_map(|c|c.to_array()).collect();
+        let meshes:Vec<_>=mesh.into_iter().map(|m|{let egui::epaint::Primitive::Mesh(v)=m.primitive else{panic!("capture requires vector mesh");};assert_eq!(v.texture_id,egui::TextureId::Managed(0));let vertices:Vec<_>=v.vertices.iter().map(|v|serde_json::json!([v.pos.x,v.pos.y,v.uv.x,v.uv.y,v.color.to_array()])).collect();serde_json::json!({"clip":[m.clip_rect.min.x,m.clip_rect.min.y,m.clip_rect.max.x,m.clip_rect.max.y],"vertices":vertices,"indices":v.indices})}).collect();let dir=std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1920,1480],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+    }
+    #[test]
+    fn actual_xer_import_path_playback_static_dynamic_and_ecp(){
+        let mut a=fixture();let es=a.doc.entities.clone();let qty=a.qto.lines.clone();let boq=a.cost.boq_lines.clone();let moving=es[0].id;let obstacle=es[1].id;let install=es[2].id;
+        assert!(a.external_mode());click(&mut a,"碰撞检测");click(&mut a,"运行静态碰撞检测");assert!(a.motion4d_state.external.static_result.as_ref().unwrap().findings.is_empty());capture(&mut a,"07BR_static_before_import");
+        click(&mut a,"施工模拟");
+        let p=std::env::temp_dir().join(format!("07br-{}.xer",Uuid::new_v4()));let bytes=super::super::imported_schedule::tests::xer().into_bytes();std::fs::write(&p,&bytes).unwrap();
+        a.motion4d_state.external.path=p.display().to_string();click(&mut a,"预览导入计划");assert!(a.imported_preview_valid(),"{:?}",a.motion4d_state.external.error);
+        assert!(a.doc.imported_motion.is_empty());capture(&mut a,"07BR_import_preview");
+        click(&mut a,"确认4D场景");let imported=a.motion_record().unwrap().scenario.import.clone();assert_eq!(imported.source_sha256,eng_bundle::sha256_bytes(&bytes));assert_eq!(std::fs::read(&p).unwrap(),bytes);
+        let t=imported.tasks[0].start_second;let end=imported.tasks[0].finish_second;
+        let u=&mut a.motion4d_state.external;u.selected_task=Some("101".into());u.target=Some(moving);u.waypoints="0,0,0,0\n100,4000,0,0".into();u.move_path=true;
+        click(&mut a,"预览动作与路径");assert!(a.imported_preview_valid(),"{:?}",a.motion4d_state.external.error);assert!(a.doc.imported_motion.current.as_ref().unwrap().scenario.actions.is_empty());
+        capture(&mut a,"07BR_path_binding");click(&mut a,"确认4D场景");
+        click(&mut a,"新建动作");let u=&mut a.motion4d_state.external;u.selected_task=Some("102".into());u.target=Some(install);u.move_path=false;
+        click(&mut a,"预览动作与路径");click(&mut a,"确认4D场景");
+        assert_eq!(a.doc.imported_motion.current.as_ref().unwrap().scenario.actions.len(),2);
+        let prior=a.doc.imported_motion.clone();a.motion4d_state.external.instant=Some(t-1);assert!(!a.external_scene().unwrap().iter().any(|e|e.id==moving));assert!(!a.external_scene().unwrap().iter().any(|e|e.id==install));
+        click(&mut a,"开始");assert_eq!(a.external_scene().unwrap().iter().find(|e|e.id==moving).unwrap().origin.x.to_decimal_mm(),dec!(0));capture(&mut a,"07BR_move_start");
+        a.motion4d_state.external.step_seconds="3600".into();click(&mut a,"后一步");click(&mut a,"后一步");let scene=a.external_scene().unwrap();let e=scene.iter().find(|e|e.id==moving).unwrap();assert_eq!(e.origin.x.to_decimal_mm(),dec!(2000));assert_eq!(e.color_hex,"#dc2626");capture(&mut a,"07BR_move_mid");
+        a.motion4d_state.external.instant=Some(end);assert_eq!(a.external_scene().unwrap().iter().find(|e|e.id==moving).unwrap().origin.x.to_decimal_mm(),dec!(4000));assert!(!a.external_scene().unwrap().iter().any(|e|e.id==install));capture(&mut a,"07BR_move_end");
+        a.motion4d_state.external.instant=Some(imported.tasks[1].finish_second);assert!(a.external_scene().unwrap().iter().any(|e|e.id==install));
+        click(&mut a,"碰撞检测");a.motion4d_state.external.instant=Some(t+7200);click(&mut a,"运行静态碰撞检测");let r=a.motion4d_state.external.static_result.as_ref().unwrap();assert_eq!(r.findings.len(),1);assert_eq!(r.findings[0].overlap_m3,dec!(1));assert_eq!(r.findings[0].location_mm,[dec!(2500),dec!(500),dec!(500)]);capture(&mut a,"07BR_static_mid");
+        click(&mut a,"动态");a.motion4d_state.external.step_seconds="18000".into();click(&mut a,"运行动态路径碰撞扫描");assert!(a.motion4d_state.external.dynamic.as_ref().unwrap().findings.is_empty());
+        a.motion4d_state.external.step_seconds="3600".into();click(&mut a,"运行动态路径碰撞扫描");let scan=a.motion4d_state.external.dynamic.as_ref().unwrap();assert_eq!(scan.findings.len(),1);assert_eq!(scan.findings[0].second,t+7200);assert!(scan.findings[0].a==moving&&scan.findings[0].b==obstacle);assert_eq!(scan.findings[0].basis,eng_constraints::SpatialBasis::ExactSolidBoxes);
+        a.motion4d_state.external.instant=Some(end);click(&mut a,"跳转碰撞时点");assert_eq!(a.motion4d_state.external.instant,Some(t+7200));capture(&mut a,"07BR_dynamic_found");
+        assert!(a.external_completion_check().is_err());assert_eq!(a.doc.entities,es);assert_eq!(a.qto.lines,qty);assert_eq!(sha(&a.cost.boq_lines),sha(&boq));assert_eq!(a.doc.imported_motion,prior);
+        // Same target/time incompatible, invalid path, and stale preview never write.
+        a.motion4d_state.external.collision_tab=false;click(&mut a,"新建动作");let u=&mut a.motion4d_state.external;u.target=Some(moving);u.selected_task=Some("101".into());u.move_path=true;u.waypoints="0,0,0,0\n100,5000,0,0".into();
+        click(&mut a,"预览动作与路径");assert!(a.motion4d_state.external.error.as_ref().unwrap().contains("重叠"));assert_eq!(a.doc.imported_motion,prior);
+        a.motion4d_state.external.selected_action=None;a.motion4d_state.external.target=Some(es[1].id);a.motion4d_state.external.selected_task=Some("101".into());
+        a.motion4d_state.external.waypoints="0,0,0,0\n100,10000000000,0,0".into();click(&mut a,"预览动作与路径");assert!(a.motion4d_state.external.error.as_ref().unwrap().contains("外包几何"));assert_eq!(a.doc.imported_motion,prior);
+        let dir=std::env::temp_dir().join(format!("motion-export-{}",Uuid::new_v4()));a.export_dir=dir.clone();a.external_export_plan();let csv=std::fs::read_to_string(dir.join("imported-motion-source-dates.csv")).unwrap();assert!(csv.contains("2027-01-04 08:00:00,2027-01-04 12:00:00"));assert!(csv.contains(&imported.source_sha256));std::fs::remove_dir_all(dir).unwrap();
+        let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);a.switch_module(ModuleId::Motion4D);
+        assert_eq!(a.doc.imported_motion,prior);a.motion4d_state.external.instant=Some(t+7200);assert_eq!(a.external_scene().unwrap().iter().find(|e|e.id==moving).unwrap().origin.x.to_decimal_mm(),dec!(2000));
+        a.doc.entities[0].dims.length=FixedLength::from_mm(1001);assert!(a.motion_record().is_none());assert!(a.external_scene().unwrap().is_empty());std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn piecewise_motion_exact_waypoints_and_conservative_candidates(){
+        let p=path_parse("0,0,0,0\n25,0,1000,0\n100,3000,1000,2000").unwrap();
+        assert_eq!(point_nm(path_at(&p,0,100,25).unwrap()),[0,1_000_000_000,0]);
+        let x=path_at(&p,0,100,50).unwrap();assert_eq!(x.x.to_decimal_mm(),dec!(1000));assert_eq!(x.y.to_decimal_mm(),dec!(1000));
+        assert!(path_parse("0,0,0,0\n0,1000,0,0\n100,1000,0,0").is_err());assert!(path_at(&p,0,0,0).is_err());
+        let a=fixture();let mut es=a.doc.entities.clone();es[1].origin=es[0].origin;es[1].category=eng_bim::EntityCategory::MepEquipment;
+        let (f,_,u,_)=collision_at(&es,None,0,false);assert!(u>0);assert_eq!(f[0].basis,eng_constraints::SpatialBasis::BoundsOnly);
+    }
+    #[test]
+    fn independent_assembly_instance_source_is_not_moved_or_counted_twice(){
+        use eng_bim::{AssemblyLayout,AssemblyOccurrence,AssemblyAuditRecord,AssemblyInstanceDocument};
+        let mut a=fixture();let original=a.doc.entities.clone();let source=&original[0];let id=Uuid::new_v4();
+        let mut local=source.clone();local.origin=FixedPoint3D::ORIGIN;
+        let layout=AssemblyLayout{groups:vec![],instances:vec![AssemblyOccurrence{id,name:"实例 A".into(),group:None,source_id:source.id,source_revision:a.doc.revision,source_geometry_sha256:eng_bundle::model_geometry_sha256(&local),local_origin:FixedPoint3D::from_mm(1000,0,0),fixed:false,suppressed:false}],mates:vec![]};
+        let canonical=|l:&AssemblyLayout|eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(l).unwrap()).unwrap());
+        a.doc.assembly_instances=AssemblyInstanceDocument{revision:1,layout:layout.clone(),audit:vec![AssemblyAuditRecord{revision:1,action:"synthetic fixture".into(),input_sha256:"0".repeat(64),before_sha256:canonical(&AssemblyLayout::default()),after_sha256:canonical(&layout)}]};
+        let es=a.motion_source(MotionSpace::Assembly).unwrap();assert_eq!(es.len(),1);assert_eq!(es[0].id,id);
+        let plan=import("example.xml",super::super::imported_schedule::tests::XML.as_bytes()).unwrap();
+        let t=plan.tasks[0].start_second;let end=plan.tasks[0].finish_second;
+        let s=MotionScenario{space:MotionSpace::Assembly,scene_sha256:scene_sha(&es),actions:vec![ImportedMotionAction{id:Uuid::new_v4(),plan_id:plan.id,task_key:"101".into(),target_id:id,target_geometry_sha256:eng_bundle::model_geometry_sha256(&es[0]),kind:ImportedMotionKind::TranslatePath{waypoints:path_parse("0,1000,0,0\n100,5000,0,0").unwrap()}}],import:plan};
+        a.motion4d_state.external.space=MotionSpace::Assembly;a.make_motion_preview(s).unwrap();a.commit_motion().unwrap();a.motion4d_state.external.instant=Some(t+(end-t)/2);
+        let scene=a.external_scene().unwrap();assert_eq!(scene.len(),1);assert_eq!(scene[0].id,id);assert_eq!(scene[0].origin.x.to_decimal_mm(),dec!(3000));assert_eq!(a.doc.entities,original);assert_eq!(a.doc.assembly_instances.layout,layout);
+    }
+
+}

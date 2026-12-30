@@ -149,6 +149,11 @@ impl EngCraftDesktopApp{
         }
         *cache.borrow_mut()=Some((key,r.clone()));r
     }
+    pub(crate) fn instance_scene_for_motion(&self)->Result<Vec<EngineeringEntity>,String>{
+        let r=self.current_instance_report();
+        if !r.issues.is_empty(){return Err("独立装配有未解析/过期来源，先完成实例复核".into())}
+        Ok(r.entities)
+    }
     pub(crate) fn instance_scene(&self)->Option<Vec<EngineeringEntity>>{
         if !self.instance_mode(){return None;}
         if self.instance_plan_current(){return self.assembly_state.instances.plan.as_ref().map(|p|p.after.entities.clone());}

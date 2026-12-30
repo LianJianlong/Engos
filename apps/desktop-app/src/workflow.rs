@@ -8,7 +8,7 @@ pub(super) const STEPS: [(&str, &str); 12] = [
     ("属性", "为构件绑定 PBS / CBS 和材料"),
     ("仿真", "选中构件，设置算例并查看结果"),
     ("装配", "检查配合、碰撞及制造包络"),
-    ("4D 与碰撞", "安排施工时序并检查干涉"),
+    ("4D 与碰撞", "施工模拟、静态及动态碰撞检测"),
     ("算量", "复核分类、净体积和工程量清单"),
     ("算价", "选定标准、币种并核对费用"),
     ("审计", "复核碰撞、合规规则与清单差额"),
@@ -36,7 +36,7 @@ impl EngCraftDesktopApp {
             }
             .into(),
             ModuleId::Assembly => if self.instance_mode(){format!("独立实例布局R{} · {}实例",self.doc.assembly_instances.revision,self.doc.assembly_instances.layout.instances.len())}else{format!("{} 对实体干涉/包围盒候选",self.constraints.clashes.len())},
-            ModuleId::Motion4D => if self.activity_mode(){format!("独立活动日历至D{}（需确认有效计划）",self.activity_horizon())}else{format!("旧构件时段 {} 天",self.constraints.total_schedule_days)},
+            ModuleId::Motion4D => if self.external_mode(){format!("导入计划场景R{} · 原日期不修改",self.doc.imported_motion.revision)}else if self.activity_mode(){format!("独立活动日历至D{}（需确认有效计划）",self.activity_horizon())}else{format!("旧构件时段 {} 天",self.constraints.total_schedule_days)},
             ModuleId::Qto => format!("{} 条清单", self.qto.lines.len()),
             ModuleId::Costing => format!("{}{} 含税{}",self.cost.currency_symbol,self.cost.grand_total_incl_tax,if self.cost.pricing_issues.is_empty(){""}else{"（不完整）"}),
             ModuleId::Audit => format!(
@@ -57,7 +57,7 @@ impl EngCraftDesktopApp {
         if i==2 && mark==Done && !self.has_visible_drawing_geometry(){self.notify("空白图框尚无可见模型视图，不能标记工程图完成",true);return;}
         if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}
         if i==5&&mark==Done{self.refresh_document();if let Err(e)=self.assembly_ready(){self.notify(e,true);return;}}
-        if i==6&&mark==Done{if let Err(e)=self.activity_completion_check(){self.notify(e,true);return;}}
+        if i==6&&mark==Done{let r=if self.external_mode()||!self.doc.imported_motion.is_empty(){self.external_completion_check()}else{self.activity_completion_check()};if let Err(e)=r{self.notify(e,true);return;}}
         if i==7&&mark==Done&&!self.qto.material_issues.is_empty(){self.notify("材料与质量/算量不完整，先修复再完成",true);return;}
         if i==8&&mark==Done&&!self.cost.pricing_issues.is_empty(){self.notify("存在未计价项，不能标记完整算价",true);return;}
         self.doc.workflow.steps[i] = mark;
@@ -194,7 +194,9 @@ mod tests {
             if j==2{assert!(other.insert_standard_views());}
             let skip_assembly=j==5&&other.assembly_ready().is_err();
             if skip_assembly{other.mark_and_advance(Done);assert_eq!(other.step_index(),5);}
-            other.mark_and_advance(if j == 8||skip_assembly { Skipped } else { Done });
+            let skip_motion=j==6&&other.external_mode()&&other.external_completion_check().is_err();
+            if skip_motion{other.mark_and_advance(Done);assert_eq!(other.step_index(),6);}
+            other.mark_and_advance(if j == 8||skip_assembly||skip_motion { Skipped } else { Done });
         }
         assert!(other.doc.workflow.steps.iter().all(|m| *m != Pending));
         assert_eq!(other.step_index(), 11);

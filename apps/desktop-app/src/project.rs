@@ -191,6 +191,7 @@ pub(super) fn blank_document()->ProjectDocument{
         mates:Vec::new(),
         assembly_instances:Default::default(),
         activity_schedule:Default::default(),
+        imported_motion:Default::default(),
         simulation_cases:Vec::new(),
         vo_baseline:None,
         entities:Vec::new(),

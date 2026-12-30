@@ -91,6 +91,9 @@ pub struct ViewportState {
     pub show_origin: bool,
     pub highlight_drafts: bool,
     pub changes: Option<HashSet<Uuid>>,
+    pub motion_paths:Vec<Vec<eng_core::FixedPoint3D>>,
+    pub motion_markers:Vec<eng_core::FixedPoint3D>,
+    pub motion_fit_points:Vec<eng_core::FixedPoint3D>,
     pub section_view_enabled: bool,
     pub section_z_mm: f32,
     pub section_axis:usize, pub section_angle:f32,
@@ -126,6 +129,7 @@ impl Default for ViewportState {
             show_origin: false,
             highlight_drafts: true,
             changes: None,
+            motion_paths:vec![],motion_markers:vec![],motion_fit_points:vec![],
             section_view_enabled: false,
             section_z_mm: 2800.0, section_axis:2,section_angle:0.,
             exploded_view: false,
@@ -799,9 +803,20 @@ pub fn show_viewport(
             }
         }
     }
+    // Actual construction action waypoints projected with the same camera as
+    // model entities. These are translation-origin paths, not swept volumes.
+    if vp.mode==ViewportMode::Single3D {
+        let project=|p:&eng_core::FixedPoint3D|rect.center()+vp.pan+vp.project_offset([p.x.as_nm() as f32/1e6-8000.,p.y.as_nm() as f32/1e6-5000.,p.z.as_nm() as f32/1e6-1800.]);
+        for path in &vp.motion_paths{
+            for pair in path.windows(2){painter.line_segment([project(&pair[0]),project(&pair[1])],Stroke::new(2.5_f32,Color32::from_rgb(240,150,22)));}
+            for (i,p) in path.iter().enumerate(){let pos=project(p);painter.circle_filled(pos,4.,Color32::from_rgb(240,150,22));if i==0||i+1==path.len(){painter.text(pos+Vec2::new(6.,-8.),Align2::LEFT_BOTTOM,if i==0{"起点"}else{"终点"},FontId::proportional(11.),Color32::from_rgb(140,90,20));}}
+        }
+        for p in &vp.motion_markers{let pos=project(p);painter.circle_stroke(pos,13.,Stroke::new(3_f32,SW_ERR));painter.line_segment([pos-Vec2::new(8.,8.),pos+Vec2::new(8.,8.)],Stroke::new(2_f32,SW_ERR));painter.line_segment([pos-Vec2::new(8.,-8.),pos+Vec2::new(8.,-8.)],Stroke::new(2_f32,SW_ERR));}
+    }
     if vp.mode==ViewportMode::Single3D && (vp.fit_next || focus) {
-        let bounds=hitboxes.iter().filter(|(id,_,_)| !focus || selected_id.is_none() || Some(*id)==selected_id)
+        let mut bounds=hitboxes.iter().filter(|(id,_,_)| !focus || selected_id.is_none() || Some(*id)==selected_id)
             .fold(Rect::NOTHING,|acc,(_,r,_)|acc.union(*r));
+        if !focus{for p in vp.motion_paths.iter().flatten().chain(vp.motion_fit_points.iter()){let pos=rect.center()+vp.pan+vp.project_offset([p.x.as_nm() as f32/1e6-8000.,p.y.as_nm() as f32/1e6-5000.,p.z.as_nm() as f32/1e6-1800.]);bounds=bounds.union(Rect::from_center_size(pos,Vec2::splat(10.)));}}
         vp.fit(rect,bounds);
         ui.ctx().request_repaint();
     }

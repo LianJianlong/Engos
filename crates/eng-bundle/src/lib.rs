@@ -183,6 +183,8 @@ pub struct ProjectDocument {
     pub assembly_instances:eng_bim::AssemblyInstanceDocument,
     #[serde(default,skip_serializing_if="eng_bim::ActivitySchedule::is_empty")]
     pub activity_schedule:eng_bim::ActivitySchedule,
+    #[serde(default,skip_serializing_if="eng_bim::ImportedMotionDocument::is_empty")]
+    pub imported_motion:eng_bim::ImportedMotionDocument,
     #[serde(default, skip_serializing_if="Vec::is_empty")]
     pub simulation_cases: Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

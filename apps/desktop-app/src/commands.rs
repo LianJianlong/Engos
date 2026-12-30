@@ -479,6 +479,7 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn clash_report(&mut self) {
         if self.instance_mode(){self.instance_interference_report();return;}
+        if self.external_mode(){if let Err(e)=self.external_static(){self.notify(e,true);}return;}
         if self.activity_mode(){self.activity_clash_report();return;}
         self.refresh_document();
         let lines = self

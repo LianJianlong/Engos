@@ -1,5 +1,7 @@
 use super::*;
 mod activities;
+mod imported_schedule;
+mod external;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum ActuatorKind {
@@ -41,6 +43,7 @@ pub(super) struct MotionActuator {
 #[derive(Debug, Clone)]
 pub(super) struct Motion4DState {
     pub(super) activities:activities::ActivityUi,
+    pub(super) external:external::ExternalUi,
     pub(super) actuators: Vec<MotionActuator>,
     pub(super) draft_kind: ActuatorKind,
     pub(super) draft_speed: String,
@@ -60,7 +63,7 @@ pub(super) struct Motion4DState {
 impl Default for Motion4DState {
     fn default() -> Self {
         Self {
-            activities:Default::default(),
+            activities:Default::default(),external:Default::default(),
             actuators:Vec::new(),
             draft_kind: ActuatorKind::LiftHoist,
             draft_speed: "0.5 m/s".into(),
@@ -138,6 +141,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn motion4d_ribbon(&mut self, ui: &mut Ui) {
+        if self.external_mode(){self.external_ribbon(ui);return;}
         if self.activity_mode(){self.activity_ribbon(ui);return;}
 
         let play_lbl = if self.playing_4d {
@@ -279,6 +283,8 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn motion4d_panel(&mut self, ui: &mut Ui) {
+        if self.external_mode(){self.external_panel(ui);return;}
+        if ui.button("返回施工模拟 / 碰撞检测").clicked(){self.motion4d_state.external.mode=true;self.motion4d_state.activities.mode=false;self.playing_4d=false;return;}
         let was=self.motion4d_state.activities.mode;
         ui.horizontal(|ui|{ui.selectable_value(&mut self.motion4d_state.activities.mode,false,"旧构件时段");ui.selectable_value(&mut self.motion4d_state.activities.mode,true,"独立活动排程");});
         if was!=self.motion4d_state.activities.mode{self.active_day=None;self.playing_4d=false;self.vp.fit_next=true;}
