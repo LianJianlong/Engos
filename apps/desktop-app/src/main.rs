@@ -2444,25 +2444,25 @@ impl eframe::App for EngCraftDesktopApp {
                                 });
                             }
                             TaskTab::Pareto => {
-                                Self::group_box(ui, "帕累托价值工程 (Cost vs Carbon vs SF)", |ui| {
-                                    if ui.button("★ 对选中构件运行帕累托寻优").clicked() {
+                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"帕累托价值工程 (Cost vs Carbon vs SF)"), |ui| {
+                                    if ui.button(crate::localize::tr(ui.ctx(),"★ 对选中构件运行帕累托寻优")).clicked() {
                                         if let Some(id) = self.selected_id {
                                             self.run_pareto_for_entity(id);
                                         }
                                     }
                                     if let Some(ref rep) = self.pareto_report {
                                         for c in rep.candidates.iter().take(10) {
-                                            let star = if c.is_pareto_optimal { " ★最优" } else { "" };
+                                            let star = if c.is_pareto_optimal { format!(" {}",crate::localize::tr(ui.ctx(),"★最优")) } else { String::new() };
                                             let col = if c.is_pareto_optimal { SW_OK } else { SW_MUTED };
                                             ui.label(
                                                 RichText::new(format!(
-                                                    "{}{} | {} {}mm | 价:{} | 碳:{}kg | SF:{}",
+                                                    "{}{} | {} {}mm | {}:{} | {}:{}kg | SF:{}",
                                                     c.option_id,
                                                     star,
                                                     c.material_id.replace("mat-", ""),
                                                     c.section_height_mm,
-                                                    c.direct_cost,
-                                                    c.embodied_carbon_kgco2e,
+                                                    crate::localize::tr(ui.ctx(),"价"),c.direct_cost,
+                                                    crate::localize::tr(ui.ctx(),"碳"),c.embodied_carbon_kgco2e,
                                                     c.safety_factor
                                                 ))
                                                 .monospace()
@@ -2472,15 +2472,15 @@ impl eframe::App for EngCraftDesktopApp {
                                         }
                                     }
                                 });
-                                Self::group_box(ui, "i128 空间索引与实例化合批", |ui| {
+                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"i128 空间索引与实例化合批"), |ui| {
                                     ui.label(
-                                        RichText::new(format!(
+                                        RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                                             "总构件: {} · 占用网格: {}\n实例化合批: {} (DrawCall 降低 {}%)",
                                             self.spatial_stats.total_entities,
                                             self.spatial_stats.occupied_cells,
                                             self.spatial_stats.unique_instancing_batches,
                                             self.spatial_stats.draw_call_reduction_pct
-                                        ))
+                                        )))
                                         .monospace()
                                         .size(10.5),
                                     );
@@ -2735,7 +2735,7 @@ impl eframe::App for EngCraftDesktopApp {
                             ScrollArea::both().id_salt("vo_scroll").show(ui, |ui| {
                                 if let Some(ref vo) = self.vo_report {
                                     ui.label(
-                                        RichText::new(format!(
+                                        RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                                             "{} (Rev {} → Rev {}) | 净造价变更: {} {} | Δ碳排 {} tCO₂e | +{}新增 ~{}修改 -{}删除",
                                             vo.vo_number,
                                             vo.baseline_revision,
@@ -2746,7 +2746,7 @@ impl eframe::App for EngCraftDesktopApp {
                                             vo.added_count,
                                             vo.modified_count,
                                             vo.removed_count
-                                        ))
+                                        )))
                                         .strong()
                                         .monospace()
                                         .color(SW_WARN),
@@ -2762,7 +2762,7 @@ impl eframe::App for EngCraftDesktopApp {
                                         );
                                     }
                                 } else {
-                                    ui.label("请从顶部左侧下拉选择【10 VO变更 / 帕累托】点击“变更核算”。");
+                                    ui.label(crate::localize::tr(ui.ctx(),"请选择模块11变更并执行变更核算。"));
                                 }
                             });
                         }

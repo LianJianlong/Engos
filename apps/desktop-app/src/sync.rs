@@ -368,16 +368,16 @@ impl EngCraftDesktopApp {
             let mut page=match s.page{Page::Account=>0,Page::Project=>1,Page::History=>2};let nodes=[crate::compact_ui::TreeEntry::new(0,"账号",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"共享工程",SwIcon::OpenFolder),crate::compact_ui::TreeEntry::new(2,"协作记录",SwIcon::SearchGlass)];
             ui.add_enabled_ui(!s.user.is_empty(),|ui|{if crate::compact_ui::tree(ui,"协同",&nodes,&mut page){s.tab([Page::Account,Page::Project,Page::History][page]);}});
 
-            ui.small("本机协同");
+            ui.small(crate::localize::tr(ui.ctx(),"本机协同（同一系统用户；非网络共享）"));
             ui.separator();
             ScrollArea::vertical().id_salt("sync_body").show(ui,|ui|{
                 if s.user.is_empty(){
-                    ui.strong("登录协同账号");
-                    ui.add(egui::TextEdit::singleline(&mut s.login).hint_text("账号").char_limit(32));
-                    ui.add(egui::TextEdit::singleline(&mut s.password).password(true).hint_text("密码，至少 8 个字符").char_limit(128));
+                    ui.strong(crate::localize::tr(ui.ctx(),"登录协同账号"));
+                    ui.add(egui::TextEdit::singleline(&mut s.login).hint_text(crate::localize::tr(ui.ctx(),"账号")).char_limit(32));
+                    ui.add(egui::TextEdit::singleline(&mut s.password).password(true).hint_text(crate::localize::tr(ui.ctx(),"密码，至少 8 个字符")).char_limit(128));
                     ui.horizontal(|ui|{
                         for (title,register) in [("登录",false),("注册并登录",true)]{
-                            if ui.button(title).clicked(){
+                            if ui.button(crate::localize::tr(ui.ctx(),title)).clicked(){
                                 s.message=match s.authenticate(register){Ok(())=>"已登录".into(),Err(e)=>e.to_string()};
                             }
                         }
@@ -386,56 +386,56 @@ impl EngCraftDesktopApp {
                 }else{
                     ui.horizontal(|ui|{
                         ui.colored_label(SW_BLUE,&s.user);
-                        if ui.button("退出账号").clicked(){
+                        if ui.button(crate::localize::tr(ui.ctx(),"退出账号")).clicked(){
                             if let Err(e)=s.logout(){s.message=e.to_string();}
                         }
                     });
                     if s.user.is_empty(){return}
                     ui.strong(&self.doc.project_name);
-                    ui.small(format!("{}  ·  本地 V{}  /  共享 V{}",key,s.version(key),s.head));
-                    if s.mine {ui.colored_label(SW_BLUE,"已签出 · 当前窗口可签入");}
-                    else if s.owner.is_empty(){ui.label("可签出");}
-                    else{ui.label(format!("{} 已签出 · 本地副本可编辑",s.owner));}
+                    ui.small(crate::localize::tr_message(ui.ctx(),format!("{}  ·  本地 V{}  /  共享 V{}",key,s.version(key),s.head)));
+                    if s.mine {ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"已签出 · 当前窗口可签入"));}
+                    else if s.owner.is_empty(){ui.label(crate::localize::tr(ui.ctx(),"可签出"));}
+                    else{ui.label(crate::localize::tr_message(ui.ctx(),format!("{} 已签出 · 本地副本可编辑",s.owner)));}
                     ui.separator();
 
                     if s.page==Page::Account {
-                        ui.colored_label(SW_MUTED,"退出前签入或另存");
+                        ui.colored_label(SW_MUTED,crate::localize::tr(ui.ctx(),"退出前签入或另存"));
                     }
                     if s.page!=Page::History {
-                        if s.head>s.version(key){ui.colored_label(SW_BLUE,"有新版本，请先拉取再签出。");}
+                        if s.head>s.version(key){ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"有新版本，请先拉取再签出。"));}
                         ui.horizontal_wrapped(|ui|{
-                            if ui.add_enabled(s.head>0 && !cad_pending,egui::Button::new(crate::localize::tr(ui.ctx(),"拉取最新"))).on_disabled_hover_text("请先处理未提交草图或特征预览").clicked(){s.confirm=true;}
-                            if ui.button(if s.mine{"续期 30 分钟"}else{"签出编辑"}).clicked(){s.run(&self.doc,Action::Checkout);}
+                            if ui.add_enabled(s.head>0 && !cad_pending,egui::Button::new(crate::localize::tr(ui.ctx(),"拉取最新"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先处理未提交草图或特征预览")).clicked(){s.confirm=true;}
+                            if ui.button(crate::localize::tr(ui.ctx(),if s.mine{"续期 30 分钟"}else{"签出编辑"})).clicked(){s.run(&self.doc,Action::Checkout);}
                             if ui.add_enabled(s.mine,egui::Button::new(crate::localize::tr(ui.ctx(),"释放锁"))).clicked(){s.run(&self.doc,Action::Release);}
                         });
                         if s.confirm {
                             ui.group(|ui|{
-                                ui.label("将备份当前工程并替换为最新共享版本。未确认的草图参数不包含在工程包中。");
+                                ui.label(crate::localize::tr(ui.ctx(),"将备份当前工程并替换为最新共享版本。未确认的草图参数不包含在工程包中。"));
                                 ui.horizontal(|ui|{
-                                    if ui.add_enabled(!cad_pending,egui::Button::new("确认拉取")).on_disabled_hover_text("请先处理未提交草图或特征预览").clicked(){
+                                    if ui.add_enabled(!cad_pending,egui::Button::new(crate::localize::tr(ui.ctx(),"确认拉取"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先处理未提交草图或特征预览")).clicked(){
                                         match s.pull(&self.doc){ Ok(d)=>loaded=Some(d),Err(e)=>s.message=e.to_string() }
                                         s.confirm=false;
                                     }
-                                    if ui.button("取消").clicked(){s.confirm=false;}
+                                    if ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked(){s.confirm=false;}
                                 });
                             });
                         }
-                        ui.small("编辑锁 · 30min");
+                        ui.small(crate::localize::tr(ui.ctx(),"编辑锁 · 30min"));
                     }
-                    ui.add(egui::TextEdit::multiline(&mut s.note).desired_rows(3).char_limit(500).hint_text("填写修改说明或协作留言"));
+                    ui.add(egui::TextEdit::multiline(&mut s.note).desired_rows(3).char_limit(500).hint_text(crate::localize::tr(ui.ctx(),"填写修改说明或协作留言")));
                     ui.horizontal(|ui|{
-                        if ui.add_enabled(s.mine && !cad_pending,egui::Button::new("签入并释放锁")).on_disabled_hover_text("请先处理未提交草图或特征预览").clicked(){s.run(&self.doc,Action::Publish);}
-                        if ui.button("发送留言").clicked(){s.run(&self.doc,Action::Comment);}
+                        if ui.add_enabled(s.mine && !cad_pending,egui::Button::new(crate::localize::tr(ui.ctx(),"签入并释放锁"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先处理未提交草图或特征预览")).clicked(){s.run(&self.doc,Action::Publish);}
+                        if ui.button(crate::localize::tr(ui.ctx(),"发送留言")).clicked(){s.run(&self.doc,Action::Comment);}
                     });
                 }
-                ui.colored_label(SW_BLUE,&s.message);
+                ui.colored_label(SW_BLUE,crate::localize::tr_message(ui.ctx(),&s.message));
                 if s.page==Page::History{
-                    if ui.button("导出本人最近一次拉取前的工程包").clicked(){
+                    if ui.button(crate::localize::tr(ui.ctx(),"导出本人最近一次拉取前的工程包")).clicked(){
                         s.message=match s.export_backup(key,&self.export_dir){
                             Ok(p)=>format!("备份已导出到 {}",p.display()),Err(e)=>e.to_string()
                         };
                     }
-                    for entry in &s.history {ui.separator();ui.label(entry);}
+                    for entry in &s.history {ui.separator();if let Some((head,detail))=entry.split_once("\n"){ui.label(head);ui.label(crate::localize::tr_message(ui.ctx(),detail));}else{ui.label(entry);}}
                 }
             });
         });
@@ -514,12 +514,12 @@ impl EngCraftDesktopApp{
     pub(super) fn sync_menu(&mut self,ui:&mut Ui){
         let signed=!self.sync.user.is_empty();
         for (label,page) in [("登录 / 切换本地账号",Page::Account),("进入协同工作区",Page::Project),("共享修订与留言",Page::History)]{
-            if ui.button(label).clicked(){self.navigate(ModuleId::SyncOperation);self.sync.tab(page);ui.close_menu();}
+            if ui.button(crate::localize::tr(ui.ctx(),label)).clicked(){self.navigate(ModuleId::SyncOperation);self.sync.tab(page);ui.close_menu();}
         }
         ui.add_enabled_ui(signed,|ui|{
             let mine=self.sync.mine;
             for (name,enabled,action) in [(if mine{"续期编辑锁"}else{"签出工程"},true,Action::Checkout),("签入并释放锁",mine,Action::Publish),("释放锁",mine,Action::Release)]{
-                if ui.add_enabled(enabled,egui::Button::new(name)).on_disabled_hover_text("请先签出工程").clicked(){
+                if ui.add_enabled(enabled,egui::Button::new(crate::localize::tr(ui.ctx(),name))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先签出工程")).clicked(){
                     self.navigate(ModuleId::SyncOperation);
                     if self.active_module==ModuleId::SyncOperation{
                         self.sync.tab(Page::Project);self.sync.run(&self.doc,action);
@@ -527,23 +527,23 @@ impl EngCraftDesktopApp{
                     ui.close_menu();
                 }
             }
-            if ui.button("拉取最新版本…").clicked(){
+            if ui.button(crate::localize::tr(ui.ctx(),"拉取最新版本…")).clicked(){
                 self.navigate(ModuleId::SyncOperation);
                 self.sync.tab(Page::Project);self.sync.confirm=true;ui.close_menu();
             }
-            if ui.button("导出最近拉取前的工程副本").clicked(){
+            if ui.button(crate::localize::tr(ui.ctx(),"导出最近拉取前的工程副本")).clicked(){
                 match self.sync.export_backup(&self.doc.project_id,&self.export_dir){
                     Ok(path)=>self.notify(path.display().to_string(),false),Err(e)=>self.notify(e.to_string(),true)
                 }
                 ui.close_menu();
             }
-            if ui.button("退出账号并释放锁").clicked(){
+            if ui.button(crate::localize::tr(ui.ctx(),"退出账号并释放锁")).clicked(){
                 match self.sync.logout(){Ok(())=>self.notify("已退出本地账号",false),Err(e)=>self.notify(e.to_string(),true)}
                 ui.close_menu();
             }
         });
-        if !signed{ui.small("登录后可操作共享工程");}
-        if ui.button("离线协同说明").clicked(){self.show_report("本地协同","同一系统用户的多个窗口通过 SQLite 共享修订。先登录、拉取并签出，编辑后填写说明再签入。拉取会替换当前工程，不会自动合并。".into());ui.close_menu();}
+        if !signed{ui.small(crate::localize::tr(ui.ctx(),"登录后可操作共享工程"));}
+        if ui.button(crate::localize::tr(ui.ctx(),"离线协同说明")).clicked(){self.show_report(crate::localize::tr(ui.ctx(),"本地协同"),crate::localize::tr(ui.ctx(),"同一系统用户的多个窗口通过 SQLite 共享修订。先登录、拉取并签出，编辑后填写说明再签入。拉取会替换当前工程，不会自动合并。").into());ui.close_menu();}
     }
 }
 
@@ -556,4 +556,24 @@ impl Sync {
         if !self.mine && !self.owner.is_empty(){return Some(format!("{} 正在签出",self.owner))}
         None
     }
+}
+
+#[cfg(test)]
+#[test]
+fn bilingual_sync_local_accounts_actual_controls_and_conflict(){
+ use crate::compact_ui_tests::{capture,click};
+ let path=std::env::temp_dir().join(format!("engos-ui-sync-{}.db",Uuid::new_v4()));
+ let mut a=EngCraftDesktopApp::blank();let mut b=EngCraftDesktopApp::blank();b.replace_document(a.doc.clone());
+ for (app,name) in [(&mut a,"验收甲"),(&mut b,"验收乙")]{
+  let db=Connection::open(&path).unwrap();init(&db).unwrap();app.sync.db=Some(db);app.sync.login=name.into();app.sync.password="temporary-fixture-password".into();app.switch_module(ModuleId::SyncOperation);app.ui_lang=UiLang::EnUs;
+  click(app,"Register & sign in");assert_eq!(app.sync.user,name);
+ }
+ click(&mut a,"Check out");a.sync.refresh(&a.doc.project_id).unwrap();assert!(a.sync.mine);
+ b.sync.last_poll=None;click(&mut b,"Check out");assert_eq!(b.sync.message,"其他会话正在编辑");
+ capture(&mut b,"UI02E_12_en_conflict");let before=serde_json::to_value(&b.doc).unwrap();b.ui_lang=UiLang::ZhCn;capture(&mut b,"UI02E_12_zh_conflict");assert_eq!(serde_json::to_value(&b.doc).unwrap(),before);
+ a.sync.note="用户输入 原文备注".into();click(&mut a,"Check in & release lease");assert_eq!(a.sync.base.as_ref().unwrap().1,1);
+ b.ui_lang=UiLang::EnUs;b.sync.last_poll=None;click(&mut b,"Pull latest");assert!(b.sync.confirm);capture(&mut b,"UI02E_12_en_pull");click(&mut b,"Confirm pull");assert_eq!(b.sync.base.as_ref().unwrap().1,1);
+ b.sync.last_poll=None;b.sync.refresh(&b.doc.project_id).unwrap();assert!(b.sync.history.iter().any(|s|s.contains("用户输入 原文备注")));
+ let ctx=egui::Context::default();crate::localize::set_context(&ctx,UiLang::EnUs);assert_eq!(crate::localize::tr_message(&ctx,"签入 V1  用户输入 原文备注"),"Checked in V1  用户输入 原文备注");
+ drop(a);drop(b);std::fs::remove_file(path).unwrap();
 }

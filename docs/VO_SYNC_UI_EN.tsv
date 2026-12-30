@@ -1,0 +1,113 @@
+请先确认或取消当前特征	Confirm or cancel the current feature first
+请输入模块名称或编号 01 到 12	Enter a module name or number 01–12
+工期 {} 天 · 清单 {} 行 · 含税 {} {} · 干涉/候选 {} 对 · 未赋码 {} 件	Duration {0} days · {1} BOQ rows · Incl. tax {2} {3} · {4} interference/candidates · {5} uncoded components
+未识别建模类型，请指定墙、柱、楼板、管道、配电或撬块	Model type not recognized. Specify a wall, column, slab, pipe, switchboard or skid
+请先确认或取消当前编辑	Confirm or cancel current edits first
+已锁定 R{} 的构件和计价配置，保存工程后保留	Components and pricing configuration at R{0} locked; retained when project is saved
+变更单导出失败 {err}	Variation order export failed: {0}
+已完成工程变更核算单 {vo_num}	Variation order calculation complete: {0}
+⚡ 核算 VO	⚡ Calculate VO
+变更核算与帕累托优化	Variation and options
+1. 基准锁定与 VO 工程变更单	1. Baseline & variation order
+基准版本: Rev {} ({} 构件)  →  当前: Rev {} ({} 构件)	Baseline: Rev {0} ({1} components) → Current: Rev {2} ({3} components)
+锁定当前为基准	Lock current as baseline
+升版 Rev+1	Rev +1
+工程已升版至 Rev {}	Project advanced to Rev {0}
+基准已锁定	Baseline locked
+未锁定 · 临时基准	Unlocked · temporary baseline
+工期 {} → {} 天（{:+} 天）	Duration {0} → {1} days ({2} days)
+变更单号	Variation ID
+净造价变化	Net cost change
+净碳排变化	Net carbon change
+新增 {} / 删除 {} / 修改 {}	{0} added / {1} removed / {2} modified
+2. 帕累托性能-造价-碳排多目标优化	2. Performance / cost / carbon comparison
+运行帕累托材料比选 (选中构件)	Compare materials (selected component)
+评估方案数: {} · 推荐: {}	{0} options · Recommended: {1}
+3. 大场景精确空间索引统计	3. Spatial index statistics
+构件总数: {} · 占用网格: {}\n实例化批次: {} · DrawCall 降幅: {}%	{0} components · {1} occupied cells\n{2} instance batches · Draw calls reduced {3}%
+请先选中一个构件	Select a component first
+请先在构件树中选择构件	Select a component in the tree first
+可行方案按碳排升序排列	Feasible options ranked by ascending carbon
+可行方案按成本升序排列	Feasible options ranked by ascending cost
+当前几何/材料不满足受支持的单跨矩形梁解析范围；无可用方案	Geometry/material outside supported single-span rectangular beam analysis; no eligible options
+示例载荷8 kN/m²、筛查系数1.5的候选比较完成；非设计认证	Comparison using example load 8 kN/m² and screening factor 1.5 complete; not design certification
+橙色标记相对基准新增或修改的 {} 个构件，删除项请查看变更核算	Orange highlights {0} added or modified components; see VO for removed components
+i128 空间网格索引: 当前 {} 构件 / {} 网格桶	i128 spatial index: {0} components / {1} cells
+项目文档已推进至 Rev {}，可执行 VO 对比	Project advanced to Rev {0}; VO comparison available
+账号需 1–32 个字符，密码至少 8 个字符	Account must be 1–32 characters; password at least 8 characters
+找不到本地应用数据目录	Local application data directory not found
+无法创建密码摘要	Could not create password hash
+该账号已注册	Account already registered
+账号或密码错误	Incorrect account or password
+账号数据损坏	Account data corrupted
+请先登录	Sign in first
+未连接	Not connected
+共享版本有更新，请先拉取	A newer shared version exists; pull it first
+其他会话正在编辑	Another session is editing
+签出或续期 V{head} · 30 分钟	Checked out or renewed V{0} · 30 minutes
+请先签出，或重新获取已过期的编辑锁	Check out first or reacquire the expired editing lease
+版本冲突，已阻止覆盖	Version conflict; overwrite blocked
+签入 V{}  {}	Checked in V{0}  {1}
+释放编辑锁	Editing lease released
+请填写留言	Enter a comment
+V{base} 留言 · {}	V{0} comment · {1}
+目前没有共享版本	No shared version yet
+项目编号不匹配	Project ID mismatch
+已拉取 V{version}，原工程已备份	Pulled V{0}; original project backed up
+当前账号还没有备份	No backup for this account yet
+本机协同	Local collaboration
+登录协同账号	Sign in to a local account
+密码，至少 8 个字符	Password, at least 8 characters
+登录	Sign in
+注册并登录	Register & sign in
+已登录	Signed in
+退出账号	Sign out
+{}  ·  本地 V{}  /  共享 V{}	{0} · Local V{1} / Shared V{2}
+已签出 · 当前窗口可签入	Checked out · This window can check in
+可签出	Available for checkout
+{} 已签出 · 本地副本可编辑	{0} checked out · Local copy editable
+退出前签入或另存	Check in or save a separate copy before signing out
+有新版本，请先拉取再签出。	New version available; pull before checking out.
+请先处理未提交草图或特征预览	Resolve uncommitted sketch or feature preview first
+续期 30 分钟	Renew 30 minutes
+签出编辑	Check out
+将备份当前工程并替换为最新共享版本。未确认的草图参数不包含在工程包中。	The current project will be backed up and replaced by the latest shared version. Unconfirmed sketch parameters are not in the project bundle.
+确认拉取	Confirm pull
+编辑锁 · 30min	Editing lease · 30 min
+填写修改说明或协作留言	Enter change note or collaboration comment
+签入并释放锁	Check in & release lease
+发送留言	Post comment
+导出本人最近一次拉取前的工程包	Export my latest pre-pull backup
+备份已导出到 {}	Backup exported to {0}
+登录 / 切换本地账号	Sign in / switch local account
+进入协同工作区	Open collaboration workspace
+共享修订与留言	Shared revisions and comments
+续期编辑锁	Renew editing lease
+签出工程	Check out project
+请先签出工程	Check out project first
+拉取最新版本…	Pull latest version…
+导出最近拉取前的工程副本	Export most recent pre-pull copy
+退出账号并释放锁	Sign out & release lease
+已退出本地账号	Signed out of local account
+登录后可操作共享工程	Sign in to work with shared projects
+离线协同说明	Offline collaboration information
+本地协同	Local collaboration
+同一系统用户的多个窗口通过 SQLite 共享修订。先登录、拉取并签出，编辑后填写说明再签入。拉取会替换当前工程，不会自动合并。	Windows under the same OS user share revisions via SQLite. Sign in, pull and check out, edit, add a note and check in. Pull replaces the current project; it does not merge automatically.
+未登录本地协同账号	Not signed in to local collaboration
+无法读取共享版本 {e}	Cannot read shared version: {0}
+项目尚未发布共享版本	Project has no published shared version
+本地基于 V{}，共享 V{}，请核对后拉取	Local base V{0}, shared V{1}; review before pulling
+{} 正在签出	{0} has checked out the project
+帕累托价值工程 (Cost vs Carbon vs SF)	Value engineering (cost / carbon / SF)
+★ 对选中构件运行帕累托寻优	★ Compare options for selected component
+★最优	★ Pareto optimal
+价	Cost
+碳	Carbon
+i128 空间索引与实例化合批	i128 spatial index and batching
+总构件: {} · 占用网格: {}\n实例化合批: {} (DrawCall 降低 {}%)	{0} components · {1} occupied cells\n{2} batches ({3}% fewer draw calls)
+请从顶部左侧下拉选择【10 VO变更 / 帕累托】点击“变更核算”。	Select module 11 Variations and run VO calculation.
+{} (Rev {} → Rev {}) | 净造价变更: {} {} | Δ碳排 {} tCO₂e | +{}新增 ~{}修改 -{}删除	{0} (Rev {1} → Rev {2}) | Net cost change: {3} {4} | Carbon change {5} tCO₂e | +{6} added ~{7} modified -{8} removed
+帕累托寻优 & 万级空间索引	Pareto options & spatial index
+Phase 4: 帕累托寻优 & 空间索引	Pareto options & spatial index
+本机协同（同一系统用户；非网络共享）	Local collaboration (same OS user; not network sharing)
+请选择模块11变更并执行变更核算。	Select module 11 Variations and run VO calculation.

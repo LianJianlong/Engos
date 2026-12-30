@@ -233,76 +233,66 @@ impl EngCraftDesktopApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("⚡ 核算 VO").strong().color(SW_OK))
+                        .button(RichText::new(crate::localize::tr(ui.ctx(),"⚡ 核算 VO")).strong().color(SW_OK))
                         .clicked()
                     {
                         self.vo_compute_now();
                     }
-                    ui.label(RichText::new("变更核算与帕累托优化").strong().size(11.5));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"变更核算与帕累托优化")).strong().size(11.5));
                 });
             });
         ui.add_space(4.0);
 
         if page==0{
-        Self::group_box(ui, "1. 基准锁定与 VO 工程变更单", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 基准锁定与 VO 工程变更单"), |ui| {
             ui.label(
-                RichText::new(format!(
+                RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                     "基准版本: Rev {} ({} 构件)  →  当前: Rev {} ({} 构件)",
                     self.baseline.revision,
                     self.baseline.entities.len(),
                     self.doc.revision,
                     self.doc.entities.len()
-                ))
+                )))
                 .monospace()
                 .size(9.8),
             );
             ui.horizontal(|ui| {
-                if ui.small_button("锁定当前为基准").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"锁定当前为基准")).clicked() {
                     self.lock_vo_baseline();
                 }
-                if ui.small_button("升版 Rev+1").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"升版 Rev+1")).clicked() {
                     self.recompute_all();
                     self.notify(format!("工程已升版至 Rev {}", self.doc.revision), false);
                 }
             });
-            ui.small(if self.doc.vo_baseline.is_some() {
+            ui.small(crate::localize::tr(ui.ctx(),if self.doc.vo_baseline.is_some() {
                 "基准已锁定"
             } else {
                 "未锁定 · 临时基准"
-            });
+            }));
             if ui.small_button(crate::localize::tr(ui.ctx(),"重新核算并导出 VO JSON")).clicked() {
                 self.export_vo();
             }
             if let Some(ref vo) = self.vo_report {
-                ui.label(format!(
+                ui.label(crate::localize::tr_message(ui.ctx(),format!(
                     "工期 {} → {} 天（{:+} 天）",
                     vo.baseline_days,
                     vo.revised_days,
                     vo.revised_days - vo.baseline_days
-                ));
+                )));
                 ui.separator();
-                ui.label(
-                    RichText::new(format!(
-                        "变更单号: {}\n净造价变化: {}{}\n净碳排变化: {} tCO2e\n新增 {} / 删除 {} / 修改 {}",
-                        vo.vo_number,
-                        self.cost.currency_symbol,
-                        vo.net_vo_cost_delta,
-                        vo.net_vo_carbon_delta_tco2e,
-                        vo.added_count,
-                        vo.removed_count,
-                        vo.modified_count
-                    ))
-                    .monospace()
-                    .size(10.0)
-                    .color(SW_BLUE),
-                );
+                ui.label(format!("{}: {}",crate::localize::tr(ui.ctx(),"变更单号"),vo.vo_number));
+                ui.label(format!("{}: {}{}",crate::localize::tr(ui.ctx(),"净造价变化"),self.cost.currency_symbol,vo.net_vo_cost_delta));
+                ui.label(format!("{}: {} tCO2e",crate::localize::tr(ui.ctx(),"净碳排变化"),vo.net_vo_carbon_delta_tco2e));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} / 删除 {} / 修改 {}",vo.added_count,vo.removed_count,vo.modified_count)));
+
             }
         });
         }
 
         if page==1{
-        Self::group_box(ui, "2. 帕累托性能-造价-碳排多目标优化", |ui| {
-            if ui.small_button("运行帕累托材料比选 (选中构件)").clicked() {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 帕累托性能-造价-碳排多目标优化"), |ui| {
+            if ui.small_button(crate::localize::tr(ui.ctx(),"运行帕累托材料比选 (选中构件)")).clicked() {
                 if let Some(id) = self.selected_id {
                     self.run_pareto_for_entity(id);
                 } else {
@@ -311,11 +301,11 @@ impl EngCraftDesktopApp {
             }
             if let Some(ref p) = self.pareto_report {
                 ui.label(
-                    RichText::new(format!(
+                    RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                         "评估方案数: {} · 推荐: {}",
                         p.candidates.len(),
                         p.recommended_option_id.as_deref().unwrap_or("--")
-                    ))
+                    )))
                     .size(10.0)
                     .color(SW_OK),
                 );
@@ -324,15 +314,15 @@ impl EngCraftDesktopApp {
         }
 
         if page==2{
-        Self::group_box(ui, "3. 大场景精确空间索引统计", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"3. 大场景精确空间索引统计"), |ui| {
             ui.label(
-                RichText::new(format!(
+                RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                     "构件总数: {} · 占用网格: {}\n实例化批次: {} · DrawCall 降幅: {}%",
                     self.spatial_stats.total_entities,
                     self.spatial_stats.occupied_cells,
                     self.spatial_stats.unique_instancing_batches,
                     self.spatial_stats.draw_call_reduction_pct
-                ))
+                )))
                 .monospace()
                 .size(9.8)
                 .color(SW_MUTED),
@@ -422,4 +412,21 @@ fn baseline_survives_reopen_with_rates_and_schedule() {
     assert!(b.vo_report.is_none());
     b.vo_compute_now();
     assert_eq!(b.vo_report.unwrap().modified_count, 0);
+}
+
+#[test]
+fn bilingual_vo_actual_lock_compare_and_roundtrip(){
+ use crate::compact_ui_tests::{capture,click};
+ let mut a=EngCraftDesktopApp::blank();let seed=seed::build_seed_project();
+ let mut e=seed.entities.iter().find(|e|e.category==EntityCategory::BimWall).unwrap().clone();
+ e.id=Uuid::new_v4();e.name="客户原墙 A".into();e.dims=ExactDimension3D::from_mm(1000,1000,1000);e.origin=FixedPoint3D::ORIGIN;e.openings.clear();e.param_bindings=Default::default();e.property_overrides.clear();
+ let mut mat=seed.property_library.get("mat-concrete-c35").unwrap().clone();mat.id="synthetic-vo".into();mat.physical.density_kg_m3=dec!(2000);mat.cost.unit="m3".into();mat.cost.currency=Currency::USD;mat.cost.labor_rate=Decimal::ZERO;mat.cost.material_rate=dec!(100);mat.cost.plant_rate=Decimal::ZERO;mat.cost.subcontract_rate=Decimal::ZERO;mat.cost.wastage_pct=Decimal::ZERO;
+ e.property_id=Some(mat.id.clone());a.doc.property_library.profiles.insert(mat.id.clone(),mat);
+ if let TagClassification::Classified{ref mut cbs,..}=e.classification{cbs.unit="m3".into();cbs.composite_recipe=None;}
+ a.doc.entities=vec![e.clone()];a.doc.costing_config.fee_items.clear();a.recompute_all();a.switch_module(ModuleId::Phase4Vo);a.ui_lang=UiLang::EnUs;
+ click(&mut a,"Lock current as baseline");assert!(a.doc.vo_baseline.is_some());assert_eq!(a.baseline.entities[0].dims,e.dims);
+ a.doc.entities[0].dims=ExactDimension3D::from_mm(2000,1000,1000);a.recompute_all();click(&mut a,"⚡ Calculate VO");
+ let v=a.vo_report.as_ref().unwrap();assert_eq!(v.baseline_grand_total,dec!(100));assert_eq!(v.revised_grand_total,dec!(200));assert_eq!(v.net_vo_cost_delta,dec!(100));assert_eq!(v.modified_count,1);assert_eq!(v.items[0].entity_name,e.name);
+ capture(&mut a,"UI02E_11_en_vo");let before=serde_json::to_value(&a.doc).unwrap();a.ui_lang=UiLang::ZhCn;capture(&mut a,"UI02E_11_zh_vo");assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
+ let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);b.vo_compute_now();assert_eq!(b.vo_report.unwrap().net_vo_cost_delta,dec!(100));
 }
