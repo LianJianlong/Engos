@@ -1129,6 +1129,7 @@ dependencies = [
  "eng-bim",
  "eng-core",
  "eng-costing",
+ "geo",
  "rust_decimal",
  "rust_decimal_macros",
  "serde",

@@ -70,21 +70,21 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
             )
             .unwrap();
         }
-        html.push_str("</tbody></table><h2>施工时段硬碰撞</h2>");
+        html.push_str("</tbody></table><h2>施工时段实体干涉与候选</h2>");
         let mut pairs = rule
             .clashes
             .iter()
             .filter(|p| p.severity == "HARD_CLASH")
             .peekable();
         if pairs.peek().is_none() {
-            html.push_str("<p>未发现硬碰撞</p>");
+            html.push_str("<p>已建模范围内未发现同时存在相交或候选</p>");
         }
         for p in pairs {
             writeln!(
                 html,
-                "<p>{} × {}　重叠 {} m³</p>",
+                "<p>{} × {}　{}　重叠或上界 {} m³</p>",
                 escape(&p.entity_a_name),
-                escape(&p.entity_b_name),
+                escape(&p.entity_b_name),escape(p.basis.label()),
                 p.overlap_volume_m3
             )
             .unwrap();

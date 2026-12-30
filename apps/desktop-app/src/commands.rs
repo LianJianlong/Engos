@@ -453,27 +453,19 @@ impl EngCraftDesktopApp {
             return;
         };
         let mut distances = Vec::new();
-        for b in self.doc.entities.iter().filter(|b| b.id != a.id) {
-            let (x, y, z) = a.bbox().axis_gap(&b.bbox());
-            let gap = [x, y, z].map(|d| d.as_nm() as f64 / 1e6);
-            let d = gap[0].hypot(gap[1]).hypot(gap[2]);
-            distances.push((
-                d,
-                format!(
-                    "{} · {:.3} mm  |  XYZ {:.3} / {:.3} / {:.3}",
-                    b.name, d, gap[0], gap[1], gap[2]
-                ),
-            ));
+        for b in self.doc.entities.iter().filter(|e|e.id!=a.id){
+            let p=eng_constraints::spatial_pair(a,b);
+            distances.push((p.clearance_mm,format!("{} · {} {} mm · {}",b.name,if p.basis==eng_constraints::SpatialBasis::BoundsOnly{"下界"}else{"净距"},p.clearance_mm.round_dp(6),p.basis.label())));
         }
         if distances.is_empty() {
             self.notify("还需要一个构件进行净距对比", true);
             return;
         }
-        distances.sort_by(|x, y| x.0.total_cmp(&y.0));
+        distances.sort_by_key(|x|x.0);
         self.show_report(
-            "包围盒净距",
+            "模型净距 / 候选下界",
             format!(
-                "基准 {} · 最近 {:.3} mm\n按距离排序，零值表示接触或相交。\n{}",
+                "基准 {} · 最小报告值 {:.3} mm\n按净距或下界排序；包围盒0不代表真实接触，实际层体为数值结果。\n{}",
                 a.name,
                 distances[0].0,
                 distances
@@ -492,15 +484,15 @@ impl EngCraftDesktopApp {
             .iter()
             .map(|c| {
                 format!(
-                    "{} ↔ {} · {} · {} m³",
-                    c.entity_a_name, c.entity_b_name, c.severity, c.overlap_volume_m3
+                    "{} ↔ {} · {} · {} · {} m³",
+                    c.entity_a_name, c.entity_b_name, c.severity,c.basis.label(), c.overlap_volume_m3
                 )
             })
             .collect::<Vec<_>>();
         self.show_report(
             "施工时段与碰撞",
             format!(
-                "Rev {} · 包围盒相交 {} 对\n{}",
+                "Rev {} · 体积干涉/未证实候选 {} 对\n{}",
                 self.doc.revision,
                 lines.len(),
                 lines.join("\n")

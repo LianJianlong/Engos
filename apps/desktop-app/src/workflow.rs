@@ -35,7 +35,7 @@ impl EngCraftDesktopApp {
                 "尚未运行算例"
             }
             .into(),
-            ModuleId::Assembly => format!("{} 对包围盒相交", self.constraints.clashes.len()),
+            ModuleId::Assembly => format!("{} 对实体干涉/包围盒候选", self.constraints.clashes.len()),
             ModuleId::Motion4D => format!("工期 {} 天", self.constraints.total_schedule_days),
             ModuleId::Qto => format!("{} 条清单", self.qto.lines.len()),
             ModuleId::Costing => format!("{}{} 含税{}",self.cost.currency_symbol,self.cost.grand_total_incl_tax,if self.cost.pricing_issues.is_empty(){""}else{"（不完整）"}),
@@ -56,6 +56,7 @@ impl EngCraftDesktopApp {
         }
         if i==2 && mark==Done && !self.has_visible_drawing_geometry(){self.notify("空白图框尚无可见模型视图，不能标记工程图完成",true);return;}
         if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}
+        if i==5&&mark==Done{self.refresh_document();if let Err(e)=self.assembly_ready(){self.notify(e,true);return;}}
         if i==7&&mark==Done&&!self.qto.material_issues.is_empty(){self.notify("材料与质量/算量不完整，先修复再完成",true);return;}
         if i==8&&mark==Done&&!self.cost.pricing_issues.is_empty(){self.notify("存在未计价项，不能标记完整算价",true);return;}
         self.doc.workflow.steps[i] = mark;
@@ -190,7 +191,9 @@ mod tests {
         for j in 1..12 {
             assert_eq!(other.step_index(), j);
             if j==2{assert!(other.insert_standard_views());}
-            other.mark_and_advance(if j == 8 { Skipped } else { Done });
+            let skip_assembly=j==5&&other.assembly_ready().is_err();
+            if skip_assembly{other.mark_and_advance(Done);assert_eq!(other.step_index(),5);}
+            other.mark_and_advance(if j == 8||skip_assembly { Skipped } else { Done });
         }
         assert!(other.doc.workflow.steps.iter().all(|m| *m != Pending));
         assert_eq!(other.step_index(), 11);

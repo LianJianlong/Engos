@@ -140,27 +140,7 @@ impl EngCraftDesktopApp {
             } else {
                 let a = by_id[&m.entity_a_id];
                 let b = by_id[&m.entity_b_id];
-                let (x, y, z) = a.bbox().axis_gap(&b.bbox());
-                let gap = (x.as_nm() as f64)
-                    .hypot(y.as_nm() as f64)
-                    .hypot(z.as_nm() as f64)
-                    / 1e6;
-                let reason = match m.kind {
-                    eng_bim::MateKind::Distance => match m
-                        .distance_mm
-                        .and_then(|d| d.to_string().parse::<f64>().ok())
-                    {
-                        Some(limit) if limit >= 0. && gap >= limit => continue,
-                        Some(limit) if limit >= 0. => {
-                            format!("包围盒净距 {gap:.3} mm，低于要求 {limit} mm")
-                        }
-                        _ => "净距参数无效".into(),
-                    },
-                    eng_bim::MateKind::Coincident if gap > 0. => {
-                        format!("包围盒间隔 {gap:.3} mm，无法贴合")
-                    }
-                    _ => "需人工复核配合面或轴线".into(),
-                };
+                let reason=match crate::assembly::mate_status(a,b,m){Ok(_)=>continue,Err(reason)=>reason};
                 rows[5].push((Some(a.id), format!("{} ↔ {} · {reason}", a.name, b.name)))
             }
         }
@@ -168,7 +148,7 @@ impl EngCraftDesktopApp {
             if c.severity == "HARD_CLASH" {
                 rows[5].push((
                     Some(c.entity_a_id),
-                    format!("包围盒干涉 · {} 与 {}", c.entity_a_name, c.entity_b_name),
+                    format!("{} · {} 与 {}",c.basis.label(),c.entity_a_name,c.entity_b_name),
                 ))
             }
         }

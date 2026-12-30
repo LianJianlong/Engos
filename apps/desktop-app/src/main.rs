@@ -1283,7 +1283,7 @@ impl EngCraftDesktopApp {
                                         .size(10.0)
                                         .color(SW_OK),
                                 )
-                                .on_hover_text("物理尺寸与财务计算全面禁止浮点数 (Zero-Float)");
+                                .on_hover_text("固定纳米尺寸与十进制财务；轮廓布尔与数值几何另标精度");
                                 ui.separator();
                                 let (sr, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
                                 paint_icon(ui.painter(), sr, SwIcon::SearchGlass);
@@ -2776,8 +2776,11 @@ impl eframe::App for EngCraftDesktopApp {
                 if self.vp.mode==ViewportMode::Drawing2D {self.drawing_canvas(ui);return;}
                 if self.cad_canvas(ui){return;}
                 let preview_id=self.cad_preview().map(|e|e.id).or(self.selected_id);
-                let preview=self.model_scene();
-                let items=preview.as_deref().unwrap_or(&self.doc.entities);
+                let model_preview=self.model_scene();
+                let assembly_preview=if model_preview.is_none(){self.assembly_preview_scene()}else{None};
+                if assembly_preview.is_some(){ui.colored_label(SW_BLUE,"装配定位预览（未提交）");}
+                let preview=model_preview.as_ref().or(assembly_preview.as_ref());
+                let items=preview.map(|v|v.as_slice()).unwrap_or(&self.doc.entities);
                 let empty=HashSet::new();
                 vp_action = show_viewport(
                     ui,
@@ -2785,7 +2788,7 @@ impl eframe::App for EngCraftDesktopApp {
                     &self.doc.project_code,
                     &self.doc.sketches,
                     items,
-                    if preview.is_some(){&empty}else{&self.hidden_ids},
+                    if model_preview.is_some(){&empty}else{&self.hidden_ids},
                     &self.transparent_ids,
                     if preview.is_some(){items.len()}else{self.rollback_limit},
                     preview_id,

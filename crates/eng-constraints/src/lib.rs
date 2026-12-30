@@ -1,8 +1,8 @@
 #![deny(clippy::float_arithmetic)]
 
-//! Parametric Spatial, 4D Temporal, and Custom Engineering Constraint Engine (Zero-Float).
+//! Parametric Spatial, 4D Temporal, and Custom Engineering Constraint Engine (fixed coordinates / decimal accounting; bounded numeric layer geometry).
 //!
-//! - Exact `i128` 3D AABB Interference / Clash Detection (zero false positives on touching faces)
+//! - i128 broad-phase AABB, exact solid boxes, bounded numerical layer-body narrow phase
 //! - 4D Temporal Predecessor & Schedule Validation + Automatic 5D Monthly Cash-Flow S-Curve
 //! - Custom Engineering Rule Assertions (Budget Cap, Carbon Cap, Clearance, DfMA Envelope)
 
@@ -14,6 +14,8 @@ use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
+mod spatial;
+pub use spatial::{pair as spatial_pair,is_plain_solid_box,SpatialBasis,SpatialPair,axis_mate_check};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClashPair {
@@ -25,7 +27,11 @@ pub struct ClashPair {
     pub overlap_x_mm: Decimal,
     pub overlap_y_mm: Decimal,
     pub overlap_z_mm: Decimal,
-    pub severity: String, // "HARD_CLASH" | "TEMPORAL_SAFE"
+    pub severity: String, // simultaneous actual or unresolved candidate vs temporal
+    #[serde(default)]
+    pub basis:SpatialBasis,
+    #[serde(default)]
+    pub detail:String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,16 +72,17 @@ pub struct ConstraintEvaluationReport {
     pub all_passed: bool,
 }
 
-/// Exact `i128` 3D AABB interference check across all entities (respecting 4D time overlap!).
+/// Broad phase and supported narrow phase; unresolved envelope overlaps remain candidates.
 pub fn detect_clashes(entities: &[EngineeringEntity]) -> Vec<ClashPair> {
     let mut clashes = Vec::new();
     for i in 0..entities.len() {
         for j in (i + 1)..entities.len() {
             let a = &entities[i];
             let b = &entities[j];
-            let ba = a.bbox();
-            let bb = b.bbox();
-            if let Some(inter) = ba.intersection(&bb) {
+            if let Some(inter) = spatial::aabb_candidate(a,b) {
+                let spatial=spatial_pair(a,b);
+                if spatial.basis!=SpatialBasis::BoundsOnly&&spatial.overlap_volume_m3<=Decimal::ZERO{continue;}
+
                 // Check if both exist simultaneously in 4D time
                 let a_end = if a.time.is_temporary {
                     a.time.end_day
@@ -93,7 +100,8 @@ pub fn detect_clashes(entities: &[EngineeringEntity]) -> Vec<ClashPair> {
                     entity_a_name: a.name.clone(),
                     entity_b_id: b.id,
                     entity_b_name: b.name.clone(),
-                    overlap_volume_m3: inter.volume_m3(),
+                    overlap_volume_m3: spatial.overlap_volume_m3,
+                    basis:spatial.basis,detail:spatial.detail,
                     overlap_x_mm: inter.size_x().to_decimal_mm(),
                     overlap_y_mm: inter.size_y().to_decimal_mm(),
                     overlap_z_mm: inter.size_z().to_decimal_mm(),
@@ -185,6 +193,7 @@ pub fn evaluate_constraints(
         .filter(|c| c.severity == "HARD_CLASH")
         .count();
 
+    let invalid_bounds=entities.iter().filter(|e|!spatial::valid_bounds(e)).count();
     let (total_schedule_days, cash_flow_s_curve) = compute_5d_cash_flow(entities, cost);
 
     // Check unique MEP assembly groups for DfMA 40ft container envelope
@@ -205,14 +214,14 @@ pub fn evaluate_constraints(
     checks.push(ConstraintCheckResult {
         id: "chk-spatial-clash".into(),
         kind: "SPATIAL".into(),
-        title: "Exact i128 3D Hard-Clash Gate".into(),
-        passed: hard_clashes == 0,
-        actual_value: format!("{hard_clashes} hard clashes"),
-        threshold: "0 hard clashes".into(),
-        message: if hard_clashes == 0 {
-            "All entities clear in 3D & 4D space".into()
+        title: "Spatial interference / unresolved envelope candidate gate".into(),
+        passed: hard_clashes == 0 && invalid_bounds==0,
+        actual_value: format!("{hard_clashes} simultaneous interference/candidates; {invalid_bounds} invalid/stale extents"),
+        threshold: "0 simultaneous interference or unresolved candidates".into(),
+        message: if hard_clashes == 0 && invalid_bounds==0 {
+            "No simultaneous overlap/candidate detected within supported geometry and supplied bounds; not universal clearance certification".into()
         } else {
-            format!("Detected {hard_clashes} overlapping entities requiring coordination")
+            format!("{hard_clashes} actual/unresolved envelope overlaps; {invalid_bounds} invalid/stale extents require review")
         },
     });
 

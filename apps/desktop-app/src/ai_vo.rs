@@ -42,7 +42,7 @@ impl EngCraftDesktopApp {
             self.refresh_document();
             self.notify(
                 format!(
-                    "工期 {} 天 · 清单 {} 行 · 含税 {} {} · 硬碰撞 {} 对 · 未赋码 {} 件",
+                    "工期 {} 天 · 清单 {} 行 · 含税 {} {} · 干涉/候选 {} 对 · 未赋码 {} 件",
                     self.qto.schedule_days,
                     self.qto.lines.len(),
                     self.cost.currency.code(),

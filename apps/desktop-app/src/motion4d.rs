@@ -280,7 +280,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn motion4d_panel(&mut self, ui: &mut Ui) {
-        ui.collapsing("施工时段硬碰撞", |ui| {
+        ui.collapsing("施工时段实体干涉与候选", |ui| {
             let mut count = 0;
             for c in self
                 .constraints
@@ -289,7 +289,7 @@ impl EngCraftDesktopApp {
                 .filter(|c| c.severity == "HARD_CLASH")
             {
                 count += 1;
-                ui.label(format!("重叠 {} m³", c.overlap_volume_m3));
+                ui.label(format!("{} · 重叠或上界 {} m³",c.basis.label(),c.overlap_volume_m3));
                 for (id, name) in [
                     (c.entity_a_id, &c.entity_a_name),
                     (c.entity_b_id, &c.entity_b_name),
@@ -306,7 +306,7 @@ impl EngCraftDesktopApp {
                 }
             }
             if count == 0 {
-                ui.label("未检测到硬碰撞");
+                ui.label("未检测到干涉/候选");
             }
         });
         self.motion4d_sync_selected();

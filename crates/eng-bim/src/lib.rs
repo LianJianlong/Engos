@@ -353,7 +353,15 @@ pub enum MateKind {
     Distance,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+/// Stable opposing global-axis faces, A moves against B reference.
+#[derive(Serialize,Deserialize,Debug,Clone,PartialEq,Eq)]
+pub struct AxisMate {
+    pub id:Uuid,
+    /// 0/1 +X/-X, 2/3 +Y/-Y, 4/5 +Z/-Z.
+    pub face:u8,
+    pub gap_mm:Decimal,
+}
+#[derive(Serialize, Deserialize, Debug, Clone,PartialEq,Eq)]
 pub struct AssemblyMate {
     pub entity_a_id: Uuid,
     pub entity_a_name: String,
@@ -362,4 +370,6 @@ pub struct AssemblyMate {
     pub kind: MateKind,
     pub distance_mm: Option<Decimal>,
     pub suppressed: bool,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub axis:Option<AxisMate>,
 }

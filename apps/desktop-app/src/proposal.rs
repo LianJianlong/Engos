@@ -58,7 +58,7 @@ impl EngCraftDesktopApp {
                 self.qto.total_mass_kg, q.total_mass_kg
             ),
             format!("工期  {} → {} 天", self.qto.schedule_days, q.schedule_days),
-            format!("硬碰撞  {} → {}", hard(&self.constraints), hard(&checks)),
+            format!("干涉/候选  {} → {}", hard(&self.constraints), hard(&checks)),
             format!(
                 "含税总价  {} {} → {}",
                 cost.currency.code(),

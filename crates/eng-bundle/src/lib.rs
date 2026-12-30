@@ -349,7 +349,9 @@ pub fn pack_ecp_bundle(doc: &ProjectDocument) -> Result<Vec<u8>, BundleError> {
         revision: doc.revision,
         exported_at: Utc::now(),
         solidcraft_compat: "solidcraft >= 0.60".into(),
-        zero_float_verified: true,
+        // This is a whole-project verification assertion, not a fixed-unit flag.
+        // Native layer geometry/UI and numerical spatial analysis are not audited zero-float.
+        zero_float_verified: false,
         state_sha256,
         entity_count: doc.entities.len(),
         classified_count,

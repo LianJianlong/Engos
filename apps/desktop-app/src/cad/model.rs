@@ -38,6 +38,7 @@ struct Change {
     previous: Option<Uuid>,
     selected: Option<Uuid>,
     feature_id: Option<Uuid>,
+    mate_change:Option<(Vec<eng_bim::AssemblyMate>,Vec<eng_bim::AssemblyMate>)>,
 }
 impl Op {
     pub(super) fn copies(self) -> bool {
@@ -445,6 +446,10 @@ impl EngCraftDesktopApp {
     ) {
         self.remember_model_record(start,before,previous,None);
     }
+    pub(crate) fn remember_model_and_mates(&mut self,start:usize,before:Vec<EngineeringEntity>,previous:Option<Uuid>,mates_before:Vec<eng_bim::AssemblyMate>){
+        self.remember_model_record(start,before,previous,None);
+        if let Some(c)=self.cad.model.undo.last_mut(){c.mate_change=Some((mates_before,self.doc.mates.clone()));}
+    }
     fn remember_model_record(&mut self,start:usize,before:Vec<EngineeringEntity>,previous:Option<Uuid>,feature_id:Option<Uuid>) {
         let end = if before.is_empty() {
             self.doc.entities.len()
@@ -461,7 +466,7 @@ impl EngCraftDesktopApp {
             after: self.doc.entities[start..end].to_vec(),
             previous,
             selected: self.selected_id,
-            feature_id,
+            feature_id,mate_change:None,
         });
         if m.undo.len() > 20 {
             m.undo.remove(0);
@@ -505,6 +510,12 @@ impl EngCraftDesktopApp {
             (&change.after, &change.before, change.previous)
         };
         let range = change.start..change.start + expected.len();
+        if let Some((before,after))=&change.mate_change{
+            let expected_mates=if redo{before}else{after};
+            if &self.doc.mates!=expected_mates||expected.iter().any(|e|e.locked_by.is_some())||expected_mates.iter().chain(if redo{after}else{before}).filter(|m|m.axis.is_some()).any(|m|self.doc.entities.iter().any(|e|(e.id==m.entity_a_id||e.id==m.entity_b_id)&&e.locked_by.is_some())){
+                self.notify("配合或锁定状态已变化，禁止覆盖后续装配修改",true);return;
+            }
+        }
         if self.doc.entities.get(range.clone()).is_none_or(|current|current.len()!=expected.len()||current.iter().zip(expected).any(|(a,b)|!same_model_history_geometry(a,b)))
             || (expected.is_empty()
                 && (change.start != self.doc.entities.len()
@@ -527,11 +538,14 @@ impl EngCraftDesktopApp {
             let Some(feature)=self.doc.model_features.iter_mut().find(|f|f.id==id&&f.applied!=redo)else{self.notify("特征历史状态不一致，撤销/重做被拒绝",true);return;};
             feature.applied=redo;
         }
+        let mates_changed=change.mate_change.is_some();
         self.doc.entities.splice(range, replace.iter().cloned());
+        if let Some((before,after))=&change.mate_change{self.doc.mates=if redo{after.clone()}else{before.clone()};}
         self.selected_id = sel.filter(|id| self.doc.entities.iter().any(|e| e.id == *id));
         to.push(from.pop().unwrap());
         self.cad_leave();
         self.invalidate_model_reports();
+        if mates_changed{self.invalidate_assembly_review();}
         self.recompute_all();
         self.vp.fit_next = true;
         self.left_tab = LeftTab::FeaturePbs;

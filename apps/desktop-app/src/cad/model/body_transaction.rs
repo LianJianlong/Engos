@@ -163,7 +163,7 @@ impl EngCraftDesktopApp{
         }
         self.doc.entities.splice(start..end,after.iter().cloned());
         self.doc.model_features.push(record);
-        self.cad.model.undo.push(Change{start,before,after,previous:self.selected_id,selected:Some(primary),feature_id:Some(id)});
+        self.cad.model.undo.push(Change{start,before,after,previous:self.selected_id,selected:Some(primary),feature_id:Some(id),mate_change:None});
         if self.cad.model.undo.len()>20{self.cad.model.undo.remove(0);}
         self.cad.model.redo.clear();
         self.selected_id=Some(primary);self.hidden_ids.remove(&primary);
@@ -316,7 +316,7 @@ mod tests{
         assert_eq!(quantity(&a.doc.entities[0]),dec!(0.000900000));
         a.model_history(false);assert_eq!(a.doc.entities.len(),2);assert_eq!(a.doc.entities[1].id,second.id);
         // Redo must not consume a now-referenced entity, nor create dangling references.
-        a.doc.mates.push(eng_bim::AssemblyMate{entity_a_id:first.id,entity_a_name:first.name.clone(),entity_b_id:second.id,entity_b_name:second.name.clone(),kind:eng_bim::MateKind::Distance,distance_mm:Some(dec!(10)),suppressed:false});
+        a.doc.mates.push(eng_bim::AssemblyMate{entity_a_id:first.id,entity_a_name:first.name.clone(),entity_b_id:second.id,entity_b_name:second.name.clone(),kind:eng_bim::MateKind::Distance,distance_mm:Some(dec!(10)),suppressed:false,axis:None});
         a.model_history(true);assert_eq!(a.doc.entities.len(),2);assert!(!a.doc.model_features[2].applied);
         a.doc.mates.clear();a.model_history(true);assert_eq!(a.doc.entities.len(),1);
         assert_eq!(quantity(&a.doc.entities[0]),dec!(0.000900000));

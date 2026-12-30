@@ -83,7 +83,7 @@ impl EngCraftDesktopApp {
             .iter()
             .filter(|c| c.severity == "HARD_CLASH")
             .count();
-        if ui.button(format!("4D 硬碰撞 · {hard}")).clicked() {
+        if ui.button(format!("4D 干涉/候选 · {hard}")).clicked() {
             self.switch_module(ModuleId::Motion4D);
         }
         if ui
