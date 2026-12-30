@@ -159,12 +159,12 @@ impl EngCraftDesktopApp{
   let rows=match record_rows(&self.doc){Ok(r)=>r,Err(e)=>{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));return;}};
   let active=rows.values().filter(|r|r.body.project==self.doc.project_id&&r.body.action!=Action::Verify).count();
   ui.label(format!("{} {} / {}",label(ui,"开放整改"),active,rows.len()));
-  if ui.add_enabled(!rows.is_empty()&&!self.audit_issue_pending(),egui::Button::new(label(ui,"导出整改记录 JSON"))).clicked(){self.audit_state.issues.error=self.issue_export().err();}
+  if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出整改记录 JSON",!rows.is_empty()&&!self.audit_issue_pending(),false).clicked(){self.audit_state.issues.error=self.issue_export().err();}
   if !self.audit_issue_pending(){
    if let Ok(s)=self.current_frozen(){
     let candidates=s["body"]["payload"]["findings"].as_array().unwrap().iter().filter(|f|matches!(f["status"].as_str(),Some("REVIEW"|"BLOCKED"|"NOT_CHECKED"))).map(|f|(f["code"].as_str().unwrap_or("").to_owned(),f["label"].as_str().unwrap_or("").to_owned())).collect::<Vec<_>>();
     egui::ComboBox::from_id_salt("issue_finding").selected_text(self.audit_state.issues.finding.as_ref().and_then(|k|candidates.iter().find(|(c,_)|c==k).map(|(_,n)|label(ui,n))).unwrap_or_else(||label(ui,"选择冻结发现项"))).show_ui(ui,|ui|{for (code,name) in &candidates{ui.selectable_value(&mut self.audit_state.issues.finding,Some(code.clone()),label(ui,name));}});
-    if ui.button(label(ui,"分派整改")).clicked(){self.audit_state.issues.error=self.issue_begin(Action::Assign).err();}
+    if crate::icons::action_button(ui,SwIcon::InsertComponent,"分派整改",true,false).clicked(){self.audit_state.issues.error=self.issue_begin(Action::Assign).err();}
    }else{ui.small(label(ui,"分派和关闭需要当前冻结证据"));}
   }
   ui.separator();
@@ -179,11 +179,11 @@ impl EngCraftDesktopApp{
     let live=self.audit_payload();let pass=live["findings"].as_array().is_some_and(|fs|fs.iter().any(|f|f["code"].as_str()==Some(&b.finding)&&f["status"]=="PASS"));
     ui.small(label(ui,if pass{"当前发现项通过；关闭证据仍为历史版"}else{"当前发现项需重新查核；原关闭记录保留"}));
    }
-   if let Some(module)=snapshot(&self.doc,&b.origin_snapshot,&b.origin_sha).ok().and_then(|s|finding(s,&b.finding).ok()).and_then(|f|f["module"].as_u64()).and_then(|m|ModuleId::ALL.get(m as usize)).copied(){if ui.small_button(label(ui,"定位")).clicked(){self.switch_module(module);}}
+   if let Some(module)=snapshot(&self.doc,&b.origin_snapshot,&b.origin_sha).ok().and_then(|s|finding(s,&b.finding).ok()).and_then(|f|f["module"].as_u64()).and_then(|m|ModuleId::ALL.get(m as usize)).copied(){if crate::icons::action_button_target(ui,SwIcon::ZoomFit,"定位整改来源",&b.finding,"定位",true,false).clicked(){self.switch_module(module);}}
 
    if b.project!=self.doc.project_id{ui.small(label(ui,"来源工程不同；仅保留历史记录"));}
    if !self.audit_issue_pending()&&b.project==self.doc.project_id{
-    for action in [Action::Submit,Action::Return,Action::Verify]{if matches!((b.action,action),(Action::Assign|Action::Return,Action::Submit)|(Action::Submit,Action::Return|Action::Verify))&&ui.button(label(ui,action.label())).clicked(){self.audit_state.issues.error=self.issue_begin(action).err();}}
+    for action in [Action::Submit,Action::Return,Action::Verify]{if matches!((b.action,action),(Action::Assign|Action::Return,Action::Submit)|(Action::Submit,Action::Return|Action::Verify))&&crate::icons::action_button(ui,match action{Action::Submit=>SwIcon::SaveDisk,Action::Return=>SwIcon::Previous,Action::Verify=>SwIcon::Complete,Action::Assign=>SwIcon::InsertComponent},action.label(),true,false).clicked(){self.audit_state.issues.error=self.issue_begin(action).err();}}
    }
    ui.collapsing(label(ui,"整改历史"),|ui|{for raw in &self.doc.audit_issue_events{if let Ok(r)=serde_json::from_value::<Record>(raw.clone()){if r.body.issue==b.issue{ui.label(format!("v{} {} · {} · R{}",r.body.seq,label(ui,r.body.action.label()),r.body.actor,r.body.source_revision));ui.small(r.body.recorded_at.to_rfc3339());ui.label(&r.body.note);}}}});
   }
@@ -193,9 +193,9 @@ impl EngCraftDesktopApp{
    if d.action==Action::Assign{ui.label(label(ui,"责任人"));ui.text_edit_singleline(&mut d.owner);ui.label(label(ui,"截止日期 YYYY-MM-DD"));ui.text_edit_singleline(&mut d.due);}
    ui.label(label(ui,if d.action==Action::Verify{"复核人（名称记录）"}else{"填报人（名称记录）"}));ui.text_edit_singleline(&mut d.actor);
    ui.label(label(ui,"整改要求 / 证据"));ui.text_edit_multiline(&mut d.note);
-   preview=ui.button(label(ui,"预览整改记录")).clicked();cancel=ui.button(label(ui,"取消整改候选")).clicked();
+   preview=crate::icons::action_button(ui,SwIcon::SearchGlass,"预览整改记录",true,false).clicked();cancel=crate::icons::action_button(ui,SwIcon::ClearX,"取消整改候选",true,false).clicked();
   }
-  if let Some(p)=&self.audit_state.issues.preview{let current=p.digest==self.issue_digest();ui.small(format!("{} · v{} · R{}",label(ui,p.body.action.label()),p.body.seq,p.body.source_revision));commit=ui.add_enabled(current,egui::Button::new(label(ui,"确认整改记录"))).clicked();}
+  if let Some(p)=&self.audit_state.issues.preview{let current=p.digest==self.issue_digest();ui.small(format!("{} · v{} · R{}",label(ui,p.body.action.label()),p.body.seq,p.body.source_revision));commit=crate::icons::action_button(ui,SwIcon::CheckOk,"确认整改记录",current,false).clicked();}
   if preview{self.audit_state.issues.preview=None;self.audit_state.issues.error=self.issue_preview().err();}
   if commit{self.audit_state.issues.error=self.issue_commit().err();}
   if cancel{self.audit_state.issues.draft=None;self.audit_state.issues.preview=None;self.audit_state.issues.error=None;}

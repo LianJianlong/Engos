@@ -1881,7 +1881,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     .rounding(Rounding::same(3.0))
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
-                                            if ui.button(RichText::new(crate::localize::tr(ui.ctx(),"✓ 确定")).strong().color(SW_OK)).clicked() {
+                                            if crate::icons::action_button(ui,SwIcon::CheckOk,"✓ 确定",true,false).clicked() {
                                                 if self.active_command != ActiveCommand::None {
                                                     self.confirm_active_command();
                                                 } else if self.active_module==ModuleId::Props {
@@ -1890,7 +1890,7 @@ impl eframe::App for EngCraftDesktopApp {
                                                     self.notify("当前无待确认命令", false);
                                                 }
                                             }
-                                            if ui.button(RichText::new(crate::localize::tr(ui.ctx(),"× 取消")).color(SW_ERR)).clicked() {
+                                            if crate::icons::action_button(ui,SwIcon::ClearX,"× 取消",true,false).clicked() {
                                                 if self.active_module==ModuleId::Props&&self.active_command==ActiveCommand::None{self.props_cancel_material_edits();}else{self.cancel_active_command();}
                                             }
                                             ui.label(RichText::new("PropertyManager").strong().size(11.5));
@@ -2529,7 +2529,7 @@ impl eframe::App for EngCraftDesktopApp {
                 .show(ctx, |ui| {
                     ui.menu_button(crate::localize::tr(ui.ctx(),"新建空白工程"),|ui|{
                         ui.label(crate::localize::tr(ui.ctx(),"确认后保护当前已确认工程；未确认候选将阻止操作。"));
-                        if ui.button(crate::localize::tr(ui.ctx(),"确认新建空白工程")).clicked(){self.start_project();ui.close_menu();}
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::NewDoc,"确认新建空白工程",true,false).clicked(){self.start_project();ui.close_menu();}
                     });
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"选择文档与工程视图模式 (零浮点 i128 nm 内核):")).strong());
                     ui.add_space(6.0);
@@ -2556,11 +2556,11 @@ impl eframe::App for EngCraftDesktopApp {
                     ui.add_space(6.0);
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if ui.button(crate::localize::tr(ui.ctx(),"打开本地工程包 (.ecp)")).clicked() {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::OpenFolder,"打开本地工程包 (.ecp)",true,false).clicked() {
                             self.load_local_ecp();
                             self.welcome_open = false;
                         }
-                        if ui.button(crate::localize::tr(ui.ctx(),"AI 自然语言快速建模")).clicked() {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::AiSparkCube,"AI 自然语言快速建模",true,false).clicked() {
                             self.task_tab = TaskTab::Ai;
                             self.welcome_open = false;
                         }

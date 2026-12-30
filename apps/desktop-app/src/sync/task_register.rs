@@ -163,8 +163,8 @@ impl Sync{
   let mut locate=None;
   ui.small(label(ui,"本机认证账号；任务关闭非专业签章"));
   ui.label(format!("{} {}",label(ui,"协同任务"),all.len()));
-  if ui.add_enabled(!self.tasks.pending()&&self.head>0,egui::Button::new(label(ui,"创建协同任务"))).clicked(){self.tasks.err=self.task_begin(key,Action::Create).err().map(|e|e.to_string());}
-  if ui.add_enabled(!all.is_empty()&&!self.tasks.pending(),egui::Button::new(label(ui,"导出协同任务 JSON"))).clicked(){self.message=match self.task_export(key,dir){Ok(p)=>format!("备份已导出到 {}",p.display()),Err(e)=>e.to_string()};}
+  if crate::icons::action_button(ui,SwIcon::NewDoc,"创建协同任务",!self.tasks.pending()&&self.head>0,false).clicked(){self.tasks.err=self.task_begin(key,Action::Create).err().map(|e|e.to_string());}
+  if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出协同任务 JSON",!all.is_empty()&&!self.tasks.pending(),false).clicked(){self.message=match self.task_export(key,dir){Ok(p)=>format!("备份已导出到 {}",p.display()),Err(e)=>e.to_string()};}
   for (id,list) in &all{let p=&list.last().unwrap().body;if ui.selectable_label(self.tasks.selected==Some(*id),format!("{} · {}",p.header.title,label(ui,p.state.label()))).clicked(){self.tasks.selected=Some(*id);}}
   if let Some(list)=self.tasks.selected.and_then(|id|all.get(&id)){let p=&list.last().unwrap().body;let h=&p.header;
    ui.separator();ui.strong(&h.title);ui.label(format!("{} V{} · {}…",label(ui,"关联共享版本"),h.anchor_version,&h.anchor_sha[..16]));
@@ -172,12 +172,12 @@ impl Sync{
    if p.state!=State::Closed&&date(&h.due).is_some_and(|d|d<Utc::now().date_naive()){ui.colored_label(SW_ERR,label(ui,"已逾期（UTC）"));}
    if !matches!(h.scope,Scope::Project){
     ui.label(selected_anchor.as_ref().map(|anchor|scope_name(anchor,&h.scope)).unwrap_or_else(||scope_name(doc,&h.scope)));
-    if ui.add_enabled(scope_ok(doc,&h.scope),egui::Button::new(label(ui,"定位当前本地构件/楼层"))).clicked(){locate=Some(h.scope.clone());}
+    if crate::icons::action_button(ui,SwIcon::ZoomFit,"定位当前本地构件/楼层",scope_ok(doc,&h.scope),false).clicked(){locate=Some(h.scope.clone());}
     if !scope_ok(doc,&h.scope){ui.small(label(ui,"当前本地不存在关联对象；原版本定位保留"));}
    }
    if let Some(e)=list.iter().rev().find(|e|e.body.action==Action::Submit){ui.small(format!("{} V{}",label(ui,"提交完成版本"),e.body.evidence_version.unwrap_or(0)));}
    if !self.tasks.pending(){
-    for action in [Action::Comment,Action::Reply,Action::Submit,Action::Return,Action::Close]{if permitted(&self.user,h,p.state,action)&&ui.button(label(ui,action.label())).clicked(){self.tasks.err=self.task_begin(key,action).err().map(|e|e.to_string());}}
+    for action in [Action::Comment,Action::Reply,Action::Submit,Action::Return,Action::Close]{if permitted(&self.user,h,p.state,action)&&crate::icons::action_button(ui,match action{Action::Comment=>SwIcon::NoteAnnotation,Action::Reply=>SwIcon::Undo,Action::Submit=>SwIcon::Complete,Action::Return=>SwIcon::Previous,Action::Close=>SwIcon::CheckOk,Action::Create=>SwIcon::NewDoc},action.label(),true,false).clicked(){self.tasks.err=self.task_begin(key,action).err().map(|e|e.to_string());}}
    }
    ui.collapsing(label(ui,"任务历史及留言"),|ui|{for e in list{let b=&e.body;ui.label(format!("#{} · {} · {}",b.seq,b.actor,label(ui,b.action.label())));ui.small(b.stamp.to_rfc3339());if let Some(r)=b.reply_to{ui.small(format!("{} #{}",label(ui,"回复"),r));}ui.label(&b.note);}});
   }
@@ -201,13 +201,13 @@ impl Sync{
    }
    if d.action==Action::Reply{if let Some(list)=all.get(&d.task){egui::ComboBox::from_id_salt("task_reply").selected_text(d.reply_to.map(|s|format!("#{s}")).unwrap_or_else(||label(ui,"选择留言"))).show_ui(ui,|ui|{for e in list.iter().filter(|e|matches!(e.body.action,Action::Comment|Action::Reply)){ui.selectable_value(&mut d.reply_to,Some(e.body.seq),format!("#{} · {}",e.body.seq,e.body.actor));}});}}
    ui.label(label(ui,"任务内容 / 证据"));ui.add(egui::TextEdit::multiline(&mut d.note).char_limit(2000).desired_rows(3));
-   preview=ui.button(label(ui,"预览协同任务")).clicked();cancel=ui.button(label(ui,"取消协同任务候选")).clicked();
+   preview=crate::icons::action_button(ui,SwIcon::SearchGlass,"预览协同任务",true,false).clicked();cancel=crate::icons::action_button(ui,SwIcon::ClearX,"取消协同任务候选",true,false).clicked();
   }
   if let Some(p)=&self.tasks.preview{
    ui.label(format!("#{} · {}",p.event.body.seq,label(ui,p.event.body.state.label())));
    if let Some(v)=p.event.body.evidence_version{ui.small(format!("{} V{}",label(ui,"提交完成版本"),v));}
    let current=self.tasks.draft.as_ref().is_some_and(|d|sha(d)==p.draft_sha);
-   commit=ui.add_enabled(current,egui::Button::new(label(ui,"确认协同任务记录"))).clicked();
+   commit=crate::icons::action_button(ui,SwIcon::CheckOk,"确认协同任务记录",current,false).clicked();
   }
   if preview{self.tasks.preview=None;self.tasks.err=self.task_preview(key).err().map(|e|e.to_string());}
   if commit{self.tasks.err=self.task_commit(key).err().map(|e|e.to_string());}

@@ -86,7 +86,7 @@ impl Sync{
    if self.versions.source_shared{ui.horizontal(|ui|{ui.label(label(ui,"起点共享版本"));ui.add(egui::DragValue::new(&mut self.versions.source).range(1..=self.head));});}
    else{ui.small(label(ui,"以本地确认工程为起点，不包含未确认候选"));}
    ui.horizontal(|ui|{ui.label(label(ui,"目标共享版本"));ui.add(egui::DragValue::new(&mut self.versions.target).range(1..=self.head));});
-   if ui.button(label(ui,"比较版本")).clicked(){
+   if crate::icons::action_button(ui,SwIcon::VoDiff,"比较版本",true,false).clicked(){
     let result=self.compare_versions(current,self.versions.source_shared.then_some(self.versions.source),self.versions.target);
     match result{Ok(p)=>{self.versions.report=Some(p);self.versions.err=None;},Err(e)=>{self.versions.report=None;self.versions.err=Some(e.to_string());}}
    }
@@ -94,7 +94,7 @@ impl Sync{
     let valid=p.target.version==self.versions.target&&(self.versions.source_shared.then_some(self.versions.source)==p.local_fingerprint.is_none().then_some(p.source.version))&&p.local_fingerprint.as_ref().is_none_or(|sha|sha==&fingerprint(current));
     if !valid{ui.colored_label(SW_ERR,label(ui,"对比输入已变更，请重新比较"));}
     summary_ui(ui,p);
-    if ui.add_enabled(valid,egui::Button::new(label(ui,"导出版本对比 JSON"))).clicked(){let result=(||->Result<PathBuf>{
+    if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出版本对比 JSON",valid,false).clicked(){let result=(||->Result<PathBuf>{
       let rechecked=self.compare_versions(current,self.versions.source_shared.then_some(self.versions.source),self.versions.target)?;if serde_json::to_vec(&rechecked)?!=serde_json::to_vec(p)?{return Err("对比输入已变更，请重新比较".into());}
       let bytes=serde_json::to_vec_pretty(p)?;let sha=eng_bundle::sha256_bytes(&bytes);std::fs::create_dir_all(dir)?;let path=dir.join(format!("version-comparison-{}.json",&sha[..16]));recovery::write_complete(&path,&bytes)?;Ok(path)
      })();self.message=match result{Ok(p)=>format!("备份已导出到 {}",p.display()),Err(e)=>e.to_string()};}

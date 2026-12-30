@@ -86,7 +86,7 @@ impl EngCraftDesktopApp{
   self.ve_state.selected_archive=body["id"].as_str().map(str::to_owned);self.doc.ve_records.push(serde_json::json!({"sha256":sha(&body),"body":body}));self.doc.updated_at=Utc::now();self.ve_state.page=2;self.ve_state.show_preview=false;self.notify("已冻结比选估算；未改源模型",false);Ok(())
  }
  pub(crate) fn ve_task_summary(&mut self,ui:&mut egui::Ui){
-  if ui.button(l(ui,"配置材料与截面比选")).clicked(){if let Some(id)=self.selected_id{self.open_ve_input(id);}}
+  if crate::icons::action_button(ui,SwIcon::ParetoChart,"配置材料与截面比选",true,false).clicked(){if let Some(id)=self.selected_id{self.open_ve_input(id);}}
   if let Some(r)=&self.pareto_report{
    if !self.ve_report_current(){ui.colored_label(SW_ERR,l(ui,"比选输入或来源已变；重新筛查"));return;}
    ui.label(format!("{}: {}",l(ui,"候选数量"),r.candidates.len()));for c in r.candidates.iter().take(10){ui.label(format!("{} · {} · {} mm · {} {} · {} kg",c.option_id,c.material_name,c.section_height_mm,r.currency,money(c.direct_cost,ui),money(c.embodied_carbon_kgco2e,ui)));}
@@ -100,8 +100,8 @@ impl EngCraftDesktopApp{
    let source=self.ve_state.target.and_then(|id|self.doc.entities.iter().find(|e|e.id==id));
    if let Some(e)=source{ui.strong(&e.name);ui.small(format!("L {} × B {} × H {} mm",e.dims.length.to_decimal_mm(),e.dims.width.to_decimal_mm(),e.dims.height.to_decimal_mm()));}
    else{ui.small(l(ui,"请选择比选目标"));}
-   if self.ve_state.target.is_none()&&ui.button(l(ui,"配置当前构件")).clicked(){if let Some(id)=self.selected_id{self.open_ve_input(id);}}
-   if self.ve_state.target.is_some()&&ui.button(l(ui,"重置比选输入")).clicked(){let id=self.selected_id;self.ve_state=Default::default();self.pareto_report=None;if let Some(id)=id{self.open_ve_input(id);}}
+   if self.ve_state.target.is_none()&&crate::icons::action_button(ui,SwIcon::TreePart,"配置当前构件",true,false).clicked(){if let Some(id)=self.selected_id{self.open_ve_input(id);}}
+   if self.ve_state.target.is_some()&&crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"重置比选输入",true,false).clicked(){let id=self.selected_id;self.ve_state=Default::default();self.pareto_report=None;if let Some(id)=id{self.open_ve_input(id);}}
    if self.ve_state.target.is_none(){return;}
    let u=&mut self.ve_state;
    egui::ComboBox::from_id_salt("ve-support").selected_text(u.support.map(|v|l(ui,match v{Support::Simple=>"简支",Support::Cantilever=>"悬臂",Support::FixedEnds=>"两端固定"})).unwrap_or_else(||l(ui,"请选择支承"))).show_ui(ui,|ui|{
@@ -116,22 +116,22 @@ impl EngCraftDesktopApp{
    ui.label(l(ui,"候选高度（逗号分隔，mm）"));ui.add(egui::TextEdit::singleline(&mut u.depths).desired_width(230.));
    let names=self.doc.property_library.profiles.values().map(|p|(p.id.clone(),p.name.clone())).collect::<Vec<_>>();
    egui::ComboBox::from_id_salt("ve-materials").selected_text(u.material_picker.as_ref().and_then(|id|names.iter().find(|(k,_)|k==id).map(|(_,n)|n.clone())).unwrap_or_else(||l(ui,"选择候选材料"))).show_ui(ui,|ui|{for (id,name) in &names{ui.selectable_value(&mut u.material_picker,Some(id.clone()),name);}});
-   if ui.button(l(ui,"加入候选材料")).clicked(){if let Some(id)=u.material_picker.clone(){if u.materials.len()<8||u.materials.contains_key(&id){u.materials.entry(id.clone()).or_insert_with(||MaterialEvidence{material_id:id.clone(),physical_basis:String::new(),price_basis:String::new(),price_date:String::new(),carbon_basis:String::new()});u.edit_material=Some(id);}else{u.set_error(Some("最多8种候选材料".into()));}}else{u.set_error(Some("选择候选材料".into()));}}
+   if crate::icons::action_button(ui,SwIcon::InsertComponent,"加入候选材料",true,false).clicked(){if let Some(id)=u.material_picker.clone(){if u.materials.len()<8||u.materials.contains_key(&id){u.materials.entry(id.clone()).or_insert_with(||MaterialEvidence{material_id:id.clone(),physical_basis:String::new(),price_basis:String::new(),price_date:String::new(),carbon_basis:String::new()});u.edit_material=Some(id);}else{u.set_error(Some("最多8种候选材料".into()));}}else{u.set_error(Some("选择候选材料".into()));}}
    for id in u.materials.keys(){let name=names.iter().find(|(k,_)|k==id).map(|(_,n)|n.as_str()).unwrap_or(id);if ui.selectable_label(Some(id)==u.edit_material.as_ref(),name).clicked(){u.edit_material=Some(id.clone());}}
    if let Some(id)=u.edit_material.clone(){if let Some(m)=u.materials.get_mut(&id){
     ui.label(l(ui,"材料性能依据"));ui.add(egui::TextEdit::singleline(&mut m.physical_basis).desired_width(230.));
     ui.label(l(ui,"价格来源"));ui.add(egui::TextEdit::singleline(&mut m.price_basis).desired_width(230.));
     ui.label(l(ui,"报价日期 YYYY-MM-DD"));ui.add(egui::TextEdit::singleline(&mut m.price_date).desired_width(150.));
     ui.label(l(ui,"碳因子依据"));ui.add(egui::TextEdit::singleline(&mut m.carbon_basis).desired_width(230.));
-    if ui.button(l(ui,"移除候选材料")).clicked(){u.materials.remove(&id);u.edit_material=None;}
+    if crate::icons::action_button(ui,SwIcon::Trash,"移除候选材料",true,false).clicked(){u.materials.remove(&id);u.edit_material=None;}
    }}
    if u.valuation_currency!=Some(self.cost.currency){
     ui.colored_label(SW_ERR,l(ui,"比选估价币种已变；确认新币种后再运行"));
-    if ui.button(l(ui,"采用当前币种并清空旧预算上限")).clicked(){u.valuation_currency=Some(self.cost.currency);u.budget.clear();}
+    if crate::icons::action_button(ui,SwIcon::CurrencyFx,"采用当前币种并清空旧预算上限",true,false).clicked(){u.valuation_currency=Some(self.cost.currency);u.budget.clear();}
    }
    number(ui,"直接费上限（可空）",&mut u.budget,u.valuation_currency.map(|v|v.code()).unwrap_or("—"));number(ui,"碳量上限（可空）",&mut u.carbon,"kgCO2e");
    if !u.budget.trim().is_empty()||!u.carbon.trim().is_empty(){ui.label(l(ui,"目标限值依据"));ui.text_edit_singleline(&mut u.limits_basis);}
-   if ui.button(l(ui,"运行帕累托材料比选 (选中构件)")).clicked(){let err=self.run_ve_screening().err();self.ve_state.set_error(err);}
+   if crate::icons::action_button(ui,SwIcon::Play,"运行帕累托材料比选 (选中构件)",true,false).clicked(){let err=self.run_ve_screening().err();self.ve_state.set_error(err);}
   }else if self.ve_state.page==1{
    let current=self.ve_report_current();
    if let Some(r)=&self.pareto_report{
@@ -139,7 +139,7 @@ impl EngCraftDesktopApp{
     ui.label(format!("{}: {} / {}",l(ui,"可排名候选"),r.candidates.iter().filter(|c|c.feasible).count(),r.candidates.len()));
     ui.label(format!("{}: {}",l(ui,"成本优先候选"),r.cost_preferred.as_deref().unwrap_or("—")));
     ui.label(format!("{}: {}",l(ui,"低碳优先候选"),r.carbon_preferred.as_deref().unwrap_or("—")));
-    let mut sort=None;ui.horizontal(|ui|{if ui.button(l(ui,"成本优先")).clicked(){sort=Some(false);}if ui.button(l(ui,"低碳优先")).clicked(){sort=Some(true);}});
+    let mut sort=None;ui.horizontal(|ui|{if crate::icons::action_button(ui,SwIcon::CostingBoq,"成本优先",true,false).clicked(){sort=Some(false);}if crate::icons::action_button(ui,SwIcon::CarbonLeaf,"低碳优先",true,false).clicked(){sort=Some(true);}});
     egui::ScrollArea::vertical().id_salt("ve-candidates").max_height(220.).show(ui,|ui|{for c in &r.candidates{ui.push_id(&c.option_id,|ui|{let s=if c.feasible{if c.is_pareto_optimal{"非支配候选"}else{"可排名"}}else{"待核/不满足"};if ui.selectable_label(self.ve_state.selected_option.as_ref()==Some(&c.option_id),format!("{} · {} mm · {}",c.option_id,c.section_height_mm,l(ui,s))).clicked(){self.ve_state.selected_option=Some(c.option_id.clone());self.vp.fit_next=true;}});}});
     if let Some(c)=self.selected_ve().cloned(){
      ui.separator();ui.strong(&c.material_name);
@@ -160,7 +160,7 @@ impl EngCraftDesktopApp{
     }
     if let Some(sort)=sort{self.sort_ve_options(sort);}
    }else{ui.small(l(ui,"请先配置并运行有效比选"));}
-   if ui.add_enabled(current,egui::Button::new(l(ui,"冻结比选估算"))).clicked(){let err=self.ve_freeze().err();self.ve_state.set_error(err);}
+   if crate::icons::action_button(ui,SwIcon::SaveDisk,"冻结比选估算",current,false).clicked(){let err=self.ve_freeze().err();self.ve_state.set_error(err);}
   }else{
    ui.label(format!("{}: {}",l(ui,"比选档案"),self.doc.ve_records.len()));
    for v in &self.doc.ve_records{let id=v["body"]["id"].as_str().unwrap_or("").to_owned();if ui.selectable_label(Some(&id)==self.ve_state.selected_archive.as_ref(),format!("R{} · {}",v["body"]["revision"],id.get(..8).unwrap_or(&id))).clicked(){self.ve_state.selected_archive=Some(id.clone());}}
@@ -168,7 +168,7 @@ impl EngCraftDesktopApp{
     let valid=v["sha256"].as_str()==Some(sha(&v["body"]).as_str());
     let source=serde_json::from_value::<MaterialScreeningRequest>(v["body"]["report"]["request"].clone()).ok().and_then(|r|self.ve_source_for(&r));
     ui.colored_label(if valid{SW_OK}else{SW_ERR},l(ui,if valid{"档案摘要一致"}else{"档案摘要异常"}));ui.small(l(ui,if source.as_deref()==v["body"]["source_sha256"].as_str(){"当前证据一致"}else{"历史版本；来源已变更"}));
-    if ui.add_enabled(valid,egui::Button::new(l(ui,"导出冻结比选 JSON"))).clicked(){if let Some(id)=v["body"]["id"].as_str().and_then(|s|Uuid::parse_str(s).ok()){let bytes=serde_json::to_vec_pretty(v).unwrap();self.save_export_file(&format!("VE-{id}.json"),&bytes);}}
+    if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出冻结比选 JSON",valid,false).clicked(){if let Some(id)=v["body"]["id"].as_str().and_then(|s|Uuid::parse_str(s).ok()){let bytes=serde_json::to_vec_pretty(v).unwrap();self.save_export_file(&format!("VE-{id}.json"),&bytes);}}
    }
   }
   if let Some(e)=&self.ve_state.error{

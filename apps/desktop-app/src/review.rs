@@ -244,7 +244,7 @@ impl EngCraftDesktopApp {
                     r.revision,
                     r.rows.iter().map(Vec::len).sum::<usize>()
                 )));
-                refresh = ui.button(crate::localize::tr(ui.ctx(),"重新检查")).clicked();
+                refresh = crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"重新检查",true,false).clicked();
                 if r.revision != self.doc.revision {
                     ui.colored_label(SW_ERR, crate::localize::tr(ui.ctx(),"工程已修改，请重新检查"));
                     return;
@@ -263,8 +263,8 @@ impl EngCraftDesktopApp {
                     }
                 });
                 ui.horizontal(|ui| {
-                    go = ui.button(crate::localize::tr(ui.ctx(),"进入该模块")).clicked();
-                    if ui.button(crate::localize::tr(ui.ctx(),"导出全部验收 CSV")).clicked() {
+                    go = crate::icons::action_button(ui,SwIcon::OpenFolder,"进入该模块",true,false).clicked();
+                    if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出全部验收 CSV",true,false).clicked() {
                         self.save_export_file(
                             &format!("review-r{}.csv", r.revision),
                             r.csv().as_bytes(),
@@ -280,7 +280,7 @@ impl EngCraftDesktopApp {
                         for (id, text) in &r.rows[r.module] {
                             ui.horizontal_wrapped(|ui| {
                                 if let Some(id) = id {
-                                    if ui.small_button(crate::localize::tr(ui.ctx(),"定位")).clicked() {
+                                    if crate::icons::action_button_target(ui,SwIcon::ZoomFit,"定位检查构件",&self.doc.entities.iter().find(|e|e.id==*id).map(|e|format!("{} · {}",e.name,id)).unwrap_or_else(||id.to_string()),"定位",true,false).clicked() {
                                         locate = Some(*id)
                                     }
                                 }

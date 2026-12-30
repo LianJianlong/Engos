@@ -492,7 +492,7 @@ impl EngCraftDesktopApp {
                     ui.add(egui::TextEdit::singleline(&mut s.password).password(true).hint_text(crate::localize::tr(ui.ctx(),"密码，至少 8 个字符")).char_limit(128));
                     ui.horizontal(|ui|{
                         for (title,register) in [("登录",false),("注册并登录",true)]{
-                            if ui.button(crate::localize::tr(ui.ctx(),title)).clicked(){
+                            if crate::icons::action_button(ui,if register{SwIcon::NewDoc}else{SwIcon::Lock},title,true,false).clicked(){
                                 s.message=match s.authenticate(register){Ok(())=>"已登录".into(),Err(e)=>e.to_string()};
                             }
                         }
@@ -501,7 +501,7 @@ impl EngCraftDesktopApp {
                 }else{
                     ui.horizontal(|ui|{
                         ui.colored_label(SW_BLUE,&s.user);
-                        if ui.button(crate::localize::tr(ui.ctx(),"退出账号")).clicked(){
+                        if crate::icons::action_button(ui,SwIcon::ExportArrow,"退出账号",true,false).clicked(){
                             if let Err(e)=s.logout(){s.message=e.to_string();}
                         }
                     });
@@ -520,19 +520,19 @@ impl EngCraftDesktopApp {
                     if matches!(s.page,Page::Project|Page::Account) {
                         if s.head>s.version(key){ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"有新版本，请先拉取再签出。"));}
                         ui.horizontal_wrapped(|ui|{
-                            if ui.add_enabled(s.head>0 && !blocked,egui::Button::new(crate::localize::tr(ui.ctx(),"拉取最新"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先确认或取消未确认候选")).clicked(){request_pull=true;}
-                            if ui.button(crate::localize::tr(ui.ctx(),if s.mine{"续期 30 分钟"}else{"签出编辑"})).clicked(){action=Some(Action::Checkout);}
-                            if ui.add_enabled(s.mine,egui::Button::new(crate::localize::tr(ui.ctx(),"释放锁"))).clicked(){action=Some(Action::Release);}
+                            if crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"拉取最新",s.head>0 && !blocked,false).clicked(){request_pull=true;}
+                            if crate::icons::action_button(ui,if s.mine{SwIcon::Reopen}else{SwIcon::SketchText},if s.mine{"续期 30 分钟"}else{"签出编辑"},true,s.mine).clicked(){action=Some(Action::Checkout);}
+                            if crate::icons::action_button(ui,SwIcon::ExportArrow,"释放锁",s.mine,false).clicked(){action=Some(Action::Release);}
                         });
                         if s.confirm {
                             ui.group(|ui|{
                                 ui.label(crate::localize::tr(ui.ctx(),"将先完整备份已提交工程，再替换为已预览指定版本。"));
                                 if let Some(p)=&s.pull_preview{version_review::summary_ui(ui,p);if s.head!=p.target.version{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"共享版本已变化，请取消并重新对比"));}}
                                 ui.horizontal(|ui|{
-                                    if ui.add_enabled(!blocked,egui::Button::new(crate::localize::tr(ui.ctx(),"确认拉取"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先确认或取消未确认候选")).clicked(){
+                                    if crate::icons::action_button(ui,SwIcon::CheckOk,"确认拉取",!blocked,false).clicked(){
                                         confirm_pull=true;
                                     }
-                                    if ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked(){s.confirm=false;s.pull_preview=None;}
+                                    if crate::icons::action_button(ui,SwIcon::ClearX,"取消拉取预览",true,false).clicked(){s.confirm=false;s.pull_preview=None;}
                                 });
                             });
                         }
@@ -541,14 +541,14 @@ impl EngCraftDesktopApp {
                     if s.page==Page::Tasks{locate=s.task_panel(ui,&self.doc,&self.export_dir);}else{
                     ui.add(egui::TextEdit::multiline(&mut s.note).desired_rows(3).char_limit(500).hint_text(crate::localize::tr(ui.ctx(),"填写修改说明或协作留言")));
                     ui.horizontal(|ui|{
-                        if ui.add_enabled(s.mine && !blocked,egui::Button::new(crate::localize::tr(ui.ctx(),"签入并释放锁"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先确认或取消未确认候选")).clicked(){action=Some(Action::Publish);}
-                        if ui.button(crate::localize::tr(ui.ctx(),"发送留言")).clicked(){action=Some(Action::Comment);}
+                        if crate::icons::action_button(ui,SwIcon::SaveDisk,"签入并释放锁",s.mine && !blocked,false).clicked(){action=Some(Action::Publish);}
+                        if crate::icons::action_button(ui,SwIcon::NoteAnnotation,"发送留言",true,false).clicked(){action=Some(Action::Comment);}
                     });}
                 }
                 ui.colored_label(SW_BLUE,crate::localize::tr_message(ui.ctx(),&s.message));
                 if s.page==Page::History{
                     s.version_review_ui(ui,&self.doc,&self.export_dir);
-                    if ui.button(crate::localize::tr(ui.ctx(),"导出本人最近一次拉取前的工程包")).clicked(){
+                    if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出本人最近一次拉取前的工程包",true,false).clicked(){
                         s.message=match s.export_backup(key,&self.export_dir){
                             Ok(p)=>format!("备份已导出到 {}",p.display()),Err(e)=>e.to_string()
                         };
@@ -704,6 +704,15 @@ mod guarded_acceptance{
  fn session(app:&mut EngCraftDesktopApp,path:&std::path::Path,name:&str){
   let db=Connection::open(path).unwrap();init(&db).unwrap();app.sync.db=Some(db);app.sync.login=name.into();app.sync.password="synthetic-local-test-password".into();app.switch_module(ModuleId::SyncOperation);app.ui_lang=UiLang::ZhCn;click(app,"注册并登录");assert_eq!(app.sync.user,name);
  }
+ fn click_ribbon(app:&mut EngCraftDesktopApp,label:&str){
+  // The disabled sidebar and enabled Ribbon use the same semantic label.
+  // Render the actual Ribbon handler alone to test its independent guard.
+  let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,app.ui_lang);
+  let frame=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1024.,680.))),events,..Default::default()},|ctx|{a.top_bar(ctx);});
+  for _ in 0..3{let _=frame(app,vec![]);}
+  let p=crate::action_help::test_position(&ctx,label).unwrap_or_else(||panic!("missing Ribbon control {label}"));
+  for pressed in [true,false]{let _=frame(app,vec![egui::Event::PointerMoved(p),egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+ }
  fn click_menu(app:&mut EngCraftDesktopApp,label:&str){
   // Actual menu handler rendered in an isolated egui context, so identically
   // named sidebar buttons can't intercept the simulated menu click.
@@ -752,7 +761,7 @@ mod guarded_acceptance{
   a.doc.entities[0].name="Shared V2 source".into();a.recompute_all();a.sync.note="Synthetic V2".into();click(&mut a,"签入并释放锁");assert_eq!(latest(a.sync.db.as_ref().unwrap(),&key).unwrap(),2);
   b.doc.entities[0].name="Local committed copy before pull".into();b.recompute_all();let expected=serde_json::to_value(&b.export_snapshot()).unwrap();
   b.switch_module(ModuleId::Costing);click(&mut b,"计价依据");click(&mut b,"编辑计价依据");assert!(b.price_basis_pending());b.switch_module(ModuleId::SyncOperation);
-  b.sync.last_poll=None;b.sync.message.clear();let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut b,&ctx,"拉取最新");assert!(b.sync.message.contains("未确认工作候选"));assert!(!b.sync.confirm);
+  b.sync.last_poll=None;b.sync.message.clear();click(&mut b,"拉取最新");assert!(b.sync.message.is_empty());assert!(!b.sync.confirm);click_ribbon(&mut b,"拉取最新");assert!(b.sync.message.contains("未确认工作候选"));assert!(!b.sync.confirm);
   b.sync.confirm=true;b.sync_confirm_pull();assert!(b.price_basis_pending());assert_eq!(serde_json::to_value(&b.export_snapshot()).unwrap(),expected);assert_eq!(b.sync.base,Some((key.clone(),1)));
   capture(&mut b,"12A_zh_pull_blocked");b.ui_lang=UiLang::EnUs;capture(&mut b,"12A_en_pull_blocked");b.ui_lang=UiLang::ZhCn;
   b.switch_module(ModuleId::Costing);click(&mut b,"取消计价草稿");b.switch_module(ModuleId::SyncOperation);b.sync.last_poll=None;click(&mut b,"拉取最新");assert!(b.sync.confirm);capture(&mut b,"12A_zh_pull_confirm");click(&mut b,"确认拉取");

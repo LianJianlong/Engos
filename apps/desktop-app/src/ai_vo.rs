@@ -121,8 +121,7 @@ impl EngCraftDesktopApp {
             .rounding(Rounding::same(3.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(RichText::new(crate::localize::tr(ui.ctx(),"解析指令")).strong().color(SW_OK))
+                    if crate::icons::action_button(ui,SwIcon::AiSparkCube,"解析指令",true,false)
                         .clicked()
                     {
                         self.ai_run_prompt();
@@ -139,13 +138,13 @@ impl EngCraftDesktopApp {
                     .desired_width(f32::INFINITY),
             );
             ui.horizontal_wrapped(|ui| {
-                if ui.small_button(crate::localize::tr(ui.ctx(),"水泵撬块")).clicked() {
+                if crate::icons::action_button(ui,SwIcon::InsertComponent,"水泵撬块",true,false).clicked() {
                     self.ai_prompt = "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();
                 }
-                if ui.small_button(crate::localize::tr(ui.ctx(),"保温外墙")).clicked() {
+                if crate::icons::action_button(ui,SwIcon::TreePart,"保温外墙",true,false).clicked() {
                     self.ai_prompt = "建一道 8米 x 0.3米 x 4.2米 的 PIR 保温外墙".into();
                 }
-                if ui.small_button(crate::localize::tr(ui.ctx(),"预览构件")).clicked() {
+                if crate::icons::action_button(ui,SwIcon::SearchGlass,"预览构件",true,false).clicked() {
                     self.ai_run_prompt();
                 }
             });
@@ -157,7 +156,7 @@ impl EngCraftDesktopApp {
                     .size(10.0)
                     .color(SW_MUTED),
             );
-            if ui.button(crate::localize::tr(ui.ctx(),"导入 DXF 图形")).clicked() {
+            if crate::icons::action_button(ui,SwIcon::DxfConvert,"导入 DXF 图形",true,false).clicked() {
                 self.task_tab=TaskTab::Dxf;
             }
         });
@@ -191,8 +190,7 @@ impl EngCraftDesktopApp {
             .rounding(Rounding::same(3.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(RichText::new(crate::localize::tr(ui.ctx(),"⚡ 核算 VO")).strong().color(SW_OK))
+                    if crate::icons::action_button(ui,SwIcon::VoDiff,"⚡ 核算 VO",true,false)
                         .clicked()
                     {
                         self.vo_compute_now();

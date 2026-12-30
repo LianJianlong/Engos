@@ -151,7 +151,7 @@ impl EngCraftDesktopApp {
               ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"已保存已确认工程；仍有候选未保存"));
               for reason in reasons{ui.label(format!("• {}",crate::localize::tr(ui.ctx(),reason)));}
               ui.label(crate::localize::tr(ui.ctx(),"请确认或取消工作候选，再保存。"));
-              dismiss=ui.button(crate::localize::tr(ui.ctx(),"返回工作区")).clicked();
+              dismiss=crate::icons::action_button(ui,crate::icons::SwIcon::Previous,"返回工作区",true,false).clicked();
             });
             if !open||dismiss{self.recovery.save_warning=None;}
         }
@@ -164,7 +164,7 @@ impl EngCraftDesktopApp {
             if let Some(e)=&g.error{ui.label(crate::localize::tr(ui.ctx(),"无法创建已验证恢复副本"));ui.label(crate::localize::tr_message(ui.ctx(),e));}
             else{ui.label(crate::localize::tr(ui.ctx(),"请返回相应模块确认或取消工作候选，再重试。"));}
             ui.small(crate::localize::tr(ui.ctx(),"普通保存仅保存已确认工程；表单候选可能不在恢复副本内。"));
-            dismiss=ui.button(crate::localize::tr(ui.ctx(),"返回工作区")).clicked();
+            dismiss=crate::icons::action_button(ui,crate::icons::SwIcon::Previous,"返回工作区",true,false).clicked();
         });
         if !open||dismiss{self.recovery.guard=None;}
     }
@@ -248,7 +248,7 @@ impl EngCraftDesktopApp {
         );
         if self.recovery.worker.is_some() {
             ui.spinner();
-        } else if ui.button(crate::localize::tr(ui.ctx(),"立即创建恢复副本")).clicked() {
+        } else if crate::icons::action_button(ui,crate::icons::SwIcon::SaveDisk,"立即创建恢复副本",true,false).clicked() {
             let omitted=self.collaboration_pending();
             self.start_backup(true);
             if !omitted.is_empty(){self.notify("恢复副本仅包含已确认工程及可恢复工作草图；其他未确认候选不包含",true);}
@@ -264,7 +264,7 @@ impl EngCraftDesktopApp {
                 for path in paths {
                     let name = path.file_stem().unwrap().to_string_lossy();
                     ui.menu_button(name.to_string(), |ui| {
-                        if ui.button(crate::localize::tr(ui.ctx(),"确认恢复为独立副本")).clicked() {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::Copy,"确认恢复为独立副本",true,false).clicked() {
                             match self.recover(&path) {
                                 Ok(true) => self.notify("已恢复未提交工作草图；工程修订未变，请先应用草图再保存新文件", false),
                                 Ok(false) => self.notify("已恢复，请保存新文件", false),

@@ -186,20 +186,12 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn proposal_controls(&mut self, ui: &mut Ui) {
         let enabled = self.proposals.revision == self.doc.revision && !self.unconfirmed_feature()&&!self.proposal_has_pending()&&!self.drawing.has_pending_edit();
-        if ui
-            .add_enabled(
-                enabled && !self.proposals.undo.is_empty(),
-                egui::Button::new(crate::localize::tr(ui.ctx(),"撤销批量建模")),
-            )
+        if crate::icons::action_button(ui,crate::icons::SwIcon::Undo,"撤销批量建模",enabled && !self.proposals.undo.is_empty(),false)
             .clicked()
         {
             self.undo_proposal();
         }
-        if ui
-            .add_enabled(
-                enabled && !self.proposals.redo.is_empty(),
-                egui::Button::new(crate::localize::tr(ui.ctx(),"重做批量建模")),
-            )
+        if crate::icons::action_button(ui,crate::icons::SwIcon::Redo,"重做批量建模",enabled && !self.proposals.redo.is_empty(),false)
             .clicked()
         {
             self.redo_proposal();
@@ -251,18 +243,17 @@ impl EngCraftDesktopApp {
                     for line in &new.impact{ui.label(crate::localize::tr_message(ui.ctx(),line));}
                     if !self.proposal_valid(new){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"新候选已过期，不能替换"));}
                     ui.horizontal_wrapped(|ui|{
-                        keep=ui.button(crate::localize::tr(ui.ctx(),"保留原候选")).clicked();
-                        replace=ui.add_enabled(self.proposal_valid(new),egui::Button::new(crate::localize::tr(ui.ctx(),"明确替换为新候选"))).clicked();
+                        keep=crate::icons::action_button(ui,crate::icons::SwIcon::Lock,"保留原候选",true,false).clicked();
+                        replace=crate::icons::action_button(ui,crate::icons::SwIcon::Reopen,"明确替换为新候选",self.proposal_valid(new),false).clicked();
                     });
                 }
                 if !valid {
                     ui.colored_label(Color32::DARK_RED, crate::localize::tr(ui.ctx(),"工程已变化，请取消后重新预览"));
                 }
                 ui.horizontal(|ui| {
-                    apply = ui
-                        .add_enabled(valid&&self.proposals.replacement.is_none(), egui::Button::new(crate::localize::tr(ui.ctx(),"确认添加")))
+                    apply = crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认添加",valid&&self.proposals.replacement.is_none(),false)
                         .clicked();
-                    cancel = ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked();
+                    cancel = crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消",true,false).clicked();
                 });
             });
         if !open || cancel {
@@ -282,7 +273,7 @@ mod tests {
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(900.,1000.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.ai_panel(ui));});
         let _=run(a,vec![]);let o=run(a,vec![]);
-        let pos=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing AI button {label}"));
+        let pos=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing AI button {label}"));
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }
@@ -293,7 +284,7 @@ mod tests {
         a.ai_prompt="不支持的输入".into();click_ai(&mut a,"预览构件");
         assert_eq!(a.proposals.pending.as_ref().map(|p|p.items.clone()),Some(old.clone()),"invalid AI input must preserve previous candidate");
         assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
-        use crate::compact_ui_tests::{full_click,capture};
+        use crate::compact_ui_tests::{stable_dialog_click as full_click,capture};
         capture(&mut a,"R08_zh_ai_original_preserved");
         let mut locked=old[0].clone();locked.id=Uuid::new_v4();locked.locked_by=Some("locked synthetic source".into());
         a.stage("Locked new candidate".into(),vec![locked]);assert!(a.proposals.replacement.is_none());assert_eq!(a.proposals.pending.as_ref().unwrap().items,old);

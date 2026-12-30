@@ -67,12 +67,12 @@ impl EngCraftDesktopApp {
         if page==4{self.audit_snapshot_panel(ui);return;}
         if page==5{self.issue_register_panel(ui);return;}
 
-        if ui.button(crate::localize::tr(ui.ctx(),"导出可打印报告（HTML）")).clicked() {
+        if crate::icons::action_button(ui,SwIcon::Print,"导出可打印报告（HTML）",true,false).clicked() {
             self.export_audit();
         }
         ui.small(crate::localize::tr(ui.ctx(),"需人工复核"));
         ui.small(crate::localize::tr(ui.ctx(),"项目限值为当前设定，不代表通用规范。"));
-        if ui.button(crate::localize::tr(ui.ctx(),"重新核算")).clicked() {
+        if crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"重新核算",true,false).clicked() {
             self.refresh_document();
         }
         if page==0{for c in &self.constraints.checks {
@@ -90,18 +90,14 @@ impl EngCraftDesktopApp {
             .iter()
             .filter(|c| c.severity == "HARD_CLASH")
             .count();
-        if ui.button(crate::localize::tr_message(ui.ctx(),format!("4D 干涉/候选 · {hard}"))).clicked() {
-            self.switch_module(ModuleId::Motion4D);
-        }
-        if ui
-            .button(crate::localize::tr_message(ui.ctx(),format!(
-                "未赋码 · {}",
-                self.qto.unclassified_draft_ids.len()
-            )))
-            .clicked()
-        {
-            self.switch_module(ModuleId::Props);
-        }
+        ui.horizontal_wrapped(|ui|{
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("4D 干涉/候选 · {hard}")));
+            if crate::icons::action_button(ui,SwIcon::Motion4D,"碰撞复核",true,false).clicked(){self.switch_module(ModuleId::Motion4D);}
+        });
+        ui.horizontal_wrapped(|ui|{
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("未赋码 · {}",self.qto.unclassified_draft_ids.len())));
+            if crate::icons::action_button(ui,SwIcon::DualTags,"赋码核查",true,false).clicked(){self.switch_module(ModuleId::Props);}
+        });
         }
         if page==2{let total: Decimal = self.cost.boq_lines.iter().map(|l| l.line_total).sum();
         ui.label(crate::localize::tr_message(ui.ctx(),format!(
@@ -110,7 +106,7 @@ impl EngCraftDesktopApp {
             total,
             total - self.cost.direct_cost_total
         )));
-        if ui.button(crate::localize::tr(ui.ctx(),"核对项目造价")).clicked() {
+        if crate::icons::action_button(ui,SwIcon::CostingBoq,"核对项目造价",true,false).clicked() {
             self.switch_module(ModuleId::Costing);
         }}
     }

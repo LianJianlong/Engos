@@ -132,8 +132,8 @@ impl EngCraftDesktopApp{
   let active=self.doc.audit_rules.iter().filter(|r|r.enabled).count();
   ui.label(format!("{}: {active}/{}",label(ui,"已确认启用"),self.doc.audit_rules.len()));
   if active==0{ui.small(label(ui,"未设置项目阈值"));}
-  if !self.audit_rule_pending(){if ui.button(label(ui,"编辑项目规则")).clicked(){self.begin_rules();}for r in &self.doc.audit_rules{ui.label(format!("{} · v{} · {} {}",r.title,r.version,r.max_limit,r.unit));}return;}
-  if ui.button(label(ui,"新增项目规则")).clicked(){
+  if !self.audit_rule_pending(){if crate::icons::action_button(ui,SwIcon::NoteAnnotation,"编辑项目规则",true,false).clicked(){self.begin_rules();}for r in &self.doc.audit_rules{ui.label(format!("{} · v{} · {} {}",r.title,r.version,r.max_limit,r.unit));}return;}
+  if crate::icons::action_button(ui,SwIcon::NewDoc,"新增项目规则",true,false).clicked(){
    let id=Uuid::new_v4().to_string();let d=self.audit_state.draft.as_mut().unwrap();d.rules.push(CustomRuleSpec{id:id.clone(),title:"Project budget cap".into(),metric:"grand_total_incl_tax".into(),max_limit:Decimal::ZERO,version:1,unit:self.cost.currency.code().into(),evidence:String::new(),enabled:false});d.values.insert(id.clone(),"0".into());self.audit_state.selected_rule=Some(id);self.audit_state.rule_preview=None;
   }
   let d=self.audit_state.draft.as_mut().unwrap();
@@ -148,13 +148,13 @@ impl EngCraftDesktopApp{
    });
    ui.horizontal(|ui|{ui.label(label(ui,"项目限值"));ui.add(egui::TextEdit::singleline(d.values.entry(id.clone()).or_default()).desired_width(80.0));if r.metric=="grand_total_incl_tax"{egui::ComboBox::from_id_salt("audit-unit").selected_text(&r.unit).show_ui(ui,|ui|{for u in ["USD","EUR","GBP","CNY","SAR","AED"]{ui.selectable_value(&mut r.unit,u.into(),u);}});}else{ui.label(&r.unit);}});
    ui.label(label(ui,"阈值依据"));ui.text_edit_multiline(&mut r.evidence);
-   if ui.button(label(ui,"删除候选规则")).clicked(){d.rules.retain(|r|r.id!=id);d.values.remove(&id);self.audit_state.selected_rule=None;self.audit_state.rule_preview=None;}
+   if crate::icons::action_button(ui,SwIcon::Trash,"删除候选规则",true,false).clicked(){d.rules.retain(|r|r.id!=id);d.values.remove(&id);self.audit_state.selected_rule=None;self.audit_state.rule_preview=None;}
   }}
   ui.label(label(ui,"变更原因"));ui.text_edit_multiline(&mut d.reason);
-  if ui.button(label(ui,"预览项目规则")).clicked(){self.audit_state.rule_preview=None;self.audit_state.error=self.preview_audit_rules().err();}
+  if crate::icons::action_button(ui,SwIcon::SearchGlass,"预览项目规则",true,false).clicked(){self.audit_state.rule_preview=None;self.audit_state.error=self.preview_audit_rules().err();}
   let current=self.rule_current();
-  if ui.add_enabled(current,egui::Button::new(label(ui,"确认项目规则"))).clicked(){self.audit_state.error=self.commit_rules().err();}
-  if ui.button(label(ui,"取消规则编辑")).clicked(){self.audit_state.draft=None;self.audit_state.rule_preview=None;self.audit_state.error=None;return;}
+  if crate::icons::action_button(ui,SwIcon::CheckOk,"确认项目规则",current,false).clicked(){self.audit_state.error=self.commit_rules().err();}
+  if crate::icons::action_button(ui,SwIcon::ClearX,"取消规则编辑",true,false).clicked(){self.audit_state.draft=None;self.audit_state.rule_preview=None;self.audit_state.error=None;return;}
   if let Some(p)=&self.audit_state.rule_preview{
    if !current{ui.colored_label(Color32::DARK_RED,label(ui,"候选已过期"));}
    for c in &p.checks{ui.colored_label(if c.passed{SW_OK}else{Color32::DARK_RED},format!("{} · {}",label(ui,if c.passed{"通过"}else{"复核"}),c.title));ui.label(format!("{} / {}",localized(ui.ctx(),&c.actual_value),c.threshold)).on_hover_text(localized(ui.ctx(),&c.message));}
@@ -163,15 +163,15 @@ impl EngCraftDesktopApp{
  }
  pub(crate) fn audit_snapshot_panel(&mut self,ui:&mut egui::Ui){
   ui.small(label(ui,"限定范围证据，非专业签章"));
-  if ui.button(label(ui,"生成审计预览")).clicked(){self.preview_snapshot();}
-  if self.audit_snapshot_pending()&&ui.button(label(ui,"取消审计预览")).clicked(){self.audit_state.snapshot=None;self.audit_state.error=None;}
+  if crate::icons::action_button(ui,SwIcon::ProbeSensor,"生成审计预览",true,false).clicked(){self.preview_snapshot();}
+  if self.audit_snapshot_pending()&&crate::icons::action_button(ui,SwIcon::ClearX,"取消审计预览",true,false).clicked(){self.audit_state.snapshot=None;self.audit_state.error=None;}
   let current=self.snapshot_current();
-  if ui.add_enabled(current&&!self.audit_pending_edits(),egui::Button::new(label(ui,"冻结审计证据"))).clicked(){self.audit_state.error=self.freeze_snapshot().err();}
+  if crate::icons::action_button(ui,SwIcon::Lock,"冻结审计证据",current&&!self.audit_pending_edits(),false).clicked(){self.audit_state.error=self.freeze_snapshot().err();}
   if let Some(p)=self.audit_state.snapshot.clone(){
    let v=p.payload;ui.label(format!("{} {} · {} {} · {} {}",label(ui,"通过"),count(&v,"PASS"),label(ui,"复核"),count(&v,"REVIEW"),label(ui,"阻断"),count(&v,"BLOCKED")));
    if let Some(fs)=v["findings"].as_array(){for f in fs{
     let status=f["status"].as_str().unwrap_or("");let module=f["module"].as_u64().unwrap_or(0) as usize;
-    ui.push_id(f["code"].as_str().unwrap_or("unknown"),|ui|{ui.horizontal_wrapped(|ui|{ui.colored_label(if status=="PASS"{SW_OK}else if status=="NOT_CHECKED"{Color32::GRAY}else{Color32::DARK_RED},label(ui,status_label(status)));ui.label(label(ui,f["label"].as_str().unwrap_or("")));if ui.small_button(label(ui,"定位")).clicked()&&module<12{self.switch_module(ModuleId::ALL[module]);}});
+    ui.push_id(f["code"].as_str().unwrap_or("unknown"),|ui|{ui.horizontal_wrapped(|ui|{ui.colored_label(if status=="PASS"{SW_OK}else if status=="NOT_CHECKED"{Color32::GRAY}else{Color32::DARK_RED},label(ui,status_label(status)));ui.label(label(ui,f["label"].as_str().unwrap_or("")));let target=label(ui,f["label"].as_str().unwrap_or(""));if crate::icons::action_button_target(ui,SwIcon::ZoomFit,"定位审计发现项",&target,"定位",module<12,false).clicked()&&module<12{self.switch_module(ModuleId::ALL[module]);}});
     ui.collapsing(label(ui,"证据明细"),|ui|{ui.label(serde_json::to_string_pretty(&f["details"]).unwrap_or_default());});});
    }}
   }
@@ -187,7 +187,7 @@ impl EngCraftDesktopApp{
     let current_match=source_match&&sha(&r["body"]["payload"])==sha(&self.audit_payload());
     ui.small(label(ui,if current_match{"当前证据一致"}else if source_match{"来源一致；运行证据为历史快照"}else{"历史版本；来源已变更"}));
     ui.label(r["sha256"].as_str().unwrap_or(""));
-    if ui.add_enabled(valid,egui::Button::new(label(ui,"导出冻结证据 JSON"))).clicked(){if let Ok(id)=Uuid::parse_str(r["body"]["id"].as_str().unwrap_or("")){let bytes=serde_json::to_vec_pretty(r).unwrap();self.save_export_file(&format!("audit-{id}.json"),&bytes);}}
+    if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出冻结证据 JSON",valid,false).clicked(){if let Ok(id)=Uuid::parse_str(r["body"]["id"].as_str().unwrap_or("")){let bytes=serde_json::to_vec_pretty(r).unwrap();self.save_export_file(&format!("audit-{id}.json"),&bytes);}}
   }
   if let Some(e)=&self.audit_state.error{ui.colored_label(Color32::DARK_RED,localized(ui.ctx(),e));}
  }

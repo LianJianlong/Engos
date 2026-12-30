@@ -83,26 +83,26 @@ impl EngCraftDesktopApp{
   if self.doc.vo_baseline.is_none(){ui.colored_label(Color32::GRAY,l(ui,"未锁定 · 临时基准"));}
   else if self.baseline.formal_for(&self.doc.project_id){ui.colored_label(SW_OK,l(ui,"基准档案摘要一致"));ui.small(self.baseline.recorded_at.map(|d|d.format("%F %R UTC").to_string()).unwrap_or_default());ui.small(&self.baseline.reason);}
   else{ui.colored_label(SW_ERR,l(ui,"旧版基准缺少正式来源；只可预览"));}
-  if !self.vo_has_pending()&&ui.button(l(ui,"锁定当前为基准")).clicked(){self.preview_vo_baseline();}
+  if !self.vo_has_pending()&&crate::icons::action_button(ui,SwIcon::Lock,"锁定当前为基准",true,false).clicked(){self.preview_vo_baseline();}
   if let Some(d)=self.vo_state.draft.as_mut(){
    ui.label(format!("{} R{} · {}",l(ui,"基准候选"),d.candidate.revision,d.candidate.entities.len()));
    ui.label(l(ui,"基准依据"));ui.add(egui::TextEdit::multiline(&mut d.reason).desired_rows(2));
-   if ui.button(l(ui,"确认基准")).clicked(){self.vo_state.error=self.confirm_vo_baseline().err();}
-   if ui.button(l(ui,"取消基准候选")).clicked(){self.vo_state.draft=None;self.vo_state.error=None;}
+   if crate::icons::action_button(ui,SwIcon::CheckOk,"确认基准",true,false).clicked(){self.vo_state.error=self.confirm_vo_baseline().err();}
+   if crate::icons::action_button(ui,SwIcon::ClearX,"取消基准候选",true,false).clicked(){self.vo_state.draft=None;self.vo_state.error=None;}
   }
   let options=self.doc.vo_baseline_history.iter().enumerate().map(|(i,b)|(i,b.id,b.revision)).collect::<Vec<_>>();
   if !options.is_empty(){ui.collapsing(l(ui,"历史基准"),|ui|{
    for (i,id,rev) in options{
     if ui.selectable_label(id==self.baseline.id,format!("R{rev} · #{}",i+1)).clicked(){if let Some(b)=self.doc.vo_baseline_history.get(i).cloned(){self.choose_vo_baseline(b);}}
    }
-   if ui.button(l(ui,"当前锁定基准")).clicked(){if let Some(b)=self.doc.vo_baseline.clone(){self.choose_vo_baseline(b);}}
+   if crate::icons::action_button(ui,SwIcon::OpenFolder,"当前锁定基准",true,false).clicked(){if let Some(b)=self.doc.vo_baseline.clone(){self.choose_vo_baseline(b);}}
   });}
   ui.horizontal_wrapped(|ui|{
-   if ui.small_button(l(ui,"升版 Rev+1")).clicked(){self.recompute_all();self.notify(format!("工程已升版至 Rev {}",self.doc.revision),false);}
-   if ui.small_button(l(ui,"重新核算并导出 VO JSON")).clicked(){self.export_vo();}
+   if crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"升版 Rev+1",true,false).clicked(){self.recompute_all();self.notify(format!("工程已升版至 Rev {}",self.doc.revision),false);}
+   if crate::icons::action_button(ui,SwIcon::ExportArrow,"重新核算并导出 VO JSON",true,false).clicked(){self.export_vo();}
   });
   let current=self.vo_report_current();
-  if ui.add_enabled(current&&self.baseline.formal_for(&self.doc.project_id)&&!self.vo_has_pending(),egui::Button::new(l(ui,"冻结变更估算"))).clicked(){self.vo_state.error=self.freeze_vo_estimate().err();}
+  if crate::icons::action_button(ui,SwIcon::SaveDisk,"冻结变更估算",current&&self.baseline.formal_for(&self.doc.project_id)&&!self.vo_has_pending(),false).clicked(){self.vo_state.error=self.freeze_vo_estimate().err();}
   if let Some(r)=&self.vo_report{
    if r.quantity_precision_change.is_some(){ui.colored_label(Color32::from_rgb(180,105,20),l(ui,"含数量精度政策差异；不是物理增减或商务批准"));}
    let d=&r.reconciliation;
@@ -139,7 +139,7 @@ impl EngCraftDesktopApp{
   if let Some(v)=self.doc.vo_records.iter().find(|r|r["body"]["id"].as_str()==self.vo_state.selected_record.as_deref()){
    let valid=v["sha256"].as_str()==Some(sha(&v["body"]).as_str());let current=v["body"]["payload"]["comparison_source_sha256"].as_str()==Some(self.vo_compare_source().as_str());
    ui.colored_label(if valid{SW_OK}else{SW_ERR},l(ui,if valid{"档案摘要一致"}else{"档案摘要异常"}));ui.small(l(ui,if current{"当前证据一致"}else{"历史版本；来源已变更"}));
-   if ui.add_enabled(valid,egui::Button::new(l(ui,"导出冻结估算 JSON"))).clicked(){if let Some(id)=v["body"]["id"].as_str().and_then(|s|Uuid::parse_str(s).ok()){let bytes=serde_json::to_vec_pretty(v).unwrap();self.save_export_file(&format!("VO-{id}.json"),&bytes);}}
+   if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出冻结估算 JSON",valid,false).clicked(){if let Some(id)=v["body"]["id"].as_str().and_then(|s|Uuid::parse_str(s).ok()){let bytes=serde_json::to_vec_pretty(v).unwrap();self.save_export_file(&format!("VO-{id}.json"),&bytes);}}
   }
   if let Some(e)=&self.vo_state.error{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}
  }

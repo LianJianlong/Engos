@@ -58,6 +58,16 @@ pub(crate) fn assert_no_sidebar_guide(a:&mut EngCraftDesktopApp){
 pub(crate) fn full_right_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
     for _ in 0..3{let _=full_frame(a,ctx,vec![]);}let out=full_frame(a,ctx,vec![]);let p=label_pos(&out,label).unwrap_or_else(||panic!("missing full-window context control {label}"));let _=full_frame(a,ctx,vec![egui::Event::PointerMoved(p)]);for pressed in [true,false]{let _=full_frame(a,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Secondary,pressed,modifiers:Default::default()}]);}
 }
+// A floating dialog can still move as its measured contents settle. Use actual
+// response positions after several timed frames rather than clicking stale geometry.
+pub(crate) fn stable_dialog_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
+    let mut time=ctx.input(|i|i.time);
+    let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|{time+=0.7;full_frame_input(a,ctx,events,Default::default(),Some(time))};
+    for _ in 0..8{let _=step(a,vec![]);}let o=step(a,vec![]);
+    let mut p=crate::action_help::test_position(ctx,label).or_else(||label_pos(&o,label)).unwrap_or_else(||panic!("missing dialog control {label}"));
+    for _ in 0..3{let o=step(a,vec![egui::Event::PointerMoved(p)]);p=crate::action_help::test_position(ctx,label).or_else(||label_pos(&o,label)).unwrap_or(p);}
+    for pressed in [true,false]{let _=step(a,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+}
 pub(crate) fn full_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
     for _ in 0..3{let _=full_frame(a,ctx,vec![]);}let out=full_frame(a,ctx,vec![]);let p=crate::action_help::test_position(ctx,label).or_else(||label_pos(&out,label)).unwrap_or_else(||panic!("missing full-window control {label}"));let _=full_frame(a,ctx,vec![egui::Event::PointerMoved(p)]);for pressed in [true,false]{let _=full_frame(a,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
 }
@@ -87,7 +97,7 @@ fn shared_dialogs_bilingual_preview_confirmation_and_recovery_menu(){
  let before=serde_json::to_value(&a.doc).unwrap();
  full_click(&mut a,&ctx,"File");full_click(&mut a,&ctx,"Automatic backup / recovery");
  for _ in 0..10{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
- assert!(label_pos(&o,"Create recovery copy now").is_some());assert!(label_pos(&o,"No recovery copies yet").is_some());dump(&ctx,o,"UI02F_en_recovery");
+ assert!(crate::action_help::test_position(&ctx,"Create recovery copy now").is_some());assert!(label_pos(&o,"No recovery copies yet").is_some());dump(&ctx,o,"UI02F_en_recovery");
  assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
  let mut b=EngCraftDesktopApp::blank();b.ui_lang=UiLang::EnUs;b.ai_prompt="建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();b.ai_run_prompt();assert!(b.doc.entities.is_empty());
  capture(&mut b,"UI02F_en_model_preview");b.ui_lang=UiLang::ZhCn;capture(&mut b,"UI02F_zh_model_preview");b.ui_lang=UiLang::EnUs;
@@ -371,4 +381,44 @@ fn ui04c_real_hover_shift_option_release_and_guarded_clicks(){
     let original=serde_json::to_value(&fees.doc.costing_config).unwrap();run(&mut fees,"编辑费用规则","09_en_fee",true,true,true,false);
     let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut fees,&ctx,"预览费用规则");assert_eq!(serde_json::to_value(&fees.doc.costing_config).unwrap(),original);assert!(fees.doc.cost_audit.is_empty());
     full_click(&mut fees,&ctx,"取消费用草稿");assert_eq!(serde_json::to_value(&fees.doc.costing_config).unwrap(),original);
+}
+
+#[test]
+fn ui04d_actual_hover_guards_and_candidate_choice(){
+    fn run(a:&mut EngCraftDesktopApp,key:&str,name:&str,english:bool,alt:bool,click_action:bool,disabled:bool){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);let mut time=0.;
+        let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,mods:egui::Modifiers|{time+=0.7;full_frame_input(a,&ctx,events,mods,Some(time))};
+        let texts=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let help=crate::action_help::lookup(key,english).unwrap();
+        for _ in 0..5{let _=step(a,vec![],Default::default());}
+        let o=step(a,vec![],Default::default());assert!(!texts(&o).iter().any(|t|t==help.title),"persistent action text {key}");dump(&ctx,o,&format!("UI04D_{name}_idle"));
+        let target=crate::action_help::test_position(&ctx,key).unwrap_or_else(||panic!("actual response unavailable {key}"));
+        let before=serde_json::to_value(&a.doc).unwrap();
+        let _=step(a,vec![egui::Event::PointerMoved(target)],Default::default());for _ in 0..4{let _=step(a,vec![],Default::default());}
+        let o=step(a,vec![],Default::default());let l=texts(&o);assert!(l.iter().any(|t|t==help.title),"missing normal hover {}",help.title);assert!(!l.iter().any(|t|t==if english{"How to use"}else{"操作指南"}));
+        let mods=if alt{egui::Modifiers{alt:true,..Default::default()}}else{egui::Modifiers{shift:true,..Default::default()}};
+        for _ in 0..4{let _=step(a,vec![],mods);}
+        let o=step(a,vec![],mods);let l=texts(&o);let headings=if english{["Function","How to use","Example"]}else{["功能","操作指南","功能示例"]};
+        for key in headings.into_iter().chain([help.function,help.steps,help.example]){assert!(l.iter().any(|t|t==key),"missing detail {key}: {l:?}");}
+        if disabled{assert!(l.iter().any(|t|t.contains(if english{"Unavailable until"}else{"当前条件未满足"})));}
+        dump(&ctx,o,&format!("UI04D_{name}_detail"));
+        assert_eq!(serde_json::to_value(&a.doc).unwrap(),before,"hover must not commit");
+        let o=step(a,vec![],Default::default());assert!(!texts(&o).iter().any(|t|t==headings[1]));
+        if click_action{for pressed in [true,false]{let _=step(a,vec![egui::Event::PointerButton{pos:target,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}],Default::default());}}
+        if disabled{assert_eq!(serde_json::to_value(&a.doc).unwrap(),before,"disabled action must not commit");}
+    }
+    let mut audit=EngCraftDesktopApp::blank();audit.switch_module(ModuleId::Audit);audit.sidebar.pages[9]=3;
+    let before=serde_json::to_value(&audit.doc).unwrap();run(&mut audit,"编辑项目规则","10_zh_rules",false,false,true,false);
+    run(&mut audit,"确认项目规则","10_zh_disabled",false,false,true,true);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut audit,&ctx,"取消规则编辑");assert_eq!(serde_json::to_value(&audit.doc).unwrap(),before);
+    audit.ui_lang=UiLang::EnUs;audit.sidebar.pages[9]=4;run(&mut audit,"冻结审计证据","10_en_frozen_disabled",true,true,true,true);
+    let mut vo=EngCraftDesktopApp::initial();vo.ui_lang=UiLang::EnUs;vo.switch_module(ModuleId::Phase4Vo);vo.sidebar.pages[10]=0;
+    let before=serde_json::to_value(&vo.doc).unwrap();run(&mut vo,"冻结变更估算","11_en_freeze_disabled",true,true,true,true);
+    run(&mut vo,"锁定当前为基准","11_en_baseline",true,true,true,false);assert!(vo.vo_has_pending());
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut vo,&ctx,"确认基准");assert!(vo.doc.vo_baseline.is_none());full_click(&mut vo,&ctx,"取消基准候选");assert_eq!(serde_json::to_value(&vo.doc).unwrap(),before);
+    let mut sync=EngCraftDesktopApp::blank();sync.ui_lang=UiLang::EnUs;sync.switch_module(ModuleId::SyncOperation);run(&mut sync,"登录","12_en_login",true,true,false,false);
+    let mut p=EngCraftDesktopApp::blank();p.ai_prompt="建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();p.ai_run_prompt();assert!(p.proposal_has_pending());
+    p.ai_prompt="建一道 8米 x 0.3米 x 4.2米 的 PIR 保温外墙".into();p.ai_run_prompt();let before=serde_json::to_value(&p.doc).unwrap();run(&mut p,"确认添加","shared_zh_disabled",false,false,true,true);
+    run(&mut p,"保留原候选","shared_zh_keep",false,false,true,false);assert!(p.proposal_has_pending());assert_eq!(serde_json::to_value(&p.doc).unwrap(),before);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut p,&ctx,"取消");assert!(!p.proposal_has_pending());assert_eq!(serde_json::to_value(&p.doc).unwrap(),before);
 }
