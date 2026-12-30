@@ -4347,7 +4347,7 @@ mod sketch_acceptance {
         let exported=app.doc.sketches.iter().find(|s|s.id.starts_with(&format!("profile-xy-{source}-"))).unwrap();
         assert!(exported.points.iter().any(|p|mm(p.x)==940. && mm(p.y)==2100.));
         assert_eq!(mm(exported.elevation),500.);
-        let dxf=eng_interop::export_dxf_plan(&[],&[exported.clone()]); assert!(dxf.contains("10\n940\n20\n2100"));
+        let dxf=eng_interop::export_dxf_plan(&[],&[exported.clone()]).unwrap(); assert!(dxf.contains("10\n940\n20\n2100"));
         app.cad_feature(Op::Boss); app.cad.depth=100.;
         let solid=app.cad.operation(None).unwrap();
         assert_eq!(mm(solid.origin.x),940.); assert_eq!(mm(solid.origin.y),2000.); assert_eq!(mm(solid.origin.z),500.);

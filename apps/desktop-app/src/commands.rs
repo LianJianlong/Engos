@@ -152,6 +152,8 @@ impl EngCraftDesktopApp {
                 action!(ui, "工程图 DXF", self.export_sheet(false));
                 ui.menu_button(crate::localize::tr(ui.ctx(),"高级 CAD 交换"), |ui| self.exchange_menu(ui));
                 for (label, fmt) in [
+                    ("模型水平截面 DXF（源坐标）", "dxf-sections"),
+                    ("模型截面 DXF · 当前构件", "dxf-sections-selected"),
                     ("STEP AP242 实体（需CAD扩展）", "step"),
                     ("IFC 4.3 实体（本机）", "ifc"),
                     ("IFC 4.3 · 当前构件", "ifc-selected"),

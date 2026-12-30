@@ -12,16 +12,16 @@ const MAX_COORD:Decimal=Decimal::from_parts(1000000000,0,0,false,0);
 type Pt=[Decimal;2];
 type Ring=Vec<Pt>;
 #[derive(Clone,Debug)]
-enum Shape{
+pub(super) enum Shape{
     Layers(Vec<Layer>),
     Cylinder{radius:Decimal,wall:Option<Decimal>,length:Decimal},
 }
 #[derive(Clone,Debug)]
-struct Layer{lo:Decimal,hi:Decimal,outer:Ring,holes:Vec<Ring>}
+pub(super) struct Layer{pub(super) lo:Decimal,pub(super) hi:Decimal,pub(super) outer:Ring,pub(super) holes:Vec<Ring>}
 #[derive(Clone,Debug)]
-struct Void{id:String,origin:[Decimal;3],dims:[Decimal;3]}
+pub(super) struct Void{id:String,pub(super) origin:[Decimal;3],pub(super) dims:[Decimal;3]}
 #[derive(Clone,Debug)]
-struct Plan{shape:Shape,voids:Vec<Void>,evidence:GeometryEvidence}
+pub(super) struct Plan{pub(super) shape:Shape,pub(super) voids:Vec<Void>,pub(super) evidence:GeometryEvidence}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct GeometryEvidence{
     pub entity_id:Uuid,pub name:String,pub storey:String,pub geometry_basis:String,
@@ -47,7 +47,7 @@ fn rect(l:Decimal,w:Decimal)->Ring{vec![[Z,Z],[l,Z],[l,w],[Z,w],[Z,Z]]}
 fn plan(e:&EngineeringEntity)->Result<Plan,String>{
     if e.id.is_nil(){return Err("构件UUID无效".into());}
     if e.category==EntityCategory::SiteEarthworks{return Err("场地土方网格不属于本实体交换范围".into());}
-    if e.is_reference_geometry(){return Err("参考几何或旧OBJ疑似包围盒不得作为实体导出 / Reference geometry cannot be exported as a solid".into());}
+    if e.is_reference_geometry(){return Err("参考几何或旧OBJ/DXF疑似包围盒不得作为实体导出 / Reference geometry cannot be exported as a solid".into());}
     if ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|s|s=="true")){return Err("源草图或特征依赖待复核".into());}
     let origin=[e.origin.x,e.origin.y,e.origin.z].map(|v|v.to_decimal_mm());
     let [l,w,h]=[e.dims.length,e.dims.width,e.dims.height].map(|v|v.to_decimal_mm());
@@ -96,7 +96,7 @@ fn plan(e:&EngineeringEntity)->Result<Plan,String>{
 /// Identical strict source geometry check for the real STEP adapter.
 /// Never turns an envelope into a solid and never drops a rejected component.
 pub fn validate_solid_export(entities:&[EngineeringEntity])->Result<Vec<GeometryEvidence>,String>{Ok(plans(entities)?.into_iter().map(|p|p.evidence).collect())}
-fn plans(entities:&[EngineeringEntity])->Result<Vec<Plan>,String>{
+pub(super) fn plans(entities:&[EngineeringEntity])->Result<Vec<Plan>,String>{
     if entities.is_empty(){return Err("空模型无可交换实体".into());}
     if entities.len()>10000{return Err("实体交换超过10000个构件；请选择子范围".into());}
     let mut ids=BTreeSet::new();let mut result=vec![];let mut issues=vec![];

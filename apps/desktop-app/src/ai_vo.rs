@@ -99,10 +99,11 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn preview_dxf(&mut self, text: &str) {
+        if eng_interop::is_section_dxf(text){self.notify("模型截面线稿不能自动重建成计量实体；请使用原始已确认模型",true);return;}
         let seq = (self.doc.entities.len() + 1) as u32;
         let res = reconstruct_3d_from_dxf(text, &self.doc.project_code, dec!(3600), seq);
         self.stage(
-            "DXF 图层重建".into(),
+            "DXF 图层参照包络（单位/高度待核）".into(),
             res.reconstructed.into_iter().map(|r| r.entity).collect(),
         );
     }

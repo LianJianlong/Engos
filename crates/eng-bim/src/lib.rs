@@ -159,12 +159,18 @@ pub fn reference_geometry_status(e:&EngineeringEntity)->ReferenceGeometryStatus 
             && v["size_mm"].as_array().is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_i64().is_some_and(|n|n>0)))
             && v["quantization"]=="floor_min_ceil_max"
         });
-        return if valid{ReferenceEnvelope}else{InvalidProvenance};
+        let dxf=serde_json::from_str::<serde_json::Value>(raw).ok().is_some_and(|v|{
+            v["format"]=="DXF"&&v["coordinate_unit"]=="assumed_mm_unverified_reference_only"&&v["source_sha256"].as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))
+            &&v["source_layer"].as_str().is_some_and(|s|!s.is_empty())&&v["origin_nm"].as_array().is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_str().is_some_and(|s|s.parse::<i128>().is_ok())))
+            &&v["size_nm"].as_array().is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_str().is_some_and(|s|s.parse::<i128>().is_ok_and(|n|n>0))))
+            &&v["basis"]=="layer_bbox_with_height_assumption"
+        });
+        return if valid||dxf{ReferenceEnvelope}else{InvalidProvenance};
     }
     if e.property_overrides.contains_key("engos.reference.mesh"){return ReferenceMesh;}
     // Old imports had no protected marker. A remaining group or name is
     // sufficient to require review, not proof of their actual source bytes.
-    if e.assembly_group.eq_ignore_ascii_case("OBJ")||e.name.starts_with("OBJ 参照 "){return LegacySuspect;}
+    if e.assembly_group.eq_ignore_ascii_case("OBJ")||e.name.starts_with("OBJ 参照 ")||e.assembly_group=="2D-DXF-Reconstructed"||e.name.starts_with("DXF_"){return LegacySuspect;}
     Native
 }
 impl EngineeringEntity {

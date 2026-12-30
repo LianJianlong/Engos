@@ -178,6 +178,8 @@ def read_dxf(path):
     from ezdxf import units
     from ezdxf.path import make_path
     doc = ezdxf.readfile(path)
+    if any(layer.dxf.name.startswith("ENGOS_R10_") for layer in doc.layers):
+        raise ValueError("Engos horizontal section linework is not a solid import; use original confirmed geometry")
     factor = units.conversion_factor(doc.units or units.MM,units.MM)
     items = []
     groups = {}
@@ -208,39 +210,19 @@ def read_dxf(path):
     return items
 
 
-def write_dxf(path, items):
-    import ezdxf
-    doc = ezdxf.new("R2010")
-    doc.units = ezdxf.units.MM
-    space = doc.modelspace()
-    for i,item in enumerate(items):
-        x,y,z = item["origin"]
-        l,w,_ = item["size"]
-        if item.get("mesh"):
-            raise ValueError("Reference mesh has no editable DXF profile")
-        layers = item.get("layers") or [[0,0,[[[(0,0),(l,0),(l,w),(0,w)]]]]]
-        for k,(lo,_,polygons) in enumerate(layers):
-            for b,rings in enumerate(polygons):
-                for j,ring in enumerate(rings):
-                    name = f"ENGOS_{i}_{k}_{b}_{'HOLE' if j else 'OUTER'}"
-                    if name not in doc.layers:
-                        doc.layers.add(name)
-                    space.add_lwpolyline([(x+u,y+v) for u,v in ring], close=True,
-                                         dxfattribs={"elevation":z+lo,"layer":name})
-    doc.saveas(path)
-
-
 def run(mode, path, items):
     if mode.startswith("read"):
         result = {"read_step":read_step,"read_ifc":read_ifc,"read_dxf":read_dxf}[mode](path)
         if not result or len(result)>1000 or sum(len(i.get("faces",[])) for i in result)>150000:
             raise ValueError("Expected 1-1000 objects and at most 150000 triangles")
         return result
+    if mode=="write_dxf":
+        raise ValueError("Legacy DXF envelope export disabled; use validated native horizontal section export")
     if not items:
         raise ValueError("Empty project")
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         target = Path(tmp)/path.name
-        {"write_step":write_step,"write_dxf":write_dxf}[mode](target,items)
+        {"write_step":write_step}[mode](target,items)
         # Only publish a complete file and never replace an existing target.
         os.link(target,path)
     return []

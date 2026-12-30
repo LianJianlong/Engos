@@ -48,7 +48,7 @@ use eng_costing::{
     FeeBasis,
 };
 use eng_interop::{
-    export_dxf_plan, export_solidcraft_script,
+    export_solidcraft_script,
 };
 use eng_phase4::{
     ExactSpatialIndex, LargeSceneSpatialStats,
@@ -758,10 +758,8 @@ impl EngCraftDesktopApp {
             "ifc" => self.native_ifc_export(false),
             "ifc-selected" => self.native_ifc_export(true),
             "step" => self.start_step_export(),
-            "dxf" => {
-                let s = export_dxf_plan(&self.doc.entities, &self.export_snapshot().sketches);
-                self.save_export_file("plan_2d.dxf", s.as_bytes());
-            }
+            "dxf"|"dxf-sections" => self.native_dxf_sections_export(false),
+            "dxf-sections-selected" => self.native_dxf_sections_export(true),
             "solidcraft" => {
                 let sc = export_solidcraft_script(&self.doc.params, &self.doc.entities);
                 let s = serde_json::to_string_pretty(&sc).unwrap_or_default();
@@ -2151,8 +2149,8 @@ impl eframe::App for EngCraftDesktopApp {
                                         if ui.button(crate::localize::tr(ui.ctx(),"右视 (Right)")).clicked() { self.vp.orient([1,0,0]); }
                                     });
                                     ui.separator();
-                                    if ui.button(crate::localize::tr(ui.ctx(),"↗ 导出 AutoCAD 2D 图纸 (.dxf)")).clicked() {
-                                        self.export_format("dxf");
+                                    if ui.button(crate::localize::tr(ui.ctx(),"模型水平截面 DXF（源坐标）")).clicked() {
+                                        self.export_format("dxf-sections");
                                     }
                                 });
                             }

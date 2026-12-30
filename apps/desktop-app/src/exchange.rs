@@ -237,6 +237,7 @@ fn execute(
     execute_with_python(mode,path,entities,height,python())
 }
 fn execute_with_python(mode:&str,path:PathBuf,entities:Vec<EngineeringEntity>,height:f64,interpreter:PathBuf)->Result<Vec<EngineeringEntity>,String>{
+    if mode=="write_dxf"{return Err("旧DXF包络导出已停用；请使用本机模型水平截面DXF".into());}
     if mode=="write_ifc"{return Err("IFC 实体须通过本机验证导出入口".into());}
     let verified=if mode=="write_step"{Some(eng_interop::validate_solid_export(&entities)?)}else{None};
     if !interpreter.is_file(){return Err("STEP AP242 实体导出需要已安装并实际执行的CAD几何扩展；未生成占位文件".into());}
@@ -294,6 +295,28 @@ impl EngCraftDesktopApp {
     fn exchange_path(&self,base:&str,ext:&str)->PathBuf{
         let first=self.export_dir.join(format!("{base}.{ext}"));
         if first.exists(){self.export_dir.join(format!("{base}_R{}_{}.{}",self.doc.revision,&Uuid::new_v4().simple().to_string()[..8],ext))}else{first}
+    }
+    pub(super) fn native_dxf_sections_export(&mut self,selected:bool){
+        let run=(||->Result<(PathBuf,eng_interop::DxfSectionExport),String>{
+            if !self.collaboration_pending().is_empty(){return Err("先确认或取消工作候选，再导出已提交模型截面".into());}
+            let entities=self.committed_exchange_sources(selected)?;
+            let sketches=if selected{vec![]}else{self.export_snapshot().sketches};
+            let result=eng_interop::export_dxf_sections(&entities,&sketches)?;
+            std::fs::create_dir_all(&self.export_dir).map_err(|e|e.to_string())?;
+            let path=self.exchange_path("model_horizontal_sections","dxf");
+            recovery::write_new(&path,result.text.as_bytes()).map_err(|e|format!("交换文件写入失败；原文件未覆盖：{e}"))?;Ok((path,result))
+        })();
+        match run{
+            Ok((path,result))=>{
+                let rows=result.evidence.iter().take(80).map(|e|format!("{} · Z={}…{} mm @ {} mm · {} · {} LINE",e.source_name,e.z_low_mm.normalize(),e.z_high_mm.normalize(),e.sample_z_mm.normalize(),e.area_mm2.map(|a|format!("{} m²",(a/dec!(1000000)).normalize())).unwrap_or("N/A (sketch)".into()),e.segments)).collect::<Vec<_>>().join("\n");
+                self.show_report("模型水平截面DXF导出",format!("已导出 {} 个独立截面/草图层，{} 条线段。\n毫米单位；世界XYZ；在各实际层区间中点取截面，保留源UUID/摘要。\n非合成平面图、非三维实体、非工程图。DXF不得自动重建为计量实体。\n主视口显示不等于DXF截面；请在CAD中查看各独立层。\n{}\n{}",result.evidence.len(),result.evidence.iter().map(|e|e.segments).sum::<usize>(),path.display(),rows));
+                self.notify("模型水平截面DXF已导出；请查看范围",false);
+            }
+            Err(e)=>{
+                self.show_report("模型水平截面DXF阻断",format!("没有生成占位/部分文件，原文件保持。\n{e}\n可明确选择单个受支持构件；参照、未知及圆管不代替实体截面。"));
+                self.notify("模型水平截面DXF未导出；请查看阻断依据",true);
+            }
+        }
     }
     pub(super) fn native_ifc_export(&mut self,selected:bool){
         let run=(||->Result<(PathBuf,eng_interop::IfcExport),String>{
@@ -363,6 +386,7 @@ impl EngCraftDesktopApp {
         for ext in ["step", "ifc", "dxf"] {
             for read in [true, false] {
                 if !read&&ext=="ifc"{continue;}
+                if !read&&ext=="dxf"{if ui.button(crate::localize::tr(ui.ctx(),"模型水平截面 DXF（源坐标）")).clicked(){self.export_format("dxf-sections");ui.close_menu();return;}continue;}
                 if !read&&ext=="step"{if ui.button(crate::localize::tr(ui.ctx(),"STEP AP242 实体（需CAD扩展）")).clicked(){self.export_format("step");ui.close_menu();return;}continue;}
                 let (action, base, verb) = if read {
                     ("预览导入", "import", "read")
@@ -440,6 +464,87 @@ mod verified_exchange_tests {
         e.cylinder=None;e.property_overrides.clear();e.openings=vec![eng_core::ExactOpening{id:"Door".into(),label:"Door".into(),orientation:Some(eng_core::OpeningOrientation::WallXzThroughY),width:FixedLength::from_mm(1000),height:FixedLength::from_mm(2000),offset_x:FixedLength::from_mm(500),sill_height:FixedLength::from_mm(500)}];e
     }
     fn test_directory() -> PathBuf {let p=std::env::temp_dir().join(format!("engos-i01-{}",Uuid::new_v4()));std::fs::create_dir(&p).unwrap();p}
+    #[test]
+    fn r10_old_dxf_command_missing_opening_and_elevation(){
+        let mut a=EngCraftDesktopApp::blank();let mut e=wall();
+        e.category=EntityCategory::BimSlab;e.origin=FixedPoint3D::from_mm(7000,2000,4000);e.dims=ExactDimension3D::from_mm(4000,3000,250);
+        let op=&mut e.openings[0];op.orientation=Some(eng_core::OpeningOrientation::SlabXyThroughZ);op.width=FixedLength::from_mm(1000);op.height=FixedLength::from_mm(500);op.offset_x=FixedLength::from_mm(1000);op.sill_height=FixedLength::from_mm(500);
+        a.doc.entities=vec![e];a.switch_module(ModuleId::Features);a.export_dir=test_directory();
+        a.export_format("dxf");let path=a.export_dir.join("model_horizontal_sections.dxf");let data=std::fs::read_to_string(path).unwrap();
+        assert!(data.contains("8000")&&data.contains("2500")&&data.contains("4125")&&data.contains("$INSUNITS"),"actual DXF lacks inner opening, section elevation and units: {}",data);
+    }
+    fn r10_slab()->EngineeringEntity{
+        let mut e=wall();e.id=Uuid::from_u128(2);e.name="Elevated slab opening".into();e.category=EntityCategory::BimSlab;e.origin=FixedPoint3D::from_mm(7000,2000,4000);e.dims=ExactDimension3D::from_mm(4000,3000,250);
+        let op=&mut e.openings[0];op.orientation=Some(eng_core::OpeningOrientation::SlabXyThroughZ);op.width=FixedLength::from_mm(1000);op.height=FixedLength::from_mm(500);op.offset_x=FixedLength::from_mm(1000);op.sill_height=FixedLength::from_mm(500);e
+    }
+    fn r10_layers()->EngineeringEntity{
+        let mut e=wall();e.id=Uuid::from_u128(3);e.name="Eccentric hole layers".into();e.category=EntityCategory::SketchExtrusion;e.origin=FixedPoint3D::from_mm(-2000,1000,2000);e.dims=ExactDimension3D::from_mm(1000,600,200);e.openings.clear();
+        e.property_overrides.insert("engcraft.profile.v1".into(),r#"[{"lo":0,"hi":100,"area":[{"exterior":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":600},{"x":0,"y":600},{"x":0,"y":0}],"interiors":[]}]},{"lo":100,"hi":200,"area":[{"exterior":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":600},{"x":0,"y":600},{"x":0,"y":0}],"interiors":[[{"x":100,"y":100},{"x":100,"y":300},{"x":300,"y":300},{"x":300,"y":100},{"x":100,"y":100}]]}]}]"#.into());
+        for(k,v)in [("cad.volume_m3","0.116"),("cad.area_m2","0.6"),("cad.surface_m2","1.92")]{e.property_overrides.insert(k.into(),v.into());}e
+    }
+    fn r10_menu(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str,advanced:bool){
+        use crate::compact_ui_tests::full_click;
+        let (file,export,adv)=if a.ui_lang==UiLang::EnUs{("File","Export","Advanced CAD exchange")}else{("文件","导出","高级 CAD 交换")};
+        full_click(a,ctx,file);full_click(a,ctx,export);if advanced{full_click(a,ctx,adv);}full_click(a,ctx,label);
+    }
+    #[test]
+    fn r10_actual_menu_sections_world_units_openings_and_layer_intervals(){
+        let mut a=EngCraftDesktopApp::blank();a.doc.entities=vec![wall(),r10_slab(),r10_layers()];
+        let mut sk=eng_core::Sketch2D::rectangle("rotated-world","Rotated sketch source",60,100,500);
+        sk.points=vec![eng_core::SketchPoint2D::from_mm(1000,2000),eng_core::SketchPoint2D::from_mm(1000,2100),eng_core::SketchPoint2D::from_mm(940,2100),eng_core::SketchPoint2D::from_mm(940,2000)];
+        a.doc.sketches=vec![sk];a.recompute_all();a.switch_module(ModuleId::Features);a.selected_id=Some(Uuid::from_u128(2));a.export_dir=test_directory();
+        let original=serde_json::to_value(&a.doc).unwrap();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        r10_menu(&mut a,&ctx,"模型水平截面 DXF（源坐标）",false);
+        assert_eq!(a.manager.report.as_ref().unwrap().0,"模型水平截面DXF导出");
+        crate::compact_ui_tests::capture_context(&mut a,&ctx,"R10_zh_sections");
+        let p=a.export_dir.join("model_horizontal_sections.dxf");let raw=std::fs::read_to_string(&p).unwrap();assert!(eng_interop::is_section_dxf(&raw));
+        let meta=raw.lines().filter_map(|s|s.strip_prefix("ENGOS_SECTION ")).map(|s|serde_json::from_str::<eng_interop::DxfSectionEvidence>(s).unwrap()).collect::<Vec<_>>();
+        assert_eq!(meta.len(),7);assert_eq!(meta[0].area_mm2,Some(dec!(1200000)));assert_eq!(meta[1].area_mm2,Some(dec!(900000)));assert_eq!(meta[2].area_mm2,Some(dec!(1200000)));
+        assert_eq!(meta[3].sample_z_mm,dec!(4125));assert_eq!(meta[3].area_mm2,Some(dec!(11500000)));
+        assert_eq!(meta[4].sample_z_mm,dec!(2050));assert_eq!(meta[5].sample_z_mm,dec!(2150));assert_eq!(meta[5].area_mm2,Some(dec!(560000)));
+        assert_eq!(meta[6].sample_z_mm,dec!(500));assert_eq!(meta[6].area_mm2,None);
+        assert_eq!(serde_json::to_value(&a.doc).unwrap(),original);
+        a.ui_lang=UiLang::EnUs;crate::compact_ui_tests::capture_context(&mut a,&ctx,"R10_en_sections");
+        a.manager.report=None;
+        // The advanced CAD route must use exactly the same native validator,
+        // not the old Python bbox or any optional adapter.
+        r10_menu(&mut a,&ctx,"Model horizontal sections DXF (source coordinates)",true);
+        assert_eq!(a.manager.report.as_ref().unwrap().0,"模型水平截面DXF导出");assert!(a.cad_job.is_none());
+        let next=std::fs::read_dir(&a.export_dir).unwrap().filter_map(Result::ok).find(|p|p.file_name().to_string_lossy().starts_with("model_horizontal_sections_R")).unwrap().path();
+        assert_eq!(std::fs::read_to_string(next).unwrap(),raw);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(),raw);assert_eq!(serde_json::to_value(&a.doc).unwrap(),original);
+        if let Some(output)=std::env::var_os("ENGOS_DXF_TEST_OUTPUT"){let d=PathBuf::from(output);std::fs::create_dir_all(&d).unwrap();std::fs::write(d.join("R10_actual_sections.dxf"),raw).unwrap();std::fs::write(d.join("R10_source.json"),serde_json::to_vec_pretty(&a.doc.entities).unwrap()).unwrap();}
+        std::fs::remove_dir_all(&a.export_dir).unwrap();
+    }
+    #[test]
+    fn r10_actual_mixed_invalid_reference_selected_and_pending(){
+        let mut a=EngCraftDesktopApp::blank();let mut bad=r10_slab();bad.openings[0].orientation=None;a.doc.entities=vec![wall(),bad];a.selected_id=Some(Uuid::from_u128(1));a.switch_module(ModuleId::Features);a.export_dir=test_directory();
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        r10_menu(&mut a,&ctx,"模型水平截面 DXF（源坐标）",false);assert_eq!(a.manager.report.as_ref().unwrap().0,"模型水平截面DXF阻断");assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),0);
+        crate::compact_ui_tests::capture_context(&mut a,&ctx,"R10_zh_invalid_direction");a.manager.report=None;
+        let p=a.export_dir.join("model_horizontal_sections.dxf");std::fs::write(&p,b"prior immutable").unwrap();
+        r10_menu(&mut a,&ctx,"模型截面 DXF · 当前构件",false);assert_eq!(a.manager.report.as_ref().unwrap().0,"模型水平截面DXF导出");assert_eq!(std::fs::read(&p).unwrap(),b"prior immutable");assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);a.manager.report=None;
+        let mut ref_entity=wall();ref_entity.id=Uuid::from_u128(12);ref_entity.assembly_group="2D-DXF-Reconstructed".into();a.doc.entities.push(ref_entity);a.selected_id=Some(Uuid::from_u128(12));a.ui_lang=UiLang::EnUs;
+        r10_menu(&mut a,&ctx,"Model sections DXF · selected component",false);assert_eq!(a.manager.report.as_ref().unwrap().0,"模型水平截面DXF阻断");assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);crate::compact_ui_tests::capture_context(&mut a,&ctx,"R10_en_reference_blocked");a.manager.report=None;
+        a.ai_prompt="建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();a.ai_run_prompt();assert!(a.proposal_has_pending());a.export_format("dxf-sections");assert!(a.proposal_has_pending());assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);a.cancel_preview();
+        a.doc.entities[2].category=EntityCategory::MepPipe;a.doc.entities[2].assembly_group="Native".into();a.doc.entities[2].openings.clear();a.doc.entities[2].dims=ExactDimension3D::from_mm(2000,200,200);
+        a.doc.entities[2].cylinder=Some(eng_core::ExactCylinder{outer_diameter:FixedLength::from_mm(200),wall_thickness:FixedLength::from_mm(10),length:FixedLength::from_mm(2000)});
+        a.export_format("dxf-sections-selected");assert!(a.manager.report.as_ref().unwrap().1.contains("不支持圆柱/圆管水平截面"));assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);
+        std::fs::remove_dir_all(&a.export_dir).unwrap();
+    }
+    #[test]
+    fn r10_actual_reference_dxf_reconstruction_no_qto_or_solid_export(){
+        let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Features);
+        let raw="0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALL_NORTH\n10\n0\n20\n0\n11\n8000\n21\n0\n0\nLINE\n8\nWALL_NORTH\n10\n8000\n20\n0\n11\n8000\n21\n250\n0\nTEXT\n8\nWALL_NORTH\n10\n0\n20\n0\n1\nNorth Wall H=3600mm\n0\nENDSEC\n0\nEOF\n";
+        a.preview_dxf(raw);assert!(a.proposal_has_pending());let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::compact_ui_tests::capture_context(&mut a,&ctx,"R10_zh_reference_preview");a.ui_lang=UiLang::EnUs;crate::compact_ui_tests::capture_context(&mut a,&ctx,"R10_en_reference_preview");a.ui_lang=UiLang::ZhCn;
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"确认添加");assert_eq!(a.doc.entities.len(),1);
+        let e=&a.doc.entities[0];assert_eq!(eng_bim::reference_geometry_status(e),eng_bim::ReferenceGeometryStatus::ReferenceEnvelope);assert!(matches!(e.classification,TagClassification::Draft));assert!(e.property_id.is_none());
+        assert!(eng_qto::measurement_trace(e).is_err());assert!(eng_interop::validate_solid_export(&[e.clone()]).is_err());assert!(a.qto.lines.is_empty());
+        let source=e.property_overrides[eng_bim::REFERENCE_ENVELOPE_KEY].clone();assert!(source.contains(&eng_interop::dxf_source_sha256(raw.as_bytes())));
+        let pack=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&pack).unwrap().1);
+        assert_eq!(a.doc.entities[0].property_overrides[eng_bim::REFERENCE_ENVELOPE_KEY],source);assert!(a.doc.entities[0].is_reference_geometry());
+        let export=eng_interop::export_dxf_sections(&[wall()],&[]).unwrap();a.preview_dxf(&export.text);assert!(!a.proposal_has_pending());assert_eq!(a.doc.entities.len(),1);
+    }
     #[test]
     fn i01_actual_export_menu_mixed_rejection_and_selected_geometry() {
         let mut a=EngCraftDesktopApp::blank();let e=wall();let mut unsupported=e.clone();unsupported.id=Uuid::from_u128(2);unsupported.name="Unknown equipment envelope".into();unsupported.category=EntityCategory::MepEquipment;unsupported.openings.clear();a.doc.entities=vec![e.clone(),unsupported];a.selected_id=Some(e.id);a.switch_module(ModuleId::Features);a.export_dir=test_directory();let original=a.doc.clone();

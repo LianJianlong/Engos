@@ -21,48 +21,12 @@ pub fn export_step_ap242(_project_name:&str,_entities:&[EngineeringEntity])->Res
     Err("STEP AP242 实体导出需要已安装并实际执行的CAD几何扩展；未生成占位文件".into())
 }
 
-/// Exports 2D floorplan / sketch geometry to standard AutoCAD DXF (AC1009).
-pub fn export_dxf_plan(entities: &[EngineeringEntity], sketches: &[Sketch2D]) -> String {
-    let mut dxf = String::from("0\nSECTION\n2\nENTITIES\n");
-    for e in entities {
-        let x1 = e.origin.x.to_decimal_mm();
-        let y1 = e.origin.y.to_decimal_mm();
-        let x2 = x1 + e.dims.length.to_decimal_mm();
-        let y2 = y1 + e.dims.width.to_decimal_mm();
-        let layer = e.category.as_str();
-        let edges = [
-            (x1, y1, x2, y1),
-            (x2, y1, x2, y2),
-            (x2, y2, x1, y2),
-            (x1, y2, x1, y1),
-        ];
-        for (ax, ay, bx, by) in edges {
-            dxf.push_str(&format!(
-                "0\nLINE\n8\n{layer}\n10\n{ax}\n20\n{ay}\n30\n0\n11\n{bx}\n21\n{by}\n31\n0\n"
-            ));
-        }
-        dxf.push_str(&format!(
-            "0\nTEXT\n8\n{layer}\n10\n{x1}\n20\n{y1}\n40\n250\n1\n{} H={}mm\n",
-            e.name,
-            e.dims.height.to_decimal_mm()
-        ));
-    }
-    for sk in sketches {
-        for i in 0..if sk.closed { sk.points.len() } else { sk.points.len().saturating_sub(1) } {
-            let p1 = sk.points[i];
-            let p2 = sk.points[(i + 1) % sk.points.len()];
-            dxf.push_str(&format!(
-                "0\nLINE\n8\nSKETCH_{}\n10\n{}\n20\n{}\n30\n0\n11\n{}\n21\n{}\n31\n0\n",
-                sk.name,
-                p1.x.to_decimal_mm(),
-                p1.y.to_decimal_mm(),
-                p2.x.to_decimal_mm(),
-                p2.y.to_decimal_mm()
-            ));
-        }
-    }
-    dxf.push_str("0\nENDSEC\n0\nEOF\n");
-    dxf
+mod dxf_sections;
+pub use dxf_sections::{export_dxf_sections,is_section_dxf,dxf_source_sha256,DxfSectionExport,DxfSectionEvidence,SECTION_DXF_MARKER};
+
+/// Verified model-space horizontal section linework, never a floor plan or solid.
+pub fn export_dxf_plan(entities: &[EngineeringEntity], sketches: &[Sketch2D]) -> Result<String,String> {
+    Ok(export_dxf_sections(entities,sketches)?.text)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

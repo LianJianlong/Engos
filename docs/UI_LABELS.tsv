@@ -573,3 +573,23 @@ QTO行 {} → {}；BOQ行 {} → {}；草稿 {} → {}	QTO rows {0} → {1}; BOQ
 存在未确认模型/草图；当前算例不可完成	Unconfirmed model/sketch; current case cannot be completed
 当前算例超出筛查限值；不能标记完成	Current case exceeds screening limits; cannot complete
 05当前解析算例失效/未通过；内部审阅交付受阻	05 current analytical case invalid/not passed; internal reviewed delivery blocked
+模型水平截面 DXF（源坐标）	Model horizontal sections DXF (source coordinates)
+模型截面 DXF · 当前构件	Model sections DXF · selected component
+模型水平截面DXF导出	Model horizontal section DXF export
+模型水平截面DXF阻断	Model horizontal section DXF blocked
+已导出 {0} 个独立截面/草图层，{1} 条线段。	Exported {0} independent section/sketch layers, {1} line segments.
+毫米单位；世界XYZ；在各实际层区间中点取截面，保留源UUID/摘要。	Millimetres; world XYZ; sections at real interval midpoints, source UUID/hash retained.
+非合成平面图、非三维实体、非工程图。DXF不得自动重建为计量实体。	Not a combined floor plan, solid or drawing sheet. Do not automatically reconstruct measured solids.
+模型水平截面DXF已导出；请查看范围	Model horizontal section DXF exported; review scope
+模型水平截面DXF未导出；请查看阻断依据	Model horizontal section DXF not exported; review blocker
+可明确选择单个受支持构件；参照、未知及圆管不代替实体截面。	Select a supported component explicitly; references, unknowns and pipes are not solid sections.
+先确认或取消工作候选，再导出已提交模型截面	Confirm or cancel working candidates before exporting committed model sections
+本批DXF不支持圆柱/圆管水平截面	Cylinder/pipe horizontal sections are unsupported in this DXF scope
+{0} [{1}]: 本批DXF不支持圆柱/圆管水平截面	{0} [{1}]: cylinder/pipe horizontal sections are unsupported
+实体交换拒绝；{0} 项未验证，不生成部分或占位文件。	Solid exchange refused: {0} unverified item(s), no partial or placeholder file.
+参考几何或旧OBJ/DXF疑似包围盒不得作为实体导出 / Reference geometry cannot be exported as a solid	Reference geometry or suspected legacy OBJ/DXF envelope cannot be exported as solid geometry
+模型截面线稿不能自动重建成计量实体；请使用原始已确认模型	Model section linework cannot be automatically reconstructed as a measured solid; use the confirmed source model
+DXF 图层参照包络（单位/高度待核）	DXF layer reference envelope (units/height unverified)
+DXF仅图层外包；坐标假定mm，高度待核，非实体、无正式工程量	Layer envelope only; assumed mm, unverified height, not a solid or formal quantity
+旧OBJ/DXF疑似参照，禁止改名改组直至来源复核 / Legacy OBJ/DXF reference requires review before editing	Suspected legacy OBJ/DXF reference; source review required before renaming/grouping
+主视口显示不等于DXF截面；请在CAD中查看各独立层。	Main viewport is not the DXF section; inspect each layer in CAD.

@@ -216,10 +216,10 @@ impl EngCraftDesktopApp {
             .default_width(430.)
             .collapsible(false)
             .show(ctx, |ui| {
-                if p.title=="OBJ 参照外包（非实体）" {ui.strong(crate::localize::tr(ui.ctx(),&p.title));}
+                if p.title=="OBJ 参照外包（非实体）"||p.title=="DXF 图层参照包络（单位/高度待核）" {ui.strong(crate::localize::tr(ui.ctx(),&p.title));}
                 else{ui.strong(&p.title);}
                 if p.items.iter().all(|e|e.is_reference_geometry()){
-                    ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} 个参照对象 · 外包尺寸与坐标单位 mm",p.items.len())));
+                    if p.title=="DXF 图层参照包络（单位/高度待核）"{ui.label(crate::localize::tr(ui.ctx(),"DXF仅图层外包；坐标假定mm，高度待核，非实体、无正式工程量"));}else{ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} 个参照对象 · 外包尺寸与坐标单位 mm",p.items.len())));}
                 }else{ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} 个构件 · 尺寸与坐标单位 mm", p.items.len())));}
                 egui::ScrollArea::vertical()
                     .max_height(155.)

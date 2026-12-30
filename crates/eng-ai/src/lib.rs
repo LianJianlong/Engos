@@ -334,10 +334,12 @@ pub struct DxfReconstructionReport {
 /// annotations if present, and emits atomic PBS+CBS classified 3D entities.
 pub fn reconstruct_3d_from_dxf(
     dxf_content: &str,
-    project_code: &str,
+    _project_code: &str,
     default_height_mm: Decimal,
     start_seq: u32,
 ) -> DxfReconstructionReport {
+    if eng_interop::is_section_dxf(dxf_content){return DxfReconstructionReport{parsed_segment_count:0,parsed_text_count:0,reconstructed:vec![],solidcraft_commands:SolidCraftScript::new()};}
+    let source_sha256=eng_interop::dxf_source_sha256(dxf_content.as_bytes());
     let parsed = parse_dxf_2d(dxf_content);
     // Group segments by layer
     let mut by_layer: BTreeMap<String, Vec<(Decimal, Decimal, Decimal, Decimal)>> = BTreeMap::new();
@@ -366,7 +368,7 @@ pub fn reconstruct_3d_from_dxf(
     }
 
     let mut reconstructed = Vec::new();
-    let mut script = SolidCraftScript::new();
+    let script = SolidCraftScript::new();
     let mut seq = start_seq;
 
     for (layer, segs) in by_layer {
@@ -391,40 +393,9 @@ pub fn reconstruct_3d_from_dxf(
             .unwrap_or(default_height_mm)
             .max(dec!(200));
 
-        let low = layer.to_lowercase();
-        let (cat, uniclass, role, cbs_c, nrm_s, unit, prop_id, color) = if low.contains("wall") {
-            (EntityCategory::BimWall, "Ss_25_10_30", "ARC", "CBS-02.5.1", "NRM2-14.1.1", "m2", "mat-wall-pir", "#64748b")
-        } else if low.contains("col") {
-            (EntityCategory::BimColumn, "Ss_20_10_75_15", "STR", "CBS-02.1.1", "NRM2-11.1.1", "m3", "mat-concrete-c35", "#94a3b8")
-        } else if low.contains("skid") || low.contains("steel") {
-            (EntityCategory::MepSkidFrame, "Ss_20_10_75_85", "STR", "CBS-02.1.2", "NRM2-15.1.1", "kg", "mat-steel-s355", "#22d3ee")
-        } else if low.contains("equip") || low.contains("emc") {
-            (EntityCategory::MepEquipment, "Ss_70_10_45", "ELE", "CBS-05.8.1", "NRM2-38.6.1", "nr", "mat-copper-emc", "#f59e0b")
-        } else {
-            (EntityCategory::BimSlab, "Ss_30_10_30_25", "STR", "CBS-02.2.1", "NRM2-11.2.1", "m3", "mat-concrete-c35", "#cbd5e1")
-        };
-
-        let pbs = PbsTag::new(
-            project_code,
-            RibaStage::S3SpatialCoordination,
-            "L01",
-            uniclass,
-            role,
-            seq,
-            &format!("2D-Reconstructed {}", layer),
-        )
-        .unwrap();
-        let cbs = CbsTag::new(
-            "rics-nrm-intl",
-            cbs_c,
-            nrm_s,
-            &format!("Reconstructed from 2D DXF layer {}", layer),
-            unit,
-            None,
-        )
-        .unwrap();
-
-        let ent = EngineeringEntity {
+        let low=layer.to_lowercase();
+        let (cat,color)=if low.contains("wall"){(EntityCategory::BimWall,"#64748b")}else if low.contains("col"){(EntityCategory::BimColumn,"#94a3b8")}else if low.contains("skid")||low.contains("steel"){(EntityCategory::MepSkidFrame,"#22d3ee")}else if low.contains("equip")||low.contains("emc"){(EntityCategory::MepEquipment,"#f59e0b")}else{(EntityCategory::BimSlab,"#cbd5e1")};
+        let mut ent = EngineeringEntity {
             id: Uuid::new_v4(),
             name: format!("DXF_{}_{:02}", layer, seq),
             assembly_group: "2D-DXF-Reconstructed".into(),
@@ -443,24 +414,19 @@ pub fn reconstruct_3d_from_dxf(
             cylinder: None,
             openings: vec![],
             param_bindings: ParametricBindings::default(),
-            classification: TagClassification::Classified { pbs, cbs },
-            property_id: Some(prop_id.into()),
+            classification: TagClassification::Draft,
+            property_id: None,
             property_overrides: BTreeMap::new(),
             time: TimeConstraint::default(),
             locked_by: None,
             color_hex: color.into(),
         };
 
-        script.emit_box_entity(&ent.name, ent.origin, ent.dims);
-        reconstructed.push(DxfReconstructedItem {
-            layer,
-            confidence_pct: if height_hints.contains_key(&ent.name) || segs.len() >= 4 {
-                92
-            } else {
-                82
-            },
-            entity: ent,
-        });
+        let origin=[ent.origin.x,ent.origin.y,ent.origin.z].map(|v|v.as_nm().to_string());
+        let size=[ent.dims.length,ent.dims.width,ent.dims.height].map(|v|v.as_nm().to_string());
+        let provenance=serde_json::json!({"format":"DXF","source_sha256":source_sha256,"source_layer":layer,"coordinate_unit":"assumed_mm_unverified_reference_only","basis":"layer_bbox_with_height_assumption","origin_nm":origin,"size_nm":size});
+        ent.property_overrides.insert(eng_bim::REFERENCE_ENVELOPE_KEY.into(),provenance.to_string());
+        reconstructed.push(DxfReconstructedItem {layer,confidence_pct:0,entity:ent});
         seq += 1;
     }
 

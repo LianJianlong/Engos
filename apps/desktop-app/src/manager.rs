@@ -116,7 +116,7 @@ impl EngCraftDesktopApp {
             return Err("范围包含锁定构件，未进行任何修改".into());
         }
         if d.mode!=Mode::Delete && selected.iter().any(|e|eng_bim::reference_geometry_status(e)==eng_bim::ReferenceGeometryStatus::LegacySuspect){
-            return Err("旧OBJ疑似参照，禁止改名改组直至来源复核 / Legacy OBJ reference requires review before editing".into());
+            return Err("旧OBJ/DXF疑似参照，禁止改名改组直至来源复核 / Legacy OBJ/DXF reference requires review before editing".into());
         }
         if selected.iter().any(|e|e.is_reference_geometry())&&(d.material.is_some()||d.template.is_some()){
             return Err("参照几何不得赋实体材料或商业标签 / Reference geometry cannot receive solid material or commercial tags".into());
@@ -308,7 +308,7 @@ impl EngCraftDesktopApp {
                 .default_width(490.)
                 .vscroll(true)
                 .show(ctx, |ui| {
-                    let app_report=matches!(title.as_str(),"草图轮廓诊断"|"工程图导出前检查"|"工程图出图检查"|"IFC 4.3 实体导出"|"IFC 4.3 导出阻断"|"STEP AP242 导出阻断"|"CAD交换未完成"|"CAD实体交换完成");let shown=if app_report{crate::localize::tr_report(ui.ctx(),text)}else{text.clone()};ui.label(&shown);
+                    let app_report=matches!(title.as_str(),"草图轮廓诊断"|"工程图导出前检查"|"工程图出图检查"|"IFC 4.3 实体导出"|"IFC 4.3 导出阻断"|"STEP AP242 导出阻断"|"CAD交换未完成"|"CAD实体交换完成"|"模型水平截面DXF导出"|"模型水平截面DXF阻断");let shown=if matches!(title.as_str(),"模型水平截面DXF导出"|"模型水平截面DXF阻断"){text.lines().map(|line|crate::localize::tr_message(ui.ctx(),line)).collect::<Vec<_>>().join("\n")}else if app_report{crate::localize::tr_report(ui.ctx(),text)}else{text.clone()};ui.label(&shown);
                     if ui.button(crate::localize::tr(ui.ctx(),"复制内容")).clicked() {
                         ctx.copy_text(shown);
                     }
