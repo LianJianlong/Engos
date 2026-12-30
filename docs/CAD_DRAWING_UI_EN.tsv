@@ -858,3 +858,33 @@ PBS/CBS 成对赋码	Assign paired PBS/CBS codes
 副本净量合计 {} m³	Total copy net volume {0} m³
 仅检查阵列成员相交，不含全模型碰撞。	Pattern-member interference only, not whole-model clashes.
 实体预览 · 世界坐标 mm	Body preview · world coordinates mm
+
+IFC 4.3 实体（本机）	IFC 4.3 solids (native)
+IFC 4.3 · 当前构件	IFC 4.3 · selected component
+STEP AP242 实体（需CAD扩展）	STEP AP242 solids (CAD adapter required)
+IFC 4.3 实体导出	IFC 4.3 solid export
+IFC 4.3 导出阻断	IFC 4.3 export blocked
+STEP AP242 导出阻断	STEP AP242 export blocked
+CAD交换未完成	CAD exchange incomplete
+CAD实体交换完成	CAD solid exchange completed
+先应用或取消CAD草稿/特征预览，再导出已提交实体	Apply or cancel CAD drafts and feature previews before exporting committed solids.
+请选择要交换的构件	Select a component to exchange.
+没有生成占位/部分文件，原文件保持。	No placeholder or partial file was published; the original is unchanged.
+混合模型可明确选择单个受支持构件导出。	For mixed models, explicitly export one supported selected component.
+已创建真实IFC实体 {count} 件 · 原生贯通洞口 {openings} 个	Created {0} real IFC elements · {1} native through openings
+已知几何净体积合计 {volume} m³；毫米单位，源UUID及分类保留。	Total verified net geometric volume {0} m³; millimetres, source UUIDs and classifications retained.
+非全专业/MVD认证，未包含参数化特征历史。	Not full-discipline or MVD certified; parametric history is not included.
+实体交换拒绝；{count} 项未验证，不生成部分或占位文件。	Solid exchange rejected: {0} unverified items; no partial or placeholder file published.
+{label} [{id}]: {err}	{0} [{1}]: {2}
+当前类别只有包络或未验证方向性实体语义	This category has envelope geometry only or unverified directional solid semantics.
+参考网格不作为已验证实体导出	Reference meshes are not exported as verified solids.
+场地土方网格不属于本实体交换范围	Earthworks site grids are outside this solid exchange scope.
+源草图或特征依赖待复核	Source sketch or feature dependency needs review.
+空模型无可交换实体	An empty model has no exchangeable solids.
+STEP AP242 实体导出需要已安装并实际执行的CAD几何扩展；未生成占位文件	STEP AP242 requires an installed and executed CAD geometry adapter; no placeholder produced.
+交换输出文件已存在；未覆盖原文件	Exchange output already exists; original not overwritten.
+IFC 实体导出未完成；请查看阻断依据	IFC solid export incomplete; review the blocking reason.
+STEP 实体导出未完成；请查看阻断依据	STEP solid export incomplete; review the blocking reason.
+CAD交换后台任务运行中	CAD exchange job is already running.
+实际适配器导出 {path} 	Actual adapter exported {0}
+源工程修订 R{revision}；不包含参数化特征历史。	Source project revision R{0}; parametric feature history not included.

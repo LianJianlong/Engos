@@ -298,7 +298,7 @@ impl EngCraftDesktopApp {
                 .default_width(490.)
                 .vscroll(true)
                 .show(ctx, |ui| {
-                    let app_report=matches!(title.as_str(),"草图轮廓诊断"|"工程图导出前检查"|"工程图出图检查");let shown=if app_report{crate::localize::tr_report(ui.ctx(),text)}else{text.clone()};ui.label(&shown);
+                    let app_report=matches!(title.as_str(),"草图轮廓诊断"|"工程图导出前检查"|"工程图出图检查"|"IFC 4.3 实体导出"|"IFC 4.3 导出阻断"|"STEP AP242 导出阻断"|"CAD交换未完成"|"CAD实体交换完成");let shown=if app_report{crate::localize::tr_report(ui.ctx(),text)}else{text.clone()};ui.label(&shown);
                     if ui.button(crate::localize::tr(ui.ctx(),"复制内容")).clicked() {
                         ctx.copy_text(shown);
                     }

@@ -1108,8 +1108,8 @@ version = "0.9.1"
 dependencies = [
  "chrono",
  "eng-bim",
- "eng-core",
  "eng-constraints",
+ "eng-core",
  "eng-costing",
  "eng-props",
  "eng-tags",
@@ -1175,10 +1175,12 @@ dependencies = [
  "chrono",
  "eng-bim",
  "eng-core",
+ "eng-qto",
  "eng-tags",
  "rust_decimal",
  "serde",
  "serde_json",
+ "sha2",
  "uuid",
 ]
 

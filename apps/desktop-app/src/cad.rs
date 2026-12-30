@@ -2949,10 +2949,11 @@ impl EngCraftDesktopApp {
             false,
             false,
             |ui| {
-                ui.label(crate::localize::tr(ui.ctx(),"复杂轮廓请保存 ECP，以下交换格式仅保留简化几何"));
+                ui.label(crate::localize::tr(ui.ctx(),"IFC支持已核实体；STEP需实际CAD扩展；ECP保留特征历史"));
                 for (name, fmt) in [
                     ("保存 .ecp", "ecp"),
                     ("IFC 4.3", "ifc"),
+                    ("IFC 4.3 · 当前构件", "ifc-selected"),
                     ("STEP AP242", "step"),
                     ("SolidCraft 脚本", "solidcraft"),
                 ] {

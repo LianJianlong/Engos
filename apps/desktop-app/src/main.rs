@@ -47,7 +47,7 @@ use eng_costing::{
     FeeBasis,
 };
 use eng_interop::{
-    export_dxf_plan, export_ifc43, export_solidcraft_script, export_step_ap242,
+    export_dxf_plan, export_solidcraft_script,
 };
 use eng_phase4::{
     ExactSpatialIndex, LargeSceneSpatialStats,
@@ -752,14 +752,9 @@ impl EngCraftDesktopApp {
                 Ok(b) => self.save_export_file(&self.project_file.clone(), &b),
                 Err(e) => self.notify(format!("打包 .ecp 失败: {e}"), true),
             },
-            "ifc" => {
-                let s = export_ifc43(&self.doc.project_code, &self.doc.entities);
-                self.save_export_file("model_ifc43.ifc", s.as_bytes());
-            }
-            "step" => {
-                let s = export_step_ap242(&self.doc.project_code, &self.doc.entities);
-                self.save_export_file("assembly_ap242.step", s.as_bytes());
-            }
+            "ifc" => self.native_ifc_export(false),
+            "ifc-selected" => self.native_ifc_export(true),
+            "step" => self.start_step_export(),
             "dxf" => {
                 let s = export_dxf_plan(&self.doc.entities, &self.export_snapshot().sketches);
                 self.save_export_file("plan_2d.dxf", s.as_bytes());

@@ -35,7 +35,7 @@ def prism(rings, xyz, height):
     result = None
     for ring in rings:
         wire = BRepBuilderAPI_MakePolygon()
-        for u, v in ring:
+        for u, v in (ring[:-1] if ring[0] == ring[-1] else ring):
             wire.Add(gp_Pnt(x + u, y + v, z))
         wire.Close()
         face = BRepBuilderAPI_MakeFace(wire.Wire()).Face()
@@ -63,9 +63,21 @@ def solids(item):
             shape = BRepAlgoAPI_Cut(shape, BRepPrimAPI_MakeCylinder(axis, r-thickness, length).Shape()).Shape()
     else:
         shape = BRepPrimAPI_MakeBox(gp_Pnt(x, y, z), l, w, h).Shape()
-        for dx, dz, width, height in item.get("openings", []):
-            tool = BRepPrimAPI_MakeBox(gp_Pnt(x+dx, y-1, z+dz), width, w+2, height).Shape()
-            shape = BRepAlgoAPI_Cut(shape, tool).Shape()
+        for opening in item.get("openings", []):
+            origin = [float(v) for v in opening["origin"]]
+            dims = [float(v) for v in opening["dims"]]
+            axis = opening["through_axis"]
+            if axis not in (1, 2):
+                raise ValueError("Unsupported native opening orientation")
+            # Extend the actual through-axis only to avoid coincident Boolean faces.
+            origin[axis] -= 1
+            dims[axis] += 2
+            tool = BRepPrimAPI_MakeBox(gp_Pnt(x+origin[0], y+origin[1], z+origin[2]), *dims).Shape()
+            cut = BRepAlgoAPI_Cut(shape, tool)
+            cut.Build()
+            if not cut.IsDone():
+                raise ValueError("Native through opening cut failed")
+            shape = cut.Shape()
     yield shape
 
 
@@ -75,7 +87,7 @@ def triangulate(shape):
     BRepMesh_IncrementalMesh(shape, 0.25, False, 0.25, False).Perform()
     points, faces = [], []
     for raw in walk(shape, TopAbs_FACE):
-        face = TopoDS.Face_s(raw)
+        face = (TopoDS.Face_s(raw) if hasattr(TopoDS, "Face_s") else TopoDS.Face(raw))
         loc = TopLoc_Location()
         mesh = BRep_Tool.Triangulation_s(face, loc)
         if mesh is None:
@@ -101,15 +113,41 @@ def read_step(path):
             for i, s in enumerate(walk(reader.OneShape(), TopAbs_SOLID), 1)]
 
 
+def volume_m3(shape):
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props)
+    return abs(props.Mass())/1e9
+
+
 def write_step(path, items):
     writer = STEPControl_Writer()
-    Interface_Static.SetCVal_s("write.step.schema", "AP242DIS")
+    if not Interface_Static.SetCVal_s("write.step.schema", "AP242DIS"):
+        raise ValueError("Installed CAD adapter cannot select AP242")
+    expected = 0.0
+    solid_count = 0
     for item in items:
+        item_expected = float(item["expected_geometry_volume_m3"])
+        actual = 0.0
         for shape in solids(item):
+            actual += volume_m3(shape)
+            solid_count += sum(1 for _ in walk(shape, TopAbs_SOLID))
             if not BRepCheck_Analyzer(shape).IsValid() or writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone:
                 raise ValueError("STEP transfer failed: " + item["name"])
-    if writer.Write(str(path)) != IFSelect_RetDone:
+        if abs(actual-item_expected) > max(1e-8, abs(item_expected)*1e-6):
+            raise ValueError("STEP solid source volume mismatch: " + item["name"])
+        expected += item_expected
+    if not solid_count or writer.Write(str(path)) != IFSelect_RetDone:
         raise ValueError("STEP write failed")
+    with open(path, "r", encoding="ascii", errors="replace") as exported:
+        if "AP242" not in exported.read(16384):
+            raise ValueError("STEP writer did not emit AP242 schema")
+    reader = STEPControl_Reader()
+    if reader.ReadFile(str(path)) != IFSelect_RetDone or not reader.TransferRoots():
+        raise ValueError("STEP written file cannot be reopened")
+    reopened = list(walk(reader.OneShape(), TopAbs_SOLID))
+    actual = sum(volume_m3(s) for s in reopened)
+    if len(reopened) != solid_count or abs(actual-expected)>max(1e-8, abs(expected)*1e-6):
+        raise ValueError("STEP reopened solid count/volume mismatch")
 
 
 def read_ifc(path):
@@ -133,34 +171,6 @@ def read_ifc(path):
                           faces=[faces[i:i+3] for i in range(0,len(faces),3)],
                           pbs=str(props.get("PBS","")), cbs=str(props.get("CBS",""))))
     return items
-
-
-def write_ifc(path, items):
-    import ifcopenshell as ifc
-    from ifcopenshell.api import root, unit, context, geometry, aggregate, spatial, pset
-    f = ifc.file(schema="IFC4X3")
-    def create(kind, name):
-        return root.create_entity(f, ifc_class=kind, name=name)
-    project = create("IfcProject","Engos")
-    unit.assign_unit(f)
-    model = context.add_context(f,context_type="Model")
-    body = context.add_context(f,context_type="Model",context_identifier="Body",target_view="MODEL_VIEW",parent=model)
-    parent = project
-    for kind in ("IfcSite","IfcBuilding","IfcBuildingStorey"):
-        level = create(kind,kind)
-        aggregate.assign_object(f,products=[level],relating_object=parent)
-        parent = level
-    for item in items:
-        obj = create(item.get("kind","IfcBuildingElementProxy"),item["name"])
-        meshes = [item["mesh"]] if item.get("mesh") else [triangulate(s) for s in solids(item)]
-        rep = geometry.add_mesh_representation(f, context=body, unit_scale=1.0,
-                    vertices=[m["points"] for m in meshes],faces=[m["faces"] for m in meshes])
-        geometry.assign_representation(f,product=obj,representation=rep)
-        geometry.edit_object_placement(f,product=obj)
-        spatial.assign_container(f,products=[obj],relating_structure=level)
-        tags = pset.add_pset(f,product=obj,name="Engos")
-        pset.edit_pset(f,pset=tags,properties={"PBS":item.get("pbs",""),"CBS":item.get("cbs","")})
-    f.write(str(path))
 
 
 def read_dxf(path):
@@ -230,8 +240,9 @@ def run(mode, path, items):
         raise ValueError("Empty project")
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         target = Path(tmp)/path.name
-        {"write_step":write_step,"write_ifc":write_ifc,"write_dxf":write_dxf}[mode](target,items)
-        os.replace(target,path)
+        {"write_step":write_step,"write_dxf":write_dxf}[mode](target,items)
+        # Only publish a complete file and never replace an existing target.
+        os.link(target,path)
     return []
 
 

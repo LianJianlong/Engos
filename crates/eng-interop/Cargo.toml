@@ -13,3 +13,5 @@ serde_json.workspace = true
 rust_decimal.workspace = true
 chrono.workspace = true
 uuid.workspace = true
+eng-qto = { path = "../eng-qto" }
+sha2.workspace = true
