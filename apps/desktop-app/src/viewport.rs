@@ -222,6 +222,57 @@ fn paint_scene_background(painter: &egui::Painter, rect: Rect, bg: SceneBackgrou
 }
 
 #[allow(clippy::too_many_arguments)]
+// Only finite, nondegenerate projected faces reach egui's antialias tessellator.
+// Orthographic edge-on faces have no area; paint a line instead of a zero-area polygon.
+pub(super) fn safe_face(painter:&egui::Painter, mut pts:Vec<Pos2>, fill:Color32, stroke:Stroke) {
+    if pts.iter().any(|p|!p.x.is_finite()||!p.y.is_finite()){return;}
+    pts.dedup_by(|a,b|a.distance_sq(*b)<=1e-8);
+    if pts.len()>1 && pts[0].distance_sq(*pts.last().unwrap())<=1e-8{pts.pop();}
+    if pts.len()<2{return;}
+    let area=pts.iter().zip(pts.iter().cycle().skip(1)).map(|(a,b)|{
+        let a=*a-pts[0];let b=*b-pts[0];a.x*b.y-a.y*b.x
+    }).sum::<f32>();
+    if pts.len()>=3 && area.is_finite() && area.abs()>1e-5 {
+        // Filled cap triangles share edges; a mesh avoids antialias seams
+        // inside a planar triangulated material surface.
+        if pts.len()==3 && stroke.width==0. && fill.a()>0 {
+            let mut mesh=Mesh::default();for p in pts{mesh.colored_vertex(p,fill);}mesh.add_triangle(0,1,2);
+            painter.add(Shape::mesh(mesh));
+        }else{painter.add(Shape::convex_polygon(pts,fill,stroke));}
+    }else if stroke.width>0. {
+        for pair in pts.windows(2){if pair[0].distance_sq(pair[1])>1e-8{painter.line_segment([pair[0],pair[1]],stroke);}}
+    }
+}
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum GeometryDisplay { Solid, Envelope, Reference, Invalid }
+fn geometry_display(e:&EngineeringEntity)->GeometryDisplay{
+    use eng_bim::ReferenceGeometryStatus::*;
+    use GeometryDisplay::*;
+    // Same physical dimension bounds as QTO; viewport local-coordinate
+    // guard also prevents catastrophic f32 precision loss for broken records.
+    if [e.dims.length,e.dims.width,e.dims.height].iter().any(|d|!(1..=10_000_000_000_000).contains(&d.as_nm()))
+        || [e.origin.x,e.origin.y,e.origin.z].iter().any(|d|d.as_nm().unsigned_abs()>10_000_000_000_000_000){return Invalid;}
+    match eng_bim::reference_geometry_status(e){
+        InvalidProvenance=>return Invalid,
+        ReferenceMesh=>return if crate::exchange::valid_view_mesh(e){Reference}else{Invalid},
+        ReferenceEnvelope|LegacySuspect=>return Reference,
+        Native=>{}
+    }
+    let Ok(trace)=eng_qto::measurement_trace(e) else{return Invalid};
+    if e.cylinder.is_some()||trace.physical_net_volume_m3.is_none(){Envelope}
+    else if !e.openings.is_empty()&&e.openings.len()>64{Envelope}
+    else{Solid}
+}
+fn geometry_label(painter:&egui::Painter,at:Pos2,e:&EngineeringEntity,kind:GeometryDisplay){
+    use GeometryDisplay::*;
+    let (label,col)=match kind{
+        Invalid=>("无效几何 · 树中复核或移除",SW_ERR),
+        Reference=>("参照 · 非实体",Color32::from_rgb(125,75,15)),
+        Envelope=>("仅包络 · 非真实轮廓",Color32::from_rgb(125,75,15)),
+        Solid=>return,
+    };
+    painter.text(at,Align2::CENTER_BOTTOM,format!("{} | {}",crate::localize::tr(painter.ctx(),label),e.name),FontId::proportional(11.),col);
+}
 fn render_3d_scene_in_rect(
     painter: &egui::Painter,
     rect: Rect,
@@ -272,11 +323,7 @@ fn render_3d_scene_in_rect(
         let s1 = project(17200.0, -1200.0, -610.0).0;
         let s2 = project(17200.0, 11200.0, -610.0).0;
         let s3 = project(-1200.0, 11200.0, -610.0).0;
-        painter.add(Shape::convex_polygon(
-            vec![s0, s1, s2, s3],
-            Color32::from_rgba_unmultiplied(15, 23, 42, 14),
-            Stroke::NONE,
-        ));
+        safe_face(painter,vec![s0,s1,s2,s3],Color32::from_rgba_unmultiplied(15,23,42,14),Stroke::NONE);
     }
 
     // Optional CAD Floor Grid
@@ -310,8 +357,8 @@ fn render_3d_scene_in_rect(
             project(17500.0, 5000.0, 6200.0).0,
             project(-1500.0, 5000.0, 6200.0).0,
         ];
-        painter.add(Shape::convex_polygon(top_pts, plane_fill, plane_stroke));
-        painter.add(Shape::convex_polygon(front_pts, plane_fill, plane_stroke));
+        safe_face(painter,top_pts,plane_fill,plane_stroke);
+        safe_face(painter,front_pts,plane_fill,plane_stroke);
         let lbl_p = project(17400.0, 5000.0, 6000.0).0;
         painter.text(lbl_p, Align2::RIGHT_TOP,crate::localize::tr(painter.ctx(),"前视基准面"), FontId::proportional(10.0), SW_BLUE);
     }
@@ -366,7 +413,7 @@ fn render_3d_scene_in_rect(
                 (base_ox, base_oy, base_oz)
             };
 
-            if let Some(cut_z) = section_z_mm.filter(|p|p.axis==2 && p.angle==0.).map(|p|p.depth) {
+            if let Some(cut_z) = section_z_mm.filter(|_|geometry_display(e)!=GeometryDisplay::Invalid).filter(|p|p.axis==2 && p.angle==0.).map(|p|p.depth) {
                 if oz >= cut_z {
                     return None;
                 }
@@ -383,6 +430,22 @@ fn render_3d_scene_in_rect(
     let mut hitboxes: Vec<(Uuid, Rect, f32)> = Vec::new();
 
     for (e, ox, oy, oz, lx, ly, lz, depth, base_ox, base_oy, base_oz) in items {
+        let kind=geometry_display(e);
+        if kind==GeometryDisplay::Invalid{
+            // Use an on-screen marker, not invented solid geometry. Stable entity
+            // identity remains selectable and retained in project/tree.
+            let (mut at,depth)=project(base_ox,base_oy,base_oz);
+            let mx=(rect.width()*0.4).min(85.);let my=(rect.height()*0.4).min(115.);
+            at.x=at.x.clamp(rect.left()+mx,rect.right()-mx);
+            at.y=at.y.clamp(rect.top()+my,rect.bottom()-(rect.height()*0.2).min(30.));
+            let mark=Rect::from_center_size(at,Vec2::splat(18.));
+            painter.circle_stroke(at,9.,Stroke::new(2_f32,SW_ERR));
+            painter.line_segment([at-Vec2::new(6.,6.),at+Vec2::new(6.,6.)],Stroke::new(2_f32,SW_ERR));
+            painter.line_segment([at-Vec2::new(6.,-6.),at+Vec2::new(6.,-6.)],Stroke::new(2_f32,SW_ERR));
+            geometry_label(painter,at-Vec2::new(0.,13.),e,kind);
+            hitboxes.push((e.id,mark,depth));
+            continue;
+        }
         let is_selected = selected_id == Some(e.id);
         // Independent materialized occurrences have no commercial tag by design;
         // never paint them as unclassified design drafts or fake clashes.
@@ -455,9 +518,10 @@ fn render_3d_scene_in_rect(
         };
 
         if let Some(plane)=section_z_mm.filter(|p|p.axis!=2 || p.angle!=0.) {
+            geometry_label(painter,Pos2::new((min_x+max_x)*0.5,min_y),e,if kind==GeometryDisplay::Reference{kind}else{GeometryDisplay::Envelope});
             let vertices=[(0.,0.,0.),(1.,0.,0.),(1.,1.,0.),(0.,1.,0.),(0.,0.,1.),(1.,0.,1.),(1.,1.,1.),(0.,1.,1.)].map(|(x,y,z)|[ox+x*lx,oy+y*ly,oz+z*lz]);
             let edge=Stroke::new(1.0_f32,if is_selected{SW_BLUE}else{crate::SW_TEXT});
-            if let Some((bounds,z))=plane.draw(vertices,project,painter,Color32::from_rgba_unmultiplied(base_col.r(),base_col.g(),base_col.b(),alpha),edge,display_style==DisplayStyle::Wireframe){
+            if let Some((bounds,z))=plane.draw(vertices,project,painter,Color32::from_rgba_unmultiplied(base_col.r(),base_col.g(),base_col.b(),alpha),edge,true){
                 hitboxes.push((e.id,bounds,z));
             }
             continue;
@@ -468,9 +532,15 @@ fn render_3d_scene_in_rect(
             depth,
         ));
 
-        if crate::cad::paint(e,painter,project,[ox,oy,oz],lz,
+        if kind!=GeometryDisplay::Solid{geometry_label(painter,Pos2::new((min_x+max_x)*0.5,min_y),e,kind);}
+        if (kind==GeometryDisplay::Solid||kind==GeometryDisplay::Reference&&e.property_overrides.contains_key(crate::exchange::MESH)) && crate::cad::paint(e,painter,project,[ox,oy,oz],lz,
             Color32::from_rgba_unmultiplied(base_col.r(),base_col.g(),base_col.b(),if is_transparent {75} else {255}),
             display_style == DisplayStyle::Wireframe) {continue;}
+        if kind==GeometryDisplay::Solid&&(e.property_overrides.contains_key("engcraft.profile.v1")||!e.openings.is_empty())
+            ||kind==GeometryDisplay::Reference&&e.property_overrides.contains_key(crate::exchange::MESH){
+            geometry_label(painter,Pos2::new((min_x+max_x)*0.5,min_y),e,GeometryDisplay::Invalid);
+            continue;
+        }
         let mut faces: [([usize; 4], f32, f32, bool); 6] = [
             ([0, 1, 2, 3], 0.74, 0.0, false),
             ([4, 5, 6, 7], 1.15, 0.0, true),
@@ -500,14 +570,14 @@ fn render_3d_scene_in_rect(
             let p1 = corners[idx[1]].0;
             let p2 = corners[idx[2]].0;
             let p3 = corners[idx[3]].0;
-            let fill = if display_style == DisplayStyle::Wireframe {
+            let fill = if display_style == DisplayStyle::Wireframe || kind!=GeometryDisplay::Solid {
                 Color32::TRANSPARENT
             } else if is_sectioned && is_top_cap {
                 Color32::from_rgba_unmultiplied(234, 88, 12, 225)
             } else {
                 shade_color(base_col, shade, alpha)
             };
-            painter.add(Shape::convex_polygon(vec![p0, p1, p2, p3], fill, edge_stroke));
+            safe_face(painter,vec![p0,p1,p2,p3],fill,edge_stroke);
 
             // Optional visual grid overlay only; this is not finite element mesh or stress data.
             if show_fea_mesh {
@@ -531,15 +601,15 @@ fn render_3d_scene_in_rect(
         let p1 = project(17000.0, -1000.0, cz).0;
         let p2 = project(17000.0, 11000.0, cz).0;
         let p3 = project(-1000.0, 11000.0, cz).0;
-        painter.add(Shape::convex_polygon(
-            vec![p0, p1, p2, p3],
-            Color32::from_rgba_unmultiplied(234, 88, 12, 22),
-            Stroke::new(1.3_f32, Color32::from_rgb(234, 88, 12)),
-        ));
+        safe_face(painter, vec![p0,p1,p2,p3],Color32::from_rgba_unmultiplied(234,88,12,22),Stroke::new(1.3_f32,Color32::from_rgb(234,88,12)));
     }
 
-    // Live Feature Preview Ghost (SolidWorks Translucent Yellow Preview + Dynamic Dimension Callout)
-    if let Some(g) = ghost_preview {
+    // Live Feature Preview Ghost: malformed input must not create tessellation.
+    let valid_ghost=ghost_preview.filter(|g|[g.x_mm,g.y_mm,g.z_mm,g.l_mm,g.w_mm,g.h_mm].iter().all(|v|v.is_finite()&&v.abs()<=10_000_000.)&&[g.l_mm,g.w_mm,g.h_mm].iter().all(|v|*v>0.));
+    if ghost_preview.is_some()&&valid_ghost.is_none(){
+        painter.text(rect.center(),Align2::CENTER_CENTER,crate::localize::tr(painter.ctx(),"无效预览尺寸 · 请修正输入"),FontId::proportional(14.),SW_ERR);
+    }
+    if let Some(g)=valid_ghost {
         let gc = [
             project(g.x_mm, g.y_mm, g.z_mm),
             project(g.x_mm + g.l_mm, g.y_mm, g.z_mm),
@@ -561,7 +631,7 @@ fn render_3d_scene_in_rect(
             [0, 3, 7, 4],
         ] {
             let pts = vec![gc[idx[0]].0, gc[idx[1]].0, gc[idx[2]].0, gc[idx[3]].0];
-            painter.add(Shape::convex_polygon(pts, ghost_fill, ghost_stroke));
+            safe_face(painter,pts,ghost_fill,ghost_stroke);
         }
         let callout_anchor = gc[6].0;
         let callout_pos = Pos2::new(callout_anchor.x + 28.0, callout_anchor.y - 24.0);
@@ -596,6 +666,9 @@ pub fn show_viewport(
     ghost_preview: Option<GhostPreviewBox>,
     property_manager_open: bool,
 ) -> ViewportAction {
+    if ![vp.yaw,vp.pitch,vp.zoom,vp.pan.x,vp.pan.y].iter().all(|v|v.is_finite())||vp.zoom<=0.{
+        vp.yaw=-std::f32::consts::FRAC_PI_4;vp.pitch=0.6;vp.zoom=0.036;vp.pan=Vec2::ZERO;vp.turn=None;vp.fit_next=true;
+    }
     if vp.advance_turn(ui.input(|i|i.stable_dt)) {ui.ctx().request_repaint();}
     let mut action = ViewportAction::None;
 
@@ -709,7 +782,8 @@ pub fn show_viewport(
         }
     }
 
-    let section_z = if vp.section_view_enabled {
+    let valid_section=vp.section_z_mm.is_finite() && vp.section_angle.is_finite() && vp.section_axis<3;
+    let section_z = if vp.section_view_enabled && valid_section {
         Some(section::Plane{axis:vp.section_axis,angle:vp.section_angle,depth:vp.section_z_mm})
     } else {
         None
@@ -796,6 +870,9 @@ pub fn show_viewport(
         }
     }
 
+    if vp.section_view_enabled&&!valid_section{
+        painter.text(rect.center(),Align2::CENTER_TOP,crate::localize::tr(ui.ctx(),"无效剖切设置 · 已停止剖切显示"),FontId::proportional(14.),SW_ERR);
+    }
     if vp.mode == ViewportMode::Single3D {
         for sketch in sketches.iter().filter(|s| !s.closed && s.plane=="XY") {
             for pair in sketch.points.windows(2) {
@@ -1169,4 +1246,18 @@ fn empty_model_layer_draws_no_geometry_or_shadow() {
         assert!(hits.is_empty());
     });
     assert!(out.shapes.is_empty());
+}
+
+#[test]
+fn r13_invalid_camera_section_and_ghost_are_finite_and_visible(){
+    let ctx=egui::Context::default();let mut vp=ViewportState::default();vp.yaw=f32::NAN;vp.zoom=f32::INFINITY;vp.pan.x=f32::NAN;vp.section_view_enabled=true;vp.section_axis=9;vp.section_z_mm=f32::INFINITY;
+    let o=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(900.,700.))),..Default::default()},|ctx|{
+        egui::CentralPanel::default().show(ctx,|ui|{
+            show_viewport(ui,&mut vp,"R13",&[],&[],&HashSet::new(),&HashSet::new(),0,None,None,None,None,Some(GhostPreviewBox{x_mm:0.,y_mm:0.,z_mm:0.,l_mm:f32::NAN,w_mm:f32::INFINITY,h_mm:1.}),false);
+        });
+    });
+    let text=o.shapes.iter().filter_map(|s|match &s.shape{Shape::Text(t)=>Some(t.galley.text()),_=>None}).collect::<Vec<_>>();
+    assert!(text.iter().any(|s|s.contains("无效预览尺寸")));assert!(text.iter().any(|s|s.contains("无效剖切设置")));
+    assert!([vp.yaw,vp.pitch,vp.zoom,vp.pan.x,vp.pan.y].iter().all(|v|v.is_finite()));
+    assert!(ctx.tessellate(o.shapes,o.pixels_per_point).iter().all(|m|match &m.primitive{egui::epaint::Primitive::Mesh(v)=>v.vertices.iter().all(|v|v.pos.x.is_finite()&&v.pos.y.is_finite()),_=>true}));
 }

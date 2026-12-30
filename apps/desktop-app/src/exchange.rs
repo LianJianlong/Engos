@@ -157,6 +157,16 @@ fn cached_mesh(data: &str) -> Option<std::rc::Rc<Item>> {
     })
 }
 
+pub(super) fn valid_view_mesh(e:&EngineeringEntity)->bool{
+    let Some(data)=e.property_overrides.get(MESH) else{return false;};
+    if data.len()>24*1024*1024{return false;}
+    let Some(item)=cached_mesh(data) else{return false;};
+    if item.points.is_empty()||item.faces.is_empty()||item.points.len()>250_000||item.faces.len()>500_000{return false;}
+    let dims=[e.dims.length,e.dims.width,e.dims.height].map(mm);
+    item.points.iter().all(|p|p.iter().zip(dims).all(|(v,d)|v.is_finite()&&*v>=-0.002&&*v<=d+0.002))&&
+    item.faces.iter().all(|f|f.iter().all(|i|*i<item.points.len())&&f[0]!=f[1]&&f[1]!=f[2]&&f[0]!=f[2])
+}
+
 pub(super) fn paint(
     data: &str,
     painter: &egui::Painter,
@@ -189,6 +199,7 @@ pub(super) fn paint(
         }
         let [a, b, c] = f.map(|i| pts[i]);
         let cross = (b.0 - a.0).rot90().dot(c.0 - a.0);
+        if !cross.is_finite()||cross.abs()<1e-5{continue;}
         let shade = if cross > 0. {
             color
         } else {

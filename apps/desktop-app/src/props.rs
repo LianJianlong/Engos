@@ -750,8 +750,12 @@ impl EngCraftDesktopApp {
                     if let Some(e)=self.doc.entities.iter().find(|e|e.id==id){
                         ui.strong(&e.name);
                         if e.is_reference_geometry(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"参照外包（非实体）"));return;}
-                        let m=eng_qto::measure_entity_exact(e);
-                        ui.label(crate::localize::tr_message(ui.ctx(),format!("计量净体积 {} m³（NRM口径）",m.net_volume_m3)));
+                        let trace=match eng_qto::measurement_trace(e){
+                            Ok(t)=>t,Err(_)=>{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"几何或计量依据无效 · 实体净量待复核"));return;}
+                        };
+                        if let Some(v)=trace.physical_net_volume_m3{ui.label(format!("{} {} m³",crate::localize::tr(ui.ctx(),"物理净体积"),v));}
+                        else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"实体净量未知 · 不以包络代替"));}
+                        if let Some(v)=trace.contractual_net_volume_m3{ui.label(format!("{} {} m³",crate::localize::tr(ui.ctx(),"商业净体积（项目规则）"),v));}
                         if let Some(p)=e.property_id.as_ref().and_then(|k|self.doc.property_library.get(k)){
                             ui.label(crate::localize::tr_message(ui.ctx(),format!("材料：{} · {} kg/m³",p.name,p.physical.density_kg_m3)));
                             ui.small(crate::localize::tr_message(ui.ctx(),format!("参数依据：{}（未独立核证）",p.source_description())));

@@ -630,3 +630,13 @@ JSON毫米单位；Engos非执行预览，非SolidCraft脚本。	JSON millimetre
 {0} [{1}]: 构件UUID无效或重复	{0} [{1}]: entity UUID invalid or duplicate
 {0} [{1}]: 参照来源记录异常	{0} [{1}]: reference provenance invalid
 {0} [{1}]: 源几何待复核；不生成包络预览	{0} [{1}]: source geometry requires review; no envelope preview
+
+无效几何 · 树中复核或移除	Invalid geometry · review or remove in tree
+参照 · 非实体	Reference · not a solid
+仅包络 · 非真实轮廓	Envelope only · not actual shape
+无效预览尺寸 · 请修正输入	Invalid preview dimensions · correct inputs
+几何或计量依据无效 · 实体净量待复核	Invalid geometry or measurement basis · solid quantity pending review
+物理净体积	Physical net volume
+实体净量未知 · 不以包络代替	Solid net quantity unknown · envelope not substituted
+商业净体积（项目规则）	Commercial net volume (project rule)
+无效剖切设置 · 已停止剖切显示	Invalid section settings · section display suspended

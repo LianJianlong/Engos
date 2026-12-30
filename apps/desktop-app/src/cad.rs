@@ -773,6 +773,34 @@ fn corners(area: &Region, r: f64, round: bool) -> Res<Region> {
     Ok(MultiPolygon(out))
 }
 
+// Render native openings using the same physical opening validator as QTO.
+// Each horizontal interval holds the actual material polygon, not the host bbox.
+fn native_opening_body(e:&EngineeringEntity)->Res<Body>{
+    if e.openings.is_empty()||e.openings.len()>64{return Err("原生洞口不在本批显示范围");}
+    eng_qto::opening::opening_measure(e).map_err(|_|"原生洞口未核定")?;
+    let (l,w,h)=(mm(e.dims.length),mm(e.dims.width),mm(e.dims.height));
+    let mut zs=vec![0.,h];
+    if e.category==EntityCategory::BimWall{
+        for op in &e.openings{zs.extend([mm(op.sill_height),mm(op.sill_height)+mm(op.height)]);}
+    }
+    zs.sort_by(f64::total_cmp);zs.dedup();
+    let mut layers=Vec::new();
+    for z in zs.windows(2){
+        let mid=(z[0]+z[1])*0.5;
+        let mut area=box_region(l,w);
+        for op in &e.openings{
+            let x=mm(op.offset_x);let x1=x+mm(op.width);
+            let q=mm(op.sill_height);let q1=q+mm(op.height);
+            let (y0,y1)=if e.category==EntityCategory::BimWall{
+                if mid<=q||mid>=q1{continue;}(0.,w)
+            }else{(q,q1)};
+            let cut=MultiPolygon(vec![geo::Rect::new(p(x,y0),p(x1,y1)).to_polygon()]);
+            area=area.difference(&cut);
+        }
+        if !area.0.is_empty()&&area.unsigned_area()>0.{layers.push(Layer{lo:z[0],hi:z[1],area});}
+    }
+    let body=Body(layers);body.validate_layers()?;Ok(body)
+}
 pub(super) fn paint(
     e: &EngineeringEntity,
     painter: &egui::Painter,
@@ -785,12 +813,10 @@ pub(super) fn paint(
     if let Some(data) = e.property_overrides.get(exchange::MESH) {
         return exchange::paint(data, painter, project, base, limit, color, wire);
     }
-    if !e.property_overrides.contains_key(KEY) {
-        return false;
-    }
-    let Ok(body) = Body::load(e) else {
-        return false;
-    };
+    let candidate=if e.property_overrides.contains_key(KEY){Body::load(e)}
+        else if !e.openings.is_empty(){native_opening_body(e)}
+        else{return false;};
+    let Ok(body)=candidate else{return false;};
     let proj = |q: P, z: f64| {
         project(
             base[0] + q.x as f32,
@@ -807,7 +833,7 @@ pub(super) fn paint(
             continue;
         }
         let adj = if top {
-            body.0.get(i + 1).filter(|a| a.lo == h)
+            body.0.get(i + 1).filter(|a| a.lo == h && h < limit as f64)
         } else {
             i.checked_sub(1)
                 .map(|k| &body.0[k])
@@ -859,10 +885,10 @@ pub(super) fn paint(
     }
     faces.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (_, pts, fill) in faces {
-        painter.add(egui::Shape::convex_polygon(pts, fill, Stroke::NONE));
+        crate::viewport::safe_face(painter,pts,fill,Stroke::NONE);
     }
     for edge in edges {
-        painter.line_segment(edge, Stroke::new(0.9_f32, Color32::from_rgb(35, 76, 108)));
+        if edge[0].distance_sq(edge[1])>1e-8{painter.line_segment(edge, Stroke::new(0.9_f32, Color32::from_rgb(35, 76, 108)));}
     }
     true
 }
@@ -5013,4 +5039,19 @@ pub(crate) fn quarter_turn_instance_shape(source:&EngineeringEntity,turns:u8)->R
         return Err("实例旋转仅支持已验证实心体或水平层体；包络、圆管或网格不支持".into());
     }
     model::rotated_instance_profile(local,turns).map_err(str::to_string)
+}
+
+#[test]
+fn r13_opening_display_material_layers_match_physical_quantity(){
+    let mut e=EngCraftDesktopApp::initial().doc.entities[0].clone();
+    e.category=EntityCategory::BimWall;e.dims=ExactDimension3D::from_mm(4000,300,3000);e.property_overrides.clear();e.cylinder=None;
+    e.openings=vec![eng_core::ExactOpening{id:"w".into(),label:"w".into(),orientation:Some(eng_core::OpeningOrientation::WallXzThroughY),width:FixedLength::from_mm(1000),height:FixedLength::from_mm(2000),offset_x:FixedLength::from_mm(500),sill_height:FixedLength::from_mm(500)}];
+    let body=native_opening_body(&e).unwrap();assert_eq!(body.0.len(),3);
+    assert!((body.volume()/1e9-3.).abs()<1e-10);
+    assert!((body.0[1].area.unsigned_area()-900000.).abs()<1e-8);
+    assert_eq!(body.0[1].area.0.len(),2);
+    e.category=EntityCategory::BimSlab;e.dims=ExactDimension3D::from_mm(4000,3000,250);e.openings[0].orientation=Some(eng_core::OpeningOrientation::SlabXyThroughZ);e.openings[0].height=FixedLength::from_mm(500);
+    let body=native_opening_body(&e).unwrap();assert_eq!(body.0.len(),1);assert_eq!(body.0[0].area.0[0].interiors().len(),1);assert!((body.volume()/1e9-2.875).abs()<1e-10);
+    let triangles=body.0[0].area.0[0].earcut_triangles_iter().collect::<Vec<_>>();let net=triangles.iter().map(|t|t.unsigned_area()).sum::<f64>();assert!((net-11_500_000.).abs()<1e-6);
+    e.openings[0].orientation=None;assert!(native_opening_body(&e).is_err());
 }

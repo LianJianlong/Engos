@@ -88,11 +88,7 @@ impl Plane {
         projected.sort_by(|a, b| b.0.total_cmp(&a.0));
         let z = projected.last()?.0;
         for (_, points, fill) in projected {
-            painter.add(Shape::convex_polygon(
-                points,
-                if wire { Color32::TRANSPARENT } else { fill },
-                edge,
-            ));
+            safe_face(painter,points,if wire{Color32::TRANSPARENT}else{fill},edge);
         }
         Some((bounds, z))
     }

@@ -8,7 +8,7 @@ fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Even
         if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::SidePanel::left("compact-panel").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|panel(a,ui));});}
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
             if a.active_module==ModuleId::Drawing2D{a.drawing_canvas(ui);}else if a.cad_canvas(ui){}else{let preview=a.model_scene();let preview_id=a.cad_preview().map(|e|e.id).or(a.selected_id);let items=preview.as_deref().unwrap_or(&a.doc.entities);let empty=HashSet::new();show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,items,if preview.is_some(){&empty}else{&a.hidden_ids},&a.transparent_ids,items.len(),preview_id,None,None,None,None,true);}
-        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}if a.manager.report.is_some()||a.manager.rules.is_some(){a.manager_windows(ctx);}a.proposal_window(ctx);a.workspace_guard_window(ctx);a.delivery_window(ctx);
+        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}a.manager_windows(ctx);a.proposal_window(ctx);a.workspace_guard_window(ctx);a.delivery_window(ctx);
     })
 }
 pub(crate) fn capture(a:&mut EngCraftDesktopApp,name:&str){
@@ -128,4 +128,103 @@ fn dynamic_actual_tree_context_menu_preserves_names_and_stages_only(){
   assert!(label_pos(&o,copy).is_some());dump(&ctx,o,&format!("UI03_{tag}_actual_tree_menu"));
   full_click(&mut a,&ctx,copy);assert!(a.manager.has_pending_edit());assert_eq!(a.selected_id,Some(id));assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
  }
+}
+
+#[test]
+fn r13_invalid_real_viewport_has_finite_mesh_and_visible_error(){
+    let mut a=EngCraftDesktopApp::initial();
+    a.doc.entities.truncate(1);
+    a.doc.entities[0].dims.length=eng_core::FixedLength::ZERO;
+    a.doc.entities[0].name="R13 invalid zero length".into();
+    a.recompute_all();a.switch_module(ModuleId::Features);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    for _ in 0..8{let _=full_frame(&mut a,&ctx,vec![]);}
+    let o=full_frame(&mut a,&ctx,vec![]);
+    let count=ctx.tessellate(o.shapes.clone(),o.pixels_per_point).iter().filter_map(|m|match &m.primitive{egui::epaint::Primitive::Mesh(v)=>Some(v.vertices.iter().filter(|v|!v.pos.x.is_finite()||!v.pos.y.is_finite()).count()),_=>None}).sum::<usize>();
+    assert_eq!(count,0,"actual egui viewport generated nonfinite vertices");
+    assert!(o.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("无效几何"))));
+    assert!(eng_qto::measurement_trace(&a.doc.entities[0]).is_err());
+    dump(&ctx,o,"R13_zh_invalid");
+    a.ui_lang=UiLang::EnUs;let o=full_frame(&mut a,&ctx,vec![]);
+    assert!(o.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("Invalid geometry"))));
+    dump(&ctx,o,"R13_en_invalid");
+    let before=a.doc.entities[0].clone();
+    assert!(a.doc.entities[0].dims.length==eng_core::FixedLength::ZERO);
+    let mut repaired=before.clone();repaired.dims.length=eng_core::FixedLength::from_mm(1000);
+    a.doc.entities[0]=repaired.clone();a.recompute_all();a.vp.fit_next=true;
+    let o=full_frame(&mut a,&ctx,vec![]);
+    assert!(!o.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("Invalid geometry"))));
+    assert_eq!(a.doc.entities[0],repaired);
+}
+
+#[test]
+fn r13_actual_wall_and_slab_views_with_openings_and_reference_boundaries(){
+    use eng_core::{FixedLength,FixedPoint3D,ExactDimension3D,ExactOpening,OpeningOrientation};
+    let mut a=EngCraftDesktopApp::initial();
+    let mut wall=a.doc.entities[0].clone();wall.id=Uuid::new_v4();wall.name="R13 Wall / 1m x 2m opening".into();wall.category=EntityCategory::BimWall;
+    wall.origin=FixedPoint3D::from_mm(1000,2000,0);wall.dims=ExactDimension3D::from_mm(4000,300,3000);wall.cylinder=None;wall.property_overrides.clear();
+    wall.openings=vec![ExactOpening{id:"W1".into(),label:"Window".into(),orientation:Some(OpeningOrientation::WallXzThroughY),width:FixedLength::from_mm(1000),height:FixedLength::from_mm(2000),offset_x:FixedLength::from_mm(500),sill_height:FixedLength::from_mm(500)}];
+    let mut slab=wall.clone();slab.id=Uuid::new_v4();slab.name="R13 Slab / 1m x 0.5m opening".into();slab.category=EntityCategory::BimSlab;slab.origin=FixedPoint3D::from_mm(6500,1500,1000);slab.dims=ExactDimension3D::from_mm(4000,3000,250);
+    slab.openings[0].orientation=Some(OpeningOrientation::SlabXyThroughZ);slab.openings[0].height=FixedLength::from_mm(500);slab.openings[0].offset_x=FixedLength::from_mm(1000);
+    let mut reference=wall.clone();reference.id=Uuid::new_v4();reference.name="Legacy DXF".into();reference.assembly_group="2D-DXF-Reconstructed".into();reference.openings.clear();reference.origin=FixedPoint3D::from_mm(6000,6000,0);reference.dims=ExactDimension3D::from_mm(2000,1000,1500);
+    let mut unknown=wall.clone();unknown.id=Uuid::new_v4();unknown.name="MEP equipment".into();unknown.category=EntityCategory::MepEquipment;unknown.openings.clear();unknown.origin=FixedPoint3D::from_mm(1000,6000,0);unknown.dims=ExactDimension3D::from_mm(2000,1000,1500);
+    let mut corrupt=wall.clone();corrupt.id=Uuid::new_v4();corrupt.name="Damaged profile".into();corrupt.openings.clear();corrupt.origin=FixedPoint3D::from_mm(4000,6000,0);corrupt.property_overrides.insert("engcraft.profile.v1".into(),"[{\"lo\":NaN}]".into());
+    a.doc.entities=vec![wall.clone(),slab.clone(),reference.clone(),unknown.clone(),corrupt.clone()];
+    let before=a.doc.entities.clone();a.recompute_all();a.switch_module(ModuleId::Features);
+    assert_eq!(eng_qto::measurement_trace(&wall).unwrap().physical_net_volume_m3,Some(dec!(3)));
+    assert_eq!(eng_qto::measurement_trace(&slab).unwrap().physical_net_volume_m3,Some(dec!(2.875)));
+    assert!(eng_qto::measurement_trace(&reference).is_err());assert!(eng_qto::measurement_trace(&corrupt).is_err());
+    assert!(eng_qto::measurement_trace(&unknown).unwrap().physical_net_volume_m3.is_none());
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);a.vp.fit_next=true;
+    for _ in 0..8{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
+    let labels=o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text()),_=>None}).collect::<Vec<_>>();
+    for label in ["参照 · 非实体","仅包络 · 非真实轮廓","无效几何"]{assert!(labels.iter().any(|v|v.contains(label)),"missing {label}");}
+    assert!(ctx.tessellate(o.shapes.clone(),o.pixels_per_point).iter().all(|m|match &m.primitive{egui::epaint::Primitive::Mesh(v)=>v.vertices.iter().all(|v|v.pos.x.is_finite()&&v.pos.y.is_finite()),_=>true}));
+    dump(&ctx,o,"R13_zh_model");
+    a.ui_lang=UiLang::EnUs;let o=full_frame(&mut a,&ctx,vec![]);dump(&ctx,o,"R13_en_model");
+    // Actual orthogonal viewport, only the real wall then only the real slab.
+    a.doc.entities=vec![wall.clone()];a.recompute_all();a.vp.yaw=0.;a.vp.pitch=0.;a.vp.fit_next=true;for _ in 0..4{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);assert!(ctx.tessellate(o.shapes.clone(),o.pixels_per_point).iter().all(|m|match &m.primitive{egui::epaint::Primitive::Mesh(v)=>v.vertices.iter().all(|v|v.pos.x.is_finite()&&v.pos.y.is_finite()),_=>true}));dump(&ctx,o,"R13_en_wall_front");
+    a.doc.entities=vec![slab.clone()];a.recompute_all();a.vp.pitch=std::f32::consts::FRAC_PI_2;a.vp.fit_next=true;for _ in 0..4{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);assert!(ctx.tessellate(o.shapes.clone(),o.pixels_per_point).iter().all(|m|match &m.primitive{egui::epaint::Primitive::Mesh(v)=>v.vertices.iter().all(|v|v.pos.x.is_finite()&&v.pos.y.is_finite()),_=>true}));dump(&ctx,o,"R13_en_slab_top");
+    a.doc.entities=before.clone();a.recompute_all();assert_eq!(a.doc.entities,before);
+}
+
+#[test]
+fn r13_invalid_source_reopen_property_and_tree_remove_cancel_confirm(){
+    let mut a=EngCraftDesktopApp::initial();a.doc.entities.truncate(1);
+    let id=a.doc.entities[0].id;a.doc.entities[0].name="R13 damaged retained".into();
+    a.doc.entities[0].dims.length=eng_core::FixedLength::from_mm(-1000);
+    a.doc.entities[0].locked_by=None;
+    a.recompute_all();let saved=a.doc.entities[0].clone();
+    let data=eng_bundle::pack_ecp_bundle(&a.doc).unwrap();
+    let root=std::env::temp_dir().join(format!("engos-r13-{}",Uuid::new_v4()));std::fs::create_dir_all(&root).unwrap();std::fs::write(root.join("invalid.ecp"),data).unwrap();
+    let mut b=EngCraftDesktopApp::blank();b.export_dir=root.clone();b.open_project("invalid.ecp".into());
+    assert_eq!(b.doc.entities[0],saved);assert!(eng_qto::measurement_trace(&b.doc.entities[0]).is_err());assert!(b.qto.lines.iter().all(|l|l.entity_id!=id));
+    b.selected_id=Some(id);b.switch_module(ModuleId::Props);let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    for _ in 0..5{let _=full_frame(&mut b,&ctx,vec![]);}let o=full_frame(&mut b,&ctx,vec![]);
+    assert!(o.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("实体净量待复核"))));dump(&ctx,o,"R13_zh_quantity_pending");
+    b.switch_module(ModuleId::Features);let before=b.doc.entities.clone();
+    fn open_delete(b:&mut EngCraftDesktopApp,ctx:&egui::Context){
+        for _ in 0..6{let _=full_frame(b,ctx,vec![]);}let o=full_frame(b,ctx,vec![]);
+        let p=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text().starts_with("R13 damaged retained")&&s.clip_rect.contains(t.pos+t.galley.size()*0.5)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap();
+        let _=full_frame(b,ctx,vec![egui::Event::PointerMoved(p)]);
+        for pressed in [true,false]{let _=full_frame(b,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Secondary,pressed,modifiers:Default::default()}]);}
+        full_click(b,ctx,"删除构件…");assert!(b.manager.has_pending_edit());
+    }
+    open_delete(&mut b,&ctx);assert_eq!(b.doc.entities,before);full_click(&mut b,&ctx,"取消");assert_eq!(b.doc.entities,before);assert!(!b.manager.has_pending_edit());
+    open_delete(&mut b,&ctx);let o=full_frame(&mut b,&ctx,vec![]);dump(&ctx,o,"R13_zh_remove_review");full_click(&mut b,&ctx,"确认删除");assert!(b.doc.entities.is_empty());
+    assert_eq!(eng_bundle::unpack_ecp_bundle(&std::fs::read(root.join("invalid.ecp")).unwrap()).unwrap().1.entities,before);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn r13_invalid_float_inputs_and_reference_mesh_never_become_solid(){
+    let mut a=EngCraftDesktopApp::initial();a.doc.entities.truncate(1);
+    let mut e=a.doc.entities[0].clone();e.cylinder=None;e.openings.clear();e.property_overrides.clear();
+    for raw in ["[]","[{\"lo\":NaN}]","[{\"lo\":1e999}]","[{\"lo\":0,\"hi\":3,\"area\":null}]"]{
+        e.property_overrides.insert("engcraft.profile.v1".into(),raw.into());assert!(eng_qto::measurement_trace(&e).is_err());
+    }
+    e.property_overrides.clear();e.property_overrides.insert(crate::exchange::MESH.into(),"{\"points\":[[0,0,0],[1e999,1,1],[1,1,1]],\"faces\":[[0,1,2]]}".into());
+    assert!(e.is_reference_geometry());assert!(!crate::exchange::valid_view_mesh(&e));assert!(eng_qto::measurement_trace(&e).is_err());
+    let raw=serde_json::to_string(&e.dims).unwrap();let bad=raw.replacen(&e.dims.length.as_nm().to_string(),"NaN",1);
+    assert!(serde_json::from_str::<eng_core::ExactDimension3D>(&bad).is_err());
 }
