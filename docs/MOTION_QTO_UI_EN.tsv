@@ -470,3 +470,32 @@ CAD原始轮廓与 {k} 缓存数量不一致	CAD source profile and cached {0} q
 历史结果（已过期）· 不用于完成、审计通过或当前导出；重新扫描。	Historical result (stale) · Not valid for completion, audit pass or current export; re-scan.
 当前步长检测证据（仅采样）	Current-interval check evidence (sampled only)
 当前导入施工场景动态采样未通过；不能导出交付包	Current imported construction motion sampling has not passed; delivery export blocked
+审阅现有场景重绑	Review existing scene rebind
+先确认或取消当前4D候选	Confirm or cancel the current 4D proposal first
+先确认或取消当前工程候选	Confirm or cancel current project proposals first
+4D档案完整性异常，禁止重绑	4D archive integrity invalid; rebind blocked
+当前场景未过期，无需重绑	Current scene is not stale; rebind unnecessary
+重绑审阅来源已变；取消后重新审阅	Rebind review source changed; cancel and review again
+逐项审阅变化/不可用动作，未处理不能预览	Review each changed/unavailable action before preview
+先审阅现有场景重绑	Review the existing scene rebind first
+现有场景重绑 · 逐项审阅	Scene rebind · Review actions
+原计划日期和世界路径不自动改动；新增对象无任务，作为静态背景。	No automatic date/path change; added objects are unlinked static background.
+原动作 {} · 不变 {} · 需审阅 {} · 不可用 {}	Original actions {0} · Unchanged {1} · Review {2} · Unavailable {3}
+旧档案无逐对象清单；不得推断历史新增/删除或朝向。	Legacy archive lacks member inventory; historical additions/removals or orientation cannot be inferred.
+场景对象 {} → {} · 新增 {} · 不再有效 {}	Scene members {0} → {1} · Added {2} · Unavailable {3}
+新增对象 · 不自动绑定	Added members · no automatic binding
+保留不变动作	Retain unchanged action
+目标几何/朝向变化	Target geometry/orientation changed
+目标已删除/不可用	Target deleted/unavailable
+旧目标朝向无逐项依据	Legacy target orientation unverified
+动作UUID / SHA / 世界路径	Action UUID / SHA / world path
+复核同UUID及原世界路径	Review same UUID and original world path
+移除该动作	Remove this action
+已选择复核同UUID	Same UUID reviewed
+已选择移除	Removal selected
+待选择	Decision required
+预览重绑候选	Preview rebind proposal
+重绑候选 · 未确认；旧碰撞证据不可复用	Rebind proposal · unconfirmed; old collision evidence cannot be reused
+确认重绑新场景	Confirm rebound scene
+取消重绑审阅	Cancel rebind review
+移除后可手动创建新动作，不自动替换目标。	After removal, create a new action manually; no automatic target substitution.

@@ -565,6 +565,26 @@ pub struct MotionScenario{
     /// Full input source geometry scope is frozen with the scenario. Source
     /// revisions must be explicitly re-reviewed, never silently remapped.
     pub scene_sha256:String,
+    /// Optional for older ECPs: never invent historical membership or orientation.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub scene_members:Vec<MotionSceneMember>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub rebind_review:Option<MotionRebindReview>,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MotionSceneMember{
+    pub id:Uuid,pub geometry_sha256:String,pub quarter_turns:Option<String>,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MotionRebindDecision{
+    pub action_id:Uuid,pub target_id:Uuid,pub disposition:String,
+    pub before_geometry_sha256:String,pub after_geometry_sha256:Option<String>,
+    pub before_quarter_turns:Option<String>,pub after_quarter_turns:Option<String>,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MotionRebindReview{
+    pub prior_scenario_sha256:String,pub prior_membership_known:bool,
+    pub decisions:Vec<MotionRebindDecision>,
 }
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct MotionScenarioRecord{pub scenario:MotionScenario,pub sha256:String}

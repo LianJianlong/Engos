@@ -8,14 +8,16 @@ use rust_decimal::Decimal;
 use std::collections::{BTreeMap,BTreeSet};
 use std::path::Path;
 use std::io::Read;
+mod rebind;
+use rebind::RebindDraft;
 
 #[derive(Debug,Clone)]
 pub(crate) struct ExternalUi{
     pub mode:bool,collision_tab:bool,dynamic_tab:bool,path:String,space:MotionSpace,selected_task:Option<String>,target:Option<Uuid>,move_path:bool,
-    waypoints:String,selected_action:Option<Uuid>,preview:Option<Proposal>,error:Option<String>,
+    waypoints:String,selected_action:Option<Uuid>,preview:Option<Proposal>,rebind:Option<RebindDraft>,error:Option<String>,
     instant:Option<i64>,seek:String,step_seconds:String,dynamic_needs_rescan:bool,dynamic:Option<Scan>,static_result:Option<Scan>,
 }
-impl Default for ExternalUi{fn default()->Self{Self{mode:true,collision_tab:false,dynamic_tab:false,path:String::new(),space:MotionSpace::Design,selected_task:None,target:None,move_path:true,waypoints:String::new(),selected_action:None,preview:None,error:None,instant:None,seek:String::new(),step_seconds:"3600".into(),dynamic_needs_rescan:false,dynamic:None,static_result:None}}}
+impl Default for ExternalUi{fn default()->Self{Self{mode:true,collision_tab:false,dynamic_tab:false,path:String::new(),space:MotionSpace::Design,selected_task:None,target:None,move_path:true,waypoints:String::new(),selected_action:None,preview:None,rebind:None,error:None,instant:None,seek:String::new(),step_seconds:"3600".into(),dynamic_needs_rescan:false,dynamic:None,static_result:None}}}
 #[derive(Debug,Clone)]
 struct Proposal{base_revision:u32,book_sha:String,source_sha:String,draft_sha:String,record:MotionScenarioRecord}
 #[derive(Debug,Clone,serde::Serialize)]
@@ -95,7 +97,7 @@ fn path_at(points:&[MotionWaypoint],start:i64,end:i64,t:i64)->Result<FixedPoint3
     Ok(point_from(std::array::from_fn(|i|a[i]+(b[i]-a[i])*n/den)))
 }
 fn verify(s:&MotionScenario,es:&[EngineeringEntity])->Result<(),String>{
-    if s.import.tasks.is_empty()||s.import.tasks.len()>4096||s.actions.len()>512||es.len()>512||s.scene_sha256!=scene_sha(es){return Err("场景来源/数量变化，须重新复核链接；不自动使用过期位置".into())}
+    if s.import.tasks.is_empty()||s.import.tasks.len()>4096||s.actions.len()>512||es.len()>512||s.scene_sha256!=scene_sha(es)||(!s.scene_members.is_empty()&&s.scene_members!=rebind::members(es)){return Err("场景来源/数量变化，须重新复核链接；不自动使用过期位置".into())}
     let mut ids=BTreeSet::new();let mut actions=BTreeSet::new();let mut task_ids=BTreeSet::new();
     if s.import.tasks.iter().any(|t|t.key.is_empty()||t.finish_second<t.start_second||!task_ids.insert(&t.key)){return Err("外部活动ID/日期异常".into())}
     if es.iter().any(|e|!ids.insert(e.id)||!eng_constraints::valid_spatial_source(e)){return Err("模型ID重复、几何陈旧或源不合法".into())}
@@ -177,7 +179,7 @@ fn scan(s:&MotionScenario,es:&[EngineeringEntity],interval:i64)->Result<Scan,Str
     Ok(result)
 }
 impl ExternalUi{
-    fn draft_sha(&self)->String{sha(&(&self.path,self.space,&self.selected_task,self.target,self.move_path,&self.waypoints,self.selected_action))}
+    fn draft_sha(&self)->String{sha(&(&self.path,self.space,&self.selected_task,self.target,self.move_path,&self.waypoints,self.selected_action,&self.rebind))}
     pub(crate) fn restore(&mut self,doc:&eng_bundle::ProjectDocument){
         if let Some(r)=&doc.imported_motion.current{self.space=r.scenario.space;self.instant=Some(bounds(&r.scenario).0);}
         else if !doc.activity_schedule.is_empty(){self.mode=false;}
@@ -187,32 +189,35 @@ impl EngCraftDesktopApp{
     pub(crate) fn external_mode(&self)->bool{self.active_module==ModuleId::Motion4D&&self.motion4d_state.external.mode&&!self.motion4d_state.activities.mode}
     fn motion_source(&self,space:MotionSpace)->Result<Vec<EngineeringEntity>,String>{match space{MotionSpace::Design=>Ok(self.doc.entities.clone()),MotionSpace::Assembly=>self.instance_scene_for_motion()}}
     fn imported_preview_valid(&self)->bool{
-        let u=&self.motion4d_state.external;u.preview.as_ref().is_some_and(|p|p.base_revision==self.doc.revision&&p.book_sha==sha(&self.doc.imported_motion)&&p.draft_sha==u.draft_sha()&&p.record.sha256==sha(&p.record.scenario)&&self.motion_source(p.record.scenario.space).is_ok_and(|es|scene_sha(&es)==p.source_sha&&verify(&p.record.scenario,&es).is_ok()))
+        let u=&self.motion4d_state.external;u.rebind.as_ref().is_none_or(|d|self.rebind_current(d))&&u.preview.as_ref().is_some_and(|p|p.base_revision==self.doc.revision&&p.book_sha==sha(&self.doc.imported_motion)&&p.draft_sha==u.draft_sha()&&p.record.sha256==sha(&p.record.scenario)&&self.motion_source(p.record.scenario.space).is_ok_and(|es|scene_sha(&es)==p.source_sha&&verify(&p.record.scenario,&es).is_ok()))
     }
-    pub(crate) fn external_pending(&self)->bool{self.motion4d_state.external.preview.is_some()}
+    pub(crate) fn external_pending(&self)->bool{self.motion4d_state.external.preview.is_some()||self.motion4d_state.external.rebind.is_some()}
     fn motion_record(&self)->Option<&MotionScenarioRecord>{
         let b=&self.doc.imported_motion;let r=b.current.as_ref()?;
-        if r.sha256!=sha(&r.scenario)||b.history.iter().any(|r|r.sha256!=sha(&r.scenario))||b.revision as usize!=b.history.len()+1{return None}
+        if !rebind::book_integrity(b){return None}
         let es=self.motion_source(r.scenario.space).ok()?;verify(&r.scenario,&es).ok()?;Some(r)
     }
     fn motion_display(&self)->Option<&MotionScenarioRecord>{if self.imported_preview_valid(){self.motion4d_state.external.preview.as_ref().map(|p|&p.record)}else{self.motion_record()}}
     fn motion_time(&self,s:&MotionScenario)->i64{let (a,b)=bounds(s);self.motion4d_state.external.instant.unwrap_or(a).clamp(a.saturating_sub(1),b)}
-    fn make_motion_preview(&mut self,s:MotionScenario)->Result<(),String>{
+    fn make_motion_preview(&mut self,mut s:MotionScenario)->Result<(),String>{
         if self.cad_active(){return Err("先提交或取消CAD草稿".into())}
         let es=self.motion_source(s.space)?;verify(&s,&es)?;
+        if s.scene_members.is_empty(){s.scene_members=rebind::members(&es);}
         let p=Proposal{base_revision:self.doc.revision,book_sha:sha(&self.doc.imported_motion),source_sha:scene_sha(&es),draft_sha:self.motion4d_state.external.draft_sha(),record:record(s)};
         let t=bounds(&p.record.scenario).0;self.motion4d_state.external.preview=Some(p);self.motion4d_state.external.error=None;self.motion4d_state.external.instant=Some(t);self.playing_4d=false;self.vp.fit_next=true;Ok(())
     }
     fn preview_import_file(&mut self)->Result<(),String>{
+        if self.external_pending(){return Err("先确认或取消当前4D候选".into())}
         let u=&self.motion4d_state.external;let p=Path::new(u.path.trim());
         let name=p.file_name().and_then(|v|v.to_str()).ok_or("请输入本地计划文件路径")?;
         let f=std::fs::File::open(p).map_err(|e|format!("无法打开计划文件：{e}"))?;let mut bytes=Vec::new();f.take((SIZE_LIMIT+1) as u64).read_to_end(&mut bytes).map_err(|e|format!("计划读取失败：{e}"))?;
         let imported=import(name,&bytes)?;let space=u.space;let es=self.motion_source(space)?;
-        self.make_motion_preview(MotionScenario{import:imported,space,actions:vec![],scene_sha256:scene_sha(&es)})
+        self.make_motion_preview(MotionScenario{import:imported,space,actions:vec![],scene_sha256:scene_sha(&es),scene_members:vec![],rebind_review:None})
     }
     fn preview_motion_action(&mut self,delete:bool)->Result<(),String>{
+        if self.external_pending(){return Err("先确认或取消当前4D候选".into())}
         let r=self.motion_record().ok_or("先提交有效外部计划；模型变更需重新导入/复核")?;
-        let mut s=r.scenario.clone();let u=&self.motion4d_state.external;
+        let mut s=r.scenario.clone();s.rebind_review=None;let u=&self.motion4d_state.external;
         if delete{let id=u.selected_action.ok_or("请选择已有动作")?;s.actions.retain(|a|a.id!=id);}
         else{
             let id=u.target.ok_or("请选择模型构件或实例")?;
@@ -227,11 +232,11 @@ impl EngCraftDesktopApp{
     fn commit_motion(&mut self)->Result<(),String>{
         if !self.imported_preview_valid(){return Err("预览输入、工程/源版本已变化；重新预览".into())}
         let mut next=self.doc.imported_motion.clone();if next.history.len()>=256{return Err("场景档案达256版，不覆盖旧记录".into())}
-        let p=self.motion4d_state.external.preview.take().unwrap();let r=p.record;let new_import=next.current.as_ref().is_none_or(|old|old.scenario.import.id!=r.scenario.import.id);
+        let p=self.motion4d_state.external.preview.as_ref().unwrap().clone();let r=p.record;let new_import=next.current.as_ref().is_none_or(|old|old.scenario.import.id!=r.scenario.import.id);
         if let Some(old)=next.current.take(){next.history.push(old)}next.current=Some(r);next.revision=next.revision.checked_add(1).ok_or("场景修订溢出")?;
         if serde_json::to_vec(&next).map_err(|e|e.to_string())?.len()>32*1024*1024{return Err("4D历史档案超过32MiB；未覆盖旧记录".into())}
-        self.doc.revision=self.doc.revision.checked_add(1).ok_or("工程修订溢出")?;self.doc.imported_motion=next;self.doc.updated_at=Utc::now();self.doc.workflow.steps[6]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[6]=true;
-        let u=&mut self.motion4d_state.external;u.dynamic_needs_rescan=false;u.dynamic=None;u.static_result=None;u.selected_action=None;if new_import{u.selected_task=None;u.target=None;u.waypoints.clear();}u.error=None;self.playing_4d=false;self.sidebar.pages[6]=if new_import{1}else{2};Ok(())
+        self.doc.revision=self.doc.revision.checked_add(1).ok_or("工程修订溢出")?;self.doc.imported_motion=next;self.doc.updated_at=Utc::now();self.mark_motion_evidence_review();
+        let u=&mut self.motion4d_state.external;u.preview=None;u.rebind=None;u.dynamic_needs_rescan=false;u.dynamic=None;u.static_result=None;u.selected_action=None;if new_import{u.selected_task=None;u.target=None;u.waypoints.clear();}u.error=None;self.playing_4d=false;self.sidebar.pages[6]=if new_import{1}else{2};Ok(())
     }
     pub(crate) fn imported_tick(&mut self){
         if let Some(s)=self.motion_display().map(|r|&r.scenario){let (_,b)=bounds(s);let t=self.motion_time(s);let step=match parse_step(&self.motion4d_state.external.step_seconds){Ok(v)=>v,Err(e)=>{self.playing_4d=false;self.external_error(Err(e));return;}};
@@ -315,7 +320,7 @@ impl EngCraftDesktopApp{
             let historical=if dynamic.is_none(){u.dynamic.as_ref()}else{None};
             let requested=parse_step(&u.step_seconds).ok();
             let static_result=u.static_result.as_ref().filter(|s|s.signature==sha(&(&r.scenario,t)));
-            serde_json::json!({"state":"imported_scenario","scenario_sha256":r.sha256,"source_hash":sig,"actions":r.scenario.actions.len(),"source_tasks":r.scenario.import.tasks.len(),"time_bounds":bounds(&r.scenario),"current_time":t,"requested_interval_seconds":requested,"dynamic_evidence_status":if dynamic.is_some(){"CURRENT"}else if historical.is_some(){"STALE"}else{"NOT_RUN"},"dynamic_evidence_issue":validity.err(),"dynamic_sample_scan":dynamic,"historical_dynamic_sample_scan":historical,"static_snapshot":static_result,"scope":"Sampled times only; not continuous clearance proof"})
+            serde_json::json!({"state":"imported_scenario","scenario_sha256":r.sha256,"source_hash":sig,"actions":r.scenario.actions.len(),"source_tasks":r.scenario.import.tasks.len(),"scene_members":if r.scenario.scene_members.is_empty(){None}else{Some(r.scenario.scene_members.len())},"rebind_review":r.scenario.rebind_review,"time_bounds":bounds(&r.scenario),"current_time":t,"requested_interval_seconds":requested,"dynamic_evidence_status":if dynamic.is_some(){"CURRENT"}else if historical.is_some(){"STALE"}else{"NOT_RUN"},"dynamic_evidence_issue":validity.err(),"dynamic_sample_scan":dynamic,"historical_dynamic_sample_scan":historical,"static_snapshot":static_result,"scope":"Sampled times only; not continuous clearance proof"})
         }else if !self.doc.imported_motion.is_empty(){serde_json::json!({"state":"stale_or_invalid_import","requested_interval_seconds":parse_step(&u.step_seconds).ok(),"dynamic_evidence_status":if u.dynamic.is_some(){"STALE"}else{"NOT_RUN"},"dynamic_sample_scan":null,"historical_dynamic_sample_scan":u.dynamic,"scope":"No valid current scenario"})}
         else{
             let scene=self.motion_source(u.space).ok();let current=scene.as_ref().map(|es|scene_sha(es));
@@ -343,6 +348,7 @@ impl EngCraftDesktopApp{
         }else{vec!["外部4D场景来源过期或档案异常".into()]}
     }
     pub(crate) fn external_static(&mut self)->Result<(),String>{
+        if self.motion4d_state.external.rebind.is_some(){return Err("4D场景尚未确认".into())}
         self.motion4d_state.external.collision_tab=true;self.motion4d_state.external.dynamic_tab=false;self.sidebar.pages[6]=4;
         let (es,sig,t,scenario)=if let Some(r)=self.motion_display(){
             let s=r.scenario.clone();let t=self.motion_time(&s);let es=pose_scene(&s,&self.motion_source(s.space)?,t)?;(es,sha(&(&s,t)),t,Some(s))
@@ -433,7 +439,11 @@ impl EngCraftDesktopApp{
         self.motion4d_state.external.collision_tab=matches!(page,3|4|5);self.motion4d_state.external.dynamic_tab=page==5;
         ui.separator();
         let current=self.motion_record().cloned();let displayed=self.motion_display().cloned();let pending=self.external_pending();
-        if self.doc.imported_motion.current.is_some()&&current.is_none(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"场景来源过期/摘要异常。原档案保留，禁止使用旧运动结果；请重新导入/复核。"));}
+        if self.doc.imported_motion.current.is_some()&&current.is_none(){
+            ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"场景来源过期/摘要异常。原档案保留，禁止使用旧运动结果；请重新导入/复核。"));
+            if !pending&&ui.button(crate::localize::tr(ui.ctx(),"审阅现有场景重绑")).clicked(){let r=self.begin_scene_rebind();self.external_error(r);}
+        }
+        if self.motion4d_state.external.rebind.is_some(){self.rebind_panel(ui);if let Some(e)=&self.motion4d_state.external.error{ui.colored_label(SW_ERR,external_error_ui(ui.ctx(),e));}return;}
         if self.motion4d_state.external.collision_tab&&current.is_none()&&!pending{ui.horizontal(|ui|{let u=&mut self.motion4d_state.external;ui.selectable_value(&mut u.space,MotionSpace::Design,crate::localize::tr(ui.ctx(),"源设计模型"));ui.selectable_value(&mut u.space,MotionSpace::Assembly,crate::localize::tr(ui.ctx(),"独立装配实例"));});}
         if self.motion4d_state.external.collision_tab{
 
@@ -739,6 +749,88 @@ mod tests{
         assert_eq!(a.doc.imported_motion,prior);a.motion4d_state.external.instant=Some(t+7200);assert_eq!(a.external_scene().unwrap().iter().find(|e|e.id==moving).unwrap().origin.x.to_decimal_mm(),dec!(2000));
         a.doc.entities[0].dims.length=FixedLength::from_mm(1001);assert!(a.motion_record().is_none());assert_eq!(a.external_audit_evidence()["state"],"stale_or_invalid_import");assert!(a.external_scene().unwrap().is_empty());std::fs::remove_file(p).unwrap();
     }
+    fn fill_assembly_field(a:&mut EngCraftDesktopApp,label:&str,value:&str){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,2150.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.assembly_panel(ui));});
+        let _=run(a,vec![]);let out=run(a,vec![]);
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label=>Some(t.pos+egui::vec2(t.galley.size().x+35.,t.galley.size().y*0.5)),_=>None}).unwrap_or_else(||panic!("missing assembly input {label}"));
+        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+        let modifiers=egui::Modifiers{command:true,ctrl:true,..Default::default()};
+        let _=run(a,vec![egui::Event::Key{key:egui::Key::A,physical_key:Some(egui::Key::A),pressed:true,repeat:false,modifiers},egui::Event::Text(value.into())]);
+    }
+    fn actual_pattern(a:&mut EngCraftDesktopApp,pitch:&str){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::compact_ui_tests::full_click(a,&ctx,"线性阵列");
+        assert!(a.instance_pattern_pending());fill_assembly_field(a,"总数（含基准）","2");fill_assembly_field(a,"有符号间距 mm",pitch);
+        click_surface(a,"预览阵列/镜像",EngCraftDesktopApp::assembly_panel);click_surface(a,"确认实例事务",EngCraftDesktopApp::assembly_panel);
+        assert!(!a.instance_has_pending_preview());
+    }
+    #[test]
+    fn r06_actual_ribbon_rebind_add_rotate_delete_and_reopen(){
+        let mut a=fixture();a.doc.entities.truncate(1);a.recompute_all();let source=a.doc.entities[0].clone();
+        a.switch_module(ModuleId::Assembly);a.selected_id=Some(source.id);actual_pattern(&mut a,"6000");
+        let s=a.instance_scene_for_motion().unwrap();assert_eq!(s.len(),2);let ai=s[0].id;let bi=s[1].id;
+        assert_eq!(s[0].origin.x.to_decimal_mm(),dec!(0));assert_eq!(s[1].origin.x.to_decimal_mm(),dec!(6000));
+        a.switch_module(ModuleId::Motion4D);a.motion4d_state.external.space=MotionSpace::Assembly;
+        let p=std::env::temp_dir().join(format!("r06-{}.xer",Uuid::new_v4()));
+        let raw=super::super::imported_schedule::tests::xer();
+        let data=raw.lines().filter(|l|!l.starts_with("%R\t100\t102\t")).collect::<Vec<_>>().join("\n").replace("2027-01-04 08:00\t2027-01-04 12:00","2027-01-04 08:00:00\t2027-01-04 08:00:10");
+        std::fs::write(&p,&data).unwrap();a.motion4d_state.external.path=p.display().to_string();
+        click(&mut a,"预览导入计划");click(&mut a,"确认4D场景");
+        let u=&mut a.motion4d_state.external;u.selected_task=Some("101".into());u.target=Some(ai);u.waypoints="0,0,0,0\n100,4000,0,0".into();u.move_path=true;
+        click(&mut a,"预览动作与路径");click(&mut a,"确认4D场景");click(&mut a,"动态");
+        edit_step(&mut a,"3600","5",1);click(&mut a,"运行动态路径碰撞扫描");
+        assert!(a.external_completion_check().is_ok());let coarse=a.motion4d_state.external.dynamic.as_ref().unwrap();assert_eq!(coarse.frames,3);assert_eq!(coarse.pairs,3);assert!(coarse.findings.is_empty());capture(&mut a,"R06_zh_original_motion");
+        let old=a.doc.imported_motion.clone();let original=old.current.as_ref().unwrap().clone();let action=original.scenario.actions[0].clone();assert_eq!(original.scenario.scene_members.len(),2);
+        a.switch_module(ModuleId::Audit);click_surface(&mut a,"生成审计预览",EngCraftDesktopApp::audit_snapshot_panel);click_surface(&mut a,"冻结审计证据",EngCraftDesktopApp::audit_snapshot_panel);let frozen=a.doc.audit_snapshots[0].clone();
+        a.switch_module(ModuleId::Assembly);a.instance_pick(ai);actual_pattern(&mut a,"2000");
+        let new=a.instance_scene_for_motion().unwrap();assert_eq!(new.len(),3);let ci=new.iter().find(|e|e.id!=ai&&e.id!=bi).unwrap().id;assert_eq!(new.iter().find(|e|e.id==ci).unwrap().origin.x.to_decimal_mm(),dec!(2000));
+        assert_eq!(a.doc.imported_motion,old);a.switch_module(ModuleId::Motion4D);
+        assert!(a.motion_record().is_none());assert!(a.external_scene().unwrap().is_empty());assert!(a.external_completion_check().is_err());assert!(a.external_audit_evidence()["dynamic_sample_scan"].is_null());
+        capture(&mut a,"R06_zh_stale_scene");
+        // Construct a byte-compatible pre-R06 record, which lacked per-member orientation.
+        let mut legacy_doc=a.export_snapshot();let mut legacy=old.clone();
+        for r in legacy.history.iter_mut().chain(legacy.current.iter_mut()){r.scenario.scene_members.clear();r.scenario.rebind_review=None;r.sha256=sha(&r.scenario);assert!(serde_json::to_value(&r.scenario).unwrap().get("scene_members").is_none());}
+        legacy_doc.imported_motion=legacy.clone();let bytes=pack_ecp_bundle(&legacy_doc).unwrap();
+        let mut legacy_app=EngCraftDesktopApp::blank();legacy_app.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);legacy_app.switch_module(ModuleId::Motion4D);assert_eq!(legacy_app.doc.imported_motion,legacy);
+        click(&mut legacy_app,"审阅现有场景重绑");click(&mut legacy_app,"预览重绑候选");assert!(legacy_app.motion4d_state.external.preview.is_none());
+        capture(&mut legacy_app,"R06_zh_legacy_review");
+        click(&mut legacy_app,"复核同UUID及原世界路径");click(&mut legacy_app,"预览重绑候选");assert!(legacy_app.imported_preview_valid());
+        click(&mut legacy_app,"确认重绑新场景");let lr=legacy_app.motion_record().unwrap();assert_eq!(lr.scenario.actions,vec![action.clone()]);assert!(!lr.scenario.rebind_review.as_ref().unwrap().prior_membership_known);assert_eq!(legacy_app.doc.imported_motion.history.last(),legacy.current.as_ref());
+        click(&mut a,"审阅现有场景重绑");assert!(a.external_pending());assert!(a.motion4d_state.external.preview.is_none());
+        capture(&mut a,"R06_zh_rebind_added");a.ui_lang=UiLang::EnUs;capture(&mut a,"R06_en_rebind_added");
+        click(&mut a,"Preview rebind proposal");assert!(a.imported_preview_valid());let next=a.motion4d_state.external.preview.as_ref().unwrap().record.scenario.clone();
+        assert_eq!(next.import,original.scenario.import);assert_eq!(next.actions,vec![action.clone()]);assert_eq!(next.scene_members.len(),3);assert_eq!(next.rebind_review.as_ref().unwrap().decisions[0].disposition,"retained_unchanged");
+        assert!(next.actions.iter().all(|v|v.target_id!=ci));assert!(a.external_completion_check().is_err());assert_eq!(a.doc.imported_motion,old);
+        capture(&mut a,"R06_en_rebind_candidate");
+        // A subsequent revision makes the already-rendered candidate ineligible.
+        a.doc.revision+=1;assert!(!a.imported_preview_valid());click(&mut a,"Confirm rebound scene");assert_eq!(a.doc.imported_motion,old);
+        click(&mut a,"Cancel rebind review");assert!(!a.external_pending());assert_eq!(a.doc.imported_motion,old);assert_eq!(a.doc.audit_snapshots[0],frozen);
+        click(&mut a,"Review existing scene rebind");click(&mut a,"Preview rebind proposal");click(&mut a,"Confirm rebound scene");
+        assert_eq!(a.doc.imported_motion.revision,old.revision+1);assert_eq!(a.doc.imported_motion.history.last(),Some(&original));
+        assert!(a.motion_record().is_some());assert!(a.motion4d_state.external.dynamic.is_none());assert!(a.external_completion_check().is_err());
+        assert_eq!(a.external_audit_evidence()["rebind_review"]["decisions"][0]["disposition"],"retained_unchanged");
+        let mut tampered=a.doc.imported_motion.clone();let r=tampered.current.as_mut().unwrap();r.scenario.rebind_review.as_mut().unwrap().decisions[0].target_id=ci;r.sha256=sha(&r.scenario);assert!(!rebind::book_integrity(&tampered));
+        click(&mut a,"Dynamic");click(&mut a,"Run dynamic path scan");let scan=a.motion4d_state.external.dynamic.as_ref().unwrap();
+        assert_eq!(scan.frames,3);assert_eq!(scan.pairs,6);assert_eq!(scan.findings.len(),1);assert_eq!(scan.findings[0].overlap_m3,dec!(1));assert!(scan.findings[0].a==ci||scan.findings[0].b==ci);click(&mut a,"Go to collision time");
+        capture(&mut a,"R06_en_added_obstacle_collision");assert!(a.external_completion_check().is_err());
+        // Actual independent-instance orientation transaction; a symmetric cube's geometry hash remains the same.
+        let prior=a.doc.imported_motion.current.clone().unwrap();a.ui_lang=UiLang::ZhCn;a.switch_module(ModuleId::Assembly);a.instance_pick(ai);
+        click_surface(&mut a,"实例与位姿",EngCraftDesktopApp::assembly_panel);click_surface(&mut a,"90°",EngCraftDesktopApp::assembly_panel);
+        click_surface(&mut a,"预览旋转实例",EngCraftDesktopApp::assembly_panel);click_surface(&mut a,"确认实例事务",EngCraftDesktopApp::assembly_panel);assert!(!a.instance_has_pending_preview());
+        let rot=a.instance_scene_for_motion().unwrap();let e=rot.iter().find(|e|e.id==ai).unwrap();assert_eq!(eng_bundle::model_geometry_sha256(e),action.target_geometry_sha256);assert_eq!(e.property_overrides.get("assembly.scene_quarter_turns").map(String::as_str),Some("1"));
+        a.switch_module(ModuleId::Motion4D);assert!(a.motion_record().is_none());click(&mut a,"审阅现有场景重绑");
+        click(&mut a,"预览重绑候选");assert!(a.motion4d_state.external.preview.is_none());capture(&mut a,"R06_zh_rotation_review");
+        click(&mut a,"复核同UUID及原世界路径");click(&mut a,"预览重绑候选");assert!(a.imported_preview_valid());click(&mut a,"确认重绑新场景");
+        let current=a.motion_record().unwrap();assert_eq!(current.scenario.actions,vec![action.clone()]);assert_eq!(current.scenario.rebind_review.as_ref().unwrap().decisions[0].disposition,"reviewed_same_uuid_world_path");assert_eq!(current.scenario.rebind_review.as_ref().unwrap().decisions[0].after_quarter_turns.as_deref(),Some("1"));assert_eq!(a.doc.imported_motion.history.last(),Some(&prior));assert!(a.motion4d_state.external.dynamic.is_none());
+        click(&mut a,"动态");click(&mut a,"运行动态路径碰撞扫描");assert_eq!(a.motion4d_state.external.dynamic.as_ref().unwrap().findings[0].overlap_m3,dec!(1));assert!(a.external_completion_check().is_err());
+        // Preserve the deleted action in historical record, never redirect it by same source/name.
+        let prior=a.doc.imported_motion.current.clone().unwrap();a.switch_module(ModuleId::Assembly);a.instance_pick(ai);click_surface(&mut a,"实例与位姿",EngCraftDesktopApp::assembly_panel);click_surface(&mut a,"预览删除实例",EngCraftDesktopApp::assembly_panel);click_surface(&mut a,"确认实例事务",EngCraftDesktopApp::assembly_panel);assert_eq!(a.instance_scene_for_motion().unwrap().len(),2);
+        a.switch_module(ModuleId::Motion4D);click(&mut a,"审阅现有场景重绑");capture(&mut a,"R06_zh_deleted_review");click(&mut a,"预览重绑候选");assert!(a.motion4d_state.external.preview.is_none());
+        click(&mut a,"移除该动作");click(&mut a,"预览重绑候选");assert!(a.imported_preview_valid());click(&mut a,"确认重绑新场景");
+        let current=a.motion_record().unwrap();assert!(current.scenario.actions.is_empty());assert_eq!(current.scenario.import,original.scenario.import);assert_eq!(current.scenario.rebind_review.as_ref().unwrap().decisions[0].disposition,"removed_unavailable");assert_eq!(a.doc.imported_motion.history.last(),Some(&prior));assert!(a.external_completion_check().is_err());assert_eq!(a.doc.audit_snapshots[0],frozen);
+        let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();let doc=unpack_ecp_bundle(&bytes).unwrap().1;let mut b=EngCraftDesktopApp::blank();b.replace_document(doc);b.switch_module(ModuleId::Motion4D);assert_eq!(b.doc.imported_motion,a.doc.imported_motion);assert!(b.motion_record().is_some());assert!(b.external_completion_check().is_err());assert_eq!(b.doc.audit_snapshots[0],frozen);assert_eq!(b.doc.entities,vec![source]);std::fs::remove_file(p).unwrap();
+    }
     #[test]
     fn piecewise_motion_exact_waypoints_and_conservative_candidates(){
         let p=path_parse("0,0,0,0\n25,0,1000,0\n100,3000,1000,2000").unwrap();
@@ -759,7 +851,7 @@ mod tests{
         let es=a.motion_source(MotionSpace::Assembly).unwrap();assert_eq!(es.len(),1);assert_eq!(es[0].id,id);
         let plan=import("example.xml",super::super::imported_schedule::tests::XML.as_bytes()).unwrap();
         let t=plan.tasks[0].start_second;let end=plan.tasks[0].finish_second;
-        let s=MotionScenario{space:MotionSpace::Assembly,scene_sha256:scene_sha(&es),actions:vec![ImportedMotionAction{id:Uuid::new_v4(),plan_id:plan.id,task_key:"101".into(),target_id:id,target_geometry_sha256:eng_bundle::model_geometry_sha256(&es[0]),kind:ImportedMotionKind::TranslatePath{waypoints:path_parse("0,1000,0,0\n100,5000,0,0").unwrap()}}],import:plan};
+        let s=MotionScenario{space:MotionSpace::Assembly,scene_sha256:scene_sha(&es),scene_members:vec![],rebind_review:None,actions:vec![ImportedMotionAction{id:Uuid::new_v4(),plan_id:plan.id,task_key:"101".into(),target_id:id,target_geometry_sha256:eng_bundle::model_geometry_sha256(&es[0]),kind:ImportedMotionKind::TranslatePath{waypoints:path_parse("0,1000,0,0\n100,5000,0,0").unwrap()}}],import:plan};
         a.motion4d_state.external.space=MotionSpace::Assembly;a.make_motion_preview(s).unwrap();a.commit_motion().unwrap();a.motion4d_state.external.instant=Some(t+(end-t)/2);
         let scene=a.external_scene().unwrap();assert_eq!(scene.len(),1);assert_eq!(scene[0].id,id);assert_eq!(scene[0].origin.x.to_decimal_mm(),dec!(3000));assert_eq!(a.doc.entities,original);assert_eq!(a.doc.assembly_instances.layout,layout);
         let mut rotated=layout.clone();rotated.instances[0].quarter_turns=1;
@@ -767,7 +859,7 @@ mod tests{
         a.doc.assembly_instances.audit.push(AssemblyAuditRecord{revision:2,action:"Synthetic rotation".into(),input_sha256:"1".repeat(64),before_sha256:canonical(&layout),after_sha256:canonical(&rotated)});
         let rotated_scene=a.motion_source(MotionSpace::Assembly).unwrap();
         assert_ne!(scene_sha(&rotated_scene),scene_sha(&es));assert!(a.motion_record().is_none());assert!(a.external_scene().unwrap().is_empty());
-        let mut review=a.doc.imported_motion.current.as_ref().unwrap().scenario.clone();review.scene_sha256=scene_sha(&rotated_scene);review.actions[0].target_geometry_sha256=eng_bundle::model_geometry_sha256(&rotated_scene[0]);
+        let mut review=a.doc.imported_motion.current.as_ref().unwrap().scenario.clone();review.scene_sha256=scene_sha(&rotated_scene);review.scene_members=rebind::members(&rotated_scene);review.actions[0].target_geometry_sha256=eng_bundle::model_geometry_sha256(&rotated_scene[0]);
         a.make_motion_preview(review).unwrap();a.commit_motion().unwrap();a.motion4d_state.external.instant=Some(t+(end-t)/2);
         let scene=a.external_scene().unwrap();assert_eq!(scene[0].origin.x.to_decimal_mm(),dec!(3000));assert_eq!(scene[0].property_overrides.get("assembly.scene_quarter_turns").map(String::as_str),Some("1"));assert_eq!(a.doc.entities,original);
     }
