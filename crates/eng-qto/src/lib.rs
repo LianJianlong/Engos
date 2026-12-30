@@ -19,6 +19,7 @@ use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 pub mod opening;
+pub mod manual;
 mod layers;
 use opening::{opening_measure,OpeningTakeoff,OpeningRule};
 
@@ -47,6 +48,11 @@ pub struct QtoLineItem {
     pub formula_audit: String,
     pub is_composite_subitem: bool,
     pub subitem_rate_override: Option<Decimal>,
+    #[serde(default)] pub basis_sha256:String,
+    #[serde(default)] pub model_quantity:Option<Decimal>,
+    #[serde(default)] pub model_wastage_pct:Option<Decimal>,
+    #[serde(default)] pub model_billable_quantity:Option<Decimal>,
+    #[serde(default)] pub manual_review:Option<manual::ManualQuantityTrace>,
 }
 
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
@@ -287,6 +293,15 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             _ => (Decimal::ONE, "Unit Count = 1 nr".to_string()),
         };
 
+        let model_quantity=raw_qty;
+        let model_wastage_pct=wastage;
+        let model_billable_quantity=(raw_qty*(Decimal::ONE+wastage/dec!(100))).round_dp_with_strategy(3,RoundingStrategy::MidpointAwayFromZero);
+        let basis_sha256=manual::basis_hash(ent,&trace,profile,raw_qty,wastage);
+        let manual_review=manual::evaluate(ent,&trace,profile,&cbs.unit,raw_qty,wastage,&basis_sha256);
+        let applied=manual_review.as_ref().filter(|v|v.status=="APPLIED").and_then(|v|v.rule.as_ref());
+        if let Some(reason)=manual_review.as_ref().and_then(|v|v.reason.as_ref()){geometry_issues.push(format!("{} [{}]: {}",ent.name,ent.id,reason));}
+        let raw_qty=applied.and_then(|v|v.quantity).unwrap_or(raw_qty);
+        let wastage=applied.and_then(|v|v.wastage_pct).unwrap_or(wastage);
         let billable = (raw_qty * (Decimal::ONE + wastage / dec!(100)))
             .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
 
@@ -304,10 +319,11 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             wastage_pct: wastage,
             billable_quantity: billable,
             mass_kg,
-            mass_known:known_mass.is_some(),quantity_status:if trace.opening_rule.as_ref().is_some_and(|r|!r.confirmed){"PROVISIONAL project opening rule".into()}else{"Validated geometry / project measurement basis".into()},
-            formula_audit:format!("{formula} | {rule_summary} | mass basis physical volume={} m3 x density={} kg/m3; {} | material source: {}",display(physical_vol),density,if known_mass.is_none(){"UNKNOWN mass; 0 placeholder excluded from known mass subtotal"}else{"all validated openings deducted"},profile.map(|p|p.source_description()).unwrap_or("unassigned")),
+            mass_known:known_mass.is_some(),quantity_status:if manual_review.as_ref().is_some_and(|m|m.reason.is_some()){ "REVIEW: manual quantity not applied; measured basis only".into()}else if applied.is_some(){"REVIEWED manual commercial quantity / project evidence".into()}else if trace.opening_rule.as_ref().is_some_and(|r|!r.confirmed){"PROVISIONAL project opening rule".into()}else{"Validated geometry / project measurement basis".into()},
+            formula_audit:format!("{formula} | {rule_summary} | mass basis physical volume={} m3 x density={} kg/m3; {} | material source: {}",display(physical_vol),density,if known_mass.is_none(){"UNKNOWN mass; 0 placeholder excluded from known mass subtotal"}else{"all validated openings deducted"},profile.map(|p|p.source_description()).unwrap_or("unassigned"))+ &manual_review.as_ref().map(|m|format!(" | Manual commercial review {}: measured {} {}, original wastage {}%; effective raw {} {}, effective wastage {}%; rule {} / {}; source {}; basis {}",m.status,m.model_quantity,cbs.unit,m.model_wastage_pct,raw_qty,cbs.unit,wastage,m.rule.as_ref().map(|r|r.rule_version).unwrap_or(0),m.rule.as_ref().map(|r|r.revision).unwrap_or(0),m.rule.as_ref().map(|r|r.evidence.as_str()).unwrap_or("invalid source"),basis_sha256)).unwrap_or_default(),
             is_composite_subitem: false,
             subitem_rate_override: None,
+            basis_sha256,model_quantity:Some(model_quantity),model_wastage_pct:Some(model_wastage_pct),model_billable_quantity:Some(model_billable_quantity),manual_review,
         });
 
         if let Some(recipe)=&cbs.composite_recipe{

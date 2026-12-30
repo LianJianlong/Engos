@@ -2,6 +2,7 @@ use super::*;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 mod opening_review;
+mod manual_review;
 
 /// Keep stored charging basis visible; fixed USD and USD/day are not percentages.
 fn compact_fee_label(item:&CostFeeItem)->String{
@@ -20,6 +21,8 @@ fn localized_fee_label(ctx:&egui::Context,item:&CostFeeItem)->String{
 pub(super) struct QtoCostState {
     pub(super) qto_filter: String,
     opening:opening_review::OpeningUi,
+    manual:manual_review::ManualUi,
+    list_page:usize,
     pub(super) new_fee_code: String,
     pub(super) new_fee_name: String,
     pub(super) new_fee_pct: String,
@@ -30,6 +33,7 @@ impl Default for QtoCostState {
         Self {
             qto_filter: String::new(),
             opening:Default::default(),
+            manual:Default::default(),list_page:0,
             new_fee_code: "FEE-CUSTOM".into(),
             new_fee_name: "专项措施费".into(),
             new_fee_pct: "3.5".into(),
@@ -40,7 +44,7 @@ impl Default for QtoCostState {
 impl QtoCostState {
     pub(super) fn export_qto_csv(qto: &QtoReport) -> String {
         let mut out = String::from(
-            "LineID,Entity,PBS,CBS,Section,Description,Unit,RawQty,WastagePct,BillableQty,MassKg,Formula,EntityUUID,RuleID,RuleVersion,PhysicalNetM3,ContractualNetM3,MassKnown,MeasurementStatus\n",
+            "LineID,Entity,PBS,CBS,Section,Description,Unit,RawQty,WastagePct,BillableQty,MassKg,Formula,EntityUUID,RuleID,RuleVersion,PhysicalNetM3,ContractualNetM3,MassKnown,MeasurementStatus,ModelQuantity,ModelMaterialWastePct,ModelAllowanceQuantity,ManualState,ManualRevision,ManualEvidence,BasisSHA256\n",
         );
         for l in &qto.lines {
             let trace=qto.measurement_traces.iter().find(|t|t.entity_id==l.entity_id);
@@ -60,7 +64,10 @@ impl QtoCostState {
                 l.formula_audit.replace('"', "'"),
             ));
             let opt=|v:Option<Decimal>|v.map(|d|d.to_string()).unwrap_or("UNKNOWN".into());
-            out+=&format!(",{},{},{},{},{},{},\"{}\"\n",l.entity_id,trace.map(|t|t.rule_id.as_str()).unwrap_or("UNKNOWN"),trace.map(|t|t.rule_version).unwrap_or(0),opt(trace.and_then(|t|t.physical_net_volume_m3)),opt(trace.and_then(|t|t.contractual_net_volume_m3)),l.mass_known,l.quantity_status.replace('"',"'"));
+            let manual=l.manual_review.as_ref();let r=manual.and_then(|m|m.rule.as_ref());
+            let mut evidence=r.map(|r|r.evidence.replace('"',"\"\"")).unwrap_or_default();
+            if evidence.trim_start().starts_with(['=','+','-','@']){evidence.insert(0,'\'');}
+            out+=&format!(",{},{},{},{},{},{},\"{}\",{},{},{},\"{}\",{},\"{}\",{}\n",l.entity_id,trace.map(|t|t.rule_id.as_str()).unwrap_or("UNKNOWN"),trace.map(|t|t.rule_version).unwrap_or(0),opt(trace.and_then(|t|t.physical_net_volume_m3)),opt(trace.and_then(|t|t.contractual_net_volume_m3)),l.mass_known,l.quantity_status.replace('"',"'"),opt(l.model_quantity),opt(l.model_wastage_pct),opt(l.model_billable_quantity),manual.map(|m|m.status.as_str()).unwrap_or(""),r.map(|r|r.revision).unwrap_or(0),evidence,l.basis_sha256);
         }
         for issue in qto.material_issues.iter().chain(qto.geometry_issues.iter()){out.push_str(&format!("\"INCOMPLETE\",\"{}\"\n",issue.replace('"',"'")));}
         out
@@ -99,7 +106,7 @@ fn qty_issue_ui(ctx:&egui::Context,s:&str)->String{
 }
 fn qty_status_ui(ctx:&egui::Context,s:&str)->String{
     if crate::localize::english(ctx){return s.into();}
-    match s{"PROVISIONAL project opening rule"=>"暂定项目洞口规则".into(),"Validated geometry / project measurement basis"=>"已验证几何 / 项目计量依据".into(),_=>s.into()}
+    match s{"PROVISIONAL project opening rule"=>"暂定项目洞口规则".into(),"Validated geometry / project measurement basis"=>"已验证几何 / 项目计量依据".into(),"REVIEW: manual quantity not applied; measured basis only"=>"人工量待复核；仅原计量依据".into(),"REVIEWED manual commercial quantity / project evidence"=>"已复核人工商业量 / 项目证据".into(),_=>s.into()}
 }
 #[cfg(test)]
 #[test]
@@ -131,7 +138,7 @@ impl EngCraftDesktopApp {
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"QTO 工程计量")).strong().size(11.5));
                 });
             });
-        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor)];
+        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(4,"人工复核",SwIcon::RuleBolt)];
         let mut page=self.sidebar.pages[7];crate::compact_ui::tree(ui,"算量",&entries,&mut page);self.sidebar.pages[7]=page;
         ui.separator();
         let stale = self.doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).count();
@@ -185,31 +192,30 @@ impl EngCraftDesktopApp {
         if page==3{if let Some(e)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)).cloned(){
             Self::group_box(ui,crate::localize::tr(ui.ctx(),"所选构件计量溯源"),|ui|{
                 match eng_qto::measurement_trace(&e){Ok(t)=>opening_review::draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),err));}}
+                if let Some(l)=self.qto.lines.iter().find(|l|l.entity_id==e.id&&!l.is_composite_subitem){if let Some(m)=&l.manual_review{ui.separator();ui.strong(crate::localize::tr(ui.ctx(),"人工计量记录"));ui.label(crate::localize::tr_message(ui.ctx(),format!("模型量 {} → 商业 {} {}",m.model_quantity,l.raw_quantity,l.unit)));ui.small(crate::localize::tr_message(ui.ctx(),format!("材料原损耗 {}% · 商业附加 {}%",m.model_wastage_pct,l.wastage_pct)));if let Some(r)=&m.rule{ui.small(crate::localize::tr_message(ui.ctx(),format!("规则v{} · 记录R{}",r.rule_version,r.revision)));ui.collapsing(crate::localize::tr(ui.ctx(),"项目依据"),|ui|{ui.label(&r.evidence);ui.small(&r.basis_sha256);});}if let Some(err)=&m.reason{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"人工量待核")).on_hover_text(crate::localize::tr_message(ui.ctx(),err));}}}
             });
         }else{ui.small(crate::localize::tr(ui.ctx(),"请选择构件"));}}
         if page==1{self.qto_opening_panel(ui);}
+        if page==4{self.manual_panel(ui);}
         if page==2{Self::group_box(ui, crate::localize::tr(ui.ctx(),"工程量清单"), |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(crate::localize::tr(ui.ctx(),"筛选:")).size(10.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.qto_cost_state.qto_filter)
                         .desired_width(170.0)
-                        .hint_text(crate::localize::tr(ui.ctx(),"构件名 / CBS / 单位")),
+                        .hint_text(crate::localize::tr(ui.ctx(),"名称/PBS/CBS/楼层/材料/单位")),
                 );
             });
             let kw = self.qto_cost_state.qto_filter.trim().to_lowercase();
             let mut pick_id: Option<Uuid> = None;
-            let lines: Vec<(Uuid, String, String, Decimal, String)> = self
-                .qto
-                .lines
-                .iter()
-                .filter(|l| {
-                    kw.is_empty()
-                        || l.entity_name.to_lowercase().contains(&kw)
-                        || l.cbs_code.to_lowercase().contains(&kw)
-                        || l.unit.to_lowercase().contains(&kw)
-                })
-                .take(10)
+            let filtered=self.qto.lines.iter().filter(|l|self.doc.entities.iter().find(|e|e.id==l.entity_id).is_some_and(|e|manual_review::matches_row(e,l,&self.doc.property_library,&kw))).collect::<Vec<_>>();
+            let max_page=filtered.len().saturating_sub(1)/10;self.qto_cost_state.list_page=self.qto_cost_state.list_page.min(max_page);
+            ui.horizontal(|ui|{
+                if ui.add_enabled(self.qto_cost_state.list_page>0,egui::Button::new(crate::localize::tr(ui.ctx(),"上页"))).clicked(){self.qto_cost_state.list_page-=1;}
+                ui.small(crate::localize::tr_message(ui.ctx(),format!("{}条 · {}/{}",filtered.len(),self.qto_cost_state.list_page+1,max_page+1)));
+                if ui.add_enabled(self.qto_cost_state.list_page<max_page,egui::Button::new(crate::localize::tr(ui.ctx(),"下页"))).clicked(){self.qto_cost_state.list_page+=1;}
+            });
+            let lines:Vec<(Uuid,String,String,Decimal,String)>=filtered.iter().skip(self.qto_cost_state.list_page*10).take(10)
                 .map(|l| {
                     (
                         l.entity_id,
@@ -234,6 +240,10 @@ impl EngCraftDesktopApp {
             if let Some(id) = pick_id {
                 self.selected_id = Some(id);
             }
+            ui.horizontal_wrapped(|ui|{
+                if ui.add_enabled(self.selected_id.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),"隔离选中"))).clicked(){let selected=self.selected_id;self.hidden_ids=self.doc.entities.iter().filter_map(|e|(Some(e.id)!=selected).then_some(e.id)).collect();self.vp.fit_next=true;}
+                if ui.button(crate::localize::tr(ui.ctx(),"全部显示")).clicked(){self.hidden_ids.clear();self.vp.fit_next=true;}
+            });
             ui.separator();
             if ui.small_button(crate::localize::tr(ui.ctx(),"导出精确算量表 (qto_exact_report.csv)")).clicked() {
                 let csv = QtoCostState::export_qto_csv(&self.qto);

@@ -11,6 +11,7 @@ eng-props = { path = "../eng-props" }
 eng-bim = { path = "../eng-bim" }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 rust_decimal.workspace = true
 rust_decimal_macros.workspace = true
 uuid.workspace = true

@@ -506,7 +506,9 @@ pub fn evaluate_costing(
         let line_total = (q.billable_quantity * comp)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
 
-        let carbon_kg = (q.billable_quantity * carbon_factor)
+        // Commercial overrides never substitute for the original measured/material allowance carbon estimate.
+        let carbon_quantity=q.model_billable_quantity.unwrap_or(q.billable_quantity);
+        let carbon_kg = (carbon_quantity * carbon_factor)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
         // NRM3 30-year OPEX estimate = CAPEX * (annual_maint_pct / 100) * 30
         let opex_30 = (line_total * (opex_pct / dec!(100)) * Decimal::from(30))
@@ -544,7 +546,7 @@ pub fn evaluate_costing(
             line_total,
             embodied_carbon_kgco2e: carbon_kg,
             nrm3_30yr_opex: opex_30,
-            formula_audit: format!("{} | cost/carbon basis: {} {} x rate {} {} / {} x regional/FX; factor {} kgCO2e/{}; {}",q.formula_audit,q.billable_quantity,q.unit, l_r+m_r+p_r+s_r,src_cur.code(),q.unit,carbon_factor,q.unit,if q.subitem_rate_override.is_some(){"ESTIMATED composite recipe assumption, not product EPD"}else{prof.source_description()}),
+            formula_audit: format!("{} | pricing basis: {} {} x rate {} {} / {} x regional/FX; carbon estimate basis {} {} (original measured quantity/material allowance; not physical product EPD) x factor {} kgCO2e/{}; {}",q.formula_audit,q.billable_quantity,q.unit, l_r+m_r+p_r+s_r,src_cur.code(),q.unit,carbon_quantity,q.unit,carbon_factor,q.unit,if q.subitem_rate_override.is_some(){"ESTIMATED composite recipe assumption, not product EPD"}else{prof.source_description()}),
         });
     }
 

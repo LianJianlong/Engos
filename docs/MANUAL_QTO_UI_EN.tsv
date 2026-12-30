@@ -1,0 +1,85 @@
+人工复核	Manual review
+人工计量记录	Manual quantity record
+模型量 {} → 商业 {} {}	Model quantity {0} → Commercial {1} {2}
+材料原损耗 {}% · 商业附加 {}%	Original material allowance {0}% · Commercial allowance {1}%
+规则v{} · 记录R{}	Rule v{0} · Record R{1}
+项目依据	Project evidence
+人工量待核	Manual quantity requires review
+名称/PBS/CBS/楼层/材料/单位	Name/PBS/CBS/level/material/unit
+上页	Previous
+下页	Next
+{}条 · {}/{}	{0} rows · {1}/{2}
+隔离选中	Isolate selection
+输入不是精确十进制：{s}	Input is not an exact decimal: {0}
+本批须选择1–100条主计量行；请缩小范围	Select 1–100 main quantity rows; narrow the scope
+本批须选择1–100条主计量行	Select 1–100 main quantity rows
+构件已删除	Component deleted
+构件没有有效主计量行	Component has no valid main quantity row
+请填写1–500字项目复核依据，恢复同样需要原因	Enter 1–500 characters of project evidence; restore also requires a reason
+先确认或取消洞口规则候选	Confirm or cancel opening rule preview first
+目标构件已删除	Target component deleted
+{}：构件锁定，整批未变更	{0}: component locked; batch unchanged
+目标UUID重复	Target UUID duplicated
+当前无有效主计量行	No valid main quantity row
+{}：CBS单位变化，重新选择	{0}: CBS unit changed; reselect
+{}：没有人工记录可恢复	{0}: no manual quantity record to restore
+候选主计量行缺失	Candidate main quantity row missing
+人工量未生效	Manual quantity not applied
+人工计量不得修改物理质量或模型测量依据	Manual quantity must not change physical mass or original measurement basis
+候选改变物理量或原碳估算，拒绝	Rejected: candidate changes physical quantity or original carbon estimate
+输入、模型、数量依据、锁或工程修订已变；重新预览	Input, model, quantity basis, lock or revision changed; preview again
+审计/修订达到容量上限，未覆盖旧记录	Audit/revision capacity reached; historical records preserved
+目标已删除	Target deleted
+目标已锁定，整批不提交	Target locked; batch not committed
+候选改变模型，拒绝	Candidate changes model; rejected
+构件筛选	Filter components
+筛中 {} 件 · 本批 {} 件	{0} matched · {1} selected
+添加选中构件	Add selected component
+添加筛中构件	Add filtered components
+筛中构件	Filtered components
+人工商业量仅改计价，不改物理或原材料损耗估计。	Commercial override affects pricing only, not physical quantities or original material allowance estimate.
+恢复模型原量和损耗	Restore model quantity & allowance
+项目依据 / 恢复原因	Project evidence / restore reason
+本批构件 ({})	Batch components ({0})
+已删除	Deleted
+模型计量原量 {} {}	Original measured quantity {0} {1}
+原材料损耗估计 {}% · 量 {}	Original material allowance {0}% · quantity {1}
+当前商业量 {} · 商业附加 {}%	Current commercial quantity {0} · allowance {1}%
+人工记录 {}	Manual record {0}
+已确认	Confirmed
+待复核	Review required
+人工原量 {}	Manual raw quantity ({0})
+空=模型量	Blank = model quantity
+商业附加 %	Commercial allowance %
+空=原材料损耗值	Original
+从本批移除	Remove from batch
+预览人工计量	Preview manual quantities
+人工计量未通过	Manual quantity rejected
+错误详情	Error details
+批量候选 · 未确认	Batch preview · Unconfirmed
+{} 件 · 已计直接费	{0} components · Priced direct subtotal
+原碳估算 {} tCO2e 不变（非产品EPD）	Original carbon estimate {0} tCO2e unchanged (not product EPD)
+仍有 {} 项计价待核	{0} pricing issues remain
+商业原量 {} → {} {}	Commercial raw quantity {0} → {1} {2}
+计费 {} → {}	Billable quantity {0} → {1}
+已计金额 {} → {}	Priced subtotal {0} → {1}
+物理质量 {} kg 不变	Physical mass {0} kg unchanged
+原材料损耗估计量 {} {} 不变	Original material allowance estimate {0} {1} unchanged
+候选已过期	Preview is stale
+确认整批计量	Confirm batch
+取消人工预览	Cancel preview
+请先确认或取消人工计量候选	Confirm or cancel manual quantity preview first
+人工计量记录超过安全长度	Manual quantity record exceeds safe length
+人工计量记录格式无效	Invalid manual quantity record format
+人工计量规则版本/ID无效	Invalid manual quantity rule version/ID
+人工计量单位与CBS不一致	Manual quantity unit differs from CBS
+人工计量必须填写1–500字项目依据	Manual quantity requires 1–500 characters of project evidence
+至少输入人工原量或损耗率	Enter manual raw quantity or commercial allowance
+人工数量应在0–10⁹、最多6位小数；nr必须为整数	Quantity must be 0–10⁹ with up to 6 decimals; nr must be integer
+损耗率应在0–100%、最多4位小数；nr不允许非零人工损耗	Allowance must be 0–100%, up to 4 decimals; nonzero allowance not allowed for nr
+模型/分类/计量规则或材料数量依据已变化；原人工量待重新复核	Model/classification/measurement or material quantity basis changed; manual quantity requires review
+基础计量、材料单位或几何来源待核；人工量不生效	Measurement, material unit, geometry or composite basis requires review; manual quantity not applied
+锁定构件不可修改人工量	Locked component cannot change manual quantity
+必须选择已核定的主计量行	Select a validated main quantity row
+人工计量版本溢出	Manual quantity revision overflow
+留空沿用原材料损耗估计	Leave blank to use original material allowance estimate

@@ -92,9 +92,10 @@ fn prepare_plan(ts:Vec<ConstructionActivity>,entities:&[EngineeringEntity],q:&en
             for p in plines{if p.line_total>=Decimal::ZERO{known+=p.line_total;price_ids.push(format!("{id}/{}",p.line_id));}}
             if let Some((unit,_))=qty_rule{
                 let m:Vec<_>=qlines.iter().filter(|l|!l.is_composite_subitem).collect();
-                if m.len()!=1||m[0].unit!=*unit||m[0].raw_quantity<=Decimal::ZERO||m[0].raw_quantity>dec!(1000000000000){return Err(format!("{} 缺少唯一同单位正式QTO主项，或原量无效；不可用损耗/组合子项或估计量代替",e.name));}
-                quantity+=m[0].raw_quantity;
-                sources.push(ActivityQuantitySource{entity_id:*id,line_id:m[0].line_id.clone(),unit:unit.clone(),raw_quantity:m[0].raw_quantity,formula:m[0].formula_audit.clone()});
+                if m.len()!=1||m[0].unit!=*unit||m[0].model_quantity.unwrap_or(m[0].raw_quantity)<=Decimal::ZERO||m[0].model_quantity.unwrap_or(m[0].raw_quantity)>dec!(1000000000000){return Err(format!("{} 缺少唯一同单位正式QTO主项，或原量无效；不可用损耗/组合子项或估计量代替",e.name));}
+                let model_quantity=m[0].model_quantity.unwrap_or(m[0].raw_quantity);
+                quantity+=model_quantity;
+                sources.push(ActivityQuantitySource{entity_id:*id,line_id:m[0].line_id.clone(),unit:unit.clone(),raw_quantity:model_quantity,formula:format!("Original model measurement quantity {model_quantity} {}; commercial manual override excluded from productivity quantity. {}",m[0].unit,m[0].formula_audit)});
             }
         }
         let days=match &t.duration{ActivityDuration::Manual{days}=>*days,ActivityDuration::QuantityRate{unit,units_per_day}=>{

@@ -37,6 +37,7 @@ impl EngCraftDesktopApp{
     }
     fn qto_rule_signature(&self)->String{sha(&(&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,&self.qto_cost_state.opening.draft))}
     fn qto_preview_rule(&mut self)->Result<(),String>{
+        if self.manual_pending(){return Err("请先确认或取消人工计量候选".into())}
         if self.cad_active(){return Err("先确认或取消CAD草稿".into())}
         self.refresh_document();
         let u=&self.qto_cost_state.opening;let id=u.draft.target.ok_or("请选择墙/板")?;let e=self.doc.entities.iter().find(|e|e.id==id).ok_or("构件不存在")?;
@@ -51,7 +52,8 @@ impl EngCraftDesktopApp{
         Ok(())
     }
     fn qto_rule_valid(&self)->bool{self.qto_cost_state.opening.preview.as_ref().is_some_and(|p|p.revision==self.doc.revision&&p.sha==self.qto_rule_signature())}
-    pub(crate) fn qto_rule_pending(&self)->bool{self.qto_cost_state.opening.preview.is_some()}
+    pub(crate) fn opening_pending(&self)->bool{self.qto_cost_state.opening.preview.is_some()}
+    pub(crate) fn qto_rule_pending(&self)->bool{self.opening_pending()||self.manual_pending()}
     fn qto_commit_rule(&mut self)->Result<(),String>{
         if !self.qto_rule_valid(){return Err("原始输入/工程修订已变，重新预览".into())}
         if self.doc.qto_audit.len()>=4096{return Err("计量审计已达容量上限，未覆盖旧记录".into())}
