@@ -890,60 +890,7 @@ impl EngCraftDesktopApp {
         }
     }
 
-    fn assign_selected_template(&mut self) {
-        let Some(sel_id) = self.selected_id else {
-            self.notify("请先选中构件", true);
-            return;
-        };
-        let tpls = default_paired_templates();
-        let Some(tpl) = self.selected_tpl_idx.and_then(|idx| tpls.get(idx)) else {
-            self.notify("请先在属性面板选择适用的赋码模板", true);
-            return;
-        };
-        let project_code = self.doc.project_code.clone();
-        let std_id = self.doc.costing_config.standard_pack_id.clone();
-        let Some(seq)=self.doc.entities.iter().filter_map(|e|e.classification.pbs().map(|p|p.sequence)).max().unwrap_or(0).checked_add(1) else {
-            self.notify("PBS 编号已用尽",true);return;
-        };
-        if let Some(ent) = self.doc.entities.iter_mut().find(|e| e.id == sel_id) {
-            if ent.locked_by.is_some(){self.notify("构件已锁定",true);return;}
-            let seq=ent.classification.pbs().map_or(seq,|p|p.sequence);
-            let pbs = PbsTag::new(
-                &project_code,
-                RibaStage::S4TechnicalDesign,
-                &ent.storey,
-                &tpl.uniclass_code,
-                &tpl.role,
-                seq,
-                &ent.name,
-            );
-            let cbs = CbsTag::new(
-                &std_id,
-                &tpl.cbs_code,
-                &tpl.nrm_work_section,
-                &tpl.boq_description,
-                &tpl.unit,
-                tpl.composite_recipe.as_deref(),
-            );
-            match (pbs, cbs) {
-                (Ok(p), Ok(c)) => match TagClassification::try_from_pair(Some(p), Some(c)) {
-                    Ok(cls) => {
-                        ent.classification = cls;
-                        self.recompute_all();
-                        self.notify(
-                            format!(
-                                "已原子成对绑定 PBS [{}] + CBS [{}]",
-                                tpl.uniclass_code, tpl.cbs_code
-                            ),
-                            false,
-                        );
-                    }
-                    Err(e) => self.notify(e.to_string(), true),
-                },
-                (Err(e), _) | (_, Err(e)) => self.notify(e.to_string(), true),
-            }
-        }
-    }
+    fn assign_selected_template(&mut self) {self.preview_current_classification();}
 
     fn test_half_tag_violation(&mut self) {
         let pbs = PbsTag::new(

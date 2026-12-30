@@ -111,6 +111,7 @@ impl EngCraftDesktopApp {
         if d.mode != Mode::Copy && selected.iter().any(|e| e.locked_by.is_some()) {
             return Err("范围包含锁定构件，未进行任何修改".into());
         }
+        let mut property_audit=None;
         if d.mode == Mode::Delete {
             self.doc.entities.retain(|e| !d.ids.contains(&e.id));
             self.hidden_ids.retain(|id| !d.ids.contains(id));
@@ -144,11 +145,12 @@ impl EngCraftDesktopApp {
                 return Err("颜色格式应为 #RRGGBB".into());
             }
             if let Some(pid) = &d.material {
-                if self.doc.property_library.get(pid).is_none() {
-                    return Err("材料不存在".into());
+                if self.doc.property_library.get(pid).is_none_or(|p|p.validate().is_err()) {
+                    return Err("材料不存在或无效".into());
                 }
             }
             let templates = default_paired_templates();
+            if d.template.is_some()&&selected.iter().map(|e|e.category).collect::<HashSet<_>>().len()>1{return Err("多种构件类别不能套用同一成对赋码模板".into());}
             let mut seq = self
                 .doc
                 .entities
@@ -200,14 +202,15 @@ impl EngCraftDesktopApp {
                 }
                 if let Some(i) = d.template {
                     let t = templates.get(i).ok_or("无效赋码模板")?;
-                    seq = seq.checked_add(1).ok_or("编号已用尽")?;
+                    let n=if d.mode!=Mode::Copy{e.classification.pbs().map(|p|p.sequence)}else{None};
+                    let n=if let Some(n)=n{n}else{seq=seq.checked_add(1).ok_or("编号已用尽")?;seq};
                     let pbs = PbsTag::new(
                         &self.doc.project_code,
                         RibaStage::S4TechnicalDesign,
                         &e.storey,
                         &t.uniclass_code,
                         &t.role,
-                        seq,
+                        n,
                         &e.name,
                     )
                     .map_err(|e| e.to_string())?;
@@ -247,6 +250,12 @@ impl EngCraftDesktopApp {
             {
                 return Err("没有需要提交的更改".into());
             }
+            let changes=self.doc.entities.iter().filter_map(|e|edits.get(&e.id).filter(|n|n.property_id!=e.property_id||n.classification!=e.classification).map(|n|(e,n))).collect::<Vec<_>>();
+            if !changes.is_empty(){
+                let before=serde_json::json!(changes.iter().map(|(e,_)|serde_json::json!({"entity_id":e.id,"property_id":e.property_id,"classification":e.classification})).collect::<Vec<_>>());
+                let after=serde_json::json!(changes.iter().map(|(_,e)|serde_json::json!({"entity_id":e.id,"property_id":e.property_id,"classification":e.classification})).collect::<Vec<_>>());
+                property_audit=Some((before,after,changes.iter().map(|(e,_)|e.id).collect::<Vec<_>>()));
+            }
             for mate in &mut self.doc.mates {
                 if let Some(e) = edits.get(&mate.entity_a_id) {
                     mate.entity_a_name = e.name.clone();
@@ -261,7 +270,8 @@ impl EngCraftDesktopApp {
                 }
             }
         }
-        self.recompute_all();
+        if let Some((before,after,targets))=property_audit{self.material_changed("tree_scoped_property_update",before,after,targets);}
+        else{self.recompute_all();}
         self.motion4d_state.loaded_entity_id = None;
         self.vp.fit_next = true;
         self.notify(

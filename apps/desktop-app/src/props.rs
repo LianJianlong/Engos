@@ -1,4 +1,7 @@
 use super::*;
+mod batch;
+pub(super) use batch::Plan;
+use batch::{Scope,BatchKind};
 use eng_props::{
     BatchAssignmentRule, CarbonProps, ChemicalProps, CostProps, ElectromagneticProps,
     PhysicalProps, PropertyProfile,
@@ -98,6 +101,11 @@ pub(super) struct PropsState {
     pub(super) new_rule_uniclass: String,
     pub(super) new_rule_cbs: String,
     pub(super) new_rule_prop_id: String,
+    batch_scope:Scope,
+    batch_material_id:String,
+    batch_priority_conflicts:bool,
+    batch_replace_tags:bool,
+    allow_global_rule:bool,
 }
 
 impl Default for PropsState {
@@ -140,11 +148,16 @@ impl Default for PropsState {
             new_custom_key: String::new(),
             new_custom_val: String::new(),
             new_mat_name: String::new(),
-            new_rule_name: "新建批量材料规则".into(),
+            new_rule_name: String::new(),
             new_rule_cat: String::new(),
-            new_rule_uniclass: "Ss_".into(),
+            new_rule_uniclass: String::new(),
             new_rule_cbs: String::new(),
-            new_rule_prop_id: "mat-steel-s355".into(),
+            new_rule_prop_id: String::new(),
+            batch_scope:Scope::Current,
+            batch_material_id:String::new(),
+            batch_priority_conflicts:false,
+            batch_replace_tags:false,
+            allow_global_rule:false,
         }
     }
 }
@@ -276,7 +289,7 @@ impl EngCraftDesktopApp {
         let fingerprint=eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value((&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx)).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?);
         Ok(MaterialPreview{revision:self.doc.revision,selected:self.selected_id,before:base.clone(),after:updated,targets:targets.iter().map(|e|e.id).collect(),fingerprint,old_totals:Self::material_summary(&self.qto,&self.cost),new_totals:Self::material_summary(&q,&c),issues:c.pricing_issues})
     }
-    fn material_changed(&mut self,operation:&str,before:serde_json::Value,after:serde_json::Value,targets:Vec<Uuid>){
+    pub(super) fn material_changed(&mut self,operation:&str,before:serde_json::Value,after:serde_json::Value,targets:Vec<Uuid>){
         let rev_before=self.doc.revision;
         let old=Self::material_summary(&self.qto,&self.cost);
         for i in [2,3,4,7,8,9,10]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}
@@ -306,61 +319,11 @@ impl EngCraftDesktopApp {
         }
     }
 
-    pub(super) fn props_bulk_tag_drafts(&mut self) -> usize {
-        let tpls = default_paired_templates();
-        let Some(t) = self
-            .selected_tpl_idx
-            .and_then(|i| tpls.get(i))
-            .or_else(|| tpls.first())
-        else {
-            return 0;
-        };
-        let project_code = self.doc.project_code.clone();
-        let std_id = self.doc.costing_config.standard_pack_id.clone();
-        let stage = self.props_state.riba_stage;
-        let mut seq = self
-            .doc
-            .entities
-            .iter()
-            .filter_map(|e| e.classification.pbs().map(|p| p.sequence))
-            .max()
-            .unwrap_or(0);
-        let mut n = 0usize;
-        for e in &mut self.doc.entities {
-            if e.locked_by.is_none() && matches!(e.classification, TagClassification::Draft) {
-                let Some(next) = seq.checked_add(1) else {
-                    break;
-                };
-                seq = next;
-                let pbs = PbsTag::new(
-                    &project_code,
-                    stage,
-                    &e.storey,
-                    &t.uniclass_code,
-                    &t.role,
-                    seq,
-                    &e.name,
-                );
-                let cbs = CbsTag::new(
-                    &std_id,
-                    &t.cbs_code,
-                    &t.nrm_work_section,
-                    &t.boq_description,
-                    &t.unit,
-                    t.composite_recipe.as_deref(),
-                );
-                if let (Ok(p), Ok(c)) = (pbs, cbs) {
-                    if let Ok(cls) = TagClassification::try_from_pair(Some(p), Some(c)) {
-                        e.classification = cls;
-                        n += 1;
-                    }
-                }
-            }
-        }
-        if n > 0 {
-            self.recompute_all();
-        }
-        n
+    #[cfg(test)]
+    pub(super) fn props_bulk_tag_drafts(&mut self)->usize{
+        let Some(index)=self.selected_tpl_idx else{return 0;};
+        let plan=self.make_batch_plan(batch::Request{scope:Scope::All,anchor:self.selected_id,kind:BatchKind::Classify{index,stage:self.props_state.riba_stage,replace:false},priority_conflicts:false});
+        self.commit_batch(&plan).unwrap_or(0)
     }
 
     pub(super) fn props_select_next_draft(&mut self) -> bool {
@@ -476,28 +439,11 @@ impl EngCraftDesktopApp {
                     self.props_select_next_draft();
                 }
                 if ui.button("一键全量补齐草稿 PBS+CBS").clicked() {
-                    let n = self.props_bulk_tag_drafts();
-                    self.notify(format!("已批量成对赋码 {n} 个草稿构件"), false);
+                    self.preview_classify(Scope::All,false);
                 }
             },
         );
-        if sw_ribbon_btn(ui, SwIcon::ClearX, "清空Draft", false).clicked() {
-            if let Some(id) = self.selected_id {
-                if let Some(e) = self.doc.entities.iter_mut().find(|e| e.id == id) {
-                    if e.locked_by.is_some() {
-                        self.notify("构件已锁定", true);
-                        return;
-                    }
-                    if matches!(e.classification, TagClassification::Draft) {
-                        self.notify("构件已经是草稿", false);
-                        return;
-                    }
-                    e.classification = TagClassification::Draft;
-                    self.recompute_all();
-                    self.notify("已同时清空 PBS+CBS，降级为草稿", false);
-                }
-            }
-        }
+        if sw_ribbon_btn(ui, SwIcon::ClearX, "清空Draft", false).clicked() {self.preview_clear_tags();}
         if sw_ribbon_btn(ui, SwIcon::VoDiff, "半标注拦截", false).clicked() {
             self.test_half_tag_violation();
         }
@@ -711,7 +657,8 @@ impl EngCraftDesktopApp {
                                 let rev=entry["revision_after"].as_u64().unwrap_or_default();
                                 ui.label(format!("R{} · {} · {}",rev,entry["operation"].as_str().unwrap_or("历史记录"),entry["at"].as_str().unwrap_or("")));
                                 if let (Some(b),Some(a))=(entry["before"]["physical"]["density_kg_m3"].as_str(),entry["after"]["physical"]["density_kg_m3"].as_str()){ui.small(format!("密度 {b} → {a} kg/m³"));}
-                                ui.small(format!("已计质量/直接费/碳排：{} → {}",entry["old_summary_mass_kg_direct_cost_carbon_t"],entry["new_summary_mass_kg_direct_cost_carbon_t"]));
+                                if let Some(v)=entry["rule_set_revision"].as_u64(){ui.small(format!("规则库 V{v}（仅设置变更，未赋值）"));}
+                                else{ui.small(format!("已计质量/直接费/碳排：{} → {}",entry["old_summary_mass_kg_direct_cost_carbon_t"],entry["new_summary_mass_kg_direct_cost_carbon_t"]));}
                             }
                         });
                     }
@@ -916,101 +863,8 @@ impl EngCraftDesktopApp {
                     });
                 });
             }
-            PropDimTab::BatchRules => {
-                Self::group_box(ui, "树联动规则批配引擎 (Batch Rules)", |ui| {
-                    ui.label("从上到下优先匹配，空条件匹配全部");
-                    let mut move_up = None;
-                    let mut changed = false;
-                    for (i, rule) in self.doc.property_library.rules.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            changed |= ui.checkbox(&mut rule.enabled, "").changed();
-                            if i > 0 && ui.small_button("↑").on_hover_text("提高优先级").clicked()
-                            {
-                                move_up = Some(i)
-                            }
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} → {}",
-                                    rule.name, rule.assign_property_id
-                                ))
-                                .size(10.5),
-                            );
-                        });
-                    }
-                    ui.separator();
-                    if let Some(i) = move_up {
-                        self.doc.property_library.rules.swap(i - 1, i);
-                        changed = true;
-                    }
-                    if changed {
-                        self.recompute_all();
-                    }
-                    Self::prop_row(ui, "类别:", &mut self.props_state.new_rule_cat);
-                    Self::prop_row(ui, "CBS 前缀:", &mut self.props_state.new_rule_cbs);
-                    Self::prop_row(ui, "规则名:", &mut self.props_state.new_rule_name);
-                    Self::prop_row(
-                        ui,
-                        "Uniclass 前缀:",
-                        &mut self.props_state.new_rule_uniclass,
-                    );
-                    Self::prop_row(ui, "目标材料 ID:", &mut self.props_state.new_rule_prop_id);
-                    ui.horizontal(|ui| {
-                        if ui.small_button("+ 添加规则").clicked() {
-                            let id = format!(
-                                "rule-custom-{}",
-                                self.doc.property_library.rules.len() + 1
-                            );
-                            let rule = BatchAssignmentRule {
-                                id,
-                                name: self.props_state.new_rule_name.trim().to_string(),
-                                match_category: if self.props_state.new_rule_cat.trim().is_empty() {
-                                    None
-                                } else {
-                                    Some(self.props_state.new_rule_cat.trim().to_string())
-                                },
-                                match_uniclass_prefix: if self
-                                    .props_state
-                                    .new_rule_uniclass
-                                    .trim()
-                                    .is_empty()
-                                {
-                                    None
-                                } else {
-                                    Some(self.props_state.new_rule_uniclass.trim().to_string())
-                                },
-                                match_cbs_prefix: if self.props_state.new_rule_cbs.trim().is_empty()
-                                {
-                                    None
-                                } else {
-                                    Some(self.props_state.new_rule_cbs.trim().to_string())
-                                },
-                                assign_property_id: self
-                                    .props_state
-                                    .new_rule_prop_id
-                                    .trim()
-                                    .to_string(),
-                                enabled: true,
-                            };
-                            if rule.name.is_empty()
-                                || self
-                                    .doc
-                                    .property_library
-                                    .get(&rule.assign_property_id)
-                                    .is_none()
-                            {
-                                self.notify("规则名不能为空，目标材料须存在", true);
-                                return;
-                            }
-                            self.doc.property_library.rules.push(rule);
-                            self.recompute_all();
-                            self.notify("已新增批量配属规则", false);
-                        }
-                        if ui.small_button("预览批配").clicked() {
-                            self.preview_rules();
-                        }
-                    });
-                });
-            }
+            PropDimTab::BatchRules => {self.batch_editor(ui);}
+
         }
     }
 
@@ -1114,6 +968,8 @@ fn bulk_codes_follow_largest_existing_sequence() {
     let other = a.doc.entities.iter_mut().find(|e| e.id != id).unwrap();
     other.classification = TagClassification::Draft;
     let other_id = other.id;
+    let category=other.category;
+    for e in &mut a.doc.entities{if matches!(e.classification,TagClassification::Draft){e.category=category;}}
     assert!(a.props_bulk_tag_drafts() > 0);
     assert!(
         a.doc
@@ -1129,190 +985,13 @@ fn bulk_codes_follow_largest_existing_sequence() {
     );
 }
 
-#[derive(PartialEq)]
-pub(super) struct Plan {
-    revision: u32,
-    changes: Vec<(Uuid, String)>,
-    rows: Vec<String>,
-    locked: usize,
-    conflicts: usize,
-    missing: usize,
-    projected: Option<(Decimal, Decimal, Decimal)>,
-}
-impl EngCraftDesktopApp {
-    fn rule_plan(&self) -> Plan {
-        let mut plan = Plan {
-            revision: self.doc.revision,
-            changes: vec![],
-            rows: vec![],
-            locked: 0,
-            conflicts: 0,
-            missing: 0,
-            projected: None,
-        };
-        for e in &self.doc.entities {
-            let mut matches = self.doc.property_library.rules.iter().filter(|r| {
-                r.enabled
-                    && r.match_category
-                        .as_ref()
-                        .is_none_or(|v| v == e.category.as_str())
-                    && r.match_uniclass_prefix.as_ref().is_none_or(|v| {
-                        e.classification
-                            .pbs()
-                            .is_some_and(|p| p.uniclass_code.starts_with(v))
-                    })
-                    && r.match_cbs_prefix.as_ref().is_none_or(|v| {
-                        e.classification
-                            .cbs()
-                            .is_some_and(|p| p.cbs_code.starts_with(v))
-                    })
-            });
-            let Some(rule) = matches.next() else { continue };
-            let pid = &rule.assign_property_id;
-            let conflict = matches.any(|r| r.assign_property_id != *pid);
-            if conflict {
-                plan.conflicts += 1
-            }
-            let status = if e.locked_by.is_some() {
-                plan.locked += 1;
-                "锁定跳过"
-            } else if self.doc.property_library.get(pid).is_none_or(|p|p.validate().is_err()) {
-                plan.missing += 1;
-                "材料不存在"
-            } else if e.property_id.as_ref() == Some(pid) {
-                "不变"
-            } else {
-                plan.changes.push((e.id, pid.clone()));
-                "待更新"
-            };
-            plan.rows.push(format!(
-                "{} · {} → {} · {} · {}{}",
-                e.name,
-                e.property_id.as_deref().unwrap_or("未分配"),
-                pid,
-                rule.name,
-                status,
-                if conflict {
-                    "（冲突，采用首条）"
-                } else {
-                    ""
-                }
-            ));
-        }
-        if plan.missing == 0 && !plan.changes.is_empty() {
-            let changes: BTreeMap<_, _> = plan.changes.iter().cloned().collect();
-            let mut entities = self.doc.entities.clone();
-            for e in &mut entities {
-                if let Some(pid) = changes.get(&e.id) {
-                    e.property_id = Some(pid.clone());
-                }
-            }
-            let q = run_qto(&entities, &self.doc.property_library);
-            let cost = evaluate_costing(
-                &q,
-                &self.doc.property_library,
-                &self.doc.costing_config,
-                &self.fx,
-            );
-            plan.projected = Some((
-                q.total_mass_kg,
-                cost.grand_total_incl_tax,
-                cost.total_embodied_carbon_tco2e,
-            ));
-        }
-        plan
-    }
-    pub(super) fn preview_rules(&mut self) {
-        self.manager.rules = Some(self.rule_plan())
-    }
-    fn apply_rules(&mut self, p: &Plan) -> Result<usize, String> {
-        if p != &self.rule_plan() {
-            return Err("工程或规则已变化，请重新预览".into());
-        }
-        if p.missing > 0 {
-            return Err("请先修复缺失材料".into());
-        }
-        let changes: BTreeMap<_, _> = p.changes.iter().cloned().collect();
-        for e in &mut self.doc.entities {
-            if let Some(pid) = changes.get(&e.id) {
-                e.property_id = Some(pid.clone())
-            }
-        }
-        if !changes.is_empty() {
-            self.recompute_all();
-            self.props_sync_selected_profile();
-        }
-        Ok(changes.len())
-    }
-    pub(super) fn rule_window(&mut self, ctx: &egui::Context) {
-        let Some(p) = self.manager.rules.take() else {
-            return;
-        };
-        let (mut open, mut apply, mut refresh) = (true, false, false);
-        egui::Window::new("材料批配预览")
-            .open(&mut open)
-            .default_width(510.)
-            .show(ctx, |ui| {
-                ui.label(format!(
-                    "R{} · 命中 {} · 更新 {} · 锁定 {} · 冲突 {} · 缺材料 {}",
-                    p.revision,
-                    p.rows.len(),
-                    p.changes.len(),
-                    p.locked,
-                    p.conflicts,
-                    p.missing
-                ));
-                if let Some((mass, total, carbon)) = p.projected {
-                    ui.label(format!(
-                        "计量质量 {} → {} kg\n含税总价 {} → {} {}\n隐含碳 {} → {} tCO₂e",
-                        self.qto.total_mass_kg,
-                        mass,
-                        self.cost.grand_total_incl_tax,
-                        total,
-                        self.cost.currency.code(),
-                        self.cost.total_embodied_carbon_tco2e,
-                        carbon
-                    ));
-                }
-                ui.label("冲突时采用列表中第一条匹配规则。确认将覆盖原材料。");
-                ui.horizontal(|ui| {
-                    apply = ui
-                        .add_enabled(
-                            p.missing == 0
-                                && !p.changes.is_empty()
-                                && self.doc.revision == p.revision,
-                            egui::Button::new("确认批配"),
-                        )
-                        .clicked();
-                    refresh = ui.button("刷新预览").clicked();
-                });
-                egui::ScrollArea::vertical()
-                    .max_height(350.)
-                    .show(ui, |ui| {
-                        for row in &p.rows {
-                            ui.label(row);
-                        }
-                    });
-            });
-        if apply {
-            match self.apply_rules(&p) {
-                Ok(n) => self.notify(format!("已更新 {n} 个构件"), false),
-                Err(e) => self.notify(e, true),
-            }
-        } else if refresh {
-            self.preview_rules()
-        } else if open {
-            self.manager.rules = Some(p)
-        }
-    }
-}
-
 #[test]
 fn rules_require_current_preview_and_preserve_locks() {
     let mut a = EngCraftDesktopApp::initial();
     let rev = a.doc.revision;
     let mut rule = BatchAssignmentRule {
         id: "r".into(),
+        version:1,
         name: "R1".into(),
         enabled: true,
         match_category: None,
@@ -1320,8 +999,11 @@ fn rules_require_current_preview_and_preserve_locks() {
         match_uniclass_prefix: None,
         assign_property_id: "mat-steel-s355".into(),
     };
+    a.props_state.batch_scope=Scope::All;
+    a.props_state.batch_priority_conflicts=true;
     a.doc.property_library.rules = vec![rule.clone()];
     rule.assign_property_id = "unknown".into();
+    rule.id="r2".into();
     a.doc.property_library.rules.push(rule);
     a.doc.entities[0].property_id = None;
     a.doc.entities[1].locked_by = Some("locked".into());
@@ -1330,10 +1012,10 @@ fn rules_require_current_preview_and_preserve_locks() {
     assert!(p.conflicts > 0 && p.locked > 0);
     assert_eq!(a.doc.revision, rev);
     a.doc.property_library.rules.swap(0, 1);
-    assert!(a.apply_rules(&p).is_err());
-    assert!(a.apply_rules(&a.rule_plan()).is_err());
+    assert!(a.commit_batch(&p).is_err());
+    assert!(a.commit_batch(&a.rule_plan()).is_err());
     a.doc.property_library.rules.swap(0, 1);
-    a.apply_rules(&p).unwrap();
+    a.commit_batch(&p).unwrap();
     assert_eq!(
         p.projected,
         Some((

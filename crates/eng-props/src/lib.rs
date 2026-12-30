@@ -98,6 +98,8 @@ impl PropertyProfile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BatchAssignmentRule {
     pub id: String,
+    #[serde(default="initial_rule_version")]
+    pub version:u64,
     pub name: String,
     pub match_category: Option<String>,
     pub match_uniclass_prefix: Option<String>,
@@ -106,10 +108,14 @@ pub struct BatchAssignmentRule {
     pub enabled: bool,
 }
 
+fn initial_rule_version()->u64{1}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PropertyLibrary {
     pub profiles: BTreeMap<String, PropertyProfile>,
     pub rules: Vec<BatchAssignmentRule>,
+    #[serde(default)]
+    pub rule_set_revision:u64,
 }
 
 impl Default for PropertyLibrary {
@@ -573,6 +579,7 @@ impl Default for PropertyLibrary {
 
         let rules = vec![
             BatchAssignmentRule {
+                version:1,
                 id: "rule-steel".into(),
                 name: "Auto-assign S355 Steel to Ss_20_10_75_85 / Skid".into(),
                 match_category: None,
@@ -582,6 +589,7 @@ impl Default for PropertyLibrary {
                 enabled: true,
             },
             BatchAssignmentRule {
+                version:1,
                 id: "rule-concrete".into(),
                 name: "Auto-assign C35/45 Concrete to NRM2-11 / Columns & Slabs".into(),
                 match_category: None,
@@ -591,6 +599,7 @@ impl Default for PropertyLibrary {
                 enabled: true,
             },
             BatchAssignmentRule {
+                version:1,
                 id: "rule-pipe".into(),
                 name: "Auto-assign SS316L to MEP Piping".into(),
                 match_category: Some("MepPipe".into()),
@@ -600,6 +609,7 @@ impl Default for PropertyLibrary {
                 enabled: true,
             },
             BatchAssignmentRule {
+                version:1,
                 id: "rule-emc".into(),
                 name: "Auto-assign Copper EMC to Electrical Switchgear".into(),
                 match_category: Some("MepEquipment".into()),
@@ -610,7 +620,7 @@ impl Default for PropertyLibrary {
             },
         ];
 
-        Self { profiles, rules }
+        Self { profiles, rules,rule_set_revision:0 }
     }
 }
 
@@ -623,36 +633,31 @@ impl PropertyLibrary {
         self.profiles.insert(profile.id.clone(), profile);
     }
 
-    /// Evaluates enabled batch rules against an entity's category and tags; returns matched property_id.
-    pub fn match_rule(
-        &self,
-        category: &str,
-        uniclass_code: Option<&str>,
-        cbs_code: Option<&str>,
-    ) -> Option<String> {
-        for rule in &self.rules {
-            if !rule.enabled {
-                continue;
-            }
-            if let Some(ref cat) = rule.match_category {
-                if cat != category {
-                    continue;
-                }
-            }
-            if let Some(ref up) = rule.match_uniclass_prefix {
-                match uniclass_code {
-                    Some(u) if u.starts_with(up.as_str()) => {}
-                    _ => continue,
-                }
-            }
-            if let Some(ref cp) = rule.match_cbs_prefix {
-                match cbs_code {
-                    Some(c) if c.starts_with(cp.as_str()) => {}
-                    _ => continue,
-                }
-            }
-            return Some(rule.assign_property_id.clone());
-        }
-        None
+    /// All enabled matching rules in explicit persisted list priority order.
+    /// A caller must inspect conflicts before committing a multi-entity assignment.
+    pub fn matching_rules(&self,category:&str,uniclass:Option<&str>,cbs:Option<&str>)->Vec<(usize,&BatchAssignmentRule)>{
+        self.rules.iter().enumerate().filter(|(_,r)|r.enabled
+            &&r.match_category.as_ref().is_none_or(|v|v==category)
+            &&r.match_uniclass_prefix.as_ref().is_none_or(|v|uniclass.is_some_and(|u|u.starts_with(v)))
+            &&r.match_cbs_prefix.as_ref().is_none_or(|v|cbs.is_some_and(|u|u.starts_with(v)))).collect()
+    }
+    /// Legacy single-match helper. Transactional callers use matching_rules,
+    /// display all conflicting targets and choose priority explicitly.
+    pub fn match_rule(&self,category:&str,uniclass_code:Option<&str>,cbs_code:Option<&str>)->Option<String>{
+        self.matching_rules(category,uniclass_code,cbs_code).first().map(|(_,r)|r.assign_property_id.clone())
+    }
+}
+#[cfg(test)]
+mod rule_version_tests{
+    use super::*;
+    #[test]
+    fn legacy_rule_library_defaults_versions_and_preserves_order(){
+        let lib=PropertyLibrary::default();
+        let mut v=serde_json::to_value(&lib).unwrap();
+        v.as_object_mut().unwrap().remove("rule_set_revision");
+        for r in v["rules"].as_array_mut().unwrap(){r.as_object_mut().unwrap().remove("version");}
+        let old:PropertyLibrary=serde_json::from_value(v).unwrap();
+        assert_eq!(old.rule_set_revision,0);assert!(old.rules.iter().all(|r|r.version==1));
+        assert_eq!(old.rules.iter().map(|r|&r.id).collect::<Vec<_>>(),lib.rules.iter().map(|r|&r.id).collect::<Vec<_>>());
     }
 }
