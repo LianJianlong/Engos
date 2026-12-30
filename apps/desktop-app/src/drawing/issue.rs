@@ -151,8 +151,9 @@ impl EngCraftDesktopApp{
     }
     pub(super) fn run_issue_action(&mut self,action:Action){
         let result=match action{
-            Action::Preview=>{self.drawing.issue_preview=None;self.issue_candidate(Uuid::new_v4(),Utc::now().to_rfc3339()).map(|r|{self.drawing.issue_preview=Some(r);"预览已生成，尚未冻结".into()})},
+            Action::Preview=>{if self.drawing.has_pending_edit()||self.proposal_has_pending(){Err("请先完成或取消图纸候选；原候选保留".into())}else{self.issue_candidate(Uuid::new_v4(),Utc::now().to_rfc3339()).map(|r|{self.drawing.issue_preview=Some(r);"预览已生成，尚未冻结".into()})}},
             Action::Confirm=>(||{
+                if self.drawing.mark_pending()||self.proposal_has_pending(){return Err("请先完成或取消图纸候选；原候选保留".into());}
                 let preview=self.drawing.issue_preview.clone().ok_or("请先预览")?;
                 let now=self.issue_candidate(preview.manifest.id,preview.manifest.created_at.clone())?;
                 if preview!=now{return Err("预览已过期：图纸或模型输入已变化，请重新预览".into());}

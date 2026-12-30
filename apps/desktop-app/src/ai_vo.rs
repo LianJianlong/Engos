@@ -13,12 +13,12 @@ impl EngCraftDesktopApp {
         }
         if self.active_module != m {
             self.switch_module(m);
+            if self.active_module!=m{return;}
         }
         self.task_tab = TaskTab::Ai;
     }
 
     pub(super) fn ai_run_prompt(&mut self) {
-        self.cancel_preview();
         let prompt = self.ai_prompt.trim();
         if let Some(raw) = prompt
             .strip_prefix("切换到")

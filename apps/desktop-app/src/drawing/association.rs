@@ -167,6 +167,8 @@ fn distance_mm(a:ExactPoint,b:ExactPoint,axis:usize)->Option<f64>{
 }
 impl Drawing {
     pub(super) fn prepare_dimension_review(&mut self,scene:&Scene,i:usize)->Result<(),&'static str>{
+        if self.has_pending_edit(){return Err("请先完成或取消图纸候选；原候选保留");}
+        if self.issue_error.is_some(){return Err("发图档案完整性异常，禁止覆盖原档案");}
         let m=self.sheet.marks.get(i).ok_or("尺寸不存在")?;
         if !scene.stale_mark(m){return Err("当前尺寸无失效关联");}
         let replacement=scene.reviewed_mark(m).ok_or("原几何顶点已不存在，请重新取点；未修改原标注")?;
@@ -176,11 +178,12 @@ impl Drawing {
         Ok(())
     }
     pub(super) fn dimension_review_values(&self)->Option<(f64,f64)>{self.review.as_ref().map(|d|(d.old_mm,d.new_mm))}
+    pub(super) fn dimension_review_current(&self,scene:&Scene)->bool{
+        self.issue_error.is_none()&&self.review.as_ref().is_some_and(|d|d.revision==scene.source_revision&&self.sheet.marks.get(d.index)==Some(&d.original)&&scene.reviewed_mark(&d.original).as_ref()==Some(&d.replacement))
+    }
     pub(super) fn confirm_dimension_review(&mut self,scene:&Scene,doc:&mut ProjectDocument)->Result<(),&'static str>{
         let d=self.review.clone().ok_or("请先预览尺寸复核")?;
-        if d.revision!=scene.source_revision||self.sheet.marks.get(d.index)!=Some(&d.original)||scene.reviewed_mark(&d.original).as_ref()!=Some(&d.replacement){
-            self.review=None;return Err("模型或尺寸已变化，请重新预览；未修改原标注");
-        }
+        if !self.dimension_review_current(scene){return Err("尺寸候选已过期；原尺寸和候选保留");}
         let old=self.sheet.clone();
         self.sheet.marks[d.index]=d.replacement;
         self.review=None;self.save_change(old,doc);Ok(())
@@ -330,6 +333,70 @@ mod tests{
         assert_eq!(scene(&a).exact_distance(&a.drawing.sheet.marks[0]),Some(4000.));
         std::fs::remove_dir_all(dir).unwrap();
     }
+    fn r08_review_fixture()->EngCraftDesktopApp{
+        let mut a=app();let b=bounds(&a.doc.entities[0],View::Top);place_dim(&mut a,View::Top,b.left_top(),b.right_top(),1);
+        a.doc.entities[0].dims.length=FixedLength::from_mm(4500);a.recompute_all();a.drawing.selected=Some(0);click_palette(&mut a,"预览尺寸复核");assert_eq!(a.drawing.dimension_review_values(),Some((4000.,4500.)));a
+    }
+    #[test]
+    fn r08_actual_drawing_review_tab_preservation(){
+        let mut a=r08_review_fixture();let old=a.drawing.review.clone();let committed=a.doc.drawing.clone();
+        click_ribbon_labels(&mut a,&["04 属性"]);
+        assert_eq!(a.drawing.review,old,"top module tab must preserve drawing review");assert_eq!(a.doc.drawing,committed);assert_eq!(a.active_module,ModuleId::Drawing2D);
+        capture(&mut a,"R08_zh_review_preserved");
+        a.ui_lang=UiLang::EnUs;capture(&mut a,"R08_en_review_preserved");a.ui_lang=UiLang::ZhCn;
+        // Actual menu viewport conversion must not leave the drawing workspace.
+        click_ribbon_labels(&mut a,&["视图","视图方向","等轴测"]);assert_eq!(a.active_module,ModuleId::Drawing2D);assert_eq!(a.vp.mode,ViewportMode::Drawing2D);assert_eq!(a.drawing.review,old);
+        // Model revision changes make the review stale without dropping it.
+        a.doc.entities[0].dims.length=FixedLength::from_mm(4800);a.recompute_all();click_palette(&mut a,"确认复核尺寸");assert_eq!(a.drawing.review,old);assert_eq!(a.doc.drawing,committed);capture(&mut a,"R08_zh_review_stale");
+        a.export_sheet(true);assert!(!a.export_dir.exists());a.deliver();assert!(!a.export_dir.exists());
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::compact_ui_tests::full_click(&mut a,&ctx,"取消交付预览");
+        // Ordinary ECP saves the committed sheet and keeps the unsaved candidate alive.
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"文件");crate::compact_ui_tests::full_click(&mut a,&ctx,"保存工程包    Ctrl+S");
+        let (_,saved)=unpack_ecp_bundle(&std::fs::read(a.export_dir.join(&a.project_file)).unwrap()).unwrap();assert_eq!(saved.drawing,committed);assert_eq!(a.drawing.review,old);
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"返回工作区");assert_eq!(a.drawing.review,old);
+        click_palette(&mut a,"取消当前图纸候选");assert!(!a.drawing.has_pending_edit());assert_eq!(a.doc.drawing,committed);
+        a.drawing.selected=Some(0);click_palette(&mut a,"预览尺寸复核");assert_eq!(a.drawing.dimension_review_values(),Some((4000.,4800.)));click_palette(&mut a,"确认复核尺寸");assert!(!a.drawing.has_pending_edit());assert_eq!(Scene::stored_distance(&a.drawing.sheet.marks[0]),Some(4800.));
+        let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();let (_,doc)=unpack_ecp_bundle(&bytes).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(doc);assert_eq!(b.drawing.sheet.marks,a.drawing.sheet.marks);assert!(!b.drawing.has_pending_edit());std::fs::remove_dir_all(&a.export_dir).unwrap();
+    }
+    #[test]
+    fn r08_actual_drawing_review_tool_preservation(){
+        let mut a=r08_review_fixture();let old=a.drawing.review.clone();let committed=a.doc.drawing.clone();
+        click_ribbon_labels(&mut a,&["形位公差"]);
+        assert_eq!(a.drawing.review,old,"new drawing tool must preserve previous review");assert_eq!(a.doc.drawing,committed);
+        click_palette(&mut a,"取消当前图纸候选");assert!(!a.drawing.has_pending_edit());assert_eq!(a.doc.drawing,committed);
+        a.drawing.selected=Some(0);click_palette(&mut a,"重新取点 · 保留原尺寸直到确认");assert!(a.drawing.replace_dimension.is_some());let original=a.drawing.replace_original.clone();
+        click_ribbon_labels(&mut a,&["形位公差"]);assert_eq!(a.drawing.replace_original,original);assert_eq!(a.doc.drawing,committed);capture(&mut a,"R08_zh_repick_pending");
+        click_palette(&mut a,"取消当前图纸候选");assert_eq!(a.doc.drawing,committed);assert!(!a.drawing.has_pending_edit());
+    }
+    #[test]
+    fn r08_actual_issue_invalid_refresh_preserves_preview(){
+        let mut a=app();a.drawing.sheet.author="Synthetic Reviewer".into();a.drawing.sync(&mut a.doc);a.drawing.group=4;a.drawing.issue_purpose="First issue review".into();
+        click_palette(&mut a,"预览发图快照");let old=a.drawing.issue_preview.clone();assert!(old.is_some());a.drawing.issue_purpose.clear();
+        click_palette(&mut a,"预览发图快照");assert_eq!(a.drawing.issue_preview,old,"invalid new preview must preserve previous issue candidate");assert!(a.drawing.issue_book.records.is_empty());capture(&mut a,"R08_zh_issue_candidate_retained");
+        click_palette(&mut a,"取消发图预览");assert!(!a.drawing.has_pending_edit());a.drawing.issue_purpose="Reviewed issue".into();click_palette(&mut a,"预览发图快照");click_palette(&mut a,"确认冻结快照");let frozen=a.drawing.issue_book.records[0].clone();
+        a.drawing.issue_purpose="Next issue".into();click_palette(&mut a,"预览发图快照");let old=a.drawing.issue_preview.clone();a.drawing.issue_purpose.clear();click_palette(&mut a,"预览发图快照");assert_eq!(a.drawing.issue_preview,old);assert_eq!(a.drawing.issue_book.records[0],frozen);
+        click_palette(&mut a,"取消发图预览");let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();let (_,d)=unpack_ecp_bundle(&bytes).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(d);assert_eq!(b.drawing.issue_book.records[0],frozen);assert!(!b.drawing.has_pending_edit());
+    }
+    fn r08_canvas_pick(a:&mut EngCraftDesktopApp,paper:Pos2){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,900.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.drawing_canvas(ui));});
+        let _=run(a,vec![]);let out=run(a,vec![]);
+        let page=out.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Rect(r) if r.fill==Color32::WHITE&&(r.rect.width()/r.rect.height()-420./297.).abs()<0.01=>Some(r.rect),_=>None}).max_by(|a,b|a.area().total_cmp(&b.area())).expect("actual drawing paper rectangle");
+        let pos=page.min+paper.to_vec2()*(page.width()/420.);
+        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+    }
+    #[test]
+    fn r08_actual_canvas_anchor_continue_or_cancel(){
+        let mut a=app();let b=bounds(&a.doc.entities[0],View::Top);let s=scene(&a);let f=s.frame(View::Top).unwrap();
+        let p=f.paper(b.left_top());let q=f.paper(b.right_top());let mid=f.paper(b.left_top()+(b.right_top()-b.left_top())*0.5)+vec2(0.,-7.);
+        click_ribbon_labels(&mut a,&["智能尺寸"]);assert_eq!(a.drawing.tool,Tool::Dim);
+        r08_canvas_pick(&mut a,p);assert_eq!(a.drawing.anchors.len(),1,"{}",a.drawing.message);let first=a.drawing.anchors.clone();
+        let committed=a.doc.drawing.clone();click_ribbon_labels(&mut a,&["形位公差"]);assert_eq!(a.drawing.anchors,first);assert_eq!(a.doc.drawing,committed);capture(&mut a,"R08_zh_anchor_pending");
+        click_ribbon_labels(&mut a,&["04 属性"]);assert_eq!(a.active_module,ModuleId::Drawing2D);assert_eq!(a.drawing.anchors,first);
+        r08_canvas_pick(&mut a,q);assert_eq!(a.drawing.anchors.len(),2,"{}",a.drawing.message);r08_canvas_pick(&mut a,mid);assert!(!a.drawing.has_pending_edit());assert_eq!(Scene::stored_distance(&a.drawing.sheet.marks[0]),Some(4000.));
+        capture(&mut a,"R08_zh_anchor_committed");
+    }
     #[test]
     fn exact_bound_dimension_scale_projection_source_review_and_export(){
         let mut a=app();let id=a.doc.entities[0].id;
@@ -360,7 +427,7 @@ mod tests{
         // geometry anchor and stored value remain immutable.
         a.doc.entities[0].dims.length=FixedLength::from_mm(4800);a.recompute_all();
         let s=scene(&a);assert!(a.drawing.confirm_dimension_review(&s,&mut a.doc).is_err());
-        assert_eq!(a.drawing.sheet.marks[0],original);
+        assert_eq!(a.drawing.sheet.marks[0],original);assert!(a.drawing.review.is_some());a.drawing.cancel_tool();
         a.doc.entities[0].dims.length=FixedLength::from_mm(4500);a.recompute_all();
         a.drawing.selected=Some(0);click_palette(&mut a,"预览尺寸复核");
         assert_eq!(a.drawing.dimension_review_values(),Some((4000.,4500.)));
@@ -443,8 +510,9 @@ mod tests{
         assert!(a.drawing.message.contains("过期"));
         a.doc.entities[0].dims.length=FixedLength::from_mm(4500);a.recompute_all();
         click_palette(&mut a,"预览发图快照");
-        assert!(a.drawing.issue_preview.is_none());
-        assert!(a.drawing.message.contains("复核"));
+        assert!(a.drawing.issue_preview.is_some());
+        click_palette(&mut a,"取消发图预览");
+        click_palette(&mut a,"预览发图快照");assert!(a.drawing.issue_preview.is_none());assert!(a.drawing.message.contains("复核"));
         let s=scene(&a);a.drawing.prepare_dimension_review(&s,0).unwrap();
         a.drawing.confirm_dimension_review(&s,&mut a.doc).unwrap();
         click_palette(&mut a,"预览发图快照");
@@ -530,7 +598,7 @@ mod tests{
         a.drawing.place(&s,f.paper(pos2(250.,-200.))).unwrap();
         assert_eq!(a.drawing.sheet.marks[0],old);
         a.drawing.set_tool(Tool::Select);assert_eq!(a.drawing.sheet.marks[0],old);
-        a.drawing.set_tool(Tool::Dim);a.drawing.replace_dimension=Some(0);
+        a.drawing.set_tool(Tool::Dim);a.drawing.replace_dimension=Some(0);a.drawing.replace_original=Some(a.drawing.sheet.marks[0].clone());
         a.drawing.place(&s,f.paper(pos2(250.,-200.))).unwrap();
         a.drawing.place(&s,f.paper(pos2(450.,-200.))).unwrap();
         let previous=a.drawing.sheet.clone();

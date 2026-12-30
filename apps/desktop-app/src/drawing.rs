@@ -198,6 +198,9 @@ pub(super) struct Drawing {
     redo: Vec<Sheet>,
     tool: Tool,
     anchors: Vec<Anchor>,
+    anchor_revision:Option<u32>,
+    replace_original:Option<Mark>,
+    move_original:Option<Mark>,
     selected: Option<usize>,
     zoom: f32,
     pan: Vec2,
@@ -1182,11 +1185,13 @@ impl Scene {
     }
 }
 impl Drawing {
-    pub(crate) fn has_pending_edit(&self)->bool{!self.anchors.is_empty()||self.review.is_some()||self.replace_dimension.is_some()||self.issue_preview.is_some()}
+    fn mark_pending(&self)->bool{!self.anchors.is_empty()||self.review.is_some()||self.replace_dimension.is_some()||(self.tool==Tool::Move&&self.selected.is_some())}
+    pub(crate) fn has_pending_edit(&self)->bool{self.mark_pending()||self.issue_preview.is_some()}
     pub(super) fn has_inserted_view(&self)->bool{self.sheet.views_inserted||self.sheet.extra!=View::Blank}
     pub(super) fn is_blank_sheet(&self)->bool{!self.has_inserted_view()&&self.sheet.table==3&&self.sheet.marks.is_empty()}
     pub(super) fn cancel_tool(&mut self) {
         self.set_tool(Tool::Select);
+        self.issue_preview=None;
     }
     pub(super) fn restore(&mut self, doc: &ProjectDocument) {
         let (issue_book,issue_error)=IssueBook::load(&doc.drawing);
@@ -1204,6 +1209,9 @@ impl Drawing {
         self.tool = t;
         self.review=None;
         self.replace_dimension=None;
+        self.replace_original=None;
+        self.move_original=if t==Tool::Move{self.selected.and_then(|i|self.sheet.marks.get(i)).cloned()}else{None};
+        self.anchor_revision=None;
         self.anchors.clear();
         self.message.clear();
         if t != Tool::Move {
@@ -1229,6 +1237,7 @@ impl Drawing {
         doc.updated_at = Utc::now();
     }
     pub(super) fn history(&mut self, redo: bool, doc: &mut ProjectDocument) {
+        if self.has_pending_edit(){self.message="请先完成或取消图纸候选；原候选保留".into();return;}
         if self.issue_error.is_some(){self.message="发图档案完整性异常，禁止覆盖原档案".into();return;}
         let (a, b) = if redo {
             (&mut self.redo, &mut self.undo)
@@ -1263,6 +1272,12 @@ impl Drawing {
         )
     }
     fn place(&mut self, scene: &Scene, p: Pos2) -> Result<Option<Uuid>, &'static str> {
+        if self.review.is_some()||self.issue_preview.is_some(){return Err("请先完成或取消图纸候选；原候选保留")}
+        if self.issue_error.is_some()&&self.tool!=Tool::Select{return Err("发图档案完整性异常，禁止覆盖原档案")}
+        if self.anchor_revision.is_some_and(|r|r!=scene.source_revision)||self.anchors.iter().any(|a|scene.stale(a)){return Err("取点来源已过期；候选保留，取消后重新取点")}
+        if let Some(i)=self.replace_dimension{
+            if self.sheet.marks.get(i)!=self.replace_original.as_ref()||self.replace_original.is_none(){return Err("原尺寸已变化；候选保留，取消后重新预览")}
+        }
         let mut id = None;
         if self.tool == Tool::Select {
             self.selected = scene
@@ -1277,6 +1292,7 @@ impl Drawing {
             return Ok(id);
         }
         if self.tool == Tool::Move {
+            if self.selected.and_then(|i|self.sheet.marks.get(i))!=self.move_original.as_ref()||self.move_original.is_none(){return Err("原标注已变化；候选保留，取消后重新预览")}
             if let Some(m) = self.selected.and_then(|i| self.sheet.marks.get_mut(i)) {
                 m.at = match m.anchors.first().and_then(|a| scene.frame(a.view)) {
                     Some(f) => (p - f.window.center()).into(),
@@ -1339,6 +1355,7 @@ impl Drawing {
                 }
             }
             id = a.entity;
+            if self.anchors.is_empty(){self.anchor_revision=Some(scene.source_revision);}
             self.anchors.push(a);
             if self.tool != Tool::Center {
                 return Ok(id);
@@ -1370,8 +1387,8 @@ impl Drawing {
             Some(f) => (p - f.window.center()).into(),
             None => [p.x, p.y],
         };
-        let mark=Mark{kind:self.tool,anchors:std::mem::take(&mut self.anchors),at,text,axis:self.axis};
-        let index=if let Some(i)=self.replace_dimension.take(){
+        let mark=Mark{kind:self.tool,anchors:self.anchors.clone(),at,text,axis:self.axis};
+        let index=if let Some(i)=self.replace_dimension{
             let slot=self.sheet.marks.get_mut(i).ok_or("原尺寸已不存在")?;
             if slot.kind!=Tool::Dim||mark.kind!=Tool::Dim{return Err("原尺寸已变化");}
             *slot=mark;i
@@ -1416,7 +1433,7 @@ impl Drawing {
                 self.history(true, doc);
             }
             if ui.small_button(crate::localize::tr(ui.ctx(),"选择 / Esc")).clicked() {
-                self.set_tool(Tool::Select);
+                self.cancel_tool();
             }
         });
         let hint = if !self.message.is_empty() {
@@ -1441,8 +1458,10 @@ impl Drawing {
         let paint = ui.painter_at(r);
         paint.rect_filled(r, 0., Color32::from_rgb(178, 192, 206));
         if !ui.ctx().wants_keyboard_input() {
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || response.secondary_clicked() {
-                self.set_tool(Tool::Select);
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {self.cancel_tool();}
+            if response.secondary_clicked(){
+                if self.has_pending_edit(){self.message="请先完成或取消图纸候选；原候选保留".into();}
+                else{self.set_tool(Tool::Select);}
             }
             if ui.input(|i| i.key_pressed(egui::Key::F)) || response.middle_clicked() {
                 self.reset_camera();
@@ -1453,7 +1472,7 @@ impl Drawing {
             if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) {
                 self.history(true, doc);
             }
-            if ui.input(|i| i.key_pressed(egui::Key::Delete)) {
+            if ui.input(|i| i.key_pressed(egui::Key::Delete)) && !self.has_pending_edit() {
                 if let Some(i) = self.selected.take().filter(|i| *i < self.sheet.marks.len()) {
                     let old = self.sheet.clone();
                     self.sheet.marks.remove(i);
@@ -1564,12 +1583,14 @@ impl Drawing {
 
 impl EngCraftDesktopApp {
     fn sheet_edit(&mut self, group: usize, tool: Tool) {
+        if self.drawing.has_pending_edit()||self.proposal_has_pending(){self.notify("请先完成或取消图纸候选；原候选保留",true);return;}
         self.vp.mode = ViewportMode::Drawing2D;
         self.drawing.group = group;
         self.drawing.set_tool(tool);
         self.task_tab=TaskTab::None;self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
     }
     pub(super) fn insert_standard_views(&mut self)->bool{
+        if self.drawing.has_pending_edit()||self.proposal_has_pending(){self.notify("请先完成或取消图纸候选；原候选保留",true);return false;}
         if self.drawing.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty(){
             self.drawing.message="没有可见模型可插入。请先建模或选择图纸范围。".into();
             self.notify("没有可见模型可插入，空白图框保持不变",true);
@@ -1585,6 +1606,7 @@ impl EngCraftDesktopApp {
         true
     }
     fn new_blank_sheet(&mut self){
+        if self.drawing.has_pending_edit()||self.proposal_has_pending(){self.notify("请先完成或取消图纸候选；原候选保留",true);return;}
         if self.drawing.issue_error.is_some(){self.notify("发图档案完整性异常，禁止覆盖原档案",true);return;}
         let old=self.drawing.sheet.clone();
         self.drawing.sheet=Sheet::default();
@@ -1595,7 +1617,13 @@ impl EngCraftDesktopApp {
         self.task_tab=TaskTab::None;
         self.drawing.message="已新建空白图框；原图纸可撤销恢复，模型不变。".into();
     }
-    pub(super) fn drawing_ribbon(&mut self, ui: &mut Ui) {
+    pub(super) fn drawing_ribbon(&mut self,ui:&mut Ui){
+        let pending=self.drawing.has_pending_edit();let blocked=pending||self.proposal_has_pending();
+        if pending{ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"图纸候选待处理"));}
+        else if blocked{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"先确认或取消建模候选"));}
+        ui.add_enabled_ui(!blocked,|ui|self.drawing_ribbon_commands(ui));
+    }
+    fn drawing_ribbon_commands(&mut self, ui: &mut Ui) {
         let mut reset=false;
         sw_ribbon_flyout_btn(ui,"drawing_new",SwIcon::NewDoc,"新建图纸",false,false,|ui|{
             ui.label(crate::localize::tr(ui.ctx(),"当前仅一张活动图纸；替换前可另存工程，撤销可恢复原图纸。"));
@@ -1699,11 +1727,12 @@ impl EngCraftDesktopApp {
             "返回特征模块，不丢失图纸",
         ) {
             self.switch_module(ModuleId::Features);
-            self.vp.mode = ViewportMode::Single3D;
+            if self.active_module==ModuleId::Features{self.vp.mode = ViewportMode::Single3D;}
         }
         self.drawing.save_change(old, &mut self.doc);
     }
     pub(super) fn export_sheet(&mut self, svg: bool) {
+        if self.drawing.has_pending_edit()||self.proposal_has_pending(){self.drawing.message="存在待确认候选，未写入文件；先完成或取消".into();self.notify(self.drawing.message.clone(),true);return;}
         let scene = self
             .drawing
             .scene(&self.doc, &self.hidden_ids, self.rollback_limit);
@@ -1727,6 +1756,8 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn drawing_palette(&mut self, ui: &mut Ui) {
+        if self.drawing.has_pending_edit(){self.drawing_pending_panel(ui);return;}
+        if self.proposal_has_pending(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"先确认或取消建模候选"));return;}
         let old = self.drawing.sheet.clone();
         let mut repair=None;
         let mut review_action=None;
@@ -1962,7 +1993,7 @@ impl EngCraftDesktopApp {
                             }
                         }
                         if ui.button(crate::localize::tr(ui.ctx(),"重新取点 · 保留原尺寸直到确认")).clicked(){
-                            d.axis=m.axis;d.manual_dimensions=false;d.set_tool(Tool::Dim);d.replace_dimension=Some(i);
+                            d.axis=m.axis;d.manual_dimensions=false;d.set_tool(Tool::Dim);d.replace_dimension=Some(i);d.replace_original=Some(m.clone());
                             d.message="依次选取两个真实顶点及尺寸线位置；取消不改变原尺寸".into();
                         }
                     }
@@ -2073,6 +2104,29 @@ impl EngCraftDesktopApp {
         if let Some(svg) = export {
             self.export_sheet(svg);
         }
+    }
+    fn drawing_pending_panel(&mut self,ui:&mut Ui){
+        ui.strong(crate::localize::tr(ui.ctx(),"图纸候选待处理"));
+        ui.small(crate::localize::tr(ui.ctx(),"完成当前操作或明确取消；切换工具/模块不会清除候选。"));
+        if self.drawing.issue_preview.is_some(){
+            let source=self.drawing.issue_source(&self.doc,&self.hidden_ids,self.rollback_limit);
+            if let Some(action)=self.drawing.issue_palette(ui,&source){self.run_issue_action(action);}
+            return;
+        }
+        if let Some((old,new))=self.drawing.dimension_review_values(){
+            ui.colored_label(SW_BLUE,crate::localize::tr_message(ui.ctx(),format!("确认候选：{old:.2} → {new:.2} mm")));
+            let scene=self.drawing.scene(&self.doc,&self.hidden_ids,self.rollback_limit);
+            if !self.drawing.dimension_review_current(&scene){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"尺寸候选已过期；原尺寸和候选保留"));}
+            if ui.button(crate::localize::tr(ui.ctx(),"确认复核尺寸")).clicked(){
+                let result=self.drawing.confirm_dimension_review(&scene,&mut self.doc);
+                if let Err(e)=result{self.drawing.message=e.into();self.notify(e,true);}
+            }
+        }else{
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("已选择 {} 个锚点",self.drawing.anchors.len())));
+            ui.small(crate::localize::tr(ui.ctx(),"在图面继续取点或放置标注。"));
+        }
+        if self.drawing.has_pending_edit()&&ui.button(crate::localize::tr(ui.ctx(),"取消当前图纸候选")).clicked(){self.drawing.cancel_tool();self.notify("已取消图纸候选；原图纸和历史不变",false);}
+        if !self.drawing.message.is_empty(){ui.small(crate::localize::tr_message(ui.ctx(),&self.drawing.message));}
     }
     pub(super) fn drawing_canvas(&mut self, ui: &mut Ui) {
         self.drawing.canvas(
@@ -2422,6 +2476,7 @@ impl EngCraftDesktopApp {
         );
     }
     fn relink_mark(&mut self, i: usize, old_id: Uuid, new_id: Uuid) -> Result<(), &'static str> {
+        if self.drawing.has_pending_edit()||self.proposal_has_pending(){return Err("请先完成或取消图纸候选；原候选保留");}
         if self.doc.entities.iter().any(|e| e.id == old_id) {
             return Err("原关联仍有效");
         }

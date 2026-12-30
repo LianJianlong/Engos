@@ -2622,6 +2622,10 @@ impl EngCraftDesktopApp {
         count
     }
     pub(super) fn can_leave_cad(&mut self) -> bool {
+        if self.drawing.has_pending_edit(){
+            self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
+            self.notify("请先完成或取消图纸候选；原候选保留",true);return false;
+        }
         if self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature() {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
@@ -4714,6 +4718,7 @@ impl EngCraftDesktopApp{
         self.notify("已清除未确认预览",false);
     }
     pub(super) fn context_history(&mut self,redo:bool){
+        if self.proposal_has_pending()||self.drawing.has_pending_edit(){self.notify("请先确认或取消候选，再撤销或重做",true);return;}
         if self.instance_mode(){self.instance_history(redo);return;}
         if self.cad.editing{
             if (if redo{&self.cad.redo}else{&self.cad.undo}).is_empty(){self.notify("没有可用的草图记录",true);}

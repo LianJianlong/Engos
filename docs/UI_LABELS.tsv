@@ -530,3 +530,29 @@ QTO行 {} → {}；BOQ行 {} → {}；草稿 {} → {}	QTO rows {0} → {1}; BOQ
 先确认或取消工作候选，再导出施工来源	Confirm or cancel work proposals before exporting construction source
 审计：通过 {} · 复核 {} · 阻断 {} · 未检查 {}	Audit: pass {0} · review {1} · blocked {2} · not checked {3}
 未检查项仍为未检查，不等于通过。	Unchecked items remain unchecked, not passed.
+请先选择保留旧候选或替换	Choose to keep or replace the existing proposal first
+请先完成或取消图纸候选；原候选保留	Finish or cancel the drawing candidate first; original candidate retained
+新候选ID、锁定、几何或来源无效；原候选保留	New proposal has invalid IDs, locks, geometry or source; original retained
+新候选已预览；请选择保留原候选或明确替换	New proposal prepared; choose keep original or explicitly replace
+新候选来源已过期；旧候选保留，取消替换或重新预览	New proposal is stale; original retained; cancel replacement or preview again
+已明确替换候选；工程仍未提交	Proposal explicitly replaced; project not committed
+候选过期或无效；原候选保留，取消后重新预览	Proposal stale or invalid; original retained; cancel and preview again
+请先确认或取消候选，再撤销或重做	Confirm or cancel a candidate before undo/redo
+重做候选已无效，历史保留	Redo candidate is invalid; history retained
+旧候选保留 · 新候选待选择	Original retained · new proposal awaits decision
+新增候选 {} 个对象	New proposal: {0} objects
+新候选已过期，不能替换	New proposal is stale; replacement blocked
+保留原候选	Keep original proposal
+明确替换为新候选	Explicitly replace with new proposal
+图纸候选待处理	Drawing candidate pending
+先确认或取消建模候选	Confirm or cancel modeling proposal first
+完成当前操作或明确取消；切换工具/模块不会清除候选。	Finish or explicitly cancel; switching tools/modules does not discard the candidate.
+已选择 {} 个锚点	{0} anchors selected
+在图面继续取点或放置标注。	Continue picking or place annotation on the sheet.
+取消当前图纸候选	Cancel current drawing candidate
+已取消图纸候选；原图纸和历史不变	Drawing candidate cancelled; committed sheet and history unchanged
+尺寸候选已过期；原尺寸和候选保留	Dimension candidate stale; original dimension and candidate retained
+取点来源已过期；候选保留，取消后重新取点	Picked source stale; candidate retained; cancel and re-pick
+原尺寸已变化；候选保留，取消后重新预览	Original dimension changed; candidate retained; cancel and preview again
+原标注已变化；候选保留，取消后重新预览	Original annotation changed; candidate retained; cancel and preview again
+存在待确认候选，未写入文件；先完成或取消	Pending candidate; no file written; finish or cancel first

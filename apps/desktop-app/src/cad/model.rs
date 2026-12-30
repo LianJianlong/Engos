@@ -521,9 +521,11 @@ impl EngCraftDesktopApp {
         self.sim_result = None;
         self.pareto_report = None;
         self.vo_report = None;
-        self.cancel_preview();
+        // Preserve any shared proposal; its bound source is now stale and
+        // it must be cancelled or explicitly replaced, not silently discarded.
     }
     pub(super) fn model_history(&mut self, redo: bool) {
+        if self.proposal_has_pending(){self.notify("请先确认或取消候选，再撤销或重做",true);return;}
         if !self.can_leave_cad() { return; }
         let m = &mut self.cad.model;
         let (from, to) = if redo {

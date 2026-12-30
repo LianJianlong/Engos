@@ -211,8 +211,7 @@ impl EngCraftDesktopApp {
                     action!(ui, name, self.orient_view(dir));
                 }
                 action!(ui, "四视图", {
-                    self.ensure_3d();
-                    self.vp.mode = ViewportMode::QuadView3D;
+                    if self.ensure_3d(){self.vp.mode = ViewportMode::QuadView3D;}
                 });
             });
             ui.menu_button(crate::localize::tr(ui.ctx(),"显示设置"), |ui| {
@@ -231,12 +230,10 @@ impl EngCraftDesktopApp {
                 self.vp.section_settings(ui);
             });
             action!(ui, "局部放大", {
-                self.ensure_3d();
-                self.vp.zoom = (self.vp.zoom * 1.5).min(5.);
+                if self.ensure_3d(){self.vp.zoom = (self.vp.zoom * 1.5).min(5.);}
             });
             action!(ui, "适配全部", {
-                self.ensure_3d();
-                self.vp.fit_next = true;
+                if self.ensure_3d(){self.vp.fit_next = true;}
             });
             action!(ui, "适配选中构件", self.focus_selection());
             ui.checkbox(&mut self.vp.smooth, crate::localize::tr(ui.ctx(),"平滑视角"));
@@ -361,21 +358,19 @@ impl EngCraftDesktopApp {
             self.notify("没有其他待处理步骤", false);
         }
     }
-    fn ensure_3d(&mut self) {
+    fn ensure_3d(&mut self)->bool {
         if self.active_module == ModuleId::Drawing2D || cad::sketch_editing(self) {
             self.navigate(ModuleId::Features);
+            if self.active_module!=ModuleId::Features{return false;}
         }
-        self.vp.mode = ViewportMode::Single3D;
+        self.vp.mode = ViewportMode::Single3D;true
     }
     pub(super) fn orient_view(&mut self, d: [i8; 3]) {
-        self.ensure_3d();
-        self.vp.orient(d);
+        if self.ensure_3d(){self.vp.orient(d);}
     }
     pub(super) fn focus_selection(&mut self) {
         if let Some(id) = self.selected_id {
-            self.hidden_ids.remove(&id);
-            self.ensure_3d();
-            self.vp.focus_requested = true;
+            if self.ensure_3d(){self.hidden_ids.remove(&id);self.vp.focus_requested = true;}
         } else {
             self.notify("请先选择构件", true);
         }
