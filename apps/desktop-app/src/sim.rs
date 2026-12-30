@@ -233,22 +233,22 @@ impl EngCraftDesktopApp {
             is_demo("sim_new"),
             |ui| {
                 ui.label(
-                    RichText::new("解析仿真算例类型")
+                    RichText::new(crate::localize::tr(ui.ctx(),"解析仿真算例类型"))
                         .strong()
                         .size(11.0)
                         .color(SW_BLUE),
                 );
                 ui.separator();
-                if ui.button("1. 物理 — 静应力算例 (Static)").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"1. 物理 — 静应力算例 (Static)")).clicked() {
                     self.new_sim_case(SimulationDomain::PhysicalStructural);
                 }
-                if ui.button("2. 物理 — 热力算例 (Thermal)").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"2. 物理 — 热力算例 (Thermal)")).clicked() {
                     self.new_sim_case(SimulationDomain::PhysicalThermal);
                 }
-                if ui.button("3. 化学 — 均匀减薄筛查").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"3. 化学 — 均匀减薄筛查")).clicked() {
                     self.new_sim_case(SimulationDomain::ChemicalCorrosion);
                 }
-                if ui.button("4. 电磁 — 材料内部吸收").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"4. 电磁 — 材料内部吸收")).clicked() {
                     self.new_sim_case(SimulationDomain::ElectromagneticEmc);
                 }
             },
@@ -273,7 +273,7 @@ impl EngCraftDesktopApp {
             |ui| {
                 for f in FixtureKind::ALL {
                     if ui
-                        .selectable_label(self.sim_state.fixture == f, f.label())
+                        .selectable_label(self.sim_state.fixture == f, crate::localize::tr(ui.ctx(),f.label()))
                         .clicked()
                     {
                         self.sim_state.fixture = f;
@@ -292,7 +292,7 @@ impl EngCraftDesktopApp {
             false,
             is_demo("sim_load"),
             |ui| {
-                if ui.button("示例均布压强 8.5 kN/m²（非设计值）").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"示例均布压强 8.5 kN/m²（非设计值）")).clicked() {
                     self.sim_state
                         .set_domain(SimulationDomain::PhysicalStructural);
                     self.sim_state.structural_load_kind=StructuralLoadKind::PressureKnm2;
@@ -301,7 +301,7 @@ impl EngCraftDesktopApp {
                     self.left_tab = LeftTab::PropertyMgr;
                     self.notify("外部载荷: 已设置 8.5 kN/m² 均布活载", false);
                 }
-                if ui.button("示例均布压强 18.0 kN/m²（非设计值）").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"示例均布压强 18.0 kN/m²（非设计值）")).clicked() {
                     self.sim_state
                         .set_domain(SimulationDomain::PhysicalStructural);
                     self.sim_state.structural_load_kind=StructuralLoadKind::PressureKnm2;
@@ -310,7 +310,7 @@ impl EngCraftDesktopApp {
                     self.left_tab = LeftTab::PropertyMgr;
                     self.notify("外部载荷: 已设置 18.0 kN/m² 重载工况", false);
                 }
-                if ui.button("切换重力加速度 g=9.81 m/s²").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"切换重力加速度 g=9.81 m/s²")).clicked() {
                     self.sim_state.gravity_enabled = !self.sim_state.gravity_enabled;
                     self.notify(
                         format!(
@@ -324,7 +324,7 @@ impl EngCraftDesktopApp {
                         false,
                     );
                 }
-                if ui.button("温度边界设置（Thermal）").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"温度边界设置（Thermal）")).clicked() {
                     self.sim_state.set_domain(SimulationDomain::PhysicalThermal);
                     self.sim_state.load_input.clear();self.sim_state.secondary_input.clear();
                     self.left_tab=LeftTab::PropertyMgr;self.left_pane_visible=true;
@@ -341,7 +341,7 @@ impl EngCraftDesktopApp {
             |ui| {
                 for m in MeshDensity::ALL {
                     if ui
-                        .selectable_label(self.sim_state.mesh == m, m.label())
+                        .selectable_label(self.sim_state.mesh == m, crate::localize::tr(ui.ctx(),m.label()))
                         .clicked()
                     {
                         self.sim_state.mesh = m;
@@ -350,7 +350,7 @@ impl EngCraftDesktopApp {
                     }
                 }
                 ui.separator();
-                if ui.button("隐藏示意网格").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"隐藏示意网格")).clicked() {
                     self.vp.show_fea_mesh = false;
                 }
             },
@@ -430,20 +430,20 @@ impl EngCraftDesktopApp {
             .inner_margin(Margin::symmetric(6.0, 4.0))
             .rounding(Rounding::same(3.0))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui
-                        .button(RichText::new("▶ 运行算例").strong().color(SW_OK))
+                        .button(RichText::new(crate::localize::tr(ui.ctx(),"▶ 运行算例")).strong().color(SW_OK))
                         .clicked()
                     {
                         let d = self.sim_state.domain;
                         self.sim_run_with_state(d);self.sidebar.pages[4]=2;page=2;
                     }
-                    if ui.button(RichText::new("× 清除").color(SW_ERR)).clicked() {
+                    if ui.button(RichText::new(crate::localize::tr(ui.ctx(),"× 清除")).color(SW_ERR)).clicked() {
                         self.sim_result = None;
                         self.sim_state.error=None;
                         self.vp.show_fea_mesh = false;
                     }
-                    ui.label(RichText::new("Simulation 算例").strong().size(11.5));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"Simulation 算例")).strong().size(11.5));
                 });
             });
         ui.add_space(4.0);
@@ -452,20 +452,20 @@ impl EngCraftDesktopApp {
             .selected_id
             .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
             .map(|e| e.name.clone())
-            .unwrap_or_else(|| "未选中构件".into());
+            .unwrap_or_else(|| crate::localize::tr(ui.ctx(),"未选中构件").into());
 
         if page==0{
-        Self::group_box(ui, "1. 算例类型与目标构件", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 算例类型与目标构件"), |ui| {
             ui.label(
-                RichText::new(format!("目标构件: {sel_name}"))
+                RichText::new(crate::localize::tr_message(ui.ctx(),format!("目标构件: {sel_name}")))
                     .strong()
                     .size(10.5),
             );
             if let Some(e)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)){
                 let d=e.dims;
                 if [d.length,d.width,d.height].iter().all(|v|v.as_nm()>0&&v.as_nm()<=100_000_000_000){
-                    ui.small(format!("模型外形 {} × {} × {} mm（截面须经轮廓校验）",d.length.to_decimal_mm(),d.width.to_decimal_mm(),d.height.to_decimal_mm()));
-                }else{ui.colored_label(SW_ERR,"模型尺寸超出本解析范围");}
+                    ui.small(crate::localize::tr_message(ui.ctx(),format!("模型外形 {} × {} × {} mm（截面须经轮廓校验）",d.length.to_decimal_mm(),d.width.to_decimal_mm(),d.height.to_decimal_mm())));
+                }else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"模型尺寸超出本解析范围"));}
             }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
@@ -477,7 +477,7 @@ impl EngCraftDesktopApp {
                 ] {
                     let active = self.sim_state.domain == d;
                     let btn = egui::Button::new(
-                        RichText::new(SimState::domain_label(d))
+                        RichText::new(crate::localize::tr(ui.ctx(),SimState::domain_label(d)))
                             .size(10.5)
                             .color(if active { Color32::WHITE } else { SW_TEXT }),
                     )
@@ -496,42 +496,42 @@ impl EngCraftDesktopApp {
         }
 
         if page==1{
-        Self::group_box(ui, "2. 解析估算 · 边界与采样", |ui| {
-            ui.small("解析筛查 · 非有限元").on_hover_text("适用范围见指南");
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 解析估算 · 边界与采样"), |ui| {
+            ui.small(crate::localize::tr(ui.ctx(),"解析筛查 · 非有限元")).on_hover_text(crate::localize::tr(ui.ctx(),"适用范围见指南"));
 
             if self.sim_state.domain == SimulationDomain::PhysicalStructural {
                 egui::ComboBox::from_id_salt("sim_fixture_cb")
                     .width(235.0)
-                    .selected_text(self.sim_state.fixture.label())
+                    .selected_text(crate::localize::tr(ui.ctx(),self.sim_state.fixture.label()))
                     .show_ui(ui, |ui| {
                         for f in FixtureKind::ALL {
-                            ui.selectable_value(&mut self.sim_state.fixture, f, f.label());
+                            ui.selectable_value(&mut self.sim_state.fixture, f, crate::localize::tr(ui.ctx(),f.label()));
                         }
                     });
             }
             if self.sim_state.domain==SimulationDomain::PhysicalStructural{
                 ui.horizontal(|ui|{
                     let old=self.sim_state.structural_load_kind;
-                    ui.selectable_value(&mut self.sim_state.structural_load_kind,StructuralLoadKind::PressureKnm2,"面荷载 kN/m²");
-                    ui.selectable_value(&mut self.sim_state.structural_load_kind,StructuralLoadKind::LineKnm,"线荷载 kN/m");
+                    ui.selectable_value(&mut self.sim_state.structural_load_kind,StructuralLoadKind::PressureKnm2,crate::localize::tr(ui.ctx(),"面荷载 kN/m²"));
+                    ui.selectable_value(&mut self.sim_state.structural_load_kind,StructuralLoadKind::LineKnm,crate::localize::tr(ui.ctx(),"线荷载 kN/m"));
                     if old!=self.sim_state.structural_load_kind{self.sim_state.load_input.clear();}
                 });
             }
             if self.sim_state.domain!=SimulationDomain::PhysicalStructural{
-                ui.label("板体法向：A为负侧，B为正侧（按模型轴）");
+                ui.label(crate::localize::tr(ui.ctx(),"板体法向：A为负侧，B为正侧（按模型轴）"));
                 ui.horizontal(|ui|{
-                    for (axis,label) in [(PlateAxis::X,"X 长度"),(PlateAxis::Y,"Y 宽度"),(PlateAxis::Z,"Z 高度")]{ui.selectable_value(&mut self.sim_state.plate_axis,Some(axis),label);}
+                    for (axis,label) in [(PlateAxis::X,"X 长度"),(PlateAxis::Y,"Y 宽度"),(PlateAxis::Z,"Z 高度")]{ui.selectable_value(&mut self.sim_state.plate_axis,Some(axis),crate::localize::tr(ui.ctx(),label));}
                 });
                 match self.sim_state.domain{
-                    SimulationDomain::PhysicalThermal=>ui.small("稳态单层导热；两侧热阻=0为固定表面温度，正值为介质与表面间热阻。"),
-                    SimulationDomain::ChemicalCorrosion=>ui.small("仅钢板恒定均匀减薄；pH仅兼容性筛查，速率须独立给定。"),
-                    _=>ui.small("仅良导体内吸收衰减；不等于设备/建筑屏蔽效能或EMC合规。"),
+                    SimulationDomain::PhysicalThermal=>ui.small(crate::localize::tr(ui.ctx(),"稳态单层导热；两侧热阻=0为固定表面温度，正值为介质与表面间热阻。")),
+                    SimulationDomain::ChemicalCorrosion=>ui.small(crate::localize::tr(ui.ctx(),"仅钢板恒定均匀减薄；pH仅兼容性筛查，速率须独立给定。")),
+                    _=>ui.small(crate::localize::tr(ui.ctx(),"仅良导体内吸收衰减；不等于设备/建筑屏蔽效能或EMC合规。")),
                 };
             }
             let (mut l_lbl,s_lbl)=SimState::param_labels(self.sim_state.domain);
             if self.sim_state.domain==SimulationDomain::PhysicalStructural&&self.sim_state.structural_load_kind==StructuralLoadKind::LineKnm{l_lbl="均布线载 (kN/m):";}
             ui.horizontal(|ui| {
-                ui.label(RichText::new(l_lbl).size(10.5));
+                ui.label(RichText::new(crate::localize::tr(ui.ctx(),l_lbl)).size(10.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.sim_state.load_input)
@@ -540,7 +540,7 @@ impl EngCraftDesktopApp {
                 });
             });
             ui.horizontal(|ui| {
-                ui.label(RichText::new(s_lbl).size(10.5));
+                ui.label(RichText::new(crate::localize::tr(ui.ctx(),s_lbl)).size(10.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.sim_state.secondary_input)
@@ -564,21 +564,21 @@ impl EngCraftDesktopApp {
                 }
                 SimulationDomain::ChemicalCorrosion=>{
                     Self::prop_sim_row(ui,"单面减薄率 (mm/年)",&mut self.sim_state.plate_first);
-                    ui.horizontal(|ui|{ui.label("同速暴露面");ui.selectable_value(&mut self.sim_state.corrosion_faces,1,"单面");ui.selectable_value(&mut self.sim_state.corrosion_faces,2,"双面");});
+                    ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"同速暴露面"));ui.selectable_value(&mut self.sim_state.corrosion_faces,1,crate::localize::tr(ui.ctx(),"单面"));ui.selectable_value(&mut self.sim_state.corrosion_faces,2,crate::localize::tr(ui.ctx(),"双面"));});
                     Self::prop_sim_row(ui,"最小残余厚度 (mm)",&mut self.sim_state.plate_limit);
                 }
                 _=>{},
             }
             if self.sim_state.domain!=SimulationDomain::PhysicalStructural{
-                ui.label("材料与边界适用依据（实测/资料，或明确假设）");
+                ui.label(crate::localize::tr(ui.ctx(),"材料与边界适用依据（实测/资料，或明确假设）"));
                 ui.add(egui::TextEdit::multiline(&mut self.sim_state.plate_basis).desired_rows(2).desired_width(f32::INFINITY));
             }
             egui::ComboBox::from_id_salt("sim_mesh_cb")
                 .width(235.0)
-                .selected_text(self.sim_state.mesh.label())
+                .selected_text(crate::localize::tr(ui.ctx(),self.sim_state.mesh.label()))
                 .show_ui(ui, |ui| {
                     for m in MeshDensity::ALL {
-                        ui.selectable_value(&mut self.sim_state.mesh, m, m.label());
+                        ui.selectable_value(&mut self.sim_state.mesh, m, crate::localize::tr(ui.ctx(),m.label()));
                     }
                 });
             ui.checkbox(
@@ -589,72 +589,72 @@ impl EngCraftDesktopApp {
         }
 
         self.invalidate_case();
-        if let Some(error)=&self.sim_state.error{ui.colored_label(SW_ERR,error);}
-        if page==2&&self.sim_result.is_none(){ui.small("暂无有效算例结果");}
+        if let Some(error)=&self.sim_state.error{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),error));}
+        if page==2&&self.sim_result.is_none(){ui.small(crate::localize::tr(ui.ctx(),"暂无有效算例结果"));}
         if let Some(sim) = self.sim_result.clone() {
             if page==2{
-            Self::group_box(ui, "3. 解析筛查结果与站位探针", |ui| {
+            Self::group_box(ui, crate::localize::tr(ui.ctx(),"3. 解析筛查结果与站位探针"), |ui| {
                 let status_col = if sim.passed { SW_OK } else { SW_ERR };
                 let status_txt=if sim.structural.as_ref().is_some_and(|t|!t.small_deflection||!t.response_elastic){"× 超出线弹性/小变形适用域"}else if sim.passed{"输入筛查限值内（不是认证）"}else{"× 超出筛查限值"};
                 ui.label(
-                    RichText::new(status_txt)
+                    RichText::new(crate::localize::tr(ui.ctx(),status_txt))
                         .strong()
                         .color(status_col),
                 );
                 ui.label(
-                    RichText::new(format!(
+                    RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                         "{}: {} {} (输入{} {})",
-                        sim.primary_metric_name,
+                        crate::localize::tr_message(ui.ctx(),&sim.primary_metric_name),
                         sim.primary_value,
                         sim.primary_unit,
-                        if sim.domain==SimulationDomain::ElectromagneticEmc{"下限"}else{"上限"},
+                        crate::localize::tr(ui.ctx(),if sim.domain==SimulationDomain::ElectromagneticEmc{"下限"}else{"上限"}),
                         sim.allowable_limit
-                    ))
+                    )))
                     .monospace()
                     .size(10.5),
                 );
                 ui.label(
                     RichText::new(format!(
                         "{}: {} {}",
-                        sim.secondary_metric_name, sim.secondary_value, sim.secondary_unit
+                        crate::localize::tr_message(ui.ctx(),&sim.secondary_metric_name), sim.secondary_value, sim.secondary_unit
                     ))
                     .monospace()
                     .size(10.5)
                     .color(SW_MUTED),
                 );
                 if let Some(t)=&sim.structural{
-                    ui.label(format!("截面 b={} m, h={} m, L={} m",t.width_m,t.depth_m,t.length_m));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("截面 b={} m, h={} m, L={} m",t.width_m,t.depth_m,t.length_m)));
                     ui.label(format!("A={} m² · I={} m⁴ · W={} m³",t.area_m2,t.second_moment_m4.round_dp(12),t.section_modulus_m3.round_dp(12)));
-                    ui.label(format!("材料 {} · E={} MPa · fy={} MPa",t.material_id,t.youngs_mpa,t.yield_mpa));
-                    ui.label(format!("密度 {} kg/m³",t.density_kg_m3));
-                    ui.small(format!("来源：{}（未独立核证）",t.material_source));
-                    if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str()));}}
-                    ui.label(format!("外载 {} + 自重 {} = {} N/m",t.applied_line_n_m.round_dp(3),t.self_weight_n_m.round_dp(3),t.total_line_n_m.round_dp(3)));
-                    ui.label(format!("集中力 {} N · x={}m",t.point_load_n,t.point_x_m));
-                    ui.label(format!("支反力 左 {} / 右 {} N",t.vertical_reaction_left_n.round_dp(3),t.vertical_reaction_right_n.round_dp(3)));
-                    ui.label(format!("最大弯矩 {} N·m · 剪力 {} N",t.peak_abs_moment_nm.round_dp(3),t.peak_shear_n.round_dp(3)));
-                    ui.label(format!("峰值剪应力 {} / {} MPa",t.peak_shear_mpa.round_dp(4),t.allowable_shear_mpa.round_dp(4)));
-                    ui.label(format!("弯曲筛查系数 {} / 剪切 {}",t.bending_factor.map(|v|v.round_dp(3).to_string()).unwrap_or("无荷载 N/A".into()),t.shear_factor.map(|v|v.round_dp(3).to_string()).unwrap_or("无荷载 N/A".into())));
-                    ui.collapsing("计算模型及边界",|ui|{for a in &t.assumptions{ui.small(a);}});
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("材料 {} · E={} MPa · fy={} MPa",t.material_id,t.youngs_mpa,t.yield_mpa)));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("密度 {} kg/m³",t.density_kg_m3)));
+                    ui.small(crate::localize::tr_message(ui.ctx(),format!("来源：{}（未独立核证）",t.material_source)));
+                    if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(crate::localize::tr_message(ui.ctx(),format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str())));}}
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("外载 {} + 自重 {} = {} N/m",t.applied_line_n_m.round_dp(3),t.self_weight_n_m.round_dp(3),t.total_line_n_m.round_dp(3))));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("集中力 {} N · x={}m",t.point_load_n,t.point_x_m)));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("支反力 左 {} / 右 {} N",t.vertical_reaction_left_n.round_dp(3),t.vertical_reaction_right_n.round_dp(3))));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("最大弯矩 {} N·m · 剪力 {} N",t.peak_abs_moment_nm.round_dp(3),t.peak_shear_n.round_dp(3))));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("峰值剪应力 {} / {} MPa",t.peak_shear_mpa.round_dp(4),t.allowable_shear_mpa.round_dp(4))));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("弯曲筛查系数 {} / 剪切 {}",t.bending_factor.map(|v|v.round_dp(3).to_string()).unwrap_or("无荷载 N/A".into()),t.shear_factor.map(|v|v.round_dp(3).to_string()).unwrap_or("无荷载 N/A".into()))));
+                    ui.collapsing(crate::localize::tr(ui.ctx(),"计算模型及边界"),|ui|{for a in &t.assumptions{ui.small(crate::localize::tr_message(ui.ctx(),a));}});
                     beam_plots(ui,t);
-                }else if let Some(t)=&sim.plate{plate_result_ui(ui,t);plate_plot(ui,t,&sim.contour_samples);if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str()));}}}else{ui.small("旧版估算（非本阶段验证方法）");}
+                }else if let Some(t)=&sim.plate{plate_result_ui(ui,t);plate_plot(ui,t,&sim.contour_samples);if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(crate::localize::tr_message(ui.ctx(),format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str())));}}}else{ui.small(crate::localize::tr(ui.ctx(),"旧版估算（非本阶段验证方法）"));}
                 if !sim.contour_samples.is_empty() {
                     ui.separator();
                     let max_idx = sim.contour_samples.len().saturating_sub(1);
                     self.sim_state.probe_idx = self.sim_state.probe_idx.min(max_idx);
                     ui.add(
                         egui::Slider::new(&mut self.sim_state.probe_idx, 0..=max_idx)
-                            .text("探针位置 (站位)"),
+                            .text(crate::localize::tr(ui.ctx(),"探针位置 (站位)")),
                     );
                     if let Some(s) = sim.contour_samples.get(self.sim_state.probe_idx) {
-                        if let Some(t)=sim.structural.as_ref().and_then(|t|t.stations.get(self.sim_state.probe_idx)){ui.small(format!("x={}m · M={} N·m · 位移={} mm",t.x_m.round_dp(4),t.signed_moment_nm.round_dp(4),t.downward_deflection_mm.round_dp(4)));}
+                        if let Some(t)=sim.structural.as_ref().and_then(|t|t.stations.get(self.sim_state.probe_idx)){ui.small(crate::localize::tr_message(ui.ctx(),format!("x={}m · M={} N·m · 位移={} mm",t.x_m.round_dp(4),t.signed_moment_nm.round_dp(4),t.downward_deflection_mm.round_dp(4))));}
                         let (p,m,u)=sim.plate.as_ref().map(|t|(t.position_label.as_str(),t.sample_metric.as_str(),t.sample_unit.as_str())).unwrap_or(("x/L",sim.primary_metric_name.as_str(),sim.primary_unit.as_str()));
-                        ui.label(RichText::new(format!("{p}={} → {m} {} {u}",s.normalized_pos.round_dp(4),s.value)).monospace().size(10.5).color(SW_BLUE));
+                        ui.label(RichText::new(format!("{}={} → {} {} {u}",crate::localize::tr_message(ui.ctx(),p),s.normalized_pos.round_dp(4),crate::localize::tr_message(ui.ctx(),m),s.value)).monospace().size(10.5).color(SW_BLUE));
                     }
                 }
                 ui.horizontal(|ui| {
-                    if ui.small_button(if sim.plate.is_some(){"导出解析计算明细"}else{"导出未验证Deck"}).clicked(){self.export_solver();}
-                    if ui.small_button("导出完整计算记录 JSON").clicked(){self.export_current_case();}
+                    if ui.small_button(crate::localize::tr(ui.ctx(),if sim.plate.is_some(){"导出解析计算明细"}else{"导出未验证Deck"})).clicked(){self.export_solver();}
+                    if ui.small_button(crate::localize::tr(ui.ctx(),"导出完整计算记录 JSON")).clicked(){self.export_current_case();}
 
                 });
             });
@@ -663,15 +663,15 @@ impl EngCraftDesktopApp {
 
         if !self.sim_state.history.is_empty() {
             if page==3{
-            Self::group_box(ui, "4. 算例历史对比", |ui| {
-                ui.small("最多32份 · 复算用当前输入");
+            Self::group_box(ui, crate::localize::tr(ui.ctx(),"4. 算例历史对比"), |ui| {
+                ui.small(crate::localize::tr(ui.ctx(),"最多32份 · 复算用当前输入"));
                 let hist = self.sim_state.history.clone();
                 for case in &hist {
                     let item = &case.result;
                     let badge = if item.passed { "✓" } else { "×" };
                     let label = format!(
                         "{badge} {} · {} = {} {} (SF={})",
-                        SimState::domain_label(item.domain),
+                        crate::localize::tr(ui.ctx(),SimState::domain_label(item.domain)),
                         item.entity_name.chars().take(12).collect::<String>(),
                         item.primary_value,
                         item.primary_unit,
@@ -680,7 +680,7 @@ impl EngCraftDesktopApp {
                     if ui
                         .selectable_label(
                             false,
-                            RichText::new(format!("R{} · {}{label} · 复算", case.revision,if case.legacy()||(item.domain!=SimulationDomain::PhysicalStructural&&item.plate.is_none()){"旧版历史估算 · "}else if !case.verified(){"档案摘要异常 · "}else{""}))
+                            RichText::new(format!("R{} · {}{label} · {}", case.revision,crate::localize::tr(ui.ctx(),if case.legacy()||(item.domain!=SimulationDomain::PhysicalStructural&&item.plate.is_none()){"旧版历史估算 · "}else if !case.verified(){"档案摘要异常 · "}else{""}),crate::localize::tr(ui.ctx(),"复算")))
                                 .size(10.0),
                         )
                         .clicked()
@@ -688,7 +688,7 @@ impl EngCraftDesktopApp {
                         self.repeat_case(case);
                     }
                     ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(case.legacy()||case.verified(),egui::Button::new("算例 JSON")).clicked() {
+                        if ui.add_enabled(case.legacy()||case.verified(),egui::Button::new(crate::localize::tr(ui.ctx(),"算例 JSON"))).clicked() {
                             match serde_json::to_vec_pretty(case) {
                                 Ok(bytes) => self.save_export_file(
                                     &format!("case-r{}-{}.json", case.revision, case.id),
@@ -702,11 +702,11 @@ impl EngCraftDesktopApp {
                             .as_ref()
                             .filter(|s| s.entity_id == item.entity_id && s.domain == item.domain && s.solver_backend==item.solver_backend && s.primary_unit==item.primary_unit)
                         {
-                            ui.label(format!(
+                            ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                 "当前 − 历史（可能不同输入）= {} {}",
                                 current.primary_value - item.primary_value,
                                 item.primary_unit
-                            ));
+                            )));
                         }
                     });
                 }
@@ -796,7 +796,7 @@ impl EngCraftDesktopApp {
         if let Some(c)=self.sim_state.history.first(){let name=format!("case-r{}-{}.json",c.revision,c.id);match serde_json::to_vec_pretty(c){Ok(bytes)=>self.save_export_file(&name,&bytes),Err(e)=>self.notify(e.to_string(),true)}}
     }
     fn prop_sim_row(ui:&mut Ui,label:&str,value:&mut String){
-        ui.horizontal(|ui|{ui.label(label);ui.add(egui::TextEdit::singleline(value).desired_width(90.));});
+        ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),label));ui.add(egui::TextEdit::singleline(value).desired_width(90.));});
     }
 
     fn repeat_case(&mut self, c: &Case) {
@@ -891,31 +891,31 @@ fn secondary_inputs_and_missing_material() {
 }
 
 fn plate_result_ui(ui:&mut Ui,t:&PlateTrace){
-    ui.label(format!("法向 {:?} · 厚度 {} mm · 面积 {} m²",t.request.axis,t.thickness_m*dec!(1000),t.face_area_m2));
-    ui.small(format!("材料 {} · {}（未独立核证）",t.material_id,t.material_source));
-    ui.small(format!("工况依据：{}",t.request.basis));
+    ui.label(crate::localize::tr_message(ui.ctx(),format!("法向 {:?} · 厚度 {} mm · 面积 {} m²",t.request.axis,t.thickness_m*dec!(1000),t.face_area_m2)));
+    ui.small(crate::localize::tr_message(ui.ctx(),format!("材料 {} · {}（未独立核证）",t.material_id,t.material_source)));
+    ui.small(crate::localize::tr_message(ui.ctx(),format!("工况依据：{}",t.request.basis)));
     match &t.detail{
         PlateDetail::Thermal{k_w_mk,ambient_a_c,ambient_b_c,material_r_m2k_w,total_r_m2k_w,u_w_m2k,surface_a_c,surface_b_c,signed_flux_w_m2,signed_heat_w}=>{
-            ui.label(format!("k={} W/(m·K) · R板={} m²K/W",k_w_mk,material_r_m2k_w.round_dp(6)));
-            ui.label(format!("R总={} m²K/W · U路径={} W/(m²K)",total_r_m2k_w.round_dp(6),u_w_m2k.round_dp(6)));
-            ui.label(format!("A介质 {}°C → A表面 {}°C",ambient_a_c,surface_a_c.round_dp(6)));
-            ui.label(format!("B表面 {}°C → B介质 {}°C",surface_b_c.round_dp(6),ambient_b_c));
-            ui.label(format!("有符号 q={} W/m² · Q={} W",signed_flux_w_m2.round_dp(6),signed_heat_w.round_dp(6)));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("k={} W/(m·K) · R板={} m²K/W",k_w_mk,material_r_m2k_w.round_dp(6))));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("R总={} m²K/W · U路径={} W/(m²K)",total_r_m2k_w.round_dp(6),u_w_m2k.round_dp(6))));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("A介质 {}°C → A表面 {}°C",ambient_a_c,surface_a_c.round_dp(6))));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("B表面 {}°C → B介质 {}°C",surface_b_c.round_dp(6),ambient_b_c)));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("有符号 q={} W/m² · Q={} W",signed_flux_w_m2.round_dp(6),signed_heat_w.round_dp(6))));
         }
         PlateDetail::Corrosion{initial_mm,rate_total_mm_year,years,loss_mm,residual_mm,remaining_years_to_min,penetrated,ph}=>{
-            ui.label(format!("现厚 {} mm · 合计速率 {} mm/年 · pH {}",initial_mm,rate_total_mm_year,ph));
-            ui.label(format!("{}年后减薄 {} mm · 残厚 {} mm",years,loss_mm.round_dp(6),residual_mm.round_dp(6)));
-            ui.label(format!("达到输入最小残厚：{}年（假定恒定速率）",remaining_years_to_min.round_dp(5)));
-            if *penetrated{ui.colored_label(SW_ERR,"理论外推已达穿透；残厚0，不推断穿透后行为");}
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("现厚 {} mm · 合计速率 {} mm/年 · pH {}",initial_mm,rate_total_mm_year,ph)));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("{}年后减薄 {} mm · 残厚 {} mm",years,loss_mm.round_dp(6),residual_mm.round_dp(6))));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("达到输入最小残厚：{}年（假定恒定速率）",remaining_years_to_min.round_dp(5))));
+            if *penetrated{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"理论外推已达穿透；残厚0，不推断穿透后行为"));}
         }
         PlateDetail::Emc{frequency_mhz,conductivity_s_m,mu_r,epsilon_r,conduction_displacement_ratio,skin_depth_mm,absorption_db}=>{
             ui.label(format!("f={} MHz · σ={} S/m",frequency_mhz,conductivity_s_m));
             ui.label(format!("μr={} · εr={} · σ/(ωε)={}",mu_r,epsilon_r,conduction_displacement_ratio.round_dp(2)));
-            ui.label(format!("δ={} mm · 内部吸收={} dB",skin_depth_mm.round_dp(9),absorption_db.round_dp(6)));
-            ui.colored_label(SW_ERR,"仅材料内部衰减，不能作为实际屏蔽效能");
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("δ={} mm · 内部吸收={} dB",skin_depth_mm.round_dp(9),absorption_db.round_dp(6))));
+            ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"仅材料内部衰减，不能作为实际屏蔽效能"));
         }
     }
-    ui.collapsing("理论依据与排除项",|ui|for a in &t.assumptions{ui.small(a);});
+    ui.collapsing(crate::localize::tr(ui.ctx(),"理论依据与排除项"),|ui|for a in &t.assumptions{ui.small(crate::localize::tr_message(ui.ctx(),a));});
 }
 
 fn plate_plot(ui:&mut Ui,t:&PlateTrace,samples:&[eng_sim::ContourSample]){
@@ -923,13 +923,13 @@ fn plate_plot(ui:&mut Ui,t:&PlateTrace,samples:&[eng_sim::ContourSample]){
     if samples.len()<2{return;}
     let lo=samples.iter().map(|s|s.value).min().unwrap();let hi=samples.iter().map(|s|s.value).max().unwrap();
     let span=(hi-lo).max(dec!(0.000001));
-    ui.small(format!("{} ({}) · {} 至 {}",t.sample_metric,t.sample_unit,lo.round_dp(4),hi.round_dp(4)));
+    ui.small(crate::localize::tr_message(ui.ctx(),format!("{} ({}) · {} 至 {}",crate::localize::tr_message(ui.ctx(),&t.sample_metric),t.sample_unit,lo.round_dp(4),hi.round_dp(4))));
     let (rect,_)=ui.allocate_exact_size(Vec2::new(ui.available_width().max(120.),70.),egui::Sense::hover());let p=ui.painter_at(rect);
     let left=rect.left()+8.;let right=rect.right()-8.;let top=rect.top()+8.;let bottom=rect.bottom()-16.;
     p.line_segment([egui::pos2(left,bottom),egui::pos2(right,bottom)],egui::Stroke::new(1_f32,SW_MUTED));
     p.add(egui::Shape::line(samples.iter().map(|s|egui::pos2(left+(right-left)*s.normalized_pos.to_f32().unwrap_or(0.),if hi==lo{(top+bottom)/2.}else{bottom-(bottom-top)*((s.value-lo)/span).to_f32().unwrap_or(0.)})).collect(),egui::Stroke::new(2_f32,SW_BLUE)));
     p.text(egui::pos2(left,rect.bottom()),egui::Align2::LEFT_BOTTOM,"0",egui::FontId::proportional(10.),SW_MUTED);
-    p.text(egui::pos2(right,rect.bottom()),egui::Align2::RIGHT_BOTTOM,format!("1 · {}",t.position_label),egui::FontId::proportional(10.),SW_MUTED);
+    p.text(egui::pos2(right,rect.bottom()),egui::Align2::RIGHT_BOTTOM,format!("1 · {}",crate::localize::tr_message(ui.ctx(),&t.position_label)),egui::FontId::proportional(10.),SW_MUTED);
 }
 
 
@@ -939,7 +939,7 @@ fn beam_plots(ui:&mut Ui,t:&eng_sim::StructuralTrace){
         ("弯矩图 M(x) · N·m",t.stations.iter().map(|s|s.signed_moment_nm).collect::<Vec<_>>(),SW_BLUE),
         ("挠度图 δ(x) · mm（向下为正）",t.stations.iter().map(|s|s.downward_deflection_mm).collect::<Vec<_>>(),SW_OK)
     ]{
-        ui.small(title);
+        ui.small(crate::localize::tr(ui.ctx(),title));
         let (rect,_)=ui.allocate_exact_size(Vec2::new(ui.available_width().max(120.),68.),egui::Sense::hover());
         let painter=ui.painter_at(rect);
         let hi=vals.iter().map(|x|x.abs()).max().unwrap_or(Decimal::ONE).max(dec!(0.000000001));
@@ -967,7 +967,7 @@ mod structural_acceptance{
         a.sim_state.gravity_enabled=false;a.sim_state.load_input="10".into();a.sim_state.point_input="4".into();a
     }
     pub(super) fn click(a:&mut EngCraftDesktopApp,label:&str){
-        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,1400.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.sim_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
         let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
@@ -996,6 +996,22 @@ mod structural_acceptance{
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();
         std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1920,1400],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+    }
+    #[test]
+    fn analysis_i18n_actual_run_boundary_and_refusal(){
+        let mut a=app();a.sidebar.pages[4]=1;
+        capture(&mut a,"UI02B_05_zh_boundary");
+        let before=serde_json::to_value(&a.doc).unwrap();a.ui_lang=UiLang::EnUs;assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
+        capture(&mut a,"UI02B_05_en_boundary");
+        click(&mut a,"▶ Run case");
+        let result=a.sim_result.as_ref().unwrap();
+        assert_eq!(result.primary_value,dec!(6));assert_eq!(result.secondary_value,dec!(0.4286));assert!(result.passed);
+        assert!(a.sim_state.history[0].verified());capture(&mut a,"UI02B_05_en_result");
+        let stored=a.doc.simulation_cases.clone();a.doc.entities[0].dims.length=FixedLength::from_mm(1000);
+        click(&mut a,"▶ Run case");assert!(a.sim_result.is_none());assert_eq!(a.doc.simulation_cases,stored);
+        let ctx=egui::Context::default();crate::localize::set_context(&ctx,a.ui_lang);
+        assert!(crate::localize::tr_message(&ctx,a.sim_state.error.as_ref().unwrap()).contains("Euler–Bernoulli screening requires"));
+        capture(&mut a,"UI02B_05_en_unsupported");
     }
     #[test]
     fn actual_run_export_reopen_and_stale_material_and_invalid_geometry(){
@@ -1052,6 +1068,18 @@ mod plate_acceptance{
     }
     fn set(a:&mut EngCraftDesktopApp,d:SimulationDomain,l:&str,s:&str){
         a.sim_state.set_domain(d);a.sim_state.plate_axis=Some(PlateAxis::Z);a.sim_state.plate_basis="合成验收算例：恒定均质材料和指定边界，非产品或设计值。".into();a.sim_state.load_input=l.into();a.sim_state.secondary_input=s.into();
+    }
+    #[test]
+    fn analysis_i18n_actual_three_plate_cases(){
+        let mut a=app();a.ui_lang=UiLang::EnUs;
+        set(&mut a,SimulationDomain::PhysicalThermal,"25","-5");a.sim_state.plate_first="0.1".into();a.sim_state.plate_second="0.1".into();a.sim_state.plate_limit="60".into();
+        click(&mut a,"▶ Run case");let s=a.sim_result.as_ref().unwrap();assert_eq!(s.primary_value,dec!(50));assert_eq!(s.secondary_value,dec!(600));capture(&mut a,"UI02B_05_en_thermal");
+        a.doc.entities[0].dims=ExactDimension3D::from_mm(2000,1000,20);
+        set(&mut a,SimulationDomain::ChemicalCorrosion,"7","30");a.sim_state.plate_first="0.1".into();a.sim_state.corrosion_faces=2;a.sim_state.plate_limit="12".into();
+        click(&mut a,"▶ Run case");let s=a.sim_result.as_ref().unwrap();assert_eq!(s.primary_value,dec!(6));assert_eq!(s.secondary_value,dec!(14));capture(&mut a,"UI02B_05_en_corrosion");
+        a.doc.entities[0].dims=ExactDimension3D::from_mm(2000,1000,1);set(&mut a,SimulationDomain::ElectromagneticEmc,"1","15");
+        click(&mut a,"▶ Run case");assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(17.258147));capture(&mut a,"UI02B_05_en_emc");
+        assert!(a.sim_state.history.iter().all(|c|c.verified()));assert_eq!(a.doc.simulation_cases.len(),3);
     }
     #[test]
     fn actual_plate_ui_thermal_corrosion_emc_export_and_reopen(){

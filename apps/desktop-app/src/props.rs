@@ -426,19 +426,19 @@ impl EngCraftDesktopApp {
             is_demo("prop_tag"),
             |ui| {
                 ui.label(
-                    RichText::new("PBS+CBS 原子双标签治理")
+                    RichText::new(crate::localize::tr(ui.ctx(),"PBS+CBS 原子双标签治理"))
                         .strong()
                         .size(11.0)
                         .color(SW_BLUE),
                 );
                 ui.separator();
-                if ui.button("按当前选中模板成对赋码").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"按当前选中模板成对赋码")).clicked() {
                     self.assign_selected_template();
                 }
-                if ui.button("定位下一个待赋码草稿构件").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"定位下一个待赋码草稿构件")).clicked() {
                     self.props_select_next_draft();
                 }
-                if ui.button("一键全量补齐草稿 PBS+CBS").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"一键全量补齐草稿 PBS+CBS")).clicked() {
                     self.preview_classify(Scope::All,false);
                 }
             },
@@ -591,7 +591,7 @@ impl EngCraftDesktopApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(format!("双标签治理: {classified}/{total} 已赋码"))
+                        RichText::new(crate::localize::tr_message(ui.ctx(),format!("双标签治理: {classified}/{total} 已赋码")))
                             .size(10.5)
                             .strong()
                             .color(if drafts == 0 {
@@ -601,16 +601,16 @@ impl EngCraftDesktopApp {
                             }),
                     );
                     if drafts > 0 {
-                        if ui.small_button("定位草稿").clicked() {
+                        if ui.small_button(crate::localize::tr(ui.ctx(),"定位草稿")).clicked() {
                             self.props_select_next_draft();
                         }
                     }
                 });
             });
         ui.add_space(4.0);
-        if !self.cost.pricing_issues.is_empty(){ui.colored_label(SW_ERR,format!("材料、计价完整性异常 {} 项；总额仅为已计部分",self.cost.pricing_issues.len()));}
+        if !self.cost.pricing_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("材料、计价完整性异常 {} 项；总额仅为已计部分",self.cost.pricing_issues.len())));}
         if self.props_state.loaded_profile_id.is_none()&&!matches!(self.props_state.active_tab,PropDimTab::Overview|PropDimTab::BatchRules){
-            ui.small("先选择已分配材料的构件；没有材料时不显示默认示例参数。");return;
+            ui.small(crate::localize::tr(ui.ctx(),"先选择已分配材料的构件；没有材料时不显示默认示例参数。"));return;
         }
         match self.props_state.active_tab {
             PropDimTab::Overview => {
@@ -618,33 +618,33 @@ impl EngCraftDesktopApp {
                     if let Some(e)=self.doc.entities.iter().find(|e|e.id==id){
                         ui.strong(&e.name);
                         let m=eng_qto::measure_entity_exact(e);
-                        ui.label(format!("计量净体积 {} m³（NRM口径）",m.net_volume_m3));
+                        ui.label(crate::localize::tr_message(ui.ctx(),format!("计量净体积 {} m³（NRM口径）",m.net_volume_m3)));
                         if let Some(p)=e.property_id.as_ref().and_then(|k|self.doc.property_library.get(k)){
-                            ui.label(format!("材料：{} · {} kg/m³",p.name,p.physical.density_kg_m3));
-                            ui.small(format!("参数依据：{}（未独立核证）",p.source_description()));
-                        }else{ui.colored_label(SW_ERR,"未绑定有效材料");}
+                            ui.label(crate::localize::tr_message(ui.ctx(),format!("材料：{} · {} kg/m³",p.name,p.physical.density_kg_m3)));
+                            ui.small(crate::localize::tr_message(ui.ctx(),format!("参数依据：{}（未独立核证）",p.source_description())));
+                        }else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"未绑定有效材料"));}
                         if let Some(l)=self.qto.lines.iter().find(|l|l.entity_id==id&&!l.is_composite_subitem){
-                            ui.label(format!("计量质量：{} kg",l.mass_kg));
-                            ui.label(format!("含损耗计价数量：{} {}",l.billable_quantity,l.unit));
-                            ui.collapsing("计算依据",|ui|{ui.small(&l.formula_audit);});
-                        }else{ui.small("尚无正式QTO行；草稿或材料/计量单位异常。");}
+                            ui.label(crate::localize::tr_message(ui.ctx(),format!("计量质量：{} kg",l.mass_kg)));
+                            ui.label(crate::localize::tr_message(ui.ctx(),format!("含损耗计价数量：{} {}",l.billable_quantity,l.unit)));
+                            ui.collapsing(crate::localize::tr(ui.ctx(),"计算依据"),|ui|{ui.small(&l.formula_audit);});
+                        }else{ui.small(crate::localize::tr(ui.ctx(),"尚无正式QTO行；草稿或材料/计量单位异常。"));}
                         if let Some(l)=self.cost.boq_lines.iter().find(|l|l.entity_id==id&&l.line_id.ends_with("-MAIN")){
-                            ui.label(format!("直接费 {} {} · 隐含碳 {} kgCO₂e",l.line_total,self.cost.currency.code(),l.embodied_carbon_kgco2e));
-                        }else{ui.colored_label(SW_ERR,"尚无有效计价行");}
-                        ui.collapsing(format!("工程材料审计记录 {} 条",self.doc.material_audit.len()),|ui|{
+                            ui.label(crate::localize::tr_message(ui.ctx(),format!("直接费 {} {} · 隐含碳 {} kgCO₂e",l.line_total,self.cost.currency.code(),l.embodied_carbon_kgco2e)));
+                        }else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"尚无有效计价行"));}
+                        ui.collapsing(crate::localize::tr_message(ui.ctx(),format!("工程材料审计记录 {} 条",self.doc.material_audit.len())),|ui|{
                             for entry in self.doc.material_audit.iter().rev().take(12){
                                 let rev=entry["revision_after"].as_u64().unwrap_or_default();
                                 ui.label(format!("R{} · {} · {}",rev,entry["operation"].as_str().unwrap_or("历史记录"),entry["at"].as_str().unwrap_or("")));
-                                if let (Some(b),Some(a))=(entry["before"]["physical"]["density_kg_m3"].as_str(),entry["after"]["physical"]["density_kg_m3"].as_str()){ui.small(format!("密度 {b} → {a} kg/m³"));}
-                                if let Some(v)=entry["rule_set_revision"].as_u64(){ui.small(format!("规则库 V{v}（仅设置变更，未赋值）"));}
-                                else{ui.small(format!("已计质量/直接费/碳排：{} → {}",entry["old_summary_mass_kg_direct_cost_carbon_t"],entry["new_summary_mass_kg_direct_cost_carbon_t"]));}
+                                if let (Some(b),Some(a))=(entry["before"]["physical"]["density_kg_m3"].as_str(),entry["after"]["physical"]["density_kg_m3"].as_str()){ui.small(crate::localize::tr_message(ui.ctx(),format!("密度 {b} → {a} kg/m³")));}
+                                if let Some(v)=entry["rule_set_revision"].as_u64(){ui.small(crate::localize::tr_message(ui.ctx(),format!("规则库 V{v}（仅设置变更，未赋值）")));}
+                                else{ui.small(crate::localize::tr_message(ui.ctx(),format!("已计质量/直接费/碳排：{} → {}",entry["old_summary_mass_kg_direct_cost_carbon_t"],entry["new_summary_mass_kg_direct_cost_carbon_t"])));}
                             }
                         });
                     }
                 }
             }
             PropDimTab::Physical => {
-                Self::group_box(ui, "1D 物理力学与热工属性 (Exact Decimal)", |ui| {
+                Self::group_box(ui, crate::localize::tr(ui.ctx(),"1D 物理力学与热工属性 (Exact Decimal)"), |ui| {
                     Self::prop_row(ui, "密度 ρ (kg/m³):", &mut self.props_state.density);
                     Self::prop_row(ui, "弹性模量 E (MPa):", &mut self.props_state.youngs);
                     Self::prop_row(ui, "泊松比 ν:", &mut self.props_state.poisson);
@@ -660,7 +660,7 @@ impl EngCraftDesktopApp {
                 });
             }
             PropDimTab::Chemical => {
-                Self::group_box(ui, "2D 化学成分与防腐防火 (ISO 12944)", |ui| {
+                Self::group_box(ui, crate::localize::tr(ui.ctx(),"2D 化学成分与防腐防火 (ISO 12944)"), |ui| {
                     Self::prop_row(ui, "化学成分:", &mut self.props_state.composition);
                     Self::prop_row(
                         ui,
@@ -679,7 +679,7 @@ impl EngCraftDesktopApp {
                 });
             }
             PropDimTab::Electromagnetic => {
-                Self::group_box(ui, "3D 电磁与 EMC 屏蔽属性", |ui| {
+                Self::group_box(ui, crate::localize::tr(ui.ctx(),"3D 电磁与 EMC 屏蔽属性"), |ui| {
                     Self::prop_row(ui, "电导率 σ (S/m):", &mut self.props_state.elec_cond);
                     Self::prop_row(ui, "相对磁导率 μr:", &mut self.props_state.rel_perm);
                     Self::prop_row(ui, "相对介电常数 εr:", &mut self.props_state.rel_permit);
@@ -689,7 +689,7 @@ impl EngCraftDesktopApp {
                 });
             }
             PropDimTab::Cost => {
-                Self::group_box(ui, "4D/5D 综合单价与损耗率 (Decimal)", |ui| {
+                Self::group_box(ui, crate::localize::tr(ui.ctx(),"4D/5D 综合单价与损耗率 (Decimal)"), |ui| {
                     Self::prop_row(ui, "计价单位:", &mut self.props_state.cost_unit);
                     Self::prop_row(ui, "人工单价:", &mut self.props_state.labor_rate);
                     Self::prop_row(ui, "材料单价:", &mut self.props_state.material_rate);
@@ -699,12 +699,12 @@ impl EngCraftDesktopApp {
                     if let Some(ref pid) = self.props_state.loaded_profile_id {
                         if let Some(p) = self.doc.property_library.get(pid) {
                             ui.label(
-                                RichText::new(format!(
+                                RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                                     "当前综合单价: {} {}/{}",
                                     p.cost.composite_unit_rate(),
                                     p.cost.currency.symbol(),
                                     p.cost.unit
-                                ))
+                                )))
                                 .monospace()
                                 .size(10.5)
                                 .color(SW_BLUE),
@@ -717,7 +717,7 @@ impl EngCraftDesktopApp {
             PropDimTab::Carbon => {
                 Self::group_box(
                     ui,
-                    "6D 隐含碳因子与全生命周期 (WLCA/NRM3)",
+                    crate::localize::tr(ui.ctx(),"6D 隐含碳因子与全生命周期 (WLCA/NRM3)"),
                     |ui| {
                         Self::prop_row(
                             ui,
@@ -731,10 +731,10 @@ impl EngCraftDesktopApp {
                             &mut self.props_state.annual_maint_pct,
                         );
                         ui.label(
-                            RichText::new(format!(
+                            RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                                 "全项目隐含碳总计: {} tCO2e",
                                 self.cost.total_embodied_carbon_tco2e
-                            ))
+                            )))
                             .monospace()
                             .size(10.5)
                             .color(SW_OK),
@@ -744,14 +744,14 @@ impl EngCraftDesktopApp {
                 );
             }
             PropDimTab::Custom => {
-                Self::group_box(ui, "自定义扩展属性 & 克隆自定义材料", |ui| {
+                Self::group_box(ui, crate::localize::tr(ui.ctx(),"自定义扩展属性 & 克隆自定义材料"), |ui| {
                     if let Some(pid) = self.props_state.loaded_profile_id.clone() {
                         let blocked =
                             self.doc.entities.iter().any(|e| {
                                 e.locked_by.is_some() && e.property_id.as_ref() == Some(&pid)
                             });
                         if blocked {
-                            ui.label("材料关联锁定构件，禁止变更共享属性");
+                            ui.label(crate::localize::tr(ui.ctx(),"材料关联锁定构件，禁止变更共享属性"));
                         }
                         let pairs: Vec<(String, String)> = self
                             .doc
@@ -766,7 +766,7 @@ impl EngCraftDesktopApp {
                             .unwrap_or_default();
                         let mut remove_key: Option<String> = None;
                         if pairs.is_empty() {
-                            ui.label(RichText::new("暂无自定义键值对").size(10.5).color(SW_MUTED));
+                            ui.label(RichText::new(crate::localize::tr(ui.ctx(),"暂无自定义键值对")).size(10.5).color(SW_MUTED));
                         } else {
                             for (k, v) in &pairs {
                                 ui.horizontal(|ui| {
@@ -788,21 +788,21 @@ impl EngCraftDesktopApp {
                             }
                         }
                         ui.separator();
-                        ui.small("来源文档/假设说明（供克隆时填写）");
+                        ui.small(crate::localize::tr(ui.ctx(),"来源文档/假设说明（供克隆时填写）"));
                         ui.add(egui::TextEdit::singleline(&mut self.props_state.source_reference));
                         ui.horizontal(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.props_state.new_custom_key)
                                     .desired_width(75.0)
-                                    .hint_text("键"),
+                                    .hint_text(crate::localize::tr(ui.ctx(),"键")),
                             );
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.props_state.new_custom_val)
                                     .desired_width(110.0)
-                                    .hint_text("值"),
+                                    .hint_text(crate::localize::tr(ui.ctx(),"值")),
                             );
                             if ui
-                                .add_enabled(!blocked, egui::Button::new("+ 添加"))
+                                .add_enabled(!blocked, egui::Button::new(crate::localize::tr(ui.ctx(),"+ 添加")))
                                 .clicked()
                             {
                                 let k = self.props_state.new_custom_key.trim().to_string();
@@ -822,14 +822,14 @@ impl EngCraftDesktopApp {
                         });
                     }
                     ui.separator();
-                    ui.label(RichText::new("克隆当前参数为新材料:").size(10.5).strong());
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"克隆当前参数为新材料:")).size(10.5).strong());
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.props_state.new_mat_name)
                                 .desired_width(155.0)
-                                .hint_text("如 C50 高强混凝土"),
+                                .hint_text(crate::localize::tr(ui.ctx(),"如 C50 高强混凝土")),
                         );
-                        if ui.small_button("新建材料").clicked() {
+                        if ui.small_button(crate::localize::tr(ui.ctx(),"新建材料")).clicked() {
                             let name = self.props_state.new_mat_name.clone();
                             match self.props_clone_as_custom_material(&name) {
                                 Ok(msg) => {
@@ -848,8 +848,8 @@ impl EngCraftDesktopApp {
     }
 
     fn prop_row(ui: &mut Ui, label: &str, buf: &mut String) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(label).size(10.5));
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(crate::localize::tr(ui.ctx(),label)).size(10.5));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add(egui::TextEdit::singleline(buf).desired_width(110.0));
             });
@@ -857,8 +857,8 @@ impl EngCraftDesktopApp {
     }
 
     fn props_apply_bar(&mut self, ui: &mut Ui) {
-        ui.small("来源文档/假设说明（输入依据，不代表软件认证）");
-        ui.add(egui::TextEdit::singleline(&mut self.props_state.source_reference).hint_text("例：试算假设/产品数据表编号"));
+        ui.small(crate::localize::tr(ui.ctx(),"来源文档/假设说明（输入依据，不代表软件认证）"));
+        ui.add(egui::TextEdit::singleline(&mut self.props_state.source_reference).hint_text(crate::localize::tr(ui.ctx(),"例：试算假设/产品数据表编号")));
 
         if let Some(pid) = &self.props_state.loaded_profile_id {
             let count = self
@@ -867,25 +867,25 @@ impl EngCraftDesktopApp {
                 .iter()
                 .filter(|e| e.property_id.as_ref() == Some(pid))
                 .count();
-            ui.label(format!(
+            ui.label(crate::localize::tr_message(ui.ctx(),format!(
                 "共享修改影响 {count} 个构件。仅改当前构件请使用克隆。"
-            ));
+            )));
         }
-        if ui.button("预览材料修改").clicked(){
+        if ui.button(crate::localize::tr(ui.ctx(),"预览材料修改")).clicked(){
             self.props_state.preview=None;
             match self.material_preview(){Ok(p)=>self.props_state.preview=Some(p),Err(e)=>self.notify(e,true)}
         }
         if let Some(p)=&self.props_state.preview{
-            ui.label(format!("影响 {} 个构件 · R{}",p.targets.len(),p.revision));
-            ui.label(format!("计量质量 {} → {} kg",p.old_totals[0],p.new_totals[0]));
-            ui.label(format!("已计直接费 {} → {} {}",p.old_totals[1],p.new_totals[1],self.cost.currency.code()));
-            ui.label(format!("已计隐含碳 {} → {} tCO₂e",p.old_totals[2],p.new_totals[2]));
-            if !p.issues.is_empty(){ui.colored_label(SW_ERR,format!("仍有 {} 项未计价/材料异常",p.issues.len()));}
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("影响 {} 个构件 · R{}",p.targets.len(),p.revision)));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("计量质量 {} → {} kg",p.old_totals[0],p.new_totals[0])));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("已计直接费 {} → {} {}",p.old_totals[1],p.new_totals[1],self.cost.currency.code())));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("已计隐含碳 {} → {} tCO₂e",p.old_totals[2],p.new_totals[2])));
+            if !p.issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("仍有 {} 项未计价/材料异常",p.issues.len())));}
         }
-        ui.horizontal(|ui| {
-            if ui.add_enabled(self.props_state.preview.is_some(),egui::Button::new("取消预览")).clicked(){self.props_state.preview=None;}
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(self.props_state.preview.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),"取消预览"))).clicked(){self.props_state.preview=None;}
             if ui
-                .add_enabled(self.props_state.preview.is_some(),egui::Button::new(RichText::new("✓ 应用六维属性修改").color(SW_OK).strong()))
+                .add_enabled(self.props_state.preview.is_some(),egui::Button::new(RichText::new(crate::localize::tr(ui.ctx(),"✓ 应用六维属性修改")).color(SW_OK).strong()))
                 .clicked()
             {
                 match self.props_apply_material_edits() {
@@ -1070,7 +1070,7 @@ mod material_acceptance{
         a.props_state.active_tab=PropDimTab::Physical;a
     }
     fn click(a:&mut EngCraftDesktopApp,label:&str){
-        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1000.,900.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.props_dimension_editor(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
         let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
@@ -1119,6 +1119,19 @@ mod material_acceptance{
         assert_eq!(a.qto.total_mass_kg,dec!(10800));assert_eq!(a.doc.material_audit.len(),1);
         let rev=a.doc.revision;a.assign_material(other.id,new.clone());assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.entities[1],other);
         a.assign_material(selected,pid.clone());assert_eq!(a.doc.entities[0].property_id.as_deref(),Some(pid.as_str()));assert_eq!(a.doc.material_audit.len(),2);
+    }
+    #[test]
+    fn properties_i18n_actual_preview_confirmation_and_units(){
+        let mut a=app();let rev=a.doc.revision;let old=serde_json::to_value(&a.doc).unwrap();
+        a.props_state.density="2500".into();click(&mut a,"预览材料修改");
+        capture(&mut a,"UI02B_04_zh_preview");
+        a.toggle_ui_language(&egui::Context::default());assert_eq!(serde_json::to_value(&a.doc).unwrap(),old);
+        assert!(a.props_state.preview.is_some());
+        capture(&mut a,"UI02B_04_en_preview");
+        click(&mut a,"✓ Apply property changes");
+        assert_eq!(a.doc.revision,rev+1);assert_eq!(a.qto.total_mass_kg,dec!(6000));assert_eq!(a.cost.direct_cost_total,dec!(12600));assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(2.520));
+        assert_eq!(a.doc.entities[0].name,"试算矩形构件");
+        a.props_state.active_tab=PropDimTab::Overview;capture(&mut a,"UI02B_04_en_committed");
     }
     #[test]
     fn exact_material_preview_confirm_audit_persist_and_invalid_guards(){

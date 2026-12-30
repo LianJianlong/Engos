@@ -2040,32 +2040,32 @@ impl eframe::App for EngCraftDesktopApp {
                                     .selected_id
                                     .and_then(|id| self.doc.entities.iter().find(|e| e.id == id).cloned());
                                 let tpls = default_paired_templates();
-                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==8{Self::group_box(ui, "成对赋码", |ui| {
+                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==8{Self::group_box(ui, crate::localize::tr(ui.ctx(),"成对赋码"), |ui| {
                                     if let Some(ref e) = sel_ent {
-                                        ui.label(RichText::new(format!("构件: {}", e.name)).strong());
+                                        ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("构件: {}", e.name))).strong());
                                         match &e.classification {
                                             TagClassification::Classified { pbs, cbs } => {
                                                 ui.label(RichText::new(format!("PBS: {}", pbs.full_code())).monospace().size(10.5).color(SW_BLUE));
                                                 ui.label(RichText::new(format!("CBS: {} ({})", cbs.cbs_code, cbs.nrm_work_section)).monospace().size(10.5).color(SW_OK));
                                             }
                                             TagClassification::Draft => {
-                                                ui.label(RichText::new("状态: DRAFT (PBS=∅, CBS=∅)").color(SW_ERR).strong());
+                                                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"状态: DRAFT (PBS=∅, CBS=∅)")).color(SW_ERR).strong());
                                             }
                                         }
                                     }
                                     egui::ComboBox::from_id_salt("tpl_combo")
                                         .width(245.0)
-                                        .selected_text(self.selected_tpl_idx.and_then(|i| tpls.get(i)).map_or("请选择适用模板", |t| t.label.as_str()))
+                                        .selected_text(self.selected_tpl_idx.and_then(|i| tpls.get(i)).map_or(crate::localize::tr(ui.ctx(),"请选择适用模板"), |t| t.label.as_str()))
                                         .show_ui(ui, |ui| {
                                             for (i, t) in tpls.iter().enumerate() {
                                                 ui.selectable_value(&mut self.selected_tpl_idx, Some(i), format!("{} [{}]", t.label, t.cbs_code));
                                             }
                                         });
                                     ui.horizontal(|ui| {
-                                        if ui.button("◆ 成对赋码").clicked() {
+                                        if ui.button(crate::localize::tr(ui.ctx(),"◆ 成对赋码")).clicked() {
                                             self.assign_selected_template();
                                         }
-                                        if ui.button("× 清空为草稿").clicked() {
+                                        if ui.button(crate::localize::tr(ui.ctx(),"× 清空为草稿")).clicked() {
                                             if let Some(id) = self.selected_id {
                                                 if let Some(e) = self.doc.entities.iter_mut().find(|e| e.id == id) {
                                                     e.classification = TagClassification::Draft;
@@ -2075,13 +2075,13 @@ impl eframe::App for EngCraftDesktopApp {
                                             }
                                         }
                                     });
-                                    if ui.small_button("▲ 测试仅填 PBS（验证拦截半标注）").clicked() {
+                                    if ui.small_button(crate::localize::tr(ui.ctx(),"▲ 测试仅填 PBS（验证拦截半标注）")).clicked() {
                                         self.test_half_tag_violation();
                                     }
                                 });
 
                                 }
-                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==9{Self::group_box(ui, "材料绑定", |ui| {
+                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==9{Self::group_box(ui, crate::localize::tr(ui.ctx(),"材料绑定"), |ui| {
                                     if let Some(ref e) = sel_ent {
                                         let current_pid = e.property_id.clone().unwrap_or_default();
                                         let current_name = self
@@ -2089,7 +2089,7 @@ impl eframe::App for EngCraftDesktopApp {
                                             .property_library
                                             .get(&current_pid)
                                             .map(|p| p.name.clone())
-                                            .unwrap_or_else(|| "-- 未分配材料 --".into());
+                                            .unwrap_or_else(|| crate::localize::tr(ui.ctx(),"-- 未分配材料 --").into());
                                         let mut new_pid: Option<String> = None;
                                         egui::ComboBox::from_id_salt("mat_combo")
                                             .width(245.0)
@@ -2105,15 +2105,15 @@ impl eframe::App for EngCraftDesktopApp {
                                             self.assign_material(e.id,pid);
                                         }
                                         if let Some(prof) = self.doc.property_library.get(&current_pid) {
-                                            ui.label(RichText::new(format!("物理: ρ={} · E={}MPa · fy={}MPa", prof.physical.density_kg_m3, prof.physical.youngs_modulus_mpa, prof.physical.yield_strength_mpa)).monospace().size(10.0).color(SW_MUTED));
-                                            ui.label(RichText::new(format!("化学: {} · pH {}-{} · {}", prof.chemical.iso12944_corrosion_class, prof.chemical.ph_min, prof.chemical.ph_max, prof.chemical.fire_rating)).monospace().size(10.0).color(SW_MUTED));
-                                            ui.label(RichText::new(format!("电磁: σ={} · SE={}dB", prof.electromagnetic.electrical_conductivity_s_m, prof.electromagnetic.shielding_effectiveness_db)).monospace().size(10.0).color(SW_MUTED));
+                                            ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("物理: ρ={} · E={}MPa · fy={}MPa", prof.physical.density_kg_m3, prof.physical.youngs_modulus_mpa, prof.physical.yield_strength_mpa))).monospace().size(10.0).color(SW_MUTED));
+                                            ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("化学: {} · pH {}-{} · {}", prof.chemical.iso12944_corrosion_class, prof.chemical.ph_min, prof.chemical.ph_max, prof.chemical.fire_rating))).monospace().size(10.0).color(SW_MUTED));
+                                            ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("电磁: σ={} · SE={}dB", prof.electromagnetic.electrical_conductivity_s_m, prof.electromagnetic.shielding_effectiveness_db))).monospace().size(10.0).color(SW_MUTED));
                                         }
                                     }
                                 });
 
                                 }
-                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==10{Self::group_box(ui, "方程式 (mm)", |ui| {
+                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==10{Self::group_box(ui, crate::localize::tr(ui.ctx(),"方程式 (mm)"), |ui| {
                                     let keys: Vec<String> = self.doc.params.defs.keys().cloned().collect();
                                     let mut apply_req: Option<(String, String)> = None;
                                     for k in keys {
@@ -2145,15 +2145,15 @@ impl eframe::App for EngCraftDesktopApp {
                                 });
 
                                 }
-                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==11{Self::group_box(ui, "土方汇总", |ui| {
+                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==11{Self::group_box(ui, crate::localize::tr(ui.ctx(),"土方汇总"), |ui| {
                                     ui.label(
-                                        RichText::new(format!(
+                                        RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                                             "挖方 Cut: {} m³   填方 Fill: {} m³\n净平衡 Net: {} m³ · 面积 {} m²",
                                             self.earthworks_res.cut_volume_m3,
                                             self.earthworks_res.fill_volume_m3,
                                             self.earthworks_res.net_balance_m3,
                                             self.earthworks_res.footprint_area_m2
-                                        ))
+                                        )))
                                         .monospace()
                                         .size(10.5),
                                     );
@@ -2410,12 +2410,12 @@ impl eframe::App for EngCraftDesktopApp {
                                 for (pid, p) in &self.doc.property_library.profiles {
                                     if !format!("{} {} {}",pid,p.name,p.category).to_lowercase().contains(&search){continue;}
                                     Self::group_box(ui, &p.name, |ui| {
-                                        ui.label(RichText::new(format!("物理: ρ={} · fy={}MPa", p.physical.density_kg_m3, p.physical.yield_strength_mpa)).monospace().size(10.0).color(SW_MUTED));
-                                        ui.label(RichText::new(format!("化学: {} · 电磁 SE={}dB", p.chemical.iso12944_corrosion_class, p.electromagnetic.shielding_effectiveness_db)).monospace().size(10.0).color(SW_MUTED));
+                                        ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("物理: ρ={} · fy={}MPa", p.physical.density_kg_m3, p.physical.yield_strength_mpa))).monospace().size(10.0).color(SW_MUTED));
+                                        ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("化学: {} · 电磁 SE={}dB", p.chemical.iso12944_corrosion_class, p.electromagnetic.shielding_effectiveness_db))).monospace().size(10.0).color(SW_MUTED));
                                         ui.horizontal(|ui| {
-                                            ui.label(RichText::new(format!("综合单价: {} {}/{}", p.cost.composite_unit_rate(), p.cost.currency.code(), p.cost.unit)).monospace().size(10.5));
+                                            ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("综合单价: {} {}/{}", p.cost.composite_unit_rate(), p.cost.currency.code(), p.cost.unit))).monospace().size(10.5));
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                if ui.small_button("赋予").clicked() {
+                                                if ui.small_button(crate::localize::tr(ui.ctx(),"赋予")).clicked() {
                                                     assign_pid = Some(pid.clone());
                                                 }
                                             });
@@ -2677,15 +2677,16 @@ impl eframe::App for EngCraftDesktopApp {
                         DrawerMode::Sim => {
                             ScrollArea::both().id_salt("sim_scroll").show(ui, |ui| {
                                 if let Some(sim) = self.sim_result.clone() {
+                                    let loc_ctx=ui.ctx().clone();
                                     ui.columns(2, |cols| {
                                         cols[0].label(RichText::new(format!("{} — {:?}", sim.entity_name, sim.domain)).strong());
-                                        cols[0].label(RichText::new(&sim.solver_backend).color(SW_MUTED));
-                                        cols[0].label(RichText::new(format!("{}: {} {} (筛查限值 {})", sim.primary_metric_name, sim.primary_value, sim.primary_unit, sim.allowable_limit)).monospace().strong().color(if sim.passed { SW_OK } else { SW_ERR }));
-                                        cols[0].label(RichText::new(format!("{}: {} {}", sim.secondary_metric_name, sim.secondary_value, sim.secondary_unit)).monospace());
-                                        cols[0].label(&sim.summary);
-                                        if cols[0].button(if sim.plate.is_some(){"导出解析计算明细"}else{"导出未执行的复核模板"}).clicked(){self.export_solver();}
-                                        if cols[0].button("导出完整计算记录 JSON").clicked(){self.export_current_case();}
-                                        cols[1].label(RichText::new(if sim.plate.is_some(){"解析计算记录（非有限元结果）"}else{"未执行的外部求解器模板（非求解结果）"}).strong());
+                                        cols[0].label(RichText::new(crate::localize::tr_message(&loc_ctx,&sim.solver_backend)).color(SW_MUTED));
+                                        cols[0].label(RichText::new(crate::localize::tr_message(&loc_ctx,format!("{}: {} {} (筛查限值 {})",crate::localize::tr_message(&loc_ctx,&sim.primary_metric_name),sim.primary_value,sim.primary_unit,sim.allowable_limit))).monospace().strong().color(if sim.passed { SW_OK } else { SW_ERR }));
+                                        cols[0].label(RichText::new(format!("{}: {} {}", crate::localize::tr_message(&loc_ctx,&sim.secondary_metric_name),sim.secondary_value, sim.secondary_unit)).monospace());
+                                        cols[0].label(crate::localize::tr_message(&loc_ctx,&sim.summary));
+                                        if cols[0].button(crate::localize::tr(&loc_ctx,if sim.plate.is_some(){"导出解析计算明细"}else{"导出未执行的复核模板"})).clicked(){self.export_solver();}
+                                        if cols[0].button(crate::localize::tr(&loc_ctx,"导出完整计算记录 JSON")).clicked(){self.export_current_case();}
+                                        cols[1].label(RichText::new(crate::localize::tr(&loc_ctx,if sim.plate.is_some(){"解析计算记录（非有限元结果）"}else{"未执行的外部求解器模板（非求解结果）"})).strong());
                                         cols[1].add(
                                             egui::TextEdit::multiline(&mut sim.solver_deck_preview.clone())
                                                 .font(egui::TextStyle::Monospace)
@@ -2694,23 +2695,24 @@ impl eframe::App for EngCraftDesktopApp {
                                         );
                                     });
                                 } else {
-                                    ui.label("请在05仿真选择构件、设置载荷后运行解析筛查；历史算例不会自动成为当前结果。");
+                                    ui.label(crate::localize::tr(ui.ctx(),"请在05仿真选择构件、设置载荷后运行解析筛查；历史算例不会自动成为当前结果。"));
                                 }
                             });
                         }
                         DrawerMode::Assembly => {
-                            if self.instance_mode(){ui.label("独立实例检查与数量统计显示在实例属性面板；源构件工程量不变。");}
+                            if self.instance_mode(){ui.label(crate::localize::tr(ui.ctx(),"独立实例检查与数量统计显示在实例属性面板；源构件工程量不变。"));}
                             else{ScrollArea::both().id_salt("asm_scroll").show(ui, |ui| {
-                                ui.columns(2, |cols| {
-                                    cols[0].label(RichText::new("空间碰撞与工程约束校核").strong());
+                                let loc_ctx=ui.ctx().clone();
+                                    ui.columns(2, |cols| {
+                                    cols[0].label(RichText::new(crate::localize::tr(&loc_ctx,"空间碰撞与工程约束校核")).strong());
                                     for c in &self.constraints.checks {
                                         cols[0].horizontal(|ui| {
                                             ui.label(RichText::new(if c.passed { "✓" } else { "▲" }).color(if c.passed { SW_OK } else { SW_ERR }));
-                                            ui.strong(&c.title);
-                                            ui.label(RichText::new(&c.actual_value).monospace().color(SW_MUTED));
+                                            ui.strong(crate::localize::tr_message(&loc_ctx,&c.title));
+                                            ui.label(RichText::new(crate::localize::tr_message(&loc_ctx,&c.actual_value)).monospace().color(SW_MUTED));
                                         });
                                     }
-                                    cols[1].label(RichText::new("DfMA 40尺高柜运输包络校核").strong());
+                                    cols[1].label(RichText::new(crate::localize::tr(&loc_ctx,"DfMA 40尺高柜运输包络校核")).strong());
                                     for r in &self.constraints.dfma_reports {
                                         cols[1].label(
                                             RichText::new(format!(
@@ -2719,7 +2721,7 @@ impl eframe::App for EngCraftDesktopApp {
                                                 r.envelope_length_mm,
                                                 r.envelope_width_mm,
                                                 r.envelope_height_mm,
-                                                if r.fits_40ft_hc_container { "40ft HC PASS" } else { "超限/需拆分" }
+                                                crate::localize::tr(&loc_ctx,if r.fits_40ft_hc_container { "40ft HC PASS" } else { "超限/需拆分" })
                                             ))
                                             .monospace()
                                             .size(11.0),
@@ -2804,7 +2806,7 @@ impl eframe::App for EngCraftDesktopApp {
                 let preview_id=if inst_mode{self.instance_selected()}else{self.cad_preview().map(|e|e.id).or(self.selected_id)};
                 let inst_scene=self.instance_scene();
                 if inst_mode{
-                    ui.colored_label(SW_BLUE,if self.instance_has_current_preview(){"独立实例预览（未提交；源几何不变）"}else{"独立实例装配空间（不计入项目BOQ）"});
+                    ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),if self.instance_has_current_preview(){"独立实例预览（未提交；源几何不变）"}else{"独立实例装配空间（不计入项目BOQ）"}));
                 }
                 let model_preview=if inst_mode||activity_scene.is_some()||external_scene.is_some(){None}else{self.model_scene()};
                 let assembly_preview=if model_preview.is_none()&&!inst_mode{self.assembly_preview_scene()}else{None};

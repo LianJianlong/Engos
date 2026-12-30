@@ -119,16 +119,16 @@ impl EngCraftDesktopApp {
             false,
             is_demo("asm_ins"),
             |ui| {
-                if ui.button("插入模块化水泵撬块 (MEP Skid)").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"插入模块化水泵撬块 (MEP Skid)")).clicked() {
                     self.spawn_industry_preset("mfg_pump_skid");
                 }
-                if ui.button("插入 DN200 管道组件 (SS316L)").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"插入 DN200 管道组件 (SS316L)")).clicked() {
                     self.create_swept_pipe_feature();
                 }
-                if ui.button("插入 Ø1400 缓冲罐 (Revolved)").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"插入 Ø1400 缓冲罐 (Revolved)")).clicked() {
                     self.create_revolved_tank_feature();
                 }
-                if ui.button("新建草图拉伸零件...").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"新建草图拉伸零件...")).clicked() {
                     self.switch_module(ModuleId::Sketch);
                 }
             },
@@ -142,7 +142,7 @@ impl EngCraftDesktopApp {
             is_demo("asm_mate"),
             |ui| {
                 ui.label(
-                    RichText::new("SOLIDWORKS 装配配合 (Mates)")
+                    RichText::new(crate::localize::tr(ui.ctx(),"SOLIDWORKS 装配配合 (Mates)"))
                         .strong()
                         .size(11.0)
                         .color(SW_BLUE),
@@ -150,7 +150,7 @@ impl EngCraftDesktopApp {
                 ui.separator();
                 for k in MateKind::ALL {
                     if ui
-                        .selectable_label(self.assembly_state.draft_kind == k, k.label())
+                        .selectable_label(self.assembly_state.draft_kind == k, crate::localize::tr(ui.ctx(),k.label()))
                         .clicked()
                     {
                         self.assembly_state.draft_kind = k;
@@ -203,10 +203,10 @@ impl EngCraftDesktopApp {
             self.vp.exploded_view,
             is_demo("asm_exp"),
             |ui| {
-                if ui.button("展开爆炸视图 (含蓝色爆炸路径线)").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"展开爆炸视图 (含蓝色爆炸路径线)")).clicked() {
                     self.vp.exploded_view = true;
                 }
-                if ui.button("解除爆炸 (恢复原位装配)").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"解除爆炸 (恢复原位装配)")).clicked() {
                     self.vp.exploded_view = false;
                 }
             },
@@ -253,9 +253,9 @@ impl EngCraftDesktopApp {
 
     pub(super) fn assembly_panel(&mut self, ui: &mut Ui) {
         let was=self.assembly_state.instances.mode;
-        ui.horizontal(|ui|{
-            ui.selectable_value(&mut self.assembly_state.instances.mode,false,"设计构件定位");
-            ui.selectable_value(&mut self.assembly_state.instances.mode,true,"独立实例装配");
+        ui.horizontal_wrapped(|ui|{
+            ui.selectable_value(&mut self.assembly_state.instances.mode,false,crate::localize::tr(ui.ctx(),"设计构件定位"));
+            ui.selectable_value(&mut self.assembly_state.instances.mode,true,crate::localize::tr(ui.ctx(),"独立实例装配"));
         });
         if was!=self.assembly_state.instances.mode{self.vp.fit_next=true;self.vp.context_menu_entity=None;if self.assembly_state.instances.mode{self.selected_id=None;}}
         if self.assembly_state.instances.mode{self.instance_panel(ui);return;}
@@ -271,13 +271,13 @@ impl EngCraftDesktopApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("✓ 刷新校验").strong().color(SW_OK))
+                        .button(RichText::new(crate::localize::tr(ui.ctx(),"✓ 刷新校验")).strong().color(SW_OK))
                         .clicked()
                     {
                         self.refresh_document();
                         self.run_review();
                     }
-                    ui.label(RichText::new("Assembly 装配管理").strong().size(11.5));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"Assembly 装配管理")).strong().size(11.5));
                 });
             });
         ui.add_space(4.0);
@@ -287,13 +287,13 @@ impl EngCraftDesktopApp {
             .and_then(|id| self.doc.entities.iter().find(|e| e.id == id).cloned());
 
         if page==0{
-        Self::group_box(ui, "1. 装配配合 (SOLIDWORKS Mates)", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 装配配合 (SOLIDWORKS Mates)"), |ui| {
             let a_name = sel_ent
                 .as_ref()
                 .map(|e| e.name.clone())
                 .unwrap_or_else(|| "请先选中构件 A".into());
             ui.label(
-                RichText::new(format!("构件 A: {a_name}"))
+                RichText::new(crate::localize::tr_message(ui.ctx(),format!("构件 A: {a_name}")))
                     .strong()
                     .size(10.5),
             );
@@ -308,7 +308,7 @@ impl EngCraftDesktopApp {
                 .unwrap_or("请选择");
             egui::ComboBox::from_id_salt("asm_partner_cb")
                 .width(235.)
-                .selected_text(format!("构件 B: {name}"))
+                .selected_text(crate::localize::tr_message(ui.ctx(),format!("构件 B: {name}")))
                 .show_ui(ui, |ui| {
                     for e in self
                         .doc
@@ -323,10 +323,10 @@ impl EngCraftDesktopApp {
                         );
                     }
                 });
-            ui.label("沿全局轴定位与真实对面配合（B固定参考）");
+            ui.label(crate::localize::tr(ui.ctx(),"沿全局轴定位与真实对面配合（B固定参考）"));
             ui.indent("axis_placement", |ui| {
-                ui.small("单轴平移 · 实心矩形面").on_hover_text("其他两轴投影需重叠；详见指南");
-                ui.checkbox(&mut self.assembly_state.connect,"确认时同时建立稳定轴向面配合");
+                ui.small(crate::localize::tr(ui.ctx(),"单轴平移 · 实心矩形面")).on_hover_text(crate::localize::tr(ui.ctx(),"其他两轴投影需重叠；详见指南"));
+                ui.checkbox(&mut self.assembly_state.connect,crate::localize::tr(ui.ctx(),"确认时同时建立稳定轴向面配合"));
                 ui.horizontal_wrapped(|ui| {
                     for (i, label) in ["+X", "−X", "+Y", "−Y", "+Z", "−Z"].iter().enumerate()
                     {
@@ -334,12 +334,12 @@ impl EngCraftDesktopApp {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label("间距 mm");
+                    ui.label(crate::localize::tr(ui.ctx(),"间距 mm"));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.assembly_state.offset)
                             .desired_width(80.),
                     );
-                    if ui.button("预览定位").clicked() {
+                    if ui.button(crate::localize::tr(ui.ctx(),"预览定位")).clicked() {
                         self.assembly_state.preview = None;
                         match self.prepare_move() {
                             Ok(m) => self.assembly_state.preview = Some(m),
@@ -349,40 +349,40 @@ impl EngCraftDesktopApp {
                 });
                 let preview_current=self.assembly_preview_current();
                 if let Some(m) = &self.assembly_state.preview {
-                    if !preview_current{ui.colored_label(SW_ERR,"预览来源/输入已变化，须重新预览；将不显示候选位置。");}
-                    ui.label(format!(
+                    if !preview_current{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"预览来源/输入已变化，须重新预览；将不显示候选位置。"));}
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!(
                         "位移 {} mm · A相交/候选数 {} → {} · 关联配合 {} 条",
                         m.delta.to_decimal_mm(),
                         m.before,
                         m.after,
                         m.mates
-                    ));
-                    ui.label(format!("确认后 A原点：{} / {} / {} mm",m.origin.x.to_decimal_mm(),m.origin.y.to_decimal_mm(),m.origin.z.to_decimal_mm()));
-                    if m.connect{ui.small("建立轴向相对面约束；单轴定位，不是通用装配约束求解。");}else{ui.small("仅包围盒轴向定位，不新增面配合。");}
-                    if !m.conflicts.is_empty(){for e in &m.conflicts{ui.colored_label(SW_ERR,e);}}
-                    ui.small(format!("模型输入 SHA-256 {}…",&m.source_digest[..12]));
-                    if ui.add_enabled(preview_current&&m.conflicts.is_empty(),egui::Button::new(if m.connect{"确认定位与配合"}else{"确认平移"})).clicked() {
+                    )));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("确认后 A原点：{} / {} / {} mm",m.origin.x.to_decimal_mm(),m.origin.y.to_decimal_mm(),m.origin.z.to_decimal_mm())));
+                    if m.connect{ui.small(crate::localize::tr(ui.ctx(),"建立轴向相对面约束；单轴定位，不是通用装配约束求解。"));}else{ui.small(crate::localize::tr(ui.ctx(),"仅包围盒轴向定位，不新增面配合。"));}
+                    if !m.conflicts.is_empty(){for e in &m.conflicts{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}}
+                    ui.small(crate::localize::tr_message(ui.ctx(),format!("模型输入 SHA-256 {}…",&m.source_digest[..12])));
+                    if ui.add_enabled(preview_current&&m.conflicts.is_empty(),egui::Button::new(crate::localize::tr(ui.ctx(),if m.connect{"确认定位与配合"}else{"确认平移"}))).clicked() {
                         if let Err(e) = self.commit_move() {
                             self.notify(e, true)
                         }
                     }
-                    if ui.button("取消定位").clicked() {
+                    if ui.button(crate::localize::tr(ui.ctx(),"取消定位")).clicked() {
                         self.assembly_state.preview = None;
                     }
                 }
             });
             egui::ComboBox::from_id_salt("asm_mate_kind_cb")
                 .width(235.0)
-                .selected_text(self.assembly_state.draft_kind.label())
+                .selected_text(crate::localize::tr(ui.ctx(),self.assembly_state.draft_kind.label()))
                 .show_ui(ui, |ui| {
                     for k in MateKind::ALL {
-                        ui.selectable_value(&mut self.assembly_state.draft_kind, k, k.label());
+                        ui.selectable_value(&mut self.assembly_state.draft_kind, k, crate::localize::tr(ui.ctx(),k.label()));
                     }
                 });
 
             if self.assembly_state.draft_kind == MateKind::Distance {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("净距 (mm):").size(10.5));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"净距 (mm):")).size(10.5));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.assembly_state.draft_distance_mm)
                             .desired_width(90.0),
@@ -390,8 +390,8 @@ impl EngCraftDesktopApp {
                 });
             }
 
-            ui.small("净距检查（不移动）");
-            if ui.button("+ 添加净距检查条件").clicked() {
+            ui.small(crate::localize::tr(ui.ctx(),"净距检查（不移动）"));
+            if ui.button(crate::localize::tr(ui.ctx(),"+ 添加净距检查条件")).clicked() {
                 if let (Some(a), Some(b)) = (
                     sel_ent.as_ref(),
                     self.doc
@@ -425,15 +425,15 @@ impl EngCraftDesktopApp {
                     ui.horizontal_wrapped(|ui|{
                         let mut suppressed=m.suppressed;
                         ui.add_enabled_ui(editable,|ui|{
-                            if ui.checkbox(&mut suppressed,crate::localize::tr(ui.ctx(),"暂停")).changed(){action=Some((idx,Some(suppressed)));}
-                            if ui.small_button("× 删除").clicked(){action=Some((idx,None));}
+                            if ui.checkbox(&mut suppressed,crate::localize::tr(ui.ctx(),crate::localize::tr(ui.ctx(),"暂停"))).changed(){action=Some((idx,Some(suppressed)));}
+                            if ui.small_button(crate::localize::tr(ui.ctx(),"× 删除")).clicked(){action=Some((idx,None));}
                         });
-                        let label=if let Some(axis)=&m.axis{format!("轴向 {} / {} mm · ID {}…",["+X","−X","+Y","−Y","+Z","−Z"].get(axis.face as usize).unwrap_or(&"?"),axis.gap_mm,&axis.id.to_string()[..8])}else{format!("旧检查 {} {:?}",m.kind.label(),m.distance_mm)};
-                        ui.label(label);
-                        ui.label(format!("{} ↔ {}",a.map(|e|e.name.as_str()).unwrap_or("缺失A"),b.map(|e|e.name.as_str()).unwrap_or("缺失B")));
-                        if m.suppressed{ui.colored_label(SW_MUTED,"已暂停");}
-                        else if let (Some(a),Some(b))=(a,b){match mate_status(a,b,m){Ok(msg)=>{ui.colored_label(SW_OK,msg);},Err(e)=>{ui.colored_label(SW_ERR,e);}}}
-                        else{ui.colored_label(SW_ERR,"引用失效");}
+                        let label=if let Some(axis)=&m.axis{format!("轴向 {} / {} mm · ID {}…",["+X","−X","+Y","−Y","+Z","−Z"].get(axis.face as usize).unwrap_or(&"?"),axis.gap_mm,&axis.id.to_string()[..8])}else{format!("旧检查 {} {:?}",crate::localize::tr(ui.ctx(),m.kind.label()),m.distance_mm)};
+                        ui.label(crate::localize::tr_message(ui.ctx(),label));
+                        ui.label(format!("{} ↔ {}",a.map(|e|e.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"缺失A")),b.map(|e|e.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"缺失B"))));
+                        if m.suppressed{ui.colored_label(SW_MUTED,crate::localize::tr(ui.ctx(),"已暂停"));}
+                        else if let (Some(a),Some(b))=(a,b){match mate_status(a,b,m){Ok(msg)=>{ui.colored_label(SW_OK,crate::localize::tr_message(ui.ctx(),msg));},Err(e)=>{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}}}
+                        else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"引用失效"));}
                     });
                 }
                 if let Some((idx,suppressed))=action{
@@ -444,23 +444,23 @@ impl EngCraftDesktopApp {
         }
 
         if page==1{if let (Some(a),Some(b))=(sel_ent.as_ref(),self.doc.entities.iter().find(|e|Some(e.id)==self.assembly_state.partner&&Some(e.id)!=self.selected_id)){
-            Self::group_box(ui,"A/B 实体校核（当前几何）",|ui|{
+            Self::group_box(ui,crate::localize::tr(ui.ctx(),"A/B 实体校核（当前几何）"),|ui|{
                 let p=spatial_pair(a,b);
-                ui.label(p.basis.label());
-                ui.label(format!("{} {} m³",if p.basis==SpatialBasis::BoundsOnly{"重叠体积上界"}else{"体积相交"},p.overlap_volume_m3));
-                ui.label(format!("{} {} mm",if p.basis==SpatialBasis::BoundsOnly{"净距下界"}else{"最小净距"},p.clearance_mm.round_dp(6)));
-                ui.small(&p.detail);
+                ui.label(crate::localize::tr(ui.ctx(),p.basis.label()));
+                ui.label(format!("{} {} m³",crate::localize::tr(ui.ctx(),if p.basis==SpatialBasis::BoundsOnly{"重叠体积上界"}else{"体积相交"}),p.overlap_volume_m3));
+                ui.label(format!("{} {} mm",crate::localize::tr(ui.ctx(),if p.basis==SpatialBasis::BoundsOnly{"净距下界"}else{"最小净距"}),p.clearance_mm.round_dp(6)));
+                ui.small(crate::localize::tr_message(ui.ctx(),&p.detail));
             });
         }
         }
         if page==1{
-        Self::group_box(ui, "2. 实体干涉与包围盒候选", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 实体干涉与包围盒候选"), |ui| {
             let clashes = self.constraints.clashes.clone();
-            if let Some(check)=self.constraints.checks.iter().find(|c|c.id=="chk-spatial-clash"&&!c.passed){ui.colored_label(SW_ERR,&check.actual_value);}
-            if ui.button("导出装配检查 JSON").clicked(){self.export_assembly_report();}
+            if let Some(check)=self.constraints.checks.iter().find(|c|c.id=="chk-spatial-clash"&&!c.passed){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),&check.actual_value));}
+            if ui.button(crate::localize::tr(ui.ctx(),"导出装配检查 JSON")).clicked(){self.export_assembly_report();}
             if clashes.is_empty() {
                 ui.label(
-                    RichText::new("已建模范围内未检测相交/候选；须查未支持几何与输入")
+                    RichText::new(crate::localize::tr(ui.ctx(),"已建模范围内未检测相交/候选；须查未支持几何与输入"))
                         .color(SW_OK)
                         .size(10.5),
                 );
@@ -470,7 +470,7 @@ impl EngCraftDesktopApp {
                     .filter(|c| c.severity == "HARD_CLASH")
                     .count();
                 ui.label(
-                    RichText::new(format!("检出 {} 对相交/候选（同时存在 {hard}）", clashes.len()))
+                    RichText::new(crate::localize::tr_message(ui.ctx(),format!("检出 {} 对相交/候选（同时存在 {hard}）", clashes.len())))
                         .strong()
                         .color(if hard > 0 { SW_ERR } else { SW_BLUE })
                         .size(10.5),
@@ -480,7 +480,7 @@ impl EngCraftDesktopApp {
                     let lbl = format!(
                         "[{} · {}] {} × {} ({} m³)",
                         if c.severity == "HARD_CLASH" {"同时存在"} else {"时序错开"},
-                        c.basis.label(),
+                        crate::localize::tr(ui.ctx(),c.basis.label()),
                         c.entity_a_name.chars().take(10).collect::<String>(),
                         c.entity_b_name.chars().take(10).collect::<String>(),
                         c.overlap_volume_m3
@@ -501,15 +501,15 @@ impl EngCraftDesktopApp {
         }
 
         if page==2{
-        Self::group_box(ui, "3. 爆炸视图与 DfMA 40ft 包络", |ui| {
-            ui.checkbox(&mut self.vp.exploded_view, "展开爆炸视图 (Exploded View)");
-            ui.checkbox(&mut self.vp.section_view_enabled, "剖面视图 (Section Cut)");
-            ui.checkbox(&mut self.vp.show_ref_planes, "显示装配基准面");
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"3. 爆炸视图与 DfMA 40ft 包络"), |ui| {
+            ui.checkbox(&mut self.vp.exploded_view, crate::localize::tr(ui.ctx(),"展开爆炸视图 (Exploded View)"));
+            ui.checkbox(&mut self.vp.section_view_enabled, crate::localize::tr(ui.ctx(),"剖面视图 (Section Cut)"));
+            ui.checkbox(&mut self.vp.show_ref_planes, crate::localize::tr(ui.ctx(),"显示装配基准面"));
             ui.separator();
             let dfma = &self.constraints.dfma_reports;
             if dfma.is_empty() {
                 ui.label(
-                    RichText::new("当前无待校核的 DfMA 模块化构件")
+                    RichText::new(crate::localize::tr(ui.ctx(),"当前无待校核的 DfMA 模块化构件"))
                         .size(10.0)
                         .color(SW_MUTED),
                 );

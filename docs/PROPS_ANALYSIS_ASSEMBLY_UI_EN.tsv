@@ -1,0 +1,747 @@
+密度 ρ	Density ρ
+弹性模量 E	Elastic modulus E
+泊松比 ν	Poisson's ratio ν
+屈服强度 fy	Yield strength fy
+导热率 k	Thermal conductivity k
+比热容 c	Specific heat c
+线膨胀系数 α	Thermal expansion α
+pH 下限	Min. pH
+pH 上限	Max. pH
+年腐蚀速率	Annual corrosion rate
+电导率 σ	Conductivity σ
+相对磁导率 μr	Relative permeability μr
+相对介电常数 εr	Relative permittivity εr
+损耗角正切	Loss tangent
+EMC 屏蔽效能	EMC shielding effectiveness
+人工单价	Labor rate
+材料单价	Material rate
+机械单价	Plant rate
+分包单价	Subcontract rate
+损耗率 %	Waste %
+隐含碳因子	Embodied carbon factor
+年维护费率 %	Annual maintenance %
+当前构件未分配材料	No material assigned to selected component
+材料不存在	Material not found
+材料参数未改变	Material parameters unchanged
+填写来源文档/假设说明，不得将库内示例当作已核证数据	Enter source or assumptions; library examples are not verified data.
+共享材料关联锁定构件，请为当前未锁定构件克隆材料	Shared material linked to locked components; clone for unlocked selection.
+已定位待赋码草稿构件: {name}	Located unclassified draft: {0}
+全部构件均已完成 PBS+CBS 原子成对赋码	All components have paired PBS+CBS codes
+已取消未提交的材料修改；工程未改变	Uncommitted material changes cancelled; project unchanged
+请先预览材料修改	Preview material changes first
+材料预览已过期：输入、工程、范围或锁定发生变化，请重新预览	Preview expired: inputs, project, scope or locks changed; refresh preview
+已确认材料 [{name}]；重算并记录审计	Material [{0}] confirmed; recalculated and audited
+请输入新自定义材料名称	Enter custom material name
+属性库为空，无法克隆	Property library empty; cannot clone
+请先选择构件	Select a component first
+当前构件已锁定	Selected component locked
+当前构件的材料来源已变化，请重新选择	Material source changed; reselect component
+填写来源文档或假设说明	Enter source or assumptions
+已新建自定义材料 [{trimmed}] ({new_id}) 并赋予当前构件	Created custom material [{0}] ({1}) and assigned to selection
+PBS+CBS 原子双标签治理	Paired PBS+CBS codes
+按当前选中模板成对赋码	Assign selected code pair
+定位下一个待赋码草稿构件	Locate next uncoded draft
+一键全量补齐草稿 PBS+CBS	Assign PBS+CBS to all drafts
+双标签治理: {classified}/{total} 已赋码	Paired codes: {0}/{1} assigned
+定位草稿	Find draft
+材料、计价完整性异常 {} 项；总额仅为已计部分	{0} material/pricing issues; totals cover priced items only
+先选择已分配材料的构件；没有材料时不显示默认示例参数。	Select a component with assigned material; example parameters are not used by default.
+计量净体积 {} m³（NRM口径）	Measured net volume {0} m³ (NRM basis)
+材料：{} · {} kg/m³	Material: {0} · {1} kg/m³
+参数依据：{}（未独立核证）	Source: {0} (not independently verified)
+未绑定有效材料	No valid material assigned
+计量质量：{} kg	Measured mass: {0} kg
+含损耗计价数量：{} {}	Pricing quantity incl. waste: {0} {1}
+计算依据	Calculation basis
+尚无正式QTO行；草稿或材料/计量单位异常。	No formal QTO item: draft or material/unit issue.
+直接费 {} {} · 隐含碳 {} kgCO₂e	Direct cost {0} {1} · Embodied carbon {2} kgCO₂e
+尚无有效计价行	No valid priced item
+工程材料审计记录 {} 条	{0} project material audit records
+历史记录	History
+密度 {b} → {a} kg/m³	Density {0} → {1} kg/m³
+规则库 V{v}（仅设置变更，未赋值）	Rules V{0} (settings only, not assigned)
+已计质量/直接费/碳排：{} → {}	Mass/direct cost/carbon: {0} → {1}
+1D 物理力学与热工属性 (Exact Decimal)	1D Mechanical & thermal
+密度 ρ (kg/m³):	Density ρ (kg/m³):
+弹性模量 E (MPa):	Elastic modulus E (MPa):
+泊松比 ν:	Poisson's ratio ν:
+屈服强度 fy (MPa):	Yield strength fy (MPa):
+导热率 k (W/m·K):	Conductivity k (W/m·K):
+比热容 c (J/kg·K):	Specific heat c (J/kg·K):
+线膨胀 α (1e-6/K):	Expansion α (1e-6/K):
+2D 化学成分与防腐防火 (ISO 12944)	2D Chemistry, corrosion & fire
+化学成分:	Composition:
+防腐等级 (C1-CX):	Corrosivity (C1-CX):
+pH 耐受下限:	Min. compatible pH:
+pH 耐受上限:	Max. compatible pH:
+腐蚀速率 (mm/yr):	Corrosion (mm/yr):
+防火等级:	Fire rating:
+3D 电磁与 EMC 屏蔽属性	3D Electromagnetic & EMC
+电导率 σ (S/m):	Conductivity σ (S/m):
+相对磁导率 μr:	Permeability μr:
+相对介电常数 εr:	Permittivity εr:
+损耗角正切 tanδ:	Loss tangent tanδ:
+EMC 屏蔽 SE (dB):	EMC shielding SE (dB):
+4D/5D 综合单价与损耗率 (Decimal)	4D/5D Rates & waste
+计价单位:	Pricing unit:
+人工单价:	Labor rate:
+材料单价:	Material rate:
+机械单价:	Plant rate:
+分包单价:	Subcontract rate:
+材料损耗率 (%):	Material waste (%):
+当前综合单价: {} {}/{}	Composite rate: {0} {1}/{2}
+6D 隐含碳因子与全生命周期 (WLCA/NRM3)	6D Carbon & lifecycle
+隐含碳 (kgCO2e/单位):	Carbon (kgCO₂e/unit):
+设计寿命 (年):	Design life (years):
+年运维费率 (%):	Annual O&M (%):
+全项目隐含碳总计: {} tCO2e	Project embodied carbon total: {0} tCO₂e
+自定义扩展属性 & 克隆自定义材料	Custom properties & material clone
+材料关联锁定构件，禁止变更共享属性	Material linked to locked components; shared edits prohibited
+暂无自定义键值对	No custom properties
+已删除自定义属性 {k}	Deleted custom property {0}
+来源文档/假设说明（供克隆时填写）	Source/assumptions (required to clone)
+键	Key
+值	Value
++ 添加	+ Add
+来源字段须通过材料预览及确认修改	Edit source through material preview and confirmation
+已添加自定义属性 {k}	Added custom property {0}
+克隆当前参数为新材料:	Clone current properties:
+如 C50 高强混凝土	e.g. C50 high-strength concrete
+新建材料	Create material
+来源文档/假设说明（输入依据，不代表软件认证）	Source/assumptions (not certification)
+例：试算假设/产品数据表编号	e.g. assumption/datasheet ID
+共享修改影响 {count} 个构件。仅改当前构件请使用克隆。	Shared edits affect {0} components. Clone to edit just this component.
+预览材料修改	Preview material changes
+影响 {} 个构件 · R{}	Affects {0} components · R{1}
+计量质量 {} → {} kg	Measured mass {0} → {1} kg
+已计直接费 {} → {} {}	Priced direct cost {0} → {1} {2}
+已计隐含碳 {} → {} tCO₂e	Calculated carbon {0} → {1} tCO₂e
+仍有 {} 项未计价/材料异常	{0} unresolved pricing/material issues
+取消预览	Cancel preview
+✓ 应用六维属性修改	✓ Apply property changes
+当前构件	Selected component
+相同类别	Same category
+相同分组	Same group
+全工程	Entire project
+材料范围赋值	Scoped material assignment
+清空成对标签	Clear paired codes
+请选择赋码模板	Select code template
+该作用范围须选定一个仍存在的基准构件	Scope requires a valid reference component
+所选构件分组为空，不能按分组批配	Selected component has no group
+工程存在重复构件ID，不能批配	Duplicate component IDs prevent batch assignment
+规则ID重复/缺失或版本无效，不能批配	Duplicate/missing rule ID or invalid version
+{} · 无命中规则	{0} · No matching rule
+ · 冲突：{}	 · Conflict: {0}
+{} · 锁定跳过{reason}	{0} · Locked; skipped{1}
+{}：冲突未解决	{0}: unresolved conflict
+{} · 拒绝自动决定{reason}	{0} · Automatic resolution rejected{1}
+ · 已选择列表最高优先	 · Highest list priority selected
+{} · 已赋码，保留	{0} · Classified; retained
+{} · 锁定跳过	{0} · Locked; skipped
+PBS编号已用尽，本批次拒绝	PBS numbers exhausted; batch rejected
+{}：目标材料 {} 不存在或无效	{0}: target material {1} missing or invalid
+{} · 无效材料{reason}	{0} · Invalid material{1}
+材料 {} → {}	Material {0} → {1}
+待更新	Pending update
+不变	Unchanged
+多种构件类别不可用同一模板一键赋码；请先缩小到同类构件范围	Mixed categories cannot share one code template; narrow scope to one category
+候选存在重复完整PBS编号，本批次拒绝	Duplicate full PBS numbers; batch rejected
+基准构件已变化，请重新选择范围并预览	Reference changed; reselect scope and preview
+工程、材料、规则或锁定状态已变化，请重新预览	Project, material, rule or lock changed; preview again
+规则库版本已用尽	Rule library version exhausted
+规则ID重复/空名称	Duplicate rule ID or empty name
+{}：新增/修改的启用规则材料无效	{0}: enabled rule has invalid material
+规则版本已用尽	Rule version exhausted
+工程修订已用尽	Project revision exhausted
+作用范围与事务预览	Assignment scope & preview
+基准构件：{} · {} / {}	Reference: {0} · {1} / {2}
+选择构件作为范围基准。	Select reference component.
+选择目标材料	Target material
+预览范围材料赋值	Preview material assignment
+选择赋码模板	Code template
+允许替换已有成对标签（保留PBS序号）	Replace paired codes (retain PBS sequence)
+预览范围成对赋码	Preview paired classification
+同类模板 · 锁定项跳过	Same category template · locked items skipped
+明确采用最高列表优先级解决冲突	Resolve conflicts by highest list priority
+预览规则批配	Preview rule assignment
+规则库 · 优先级	Rule library · Priority
+规则库版本 V{}	Rule library V{0}
+目标：{}	Target: {0}
+类别：{} · Uniclass：{} · CBS：{}	Category: {0} · Uniclass: {1} · CBS: {2}
+规则库已更新版本，未应用到任何构件	Rules updated; no components changed
+名称:	Name:
+类别（不限）	Category (optional)
+不限类别	Any category
+CBS 前缀:	CBS prefix:
+Uniclass 前缀:	Uniclass prefix:
+明确允许空条件规则匹配所有范围内构件	Allow empty conditions to match all components in scope
++ 添加规则	+ Add rule
+空条件须明确允许全匹配	Explicitly allow match-all for empty conditions
+已添加新规则，尚未应用	New rule added; not applied
+{} · 事务预览	{0} · Transaction preview
+{} · 构件范围 {} · 更新 {} · 锁定 {} · 冲突 {} · 无效材料 {}	{0} · Scope {1} · Updates {2} · Locked {3} · Conflicts {4} · Invalid materials {5}
+工程 R{} · 规则库 V{} · {}	Project R{0} · Rules V{1} · {2}
+优先级冲突已明确授权	Priority conflict resolution authorized
+冲突默认拒绝	Conflicts rejected by default
+计量质量 {} → {} kg\n已计含税金额 {} → {} {}\n已计隐含碳 {} → {} tCO₂e	Measured mass {0} → {1} kg\nPriced incl. tax {2} → {3} {4}\nCalculated carbon {5} → {6} tCO₂e
+候选仍有 {} 项未计量/计价，不代表完整预算	{0} unmeasured/unpriced items remain; not complete budget
+确认批配	Confirm assignment
+刷新预览	Refresh preview
+取消批配	Cancel assignment
+已原子更新 {n} 个构件；审计及下游已重算	Atomically updated {0} components; audited and recalculated
+双端固支梁	Fixed-fixed beam
+简支梁（铰支 + 滚支）	Simply supported (pin + roller)
+悬臂梁（左端固定）	Cantilever (left fixed)
+粗采样 · 5 点	Coarse · 5 samples
+标准采样 · 11 点	Standard · 11 samples
+精细采样 · 41 点	Fine · 41 samples
+部分历史算例无法解析；原始ECP记录已保留	Some historical cases cannot be parsed; original ECP retained
+均布面载 (kN/m²):	Surface load (kN/m²):
+挠度限值 L/n，n:	Deflection limit L/n, n:
+A 侧边界温度 (°C):	Boundary A temp. (°C):
+B 侧边界温度 (°C):	Boundary B temp. (°C):
+环境酸碱度 (pH):	Environmental pH:
+干扰频率 (MHz):	Interference freq. (MHz):
+吸收衰减目标 (dB):	Target absorption (dB):
+物理: 静应力	Mechanical: static stress
+物理: 热传导	Thermal: conduction
+化学: 腐蚀	Chemical: corrosion
+电磁: EMC	Electromagnetic: EMC
+主载荷参数必须为精确十进制数字: '{}'	Primary load must be exact decimal: '{0}'
+次边界参数必须为精确十进制数字: '{}'	Secondary boundary input must be exact decimal: '{0}'
+边界输入超出解析范围，请检查单位与正负号	Boundary input outside scope; check units and sign
+请选择板体法向；不会自动以最小尺寸代替厚度	Select plate normal; smallest dimension is not automatically used as thickness
+请输入边界及材料适用依据；可以明确标注合成假设	Enter boundary/material basis; explicitly label synthetic assumptions
+板体边界参数须为明确十进制数字	Plate boundaries must be explicit decimals
+集中力须为精确十进制 kN	Point load must be exact decimal kN
+筛查系数须为精确十进制	Screening factor must be exact decimal
+集中力0–10⁶ kN，筛查系数1–100	Point load 0–10⁶ kN; factor 1–100
+请先确认或取消当前模型/草图操作	Confirm or cancel current model/sketch operation
+工程已有32份算例记录，未覆盖历史；可另存工程后整理档案	32 cases stored; history not overwritten. Save a separate project to reorganize.
+请先选中一个构件再运行解析估算	Select component before running analytical estimate
+目标构件已不存在	Target component no longer exists
+请先在04属性绑定有效材料	Assign valid material in 04 Properties
+算例存档失败	Case archive failed
+解析筛查完成：{} {}；非有限元求解或工程认证	Screening complete: {0} {1}; not FEA or engineering certification
+解析仿真算例类型	Analytical case type
+1. 物理 — 静应力算例 (Static)	1. Mechanical — static
+2. 物理 — 热力算例 (Thermal)	2. Thermal — conduction
+3. 化学 — 均匀减薄筛查	3. Corrosion — uniform thinning
+4. 电磁 — 材料内部吸收	4. EM — material absorption
+夹具已切换为: {}	Support changed to: {0}
+示例均布压强 8.5 kN/m²（非设计值）	Example pressure 8.5 kN/m² (not design value)
+外部载荷: 已设置 8.5 kN/m² 均布活载	External load set: 8.5 kN/m² uniform live load
+示例均布压强 18.0 kN/m²（非设计值）	Example pressure 18.0 kN/m² (not design value)
+外部载荷: 已设置 18.0 kN/m² 重载工况	External load set: 18.0 kN/m² heavy load case
+切换重力加速度 g=9.81 m/s²	Toggle gravity g=9.81 m/s²
+重力场 Z-: {}	Gravity Z-: {0}
+已启用	Enabled
+已关闭	Disabled
+温度边界设置（Thermal）	Thermal boundary settings
+已切换解析结果采样密度: {}	Analytical sampling changed to: {0}
+隐藏示意网格	Hide visualization grid
+探针 {p}={}: {m} = {} {u}	Probe {0}={1}: {2} = {3} {4}
+请先运行静力/热传/化学/电磁任一算例后再探测	Run static/thermal/corrosion/EM case first
+▶ 运行算例	▶ Run case
+× 清除	× Clear
+Simulation 算例	Analysis cases
+未选中构件	No component selected
+1. 算例类型与目标构件	1. Case & target
+目标构件: {sel_name}	Target: {0}
+模型外形 {} × {} × {} mm（截面须经轮廓校验）	Model bounds {0} × {1} × {2} mm (section must be verified)
+模型尺寸超出本解析范围	Model dimensions outside analytical scope
+2. 解析估算 · 边界与采样	2. Boundary & samples
+解析筛查 · 非有限元	Analytical screening · Not FEA
+适用范围见指南	See guide for scope
+面荷载 kN/m²	Surface load kN/m²
+线荷载 kN/m	Line load kN/m
+板体法向：A为负侧，B为正侧（按模型轴）	Plate normal: A negative, B positive (model axes)
+X 长度	X length
+Y 宽度	Y width
+Z 高度	Z height
+稳态单层导热；两侧热阻=0为固定表面温度，正值为介质与表面间热阻。	Steady single-layer conduction; zero resistance fixes surface temperature. Positive resistance is between fluid and surface.
+仅钢板恒定均匀减薄；pH仅兼容性筛查，速率须独立给定。	Constant uniform steel-plate thinning only. pH screens compatibility; rate is independent input.
+仅良导体内吸收衰减；不等于设备/建筑屏蔽效能或EMC合规。	Internal good-conductor absorption only; not equipment/building shielding or EMC compliance.
+均布线载 (kN/m):	Uniform line load (kN/m):
+自由端集中力 (kN)	Tip point load (kN)
+跨中集中力 (kN)	Midspan point load (kN)
+筛查系数（非规范）	Screening factor (not code-based)
+启用自重重力场 (g = 9.81 m/s²)	Include self-weight (g = 9.81 m/s²)
+A侧面热阻 (m²K/W)	Side A R (m²K/W)
+B侧面热阻 (m²K/W)	Side B R (m²K/W)
+绝对热流限值 (W/m²)	Abs. heat flux limit (W/m²)
+单面减薄率 (mm/年)	Thinning/face (mm/year)
+同速暴露面	Equal-rate exposed faces
+单面	One face
+双面	Two faces
+最小残余厚度 (mm)	Min. residual thickness (mm)
+材料与边界适用依据（实测/资料，或明确假设）	Material & boundary basis (measured/documented or stated assumption)
+显示视口示意网格（非有限元求解）	Show visual grid (not FEA)
+暂无有效算例结果	No valid result
+3. 解析筛查结果与站位探针	3. Results & station probe
+× 超出线弹性/小变形适用域	× Outside linear-elastic/small-deflection scope
+输入筛查限值内（不是认证）	Within input screening limits (not certification)
+× 超出筛查限值	× Exceeds screening limit
+{}: {} {} (输入{} {})	{0}: {1} {2} (input {3} {4})
+下限	Min.
+上限	Max.
+截面 b={} m, h={} m, L={} m	Section b={0} m, h={1} m, L={2} m
+材料 {} · E={} MPa · fy={} MPa	Material {0} · E={1} MPa · fy={2} MPa
+密度 {} kg/m³	Density {0} kg/m³
+来源：{}（未独立核证）	Source: {0} (not independently verified)
+来源 R{} · 输入 SHA-256 {}…	Source R{0} · Input SHA-256 {1}…
+外载 {} + 自重 {} = {} N/m	External load {0} + self-weight {1} = {2} N/m
+集中力 {} N · x={}m	Point load {0} N · x={1} m
+支反力 左 {} / 右 {} N	Reactions left {0} / right {1} N
+最大弯矩 {} N·m · 剪力 {} N	Max. moment {0} N·m · Shear {1} N
+峰值剪应力 {} / {} MPa	Peak shear stress {0} / {1} MPa
+弯曲筛查系数 {} / 剪切 {}	Bending factor {0} / shear {1}
+无荷载 N/A	No load N/A
+计算模型及边界	Calculation model & boundary
+旧版估算（非本阶段验证方法）	Legacy estimate (not verified by current method)
+探针位置 (站位)	Probe station
+x={}m · M={} N·m · 位移={} mm	x={0} m · M={1} N·m · Deflection={2} mm
+导出解析计算明细	Export analytical calculations
+导出未验证Deck	Export unverified deck
+导出完整计算记录 JSON	Export full calculation JSON
+4. 算例历史对比	4. Case history
+最多32份 · 复算用当前输入	Max. 32 · Re-run uses current inputs
+复算	Re-run
+旧版历史估算 · 	Legacy estimate · 
+档案摘要异常 · 	Archive digest invalid · 
+算例 JSON	Case JSON
+当前 − 历史（可能不同输入）= {} {}	Current − historical (inputs may differ) = {0} {1}
+输入或模型/材料来源已变化；旧结果不再作为当前结果，历史保留	Input or model/material source changed; current result invalidated, history retained
+没有有效当前算例；请重新运行	No valid current case; run again
+历史算例完整性异常，禁止将损坏输入复算为当前结果	Case integrity failed; cannot re-run corrupt historical input
+原构件已删除，无法复算	Original component deleted; cannot re-run
+旧版未明确板体与边界，已保留原始算例；请补充输入后运行	Legacy case missing plate/boundaries; original retained. Complete inputs before run.
+法向 {:?} · 厚度 {} mm · 面积 {} m²	Normal {0} · Thickness {1} mm · Area {2} m²
+材料 {} · {}（未独立核证）	Material {0} · {1} (not independently verified)
+工况依据：{}	Case basis: {0}
+k={} W/(m·K) · R板={} m²K/W	k={0} W/(m·K) · R plate={1} m²K/W
+R总={} m²K/W · U路径={} W/(m²K)	R total={0} m²K/W · U path={1} W/(m²K)
+A介质 {}°C → A表面 {}°C	A fluid {0}°C → A surface {1}°C
+B表面 {}°C → B介质 {}°C	B surface {0}°C → B fluid {1}°C
+有符号 q={} W/m² · Q={} W	Signed q={0} W/m² · Q={1} W
+现厚 {} mm · 合计速率 {} mm/年 · pH {}	Thickness {0} mm · Rate {1} mm/year · pH {2}
+{}年后减薄 {} mm · 残厚 {} mm	After {0}y: loss {1} mm · Residual {2} mm
+达到输入最小残厚：{}年（假定恒定速率）	Time to min. input thickness: {0} years (constant rate)
+理论外推已达穿透；残厚0，不推断穿透后行为	Extrapolation reaches perforation; residual zero. Post-perforation behavior not inferred.
+δ={} mm · 内部吸收={} dB	δ={0} mm · Internal absorption={1} dB
+仅材料内部衰减，不能作为实际屏蔽效能	Internal absorption only; not actual shielding
+理论依据与排除项	Theory & exclusions
+{} ({}) · {} 至 {}	{0} ({1}) · {2} to {3}
+弯矩图 M(x) · N·m	Moment M(x) · N·m
+挠度图 δ(x) · mm（向下为正）	Deflection δ(x) · mm (downward positive)
+挠度	Deflection
+重合 / 贴合 (Coincident)	Coincident
+平行 (Parallel)	Parallel
+同心 (Concentric)	Concentric
+最小净距 (Distance)	Minimum clearance
+不能将构件与自身建立配合	Cannot mate component to itself
+这两个构件已有同类配合，请删除旧配合再修改	Pair already has this mate type; remove it first
+净距必须为精确十进制毫米值: '{dist_raw}'	Clearance must be exact decimal mm: '{0}'
+净距不能为负数	Clearance cannot be negative
+已添加配合 [{}]: {} ↔ {}	Mate added [{0}]: {1} ↔ {2}
+插入模块化水泵撬块 (MEP Skid)	Insert modular pump skid
+插入 DN200 管道组件 (SS316L)	Insert DN200 pipe (SS316L)
+插入 Ø1400 缓冲罐 (Revolved)	Insert Ø1400 buffer tank
+新建草图拉伸零件...	New extruded sketch part…
+SOLIDWORKS 装配配合 (Mates)	Assembly mates
+配合模式: {}	Mate mode: {0}
+干涉检查完成: {hard} 对同时存在的实体干涉或未证实包围盒候选	Interference check: {0} simultaneous solid overlaps or unverified box candidates
+展开爆炸视图 (含蓝色爆炸路径线)	Explode view (blue paths)
+解除爆炸 (恢复原位装配)	Collapse exploded view
+装配评估: {} 个构件，{} 条配合，{} 对干涉/候选	Assembly: {0} components, {1} mates, {2} overlaps/candidates
+设计构件定位	Design component positioning
+独立实例装配	Independent instances
+✓ 刷新校验	✓ Refresh checks
+Assembly 装配管理	Assembly management
+1. 装配配合 (SOLIDWORKS Mates)	1. Assembly mates
+请先选中构件 A	Select component A first
+构件 A: {a_name}	Component A: {0}
+请选择	Select
+构件 B: {name}	Component B: {0}
+沿全局轴定位与真实对面配合（B固定参考）	Global-axis positioning & face mate (B fixed)
+单轴平移 · 实心矩形面	Single-axis translation · Solid rectangular faces
+其他两轴投影需重叠；详见指南	Other-axis projections must overlap; see guide
+确认时同时建立稳定轴向面配合	Create stable axial face mate on confirmation
+预览定位	Preview positioning
+预览来源/输入已变化，须重新预览；将不显示候选位置。	Source/input changed; preview again. Candidate hidden.
+位移 {} mm · A相交/候选数 {} → {} · 关联配合 {} 条	Shift {0} mm · A overlaps/candidates {1} → {2} · Related mates {3}
+确认后 A原点：{} / {} / {} mm	A origin on confirm: {0} / {1} / {2} mm
+建立轴向相对面约束；单轴定位，不是通用装配约束求解。	Creates axial face relation; single-axis positioning, not general mate solver.
+仅包围盒轴向定位，不新增面配合。	Bounding-box positioning only; no face mate added.
+模型输入 SHA-256 {}…	Model input SHA-256 {0}…
+确认定位与配合	Confirm position & mate
+确认平移	Confirm translation
+取消定位	Cancel positioning
+净距 (mm):	Clearance (mm):
+净距检查（不移动）	Clearance check (no movement)
++ 添加净距检查条件	+ Add clearance condition
+构件被锁定，不能新增配合	Locked component; cannot add mate
+仅最小净距检查可直接添加；重合请使用上述轴向面对面配合	Only minimum clearance can be added directly; use axial face mate for coincidence
+请先选中构件 A 和 B	Select A and B
+× 删除	× Delete
+轴向 {} / {} mm · ID {}…	Axis {0} / {1} mm · ID {2}…
+旧检查 {} {:?}	Legacy check {0} {1}
+缺失A	Missing A
+缺失B	Missing B
+已暂停	Suppressed
+引用失效	Invalid reference
+A/B 实体校核（当前几何）	A/B solid check (current geometry)
+重叠体积上界	Upper overlap volume bound
+体积相交	Solid overlap
+净距下界	Lower clearance bound
+2. 实体干涉与包围盒候选	2. Interference & box candidates
+导出装配检查 JSON	Export assembly check JSON
+已建模范围内未检测相交/候选；须查未支持几何与输入	No overlap/candidate detected in modeled scope; check unsupported geometry and inputs
+检出 {} 对相交/候选（同时存在 {hard}）	{0} overlap/candidate pairs ({1} simultaneous)
+同时存在	Simultaneous
+时序错开	Different times
+已定位碰撞构件	Located collision components
+3. 爆炸视图与 DfMA 40ft 包络	3. Exploded view & DfMA 40 ft
+展开爆炸视图 (Exploded View)	Explode view
+剖面视图 (Section Cut)	Section view
+显示装配基准面	Show assembly reference planes
+当前无待校核的 DfMA 模块化构件	No DfMA modules to review
+✓ 40ft 合规	✓ Within 40 ft envelope
+× 超限	× Exceeds limit
+低于要求	Below requirement
+工程存在独立实例布局，切换独立实例空间完成复核	Independent assembly layout exists; switch to instance space for review
+尚有未确认/取消的装配定位预览	Unconfirmed assembly preview
+不足两个构件可进行装配检查，可明确跳过	Fewer than two components; explicitly skip if appropriate
+有同时存在干涉、未证实候选或无效输入，须复核后才能标记装配完成	Review simultaneous interference, unverified candidates or invalid inputs before marking complete
+重复的轴向配合ID	Duplicate axial mate IDs
+配合A引用失效	Mate A reference invalid
+配合B引用失效	Mate B reference invalid
+先应用或取消CAD工作	Apply or cancel CAD work first
+配合已不存在	Mate no longer exists
+配合引用构件被锁定	Mate references locked component
+A缺失	A missing
+B缺失	B missing
+无法序列化装配来源	Cannot serialize assembly source
+待复核：{e}	Review required: {0}
+无效引用	Invalid reference
+先确认或取消当前CAD工作	Confirm or cancel CAD work
+无效全局轴向	Invalid global axis
+请先选择有效的 A 和 B	Select valid A and B
+A 与 B 必须不同	A and B must differ
+该构件受CAD特征历史驱动；独立装配实例变换尚未实现，不能篡改已应用特征原点	CAD-history driven component; cannot overwrite applied feature origin
+构件 A 已锁定或固定	A locked or fixed
+该轴由参数方程控制	Axis controlled by parameter equation
+请输入非负毫米数	Enter nonnegative mm value
+间距超出范围	Gap out of range
+间距必须可精确表达为整数纳米，不自动舍入	Gap must be exact integer nanometers; no automatic rounding
+构件外界无效，不能定位	Invalid component bounds; cannot position
+已在目标位置	Already at target position
+已有有效配合无法保持：{e}	Existing valid mate cannot be maintained: {0}
+已有配合引用缺失，请先修复或暂停	Existing mate reference missing; repair or suppress
+参考构件 B 已锁定，不能新增关系	Reference B locked; cannot add relation
+同一对构件同轴已有关系，请先删除旧关系	Same pair already has same-axis relation; remove old relation
+新位置引入新的相交/未证实候选；请先协调	New position introduces overlap/unverified candidate; coordinate first
+选择、参数、源几何或修订已变化，请重新预览	Selection, parameters, source geometry or revision changed; preview again
+未提交：{}	Not committed: {0}
+构件已删除	Component deleted
+参考构件已删除	Reference component deleted
+已原子确认定位及轴向配合，可撤销/重做	Position and axial mate confirmed atomically; undo/redo available
+已完成沿轴定位，可通过编辑菜单撤销	Axial positioning complete; undo via Edit menu
+配合的构件身份无效	Mate component identity invalid
+轴向关系记录不一致	Axial relation record inconsistent
+轴向配合成立：{d} mm	Axial mate valid: {0} mm
+净距参数无效	Invalid clearance parameter
+包围盒净距下界	Bounding-box lower clearance bound
+实际模型净距	Actual model clearance
+{} {} mm，低于要求 {d} mm 或未证实正净距	{0} {1} mm, below required {2} mm or positive clearance unverified
+旧式关系没有稳定的面/轴引用，需人工复核	Legacy relation lacks stable face/axis references; manual review required
+建立装配组	Create assembly group
+调整组局部原点	Set group local origin
+删除空组	Delete empty group
+插入源构件实例	Insert source instance
+复制独立实例	Duplicate instance
+移动实例	Move instance
+更新源版本绑定	Update source version binding
+切换实例固定	Toggle fixed instance
+切换实例抑制	Toggle suppressed instance
+删除实例	Delete instance
+建立轴向实例配合	Create axial instance mate
+暂停/恢复实例配合	Suppress/resume instance mate
+删除实例配合	Delete instance mate
+源几何无效/陈旧或无法核验原始轮廓	Source geometry invalid/stale or original profile unverified
+场地土方/参考网格未验证实例坐标，不能作为本阶段可复用装配实体	Earthworks/reference mesh coordinates unverified; reusable assembly instance unsupported
+源构件不存在	Source component missing
+源构件ID重复，不能选择任一记录代替	Duplicate source ID; no arbitrary replacement allowed
+源几何版本变化，须独立复核并更新绑定	Source geometry changed; review and update binding
+实例世界坐标/几何超出验证范围	Instance world coordinates/geometry outside verified range
+已抑制（不参与当前场景）	Suppressed (excluded from current scene)
+已解析	Resolved
+活跃配合端点抑制、缺失或源过期	Active mate endpoint suppressed, missing or stale
+实例审计已达容量，请另存受控版本	Instance audit capacity reached; save controlled copy
+装配布局缺少审计记录	Assembly layout missing audit record
+布局审计版本不连续	Layout audit version discontinuity
+布局审计摘要断链	Layout audit digest chain broken
+当前布局与审计摘要不符	Current layout does not match audit digest
+局部坐标须为精确十进制毫米	Local coordinates must be exact decimal mm
+局部坐标超出±10^9 mm	Local coordinates exceed ±10^9 mm
+坐标必须可精确表达为整数纳米	Coordinates must be exact integer nanometers
+名称须为1–80个字符	Name must be 1–80 characters
+档案完整性异常，未作为有效实例	Archive integrity failed; instance not valid
+档案完整性异常，未验证	Archive integrity failed; unverified
+独立装配有未解析/过期来源，先完成实例复核	Assembly has unresolved/stale sources; review instances first
+独立装配实例空间只允许选择、预览与实例操作；编辑源请切回设计构件空间	Instance space supports select, preview and instance operations only; switch to design space to edit sources
+先应用或取消CAD草稿	Apply or cancel CAD draft
+装配历史达到2048条，不能覆盖旧审计	Assembly history reached 2048 entries; existing audit not overwritten
+布局结构损坏，请先恢复有效版本	Layout corrupt; restore valid version
+请选择独立实例	Select independent instance
+请选择非根装配组	Select non-root assembly group
+组内存在子组或实例，须先清空	Group contains children or instances; empty first
+请选择源构件	Select source component
+源构件被锁定，不能建立新绑定	Source component locked; cannot bind
+源被锁定，不能建立新实例	Source locked; cannot create instance
+实例已固定，不能移动	Instance fixed; cannot move
+原源缺失；不能静默换件	Original source missing; cannot silently substitute
+源构件被锁定	Source component locked
+先暂停关联活动配合，再抑制实例	Suppress related mates before suppressing instance
+实例固定，先解除固定	Instance fixed; unfix first
+实例仍被配合引用；先删除对应关系	Instance referenced by mates; delete those first
+实例A固定或抑制	Instance A fixed or suppressed
+请选择有效参考实例B	Select valid reference instance B
+轴向无效	Invalid axis
+输入非负轴向间隔	Enter nonnegative axial gap
+间隔超界	Gap outside bounds
+间隔必须可精确表达为整数纳米	Gap must be exact integer nanometers
+同对同轴已有关系	Same pair already has same-axis relation
+布局无变化	Layout unchanged
+固定实例 {} 的世界坐标会变化	Fixed instance {0} world position would change
+新引入未解决项：{v}	New unresolved issue: {0}
+新引入/增加相交或候选：{} ↔ {} · {}	New/increased overlap or candidate: {0} ↔ {1} · {2}
+装配审计已满	Assembly audit capacity reached
+装配版本溢出	Assembly version overflow
+布局、源、输入或修订变化，须重新预览	Layout, source, input or revision changed; preview again
+请选择预览	Select preview
+先取消或确认当前实例预览	Cancel or confirm current instance preview first
+暂无本会话装配记录	No assembly history in current session
+当前源或布局已经变化，拒绝覆盖后续修改	Current source or layout changed; later changes won't be overwritten
+先确认或取消独立实例预览	Confirm or cancel instance preview
+不足两个有效实例，可明确跳过	Fewer than two valid instances; may explicitly skip
+实例空间存在未解析来源、配合或相交候选，不能标记完成	Instance space has unresolved sources, mates or overlap candidates; cannot mark complete
+独立实例/配合 {id:.12} · {e}	Independent instance/mate {0} · {1}
+独立实例 {} ↔ {} · {} · {} m³	Independent instances {0} ↔ {1} · {2} · {3} m³
+独立实例净距	Instance clearance
+独立实例装配检查	Instance assembly check
+请选择两个有效独立实例 A/B	Select two valid instances A/B
+{} ↔ {} · {}\n净距或下界 {}mm；相交或上界 {}m³\n{}	{0} ↔ {1} · {2}\nClearance or lower bound {3} mm; overlap or upper bound {4} m³\n{5}
+布局R{} · 有效实例 {} · 相交/未证实候选 {} · 未解决项 {}\n{}\n实例同时存在；不等于项目源构件碰撞。	Layout R{0} · Valid instances {1} · Overlaps/unverified candidates {2} · Unresolved {3}\n{4}\nInstances coexist; not source-component collision.
+独立实例 · 平移 · 不改变CAD/QTO	Independent instances · Translation · No CAD/QTO change
+导出实例装配JSON	Export instance assembly JSON
+1. 稳定装配节点树	1. Assembly tree
+布局 R{} · {}组 · {}实例 · {}关系	Layout R{0} · {1} groups · {2} instances · {3} relations
+根装配坐标 ROOT	Assembly root ROOT
+2. 源、父组、局部位姿（mm）	2. Source, parent & pose (mm)
+父组/目标组：{}	Parent/target: {0}
+ROOT 全局	ROOT global
+源：{}	Source: {0}
+名称（新建/复制）	Name (new/copy)
+局部 Z	Local Z
+选择组作为新组父级，或作为实例的目标父组；复制产生新实例UUID，不复制源CAD实体；移动可显式更换父组。	Select parent for group or instance. Duplicate creates new instance UUID, not CAD copy; moving can change parent explicitly.
+预览新组	Preview group
+预览移动组	Preview group move
+预览删除空组	Preview group deletion
+预览插入实例	Preview insertion
+预览复制实例	Preview duplicate
+预览移动实例	Preview instance move
+预览更新源绑定	Preview source update
+预览固定/解固	Preview fix/unfix
+预览抑制/恢复	Preview suppress/resume
+预览删除实例	Preview deletion
+3. 实例相对面配合	3. Instance face mate
+请选择实例	Select instance
+真实轴向间隔 mm	Axial gap mm
+预览实例轴向配合	Preview axial mate
+预览恢复	Preview resume
+预览暂停	Preview suppress
+预览删除关系	Preview relation deletion
+4. 实例事务预览（尚未提交）	4. Transaction preview (uncommitted)
+输入SHA {}…	Input SHA {0}…
+有效实例 {} → {} · 干涉/候选 {} → {}	Valid instances {0} → {1} · Overlap/candidates {2} → {3}
+实例已知模型体积 {} → {} m³（不入项目BOQ）	Known instance volume {0} → {1} m³ (excluded from BOQ)
+组 {} 局部 {} | 世界 {}	Group {0} local {1} | world {2}
+无效	Invalid
+候选局部 {} | 世界 {}	Candidate local {0} | world {1}
+来源或输入过期，请重新预览	Source or input stale; preview again
+确认实例事务	Confirm instance transaction
+取消实例预览	Cancel instance preview
+5. 当前实例场景与工程计量边界	5. Instance scene & quantity basis
+有效 {} / 抑制 {} · 独立源 {} · 未知实体量 {}	Valid {0} / suppressed {1} · Sources {2} · Unknown volume count {3}
+按源去重的已知几何量 {} m³	Known geometry by source {0} m³
+按实例计数的已知几何量 {} m³	Known geometry by instance {0} m³
+只统计可核实体几何，不是NRM2/BOQ；原设计源及项目算量/算价不变。	Verified solid geometry only, not NRM2/BOQ; design source and project quantities/cost unchanged.
+当前相交/未证实候选 {} 对（实例同时存在）	{0} overlaps/unverified candidates (simultaneous)
+{} · ID {:.8} · 源 {:.8} R{}	{0} · ID {1} · Source {2} R{3}
+局部 {} | 世界 {}	Local {0} | World {1}
+{} · 源几何SHA {:.12}	{0} · Source geometry SHA {1}
+组 {} · {:.8}	Group {0} · {1}
+实例 {}{}{} · {:.8}	Instance {0}{1}{2} · {3}
+ [固定]	 [Fixed]
+ [抑制]	 [Suppressed]
+轮廓坐标缺失	Profile coordinates missing
+轮廓坐标无法精确解析	Profile coordinates cannot be parsed exactly
+圆管、开孔、参考网格不属于本阶段矩形实心体	Pipes, openings and reference meshes are not supported solid rectangles
+模型来源待复核，不能求解旧几何	Model source needs review; stale geometry cannot be solved
+存在几何派生数据但缺少原始轮廓，不能按外包盒求解	Derived geometry lacks original profile; cannot solve using bounds
+原始层体损坏	Source layer body corrupt
+层体格式不支持	Unsupported layer format
+层体数量为空或超过解析范围	Layer count zero or outside analytical scope
+层体存在间断或重叠	Layers have gaps or overlap
+层体轮廓格式不支持	Unsupported layer profile
+层体含孔洞或多实体，拒绝外包尺寸替代	Layer has holes or multiple solids; cannot substitute overall bounds
+层体外轮廓缺失	Layer outer profile missing
+外轮廓不是单个完整矩形	Outer profile is not one solid rectangle
+真实轮廓与完整矩形不符（非轴对齐、空洞或外边界不同）	Actual profile differs from solid rectangle (non-aligned, void or boundary mismatch)
+实际层体高度与工程尺寸不同	Actual layer height differs from model dimensions
+层体净体积记录损坏	Layer net volume record corrupt
+实际矩形与模型净体积记录不一致	Actual rectangle and model net volume inconsistent
+长宽高须在20mm–100m内；不自动裁剪输入	Dimensions must be 20 mm–100 m; inputs are not clipped
+本Euler–Bernoulli筛查要求跨长/最大截面边≥10，截面边≤5m；短深梁/宽板需独立分析	Euler–Bernoulli screening requires span/max section ≥10 and section ≤5 m; deep beams/wide plates need separate analysis
+静力解析仅支持水平梁或明确的实心矩形拉伸体；不把柱、板、撬架或设备外包盒当梁	Static analysis supports horizontal beams or explicit solid rectangular extrusions only; columns, slabs, skids and equipment bounds are not beams
+静力边界与板体边界冲突	Static and plate boundaries conflict
+本阶段仅支持均质延性钢材筛查（StructuralSteel）；混凝土/木材/复合或薄壳需相应专业模型	Screening supports homogeneous ductile steel (StructuralSteel) only; concrete, timber, composites and shells require dedicated models
+钢材E、屈服强度、密度或泊松比超出解析范围	Steel E, yield strength, density or Poisson ratio outside analytical range
+载荷为0或1e-6至10⁶，L/n 中 n≥1≤10⁶，筛查系数1–100，采样区间2–100；不替换无效输入	Load 0 or 1e-6–1e6; L/n with 1≤n≤10⁶; factor 1–100; 2–100 intervals. Invalid input not substituted.
+Euler–Bernoulli 解析筛查（非FEM） · EB-solid-rect-1	Euler–Bernoulli analytical screening (not FEM) · EB-solid-rect-1
+峰值弯曲应力	Peak bending stress
+最大向下挠度（L/n限值 {} mm）	Max. downward deflection (L/n limit {0} mm)
+算例目标与构件ID不一致	Case target and component ID differ
+构件未绑定材料	Component has no material assigned
+绑定的材料不存在	Assigned material missing
+材料库键与材料身份不一致	Material library key and identity differ
+当前专业须明确板体方向、边界及依据；旧版估算不能直接复算	Define plate normal, boundaries and basis; legacy estimates cannot directly re-run
+请填写边界及材料适用依据（1–500字；可明确标注假设）	Enter material and boundary basis (1–500 characters; explicit assumptions allowed)
+解析采样区间须2–100	Analytical intervals must be 2–100
+仅支持均质实心矩形板/墙/拉伸体，不以管道、设备外包盒代替真实厚度	Homogeneous solid rectangular plate/wall/extrusion only; do not substitute pipe/equipment bounds for thickness
+板体各边1mm–100m	Plate edges 1 mm–100 m
+所选方向不是本模型薄板法向：两面边长均须≥5倍厚度；不自动猜测厚度	Selected direction is not valid plate normal: both in-plane edges ≥5× thickness; thickness not guessed
+仅均质、单层、轴对齐、无孔的实心板；不考虑厚度变化、边缘及接缝。材料参数与边界依据由用户确认，未独立核证；不是设计认证。	Homogeneous single-layer, axis-aligned solid plate without holes only. Thickness variation, edges and joints excluded. User confirms material and boundary basis; not independently verified or design certification.
+温度−100至300°C、导热率0.0001–10000 W/(m·K)、两侧热阻0–100 m²K/W、正热流密度限值；超界不估算	Temperature −100 to 300°C, k 0.0001–10000 W/(m·K), resistances 0–100 m²K/W, positive flux limit. No estimate out of range.
+一维稳态 Fourier 导热，侧边绝热、k常数、无内热源，无潮湿/结露/相变/辐射/热桥。R_A、R_B=0 表示固定表面温度；正值表示输入的外侧介质温度和等效面热阻。U仅此理想路径，不是建筑整体传热系数。	One-dimensional steady Fourier conduction, adiabatic edges, constant k, no internal heat, humidity, condensation, phase change, radiation or bridges. R_A/R_B=0 fixes surface temperature; positive values specify fluid temperature and equivalent surface resistance. U is ideal path only, not whole-building transmittance.
+热流密度绝对值	Absolute heat flux
+有符号总热流 A→B	Signed total heat flow A→B
+板内温度	Plate temperature
+厚度 s/t	Thickness s/t
+本均匀减薄模型仅支持明确钢材板体，不适用于混凝土、涂层或复合材料	Uniform thinning supports defined steel plates only; not concrete, coatings or composites
+pH超出材料记录适用窗口，不能凭经验倍数推断腐蚀速率；须独立证据	pH outside material compatibility window; corrosion rate requires independent evidence, not empirical multipliers
+须输入有依据的单面正减薄率、1或2面、正最小残厚≤实际厚度、0–1000年；零速率不推断无限寿命	Enter evidenced positive face rate, 1 or 2 faces, positive minimum residual ≤actual thickness, 0–1000 years; zero rate does not prove indefinite life
+恒定均匀减薄；单面速率由用户提供且须有代表工况的实测或可信数据依据，两面等速时相加。pH窗口仅兼容性前筛，不推导速率。最小残厚须独立设计给定；不预测点蚀/疲劳/涂层/腐蚀起始或实际寿命，不作ISO12944或压力安全合规判定。	Constant uniform thinning; user supplies representative measured or credible rates, summed for two equal-rate faces. pH screens compatibility, not rate. Minimum residual thickness is independent design input. No pitting, fatigue, coating, onset or actual service life prediction; no ISO12944 or pressure safety compliance determination.
+预测均匀减薄量	Predicted uniform loss
+预测残余厚度（零为穿透）	Predicted residual thickness (zero = perforation)
+残余厚度	Residual thickness
+时间 y/设计年	Time y/design years
+频率0.001–100000MHz、正吸收衰减目标及有限正σ、μr、εr；不替换无效材料	Frequency 0.001–100000 MHz, positive absorption target and finite positive σ, μr, εr; invalid material not substituted
+σ/(ωε)<100，不满足本良导体近似的显式筛查条件；需完整电磁模型	σ/(ωε)<100; good-conductor approximation condition not met. Full EM model required
+趋肤深度数值超出精确计算范围	Skin depth outside numerical range
+均质良导体内部平面波指数衰减近似，μ、ε、σ在输入频率下恒定实数；σ/(ωε)≥100为软件适用筛查条件。仅材料内部吸收衰减，不含反射、多次反射、接地、缝隙、孔、近场、有限尺寸或整机屏蔽效能，不代表EMC合规。	Homogeneous good-conductor internal plane-wave exponential attenuation, real constant μ, ε and σ at input frequency; σ/(ωε)≥100 is application criterion. Internal absorption only, excluding reflection, multiple reflection, grounding, gaps, holes, near-field, finite dimensions and whole-device shielding; not EMC compliance.
+理想材料内部吸收衰减	Ideal internal material absorption
+趋肤深度	Skin depth
+内部累计吸收衰减	Cumulative internal absorption
+算例类型与明确边界不匹配	Case type does not match explicit boundary
+解析记录序列化失败	Analytical record serialization failed
+有界单板解析（非FEM） · plate-analytic-1	Bounded single-plate analysis (not FEM) · plate-analytic-1
+仅输入限值条件对比（非认证）：{} {} / {}；边界/材料未独立核证。	Comparison to input limit only (not certification): {0} {1}/{2}; boundary/material not independently verified.
+材料身份和名称必填	Material identity and name required
+物理属性超出支持范围：密度(0,100000] kg/m³、泊松比(-1,0.5)、模量/强度/导热/比热非负	Physical properties out of range: density (0,100000] kg/m³, Poisson ratio (-1,0.5), nonnegative modulus/strength/conductivity/specific heat
+pH须在0–14且下限≤上限，腐蚀速率非负	pH 0–14 with minimum ≤ maximum; corrosion rate nonnegative
+电磁属性超出支持范围：导电率、损耗、屏蔽非负，磁导率/介电常数为正	EM properties outside scope: conductivity/loss/shielding nonnegative, permeability/permittivity positive
+计价单位仅支持 kg / m3 / m2 / m / nr	Pricing units limited to kg / m3 / m2 / m / nr
+单价/碳因子须在0–10⁹，损耗/年维护率0–100%，寿命为正。本阶段不支持负碳因子	Rates/carbon factors 0–10⁹, waste/annual maintenance 0–100%, positive life. Negative carbon factors unsupported.
+示例参数与费率，未核定项为占位值，不可用于工程验算	Example parameters and rates; unverified items are placeholders, not design calculation data
+实心长方体精确i128	Solid box · exact i128
+层体轮廓数值几何	Layer profiles · numerical geometry
+包围盒候选（未证实）	Bounding-box candidate (unverified)
+几何陈旧、原生圆柱/洞口、网格或超出层体数值范围	Stale geometry, native cylinders/openings, mesh or layer numerical scope exceeded
+仅外包尺寸，无可核验实体轮廓	Overall bounds only; no verifiable solid profile
+轮廓过大，需独立几何内核	Profile too large; separate geometry kernel required
+层体数据不可解析	Layer data unreadable
+无有效层体或层数超过128	No valid layers or more than 128
+层体无截面	Layer lacks section
+层高或截面无效/重叠	Invalid/overlapping layer height or section
+截面点数、闭合或坐标不符合范围	Section point count, closure or coordinates outside scope
+截面拓扑不合法	Invalid section topology
+轮廓外界与工程尺寸不一致	Profile bounds and engineering dimensions differ
+净体积记录损坏	Net volume record corrupt
+轮廓与净体积记录不一致	Profile and net volume record inconsistent
+A外界无效，不能判定	A bounds invalid; cannot determine
+B外界无效，不能判定	B bounds invalid; cannot determine
+实体为实心长方体；纳米整数边界，相交体积按固定尺寸；净距Decimal平方根，相切非体积干涉	Solid boxes with integer-nanometer boundaries, overlap from fixed dimensions, clearance via decimal square root; touching is not volumetric interference
+层体配对超过本阶段数值预算，保留包围盒候选	Layer pairs exceed numerical budget; bounding-box candidate retained
+相对坐标溢出	Relative coordinate overflow
+相对坐标超出数值层体范围	Relative coordinates outside numerical layer scope
+数值布尔运算失败，保留候选	Numerical Boolean failed; candidate retained
+非有限几何结果	Non-finite geometry result
+层体相切/微小重合在0.002mm数值容差内，需复核	Layer contact/minor overlap within 0.002 mm numerical tolerance; review required
+层体相交量与包围盒上界矛盾	Layer overlap contradicts bounding-box upper bound
+数值相交体积超界	Numerical overlap volume out of bounds
+数值净距超界	Numerical clearance out of bounds
+横向层体多边形交集×重叠高度；相对毫米坐标，0.002mm数值判据；非精确曲面/B-rep	Horizontal layer polygon intersection × overlap height; relative mm coordinates; 0.002 mm criterion; not exact surface/B-rep
+轴向配合参数或引用不合法	Invalid axial mate parameter/reference
+轴向面配合仅适用已验证实心长方体；轮廓/圆管/设备需独立面引用	Axial face mate only for verified solid boxes; profiles/pipes/equipment need separate face references
+两配合面在其他两轴没有正投影重叠	Mate faces have no positive projection overlap on both other axes
+偏移精度必须为整数纳米	Offset must be exact integer nanometers
+实际轴向间隔 {} mm，要求 {} mm；配合待复核	Actual axial gap {0} mm, required {1} mm; mate needs review
+构件: {}	Component: {0}
+状态: DRAFT (PBS=∅, CBS=∅)	State: DRAFT (PBS=∅, CBS=∅)
+请选择适用模板	Select applicable template
+◆ 成对赋码	◆ Assign paired codes
+× 清空为草稿	× Clear to draft
+已清空双标签降级为 Draft	Paired codes cleared to Draft
+▲ 测试仅填 PBS（验证拦截半标注）	▲ Test PBS-only rejection
+-- 未分配材料 --	-- No material assigned --
+物理: ρ={} · E={}MPa · fy={}MPa	Physical: ρ={0} · E={1} MPa · fy={2} MPa
+化学: {} · pH {}-{} · {}	Chemical: {0} · pH {1}-{2} · {3}
+电磁: σ={} · SE={}dB	EM: σ={0} · SE={1} dB
+方程式 (mm)	Equations (mm)
+方程式 {name} = {expr} 已触发全局精确重算	Equation {0} = {1} triggered exact global recalculation
+挖方 Cut: {} m³   填方 Fill: {} m³\n净平衡 Net: {} m³ · 面积 {} m²	Cut: {0} m³   Fill: {1} m³\nNet: {2} m³ · Area {3} m²
+独立实例预览（未提交；源几何不变）	Independent instance preview (uncommitted; source unchanged)
+独立实例装配空间（不计入项目BOQ）	Independent instance space (excluded from project BOQ)
+{}: {} {} (筛查限值 {})	{0}: {1} {2} (screening limit {3})
+导出未执行的复核模板	Export unexecuted review template
+解析计算记录（非有限元结果）	Analytical calculation record (not FEA)
+未执行的外部求解器模板（非求解结果）	Unexecuted external solver template (not a result)
+请在05仿真选择构件、设置载荷后运行解析筛查；历史算例不会自动成为当前结果。	Select a component and loads in 05 Analysis, then run screening. Historical cases do not automatically become current results.
+独立实例检查与数量统计显示在实例属性面板；源构件工程量不变。	Instance checks and quantities are in the instance panel; source project quantities unchanged.
+空间碰撞与工程约束校核	Spatial interference & engineering checks
+DfMA 40尺高柜运输包络校核	DfMA 40 ft high-cube transport envelope
+超限/需拆分	Exceeds envelope / split required
+物理: ρ={} · fy={}MPa	Physical: ρ={0} · fy={1} MPa
+化学: {} · 电磁 SE={}dB	Chemical: {0} · EM SE={1} dB
+综合单价: {} {}/{}	Composite rate: {0} {1}/{2}
+赋予	Assign
+材料与费率	Materials & rates
+概算示例的物性、碳排与费率未经核定，请按项目实际修订。	Example material properties, carbon and rates are unverified; revise using project data.
+补充缺失的内置材料	Add missing library materials
+放置原点 mm · 预览确认后加入待赋码清单	Placement origin mm · Confirm preview to add uncoded item
+{label} 必须为精确十进制数字: '{raw}'	{0} must be an exact decimal: '{1}'
+设计寿命必须为正整数: '{}'	Design life must be positive integer: '{0}'
+检索家具、家电、设备或材料	Search furniture, appliances, equipment or materials
+设备与家具 · 占位模型	Equipment & furniture · Placeholder models
+家具	Furniture
+单人床	Single bed
+双人床	Double bed
+三人沙发	Three-seat sofa
+餐椅	Dining chair
+六人餐桌	Six-seat dining table
+书桌	Desk
+衣柜	Wardrobe
+床头柜	Bedside cabinet
+家电	Appliances
+冰箱	Refrigerator
+洗衣机	Washing machine
+嵌入式烤箱	Built-in oven
+电视机	Television
+设备	Equipment
+风机盘管	Fan coil unit
+空调室外机	Outdoor AC unit
+循环水泵	Circulation pump
+配电柜	Distribution cabinet
+已补充 {count} 项，保留原工程自定义值	Added {0} entries; custom project values retained

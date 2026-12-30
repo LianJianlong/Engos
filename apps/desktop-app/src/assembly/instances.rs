@@ -353,19 +353,19 @@ impl EngCraftDesktopApp{
         let nodes=[crate::compact_ui::TreeEntry::new(10,"节点树",SwIcon::TreeAssembly),crate::compact_ui::TreeEntry::new(11,"实例与位姿",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(12,"配合",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(13,"事务预览",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(14,"碰撞与计量",SwIcon::CostingBoq)];
         crate::compact_ui::tree(ui,"独立实例",&nodes,&mut page);self.sidebar.pages[5]=page;ui.separator();
 
-        ui.small("独立实例 · 平移 · 不改变CAD/QTO");
+        ui.small(crate::localize::tr(ui.ctx(),"独立实例 · 平移 · 不改变CAD/QTO"));
         let d=self.doc.assembly_instances.clone();let r=self.current_instance_report();
-        if let Err(e)=validate_audit(&d){ui.colored_label(SW_ERR,e);}
-        ui.horizontal(|ui|{
-            if ui.button("撤销实例操作").clicked(){self.instance_history(false);}
-            if ui.button("重做实例操作").clicked(){self.instance_history(true);}
-            if ui.button("导出实例装配JSON").clicked(){self.export_instances();}
+        if let Err(e)=validate_audit(&d){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}
+        ui.horizontal_wrapped(|ui|{
+            if ui.button(crate::localize::tr(ui.ctx(),"撤销实例操作")).clicked(){self.instance_history(false);}
+            if ui.button(crate::localize::tr(ui.ctx(),"重做实例操作")).clicked(){self.instance_history(true);}
+            if ui.button(crate::localize::tr(ui.ctx(),"导出实例装配JSON")).clicked(){self.export_instances();}
         });
         if page==10{
-        Self::group_box(ui,"1. 稳定装配节点树",|ui|{
-            ui.label(format!("布局 R{} · {}组 · {}实例 · {}关系",d.revision,d.layout.groups.len(),d.layout.instances.len(),d.layout.mates.len()));
-            if ui.selectable_label(self.assembly_state.instances.group.is_none(),"根装配坐标 ROOT").clicked(){self.instance_select_group(None);}
-            let mut rows=vec![];tree_rows(&d.layout,None,0,&mut rows,&mut BTreeSet::new());
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"1. 稳定装配节点树"),|ui|{
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("布局 R{} · {}组 · {}实例 · {}关系",d.revision,d.layout.groups.len(),d.layout.instances.len(),d.layout.mates.len())));
+            if ui.selectable_label(self.assembly_state.instances.group.is_none(),crate::localize::tr(ui.ctx(),"根装配坐标 ROOT")).clicked(){self.instance_select_group(None);}
+            let mut rows=vec![];tree_rows(&d.layout,None,0,&mut rows,&mut BTreeSet::new(),ui.ctx());
             for (depth,id,is_group,label) in rows{
                 ui.horizontal(|ui|{
                     ui.add_space(depth as f32*12.);
@@ -379,81 +379,81 @@ impl EngCraftDesktopApp{
         }
         let mut todo=None;
         if page==11{
-        Self::group_box(ui,"2. 源、父组、局部位姿（mm）",|ui|{
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"2. 源、父组、局部位姿（mm）"),|ui|{
             let s=&mut self.assembly_state.instances;
-            egui::ComboBox::from_id_salt("inst_group").width(250.).selected_text(format!("父组/目标组：{}",d.layout.groups.iter().find(|g|Some(g.id)==s.group).map(|g|g.name.as_str()).unwrap_or("ROOT"))).show_ui(ui,|ui|{
-                ui.selectable_value(&mut s.group,None,"ROOT 全局");
+            egui::ComboBox::from_id_salt("inst_group").width(250.).selected_text(crate::localize::tr_message(ui.ctx(),format!("父组/目标组：{}",d.layout.groups.iter().find(|g|Some(g.id)==s.group).map(|g|g.name.as_str()).unwrap_or("ROOT")))).show_ui(ui,|ui|{
+                ui.selectable_value(&mut s.group,None,crate::localize::tr(ui.ctx(),"ROOT 全局"));
                 for g in &d.layout.groups{ui.selectable_value(&mut s.group,Some(g.id),format!("{} · {:.8}",g.name,g.id.to_string()));}
             });
-            egui::ComboBox::from_id_salt("inst_source").width(250.).selected_text(format!("源：{}",self.doc.entities.iter().find(|e|Some(e.id)==s.source).map(|e|e.name.as_str()).unwrap_or("请选择"))).show_ui(ui,|ui|{
+            egui::ComboBox::from_id_salt("inst_source").width(250.).selected_text(crate::localize::tr_message(ui.ctx(),format!("源：{}",self.doc.entities.iter().find(|e|Some(e.id)==s.source).map(|e|e.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"请选择"))))).show_ui(ui,|ui|{
                 for e in &self.doc.entities{ui.selectable_value(&mut s.source,Some(e.id),format!("{} · {:.8}",e.name,e.id.to_string()));}
             });
             Self::inst_field(ui,"名称（新建/复制）",&mut s.name);
             for (i,v) in s.coords.iter_mut().enumerate(){Self::inst_field(ui,["局部 X","局部 Y","局部 Z"][i],v);}
-            ui.small("选择组作为新组父级，或作为实例的目标父组；复制产生新实例UUID，不复制源CAD实体；移动可显式更换父组。");
+            ui.small(crate::localize::tr(ui.ctx(),"选择组作为新组父级，或作为实例的目标父组；复制产生新实例UUID，不复制源CAD实体；移动可显式更换父组。"));
             ui.horizontal_wrapped(|ui|{
-                for (b,o) in [("预览新组",Op::Group),("预览移动组",Op::MoveGroup),("预览删除空组",Op::DeleteGroup),("预览插入实例",Op::Insert),("预览复制实例",Op::Duplicate),("预览移动实例",Op::Move),("预览更新源绑定",Op::Rebind),("预览固定/解固",Op::Fix),("预览抑制/恢复",Op::Suppress),("预览删除实例",Op::Delete)]{if ui.button(b).clicked(){todo=Some(o);}}
+                for (b,o) in [("预览新组",Op::Group),("预览移动组",Op::MoveGroup),("预览删除空组",Op::DeleteGroup),("预览插入实例",Op::Insert),("预览复制实例",Op::Duplicate),("预览移动实例",Op::Move),("预览更新源绑定",Op::Rebind),("预览固定/解固",Op::Fix),("预览抑制/恢复",Op::Suppress),("预览删除实例",Op::Delete)]{if ui.button(crate::localize::tr(ui.ctx(),b)).clicked(){todo=Some(o);}}
             });
         });
         }
         if page==12{
-        Self::group_box(ui,"3. 实例相对面配合",|ui|{
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"3. 实例相对面配合"),|ui|{
             let s=&mut self.assembly_state.instances;
-            ui.label(format!("A：{}",d.layout.instances.iter().find(|i|Some(i.id)==s.selected).map(|i|i.name.as_str()).unwrap_or("请选择实例")));
-            egui::ComboBox::from_id_salt("inst_partner").selected_text(format!("B：{}",d.layout.instances.iter().find(|i|Some(i.id)==s.partner).map(|i|i.name.as_str()).unwrap_or("请选择"))).show_ui(ui,|ui|for i in &d.layout.instances{if Some(i.id)!=s.selected{ui.selectable_value(&mut s.partner,Some(i.id),format!("{} · {:.8}",i.name,i.id.to_string()));}});
+            ui.label(format!("A：{}",d.layout.instances.iter().find(|i|Some(i.id)==s.selected).map(|i|i.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"请选择实例"))));
+            egui::ComboBox::from_id_salt("inst_partner").selected_text(format!("B：{}",d.layout.instances.iter().find(|i|Some(i.id)==s.partner).map(|i|i.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"请选择")))).show_ui(ui,|ui|for i in &d.layout.instances{if Some(i.id)!=s.selected{ui.selectable_value(&mut s.partner,Some(i.id),format!("{} · {:.8}",i.name,i.id.to_string()));}});
             ui.horizontal(|ui|for(i,label)in ["+X","−X","+Y","−Y","+Z","−Z"].iter().enumerate(){ui.selectable_value(&mut s.face,i,*label);});
             Self::inst_field(ui,"真实轴向间隔 mm",&mut s.gap);
-            if ui.button("预览实例轴向配合").clicked(){todo=Some(Op::Mate);}
+            if ui.button(crate::localize::tr(ui.ctx(),"预览实例轴向配合")).clicked(){todo=Some(Op::Mate);}
             for m in &d.layout.mates{if let Some(axis)=&m.axis{
                 ui.label(format!("{} ↔ {} · {}mm · ID {:.8}",m.entity_a_name,m.entity_b_name,axis.gap_mm,axis.id.to_string()));
-                ui.small(r.mates.get(&axis.id).map(String::as_str).unwrap_or("待复核"));
-                ui.horizontal(|ui|{if ui.small_button(if m.suppressed{"预览恢复"}else{"预览暂停"}).clicked(){todo=Some(Op::ToggleMate(axis.id));}if ui.small_button("预览删除关系").clicked(){todo=Some(Op::DeleteMate(axis.id));}});
+                ui.small(crate::localize::tr_message(ui.ctx(),r.mates.get(&axis.id).map(String::as_str).unwrap_or("待复核")));
+                ui.horizontal(|ui|{if ui.small_button(crate::localize::tr(ui.ctx(),if m.suppressed{"预览恢复"}else{"预览暂停"})).clicked(){todo=Some(Op::ToggleMate(axis.id));}if ui.small_button(crate::localize::tr(ui.ctx(),"预览删除关系")).clicked(){todo=Some(Op::DeleteMate(axis.id));}});
             }}
         });
         }
         if let Some(op)=todo{self.prepare_instance(op);if self.assembly_state.instances.plan.is_some(){page=13;self.sidebar.pages[5]=13;}}
-        if let Some(e)=&self.assembly_state.instances.error{ui.colored_label(SW_ERR,e);}
+        if let Some(e)=&self.assembly_state.instances.error{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}
         let mut confirm=false;let mut cancel=false;
         if let Some(p)=&self.assembly_state.instances.plan{
             let current=self.instance_plan_current();
             if page==13{
-            Self::group_box(ui,"4. 实例事务预览（尚未提交）",|ui|{
-                ui.strong(p.op.label());ui.small(format!("输入SHA {}…",&p.source[..12]));
-                ui.label(format!("有效实例 {} → {} · 干涉/候选 {} → {}",p.before.resolved,p.after.resolved,p.before.clashes.len(),p.after.clashes.len()));
-                ui.label(format!("实例已知模型体积 {} → {} m³（不入项目BOQ）",p.before.instance_known_volume_m3.round_dp(6),p.after.instance_known_volume_m3.round_dp(6)));
-                if let Some(g)=p.layout.groups.iter().find(|g|Some(g.id)==p.group){ui.small(format!("组 {} 局部 {} | 世界 {}",g.name,coords_text(g.local_origin),p.layout.group_world(Some(g.id)).map(coords_text).unwrap_or("无效".into())));}
-                if let Some(row)=p.after.rows.iter().find(|i|Some(i.id)==p.selected){ui.small(format!("候选局部 {} | 世界 {}",coords_text(row.local),row.world.map(coords_text).unwrap_or("无效".into())));}
-                for b in &p.blockers{ui.colored_label(SW_ERR,b);}
-                if !current{ui.colored_label(SW_ERR,"来源或输入过期，请重新预览");}
-                ui.horizontal(|ui|{confirm=ui.add_enabled(current&&p.blockers.is_empty(),egui::Button::new("确认实例事务")).clicked();cancel=ui.button("取消实例预览").clicked();});
+            Self::group_box(ui,crate::localize::tr(ui.ctx(),"4. 实例事务预览（尚未提交）"),|ui|{
+                ui.strong(crate::localize::tr(ui.ctx(),p.op.label()));ui.small(crate::localize::tr_message(ui.ctx(),format!("输入SHA {}…",&p.source[..12])));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("有效实例 {} → {} · 干涉/候选 {} → {}",p.before.resolved,p.after.resolved,p.before.clashes.len(),p.after.clashes.len())));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("实例已知模型体积 {} → {} m³（不入项目BOQ）",p.before.instance_known_volume_m3.round_dp(6),p.after.instance_known_volume_m3.round_dp(6))));
+                if let Some(g)=p.layout.groups.iter().find(|g|Some(g.id)==p.group){ui.small(crate::localize::tr_message(ui.ctx(),format!("组 {} 局部 {} | 世界 {}",g.name,coords_text(g.local_origin),p.layout.group_world(Some(g.id)).map(coords_text).unwrap_or_else(|_|crate::localize::tr(ui.ctx(),"无效").into()))));}
+                if let Some(row)=p.after.rows.iter().find(|i|Some(i.id)==p.selected){ui.small(crate::localize::tr_message(ui.ctx(),format!("候选局部 {} | 世界 {}",coords_text(row.local),row.world.map(coords_text).unwrap_or_else(||crate::localize::tr(ui.ctx(),"无效").into()))));}
+                for b in &p.blockers{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),b));}
+                if !current{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"来源或输入过期，请重新预览"));}
+                ui.horizontal(|ui|{confirm=ui.add_enabled(current&&p.blockers.is_empty(),egui::Button::new(crate::localize::tr(ui.ctx(),"确认实例事务"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消实例预览")).clicked();});
             });
             }
         }
         if cancel{self.assembly_state.instances.plan=None;self.assembly_state.instances.error=None;self.vp.fit_next=true;self.sidebar.pages[5]=11;}
         if confirm{if let Err(e)=self.commit_instance(){self.assembly_state.instances.error=Some(e.clone());self.notify(e,true);}else{self.sidebar.pages[5]=11;}}
         if page==14{
-        Self::group_box(ui,"5. 当前实例场景与工程计量边界",|ui|{
-            ui.label(format!("有效 {} / 抑制 {} · 独立源 {} · 未知实体量 {}",r.resolved,r.suppressed,r.unique_sources,r.unknown_volume_instances));
-            ui.label(format!("按源去重的已知几何量 {} m³",r.source_known_volume_m3.round_dp(6)));
-            ui.label(format!("按实例计数的已知几何量 {} m³",r.instance_known_volume_m3.round_dp(6)));
-            ui.small("只统计可核实体几何，不是NRM2/BOQ；原设计源及项目算量/算价不变。");
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"5. 当前实例场景与工程计量边界"),|ui|{
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("有效 {} / 抑制 {} · 独立源 {} · 未知实体量 {}",r.resolved,r.suppressed,r.unique_sources,r.unknown_volume_instances)));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("按源去重的已知几何量 {} m³",r.source_known_volume_m3.round_dp(6))));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("按实例计数的已知几何量 {} m³",r.instance_known_volume_m3.round_dp(6))));
+            ui.small(crate::localize::tr(ui.ctx(),"只统计可核实体几何，不是NRM2/BOQ；原设计源及项目算量/算价不变。"));
             for (id,e) in &r.issues{ui.colored_label(SW_ERR,format!("{id:.8} · {e}"));}
-            ui.label(format!("当前相交/未证实候选 {} 对（实例同时存在）",r.clashes.len()));
-            for c in r.clashes.iter().take(6){ui.colored_label(SW_ERR,format!("{} × {} · {} · {} m³",c.entity_a_name,c.entity_b_name,c.basis.label(),c.overlap_volume_m3));}
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("当前相交/未证实候选 {} 对（实例同时存在）",r.clashes.len())));
+            for c in r.clashes.iter().take(6){ui.colored_label(SW_ERR,format!("{} × {} · {} · {} m³",c.entity_a_name,c.entity_b_name,crate::localize::tr(ui.ctx(),c.basis.label()),c.overlap_volume_m3));}
             for row in r.rows.iter().filter(|row|Some(row.id)==self.assembly_state.instances.selected){
-                ui.separator();ui.label(format!("{} · ID {:.8} · 源 {:.8} R{}",row.name,row.id.to_string(),row.source_id.to_string(),row.source_revision));
-                ui.label(format!("局部 {} | 世界 {}",coords_text(row.local),row.world.map(coords_text).unwrap_or("无效".into())));
-                ui.small(format!("{} · 源几何SHA {:.12}",row.status,row.source_hash));
+                ui.separator();ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · ID {:.8} · 源 {:.8} R{}",row.name,row.id.to_string(),row.source_id.to_string(),row.source_revision)));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("局部 {} | 世界 {}",coords_text(row.local),row.world.map(coords_text).unwrap_or_else(||crate::localize::tr(ui.ctx(),"无效").into()))));
+                ui.small(crate::localize::tr_message(ui.ctx(),format!("{} · 源几何SHA {:.12}",crate::localize::tr_message(ui.ctx(),&row.status),row.source_hash)));
             }
         });
         }
     }
-    fn inst_field(ui:&mut Ui,label:&str,value:&mut String){ui.horizontal(|ui|{ui.label(label);ui.add(egui::TextEdit::singleline(value).desired_width(135.));});}
+    fn inst_field(ui:&mut Ui,label:&str,value:&mut String){ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),label));ui.add(egui::TextEdit::singleline(value).desired_width(135.));});}
 }
-fn tree_rows(l:&AssemblyLayout,parent:Option<Uuid>,depth:usize,out:&mut Vec<(usize,Uuid,bool,String)>,seen:&mut BTreeSet<Uuid>){
+fn tree_rows(l:&AssemblyLayout,parent:Option<Uuid>,depth:usize,out:&mut Vec<(usize,Uuid,bool,String)>,seen:&mut BTreeSet<Uuid>,ctx:&egui::Context){
     if depth>64{return;}
-    for g in l.groups.iter().filter(|g|g.parent==parent){if seen.insert(g.id){out.push((depth,g.id,true,format!("组 {} · {:.8}",g.name,g.id.to_string())));tree_rows(l,Some(g.id),depth+1,out,seen);}}
-    for i in l.instances.iter().filter(|i|i.group==parent){out.push((depth,i.id,false,format!("实例 {}{}{} · {:.8}",i.name,if i.fixed{" [固定]"}else{""},if i.suppressed{" [抑制]"}else{""},i.id.to_string())));}
+    for g in l.groups.iter().filter(|g|g.parent==parent){if seen.insert(g.id){out.push((depth,g.id,true,crate::localize::tr_message(ctx,format!("组 {} · {:.8}",g.name,g.id.to_string()))));tree_rows(l,Some(g.id),depth+1,out,seen,ctx);}}
+    for i in l.instances.iter().filter(|i|i.group==parent){out.push((depth,i.id,false,format!("{} {}{}{} · {:.8}",if crate::localize::english(ctx){"Instance"}else{"实例"},i.name,if i.fixed{crate::localize::tr(ctx," [固定]")}else{""},if i.suppressed{crate::localize::tr(ctx," [抑制]")}else{""},i.id.to_string())));}
 }
 
 #[cfg(test)]
@@ -471,7 +471,7 @@ mod tests{
         let s=&mut a.assembly_state.instances;s.name=name.into();s.coords=[x.into(),y.into(),z.into()];
     }
     fn click(a:&mut EngCraftDesktopApp,label:&str){
-        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,1700.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.assembly_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
         let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
@@ -486,7 +486,7 @@ mod tests{
             egui::SidePanel::left("instance-capture").exact_width(660.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.assembly_panel(ui));});
             egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
                 let items=a.instance_scene().unwrap_or_default();
-                ui.colored_label(SW_BLUE,if a.instance_has_current_preview(){"独立实例预览（未提交；源几何不变）"}else{"独立实例装配空间（不计入项目BOQ）"});
+                ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),if a.instance_has_current_preview(){"独立实例预览（未提交；源几何不变）"}else{"独立实例装配空间（不计入项目BOQ）"}));
                 let selected=a.instance_selected();
                 show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,&items,&a.hidden_ids,&a.transparent_ids,items.len(),selected,None,None,None,None,true);
             });
@@ -506,6 +506,22 @@ mod tests{
         click(a,if label=="预览实例轴向配合"{"配合"}else{"实例与位姿"});click(a,label);let plan=a.assembly_state.instances.plan.as_ref().unwrap_or_else(||panic!("no plan: {:?}",a.assembly_state.instances.error));
         assert!(plan.blockers.is_empty(),"{:?}",plan.blockers);
         click(a,"确认实例事务");assert!(a.assembly_state.instances.plan.is_none());
+    }
+    #[test]
+    fn assembly_i18n_actual_instance_transaction(){
+        let mut a=app();let source=a.doc.entities[0].clone();let qto=serde_json::to_value(&a.qto).unwrap();
+        a.assembly_state.instances.source=Some(source.id);fields(&mut a,"原样实例 A","100","0","0");
+        click(&mut a,"预览插入实例");assert!(a.doc.assembly_instances.layout.instances.is_empty());
+        capture(&mut a,"UI02B_06_zh_preview");let before=serde_json::to_value(&a.doc).unwrap();
+        a.ui_lang=UiLang::EnUs;assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
+        capture(&mut a,"UI02B_06_en_preview");click(&mut a,"Confirm instance transaction");
+        assert_eq!(a.doc.assembly_instances.layout.instances.len(),1);
+        assert_eq!(a.doc.assembly_instances.layout.instances[0].name,"原样实例 A");
+        let pose=a.current_instance_report().entities[0].origin;assert_eq!(pose.x.to_decimal_mm(),dec!(100));assert_eq!(a.doc.entities,vec![source]);
+        assert_eq!(serde_json::to_value(&a.qto).unwrap(),qto);
+        fields(&mut a,"Copy B","1300","0","0");click(&mut a,"Preview duplicate");click(&mut a,"Confirm instance transaction");
+        let r=a.current_instance_report();assert_eq!(r.resolved,2);assert_eq!(r.source_known_volume_m3,dec!(1));assert_eq!(r.instance_known_volume_m3,dec!(2));assert!(r.clashes.is_empty());assert_eq!(serde_json::to_value(&a.qto).unwrap(),qto);
+        a.sidebar.pages[5]=14;capture(&mut a,"UI02B_06_en_quantity");
     }
     #[test]
     fn actual_nested_group_occurrence_pose_mate_and_source_quantity_unchanged(){

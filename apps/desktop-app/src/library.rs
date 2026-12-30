@@ -28,13 +28,13 @@ impl EngCraftDesktopApp {
     pub(super) fn catalog_panel(&mut self, ui: &mut Ui) {
         ui.add(
             egui::TextEdit::singleline(&mut self.catalog.query)
-                .hint_text("检索家具、家电、设备或材料"),
+                .hint_text(crate::localize::tr(ui.ctx(),"检索家具、家电、设备或材料")),
         );
         let q = self.catalog.query.trim().to_lowercase();
-        egui::CollapsingHeader::new("设备与家具 · 占位模型")
+        egui::CollapsingHeader::new(crate::localize::tr(ui.ctx(),"设备与家具 · 占位模型"))
             .default_open(true)
             .show(ui, |ui| {
-                ui.label("放置原点 mm · 预览确认后加入待赋码清单");
+                ui.label(crate::localize::tr(ui.ctx(),"放置原点 mm · 预览确认后加入待赋码清单"));
                 ui.horizontal_wrapped(|ui| {
                     for (i, p) in self.catalog.position.iter_mut().enumerate() {
                         ui.add(
@@ -45,11 +45,11 @@ impl EngCraftDesktopApp {
                     }
                 });
                 for (group, name, [l, w, h]) in CATALOG {
-                    if !format!("{group}{name}").contains(&q) {
+                    if !format!("{group}{name}").contains(&q) && !format!("{} {}",crate::localize::tr(ui.ctx(),group),crate::localize::tr(ui.ctx(),name)).to_lowercase().contains(&q) {
                         continue;
                     }
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button(name).clicked() {
+                        if ui.button(crate::localize::tr(ui.ctx(),name)).clicked() {
                             let [x, y, z] = self.catalog.position.map(i128::from);
                             let e = EngineeringEntity {
                                 id: Uuid::new_v4(),
@@ -85,9 +85,9 @@ impl EngCraftDesktopApp {
                 }
             });
         ui.separator();
-        ui.strong("材料与费率");
-        ui.small("概算示例的物性、碳排与费率未经核定，请按项目实际修订。");
-        if ui.button("补充缺失的内置材料").clicked() {
+        ui.strong(crate::localize::tr(ui.ctx(),"材料与费率"));
+        ui.small(crate::localize::tr(ui.ctx(),"概算示例的物性、碳排与费率未经核定，请按项目实际修订。"));
+        if ui.button(crate::localize::tr(ui.ctx(),"补充缺失的内置材料")).clicked() {
             let profiles = &mut self.doc.property_library.profiles;
             let old = profiles.len();
             for (k, v) in eng_props::PropertyLibrary::default().profiles {

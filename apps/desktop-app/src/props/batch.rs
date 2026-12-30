@@ -17,7 +17,7 @@ struct Change{entity_id:Uuid,before_material:Option<String>,after_material:Optio
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct Plan{
     request:Request,revision:u32,rule_set_revision:u64,fingerprint:String,scope_count:usize,
-    changes:Vec<Change>,rows:Vec<String>,pub(super) locked:usize,pub(super) conflicts:usize,pub(super) missing:usize,
+    changes:Vec<Change>,rows:Vec<(String,String)>,pub(super) locked:usize,pub(super) conflicts:usize,pub(super) missing:usize,
     errors:Vec<String>,pub(super) projected:Option<(Decimal,Decimal,Decimal)>,projected_direct:Option<Decimal>,pricing_issues:Vec<String>,
 }
 fn text_label(c:&TagClassification)->String{match c{TagClassification::Draft=>"Draft".into(),TagClassification::Classified{pbs,cbs}=>format!("{} / {} ({})",pbs.full_code(),cbs.cbs_code,cbs.unit)}}
@@ -61,22 +61,22 @@ impl EngCraftDesktopApp{
             let scoped=match request.scope{Scope::All=>true,Scope::Current=>Some(e.id)==request.anchor,Scope::Category=>anchor.is_some_and(|a|a.category==e.category),Scope::Group=>anchor.is_some_and(|a|a.assembly_group==e.assembly_group)};
             if !scoped{continue;}p.scope_count+=1;
             let mut desired=e.property_id.clone();let mut classification=e.classification.clone();let mut source=None;
-            let mut reason=String::new();
+            let mut reason=String::new();let mut reason_en=String::new();
             match &request.kind{
                 BatchKind::Rules=>{
                     let matches=self.doc.property_library.matching_rules(e.category.as_str(),e.classification.pbs().map(|p|p.uniclass_code.as_str()),e.classification.cbs().map(|c|c.cbs_code.as_str()));
-                    let Some((priority,rule))=matches.first().copied() else{p.rows.push(format!("{} · 无命中规则",e.name));continue;};
+                    let Some((priority,rule))=matches.first().copied() else{p.rows.push((format!("{} · 无命中规则",e.name),format!("{} · No matching rule",e.name)));continue;};
                     let conflict=matches.iter().any(|(_,r)|r.assign_property_id!=rule.assign_property_id);
-                    if conflict{p.conflicts+=1;reason=format!(" · 冲突：{}",matches.iter().map(|(i,r)|format!("#{} {} v{} → {}",i+1,r.name,r.version,r.assign_property_id)).collect::<Vec<_>>().join(" / "));}
-                    if e.locked_by.is_some(){p.locked+=1;p.rows.push(format!("{} · 锁定跳过{reason}",e.name));continue;}
-                    if conflict&&!request.priority_conflicts{p.errors.push(format!("{}：冲突未解决",e.name));p.rows.push(format!("{} · 拒绝自动决定{reason}",e.name));continue;}
+                    if conflict{p.conflicts+=1;let details=matches.iter().map(|(i,r)|format!("#{} {} v{} → {}",i+1,r.name,r.version,r.assign_property_id)).collect::<Vec<_>>().join(" / ");reason=format!(" · 冲突：{details}");reason_en=format!(" · Conflict: {details}");}
+                    if e.locked_by.is_some(){p.locked+=1;p.rows.push((format!("{} · 锁定跳过{reason}",e.name),format!("{} · Locked; skipped{reason_en}",e.name)));continue;}
+                    if conflict&&!request.priority_conflicts{p.errors.push(format!("{}：冲突未解决",e.name));p.rows.push((format!("{} · 拒绝自动决定{reason}",e.name),format!("{} · Automatic resolution rejected{reason_en}",e.name)));continue;}
                     desired=Some(rule.assign_property_id.clone());source=Some((rule.id.clone(),rule.version,priority+1));
-                    reason=format!(" · #{} {} v{}{}{}",priority+1,rule.name,rule.version,reason,if conflict{" · 已选择列表最高优先"}else{""});
+                    reason=format!(" · #{} {} v{}{}{}",priority+1,rule.name,rule.version,reason,if conflict{" · 已选择列表最高优先"}else{""});reason_en=format!(" · #{} {} v{}{}{}",priority+1,rule.name,rule.version,reason_en,if conflict{" · Highest list priority selected"}else{""});
                 }
                 BatchKind::Material(pid)=>desired=Some(pid.clone()),
                 BatchKind::Classify{index,stage,replace}=>{
-                    if !*replace&&!matches!(e.classification,TagClassification::Draft){p.rows.push(format!("{} · 已赋码，保留",e.name));continue;}
-                    if e.locked_by.is_some(){p.locked+=1;p.rows.push(format!("{} · 锁定跳过",e.name));continue;}
+                    if !*replace&&!matches!(e.classification,TagClassification::Draft){p.rows.push((format!("{} · 已赋码，保留",e.name),format!("{} · Classified; retained",e.name)));continue;}
+                    if e.locked_by.is_some(){p.locked+=1;p.rows.push((format!("{} · 锁定跳过",e.name),format!("{} · Locked; skipped",e.name)));continue;}
                     classified_categories.insert(e.category);
                     let Some(t)=templates.get(*index)else{p.errors.push("无效赋码模板".into());break;};
                     let n=if let Some(tag)=e.classification.pbs(){tag.sequence}else{let Some(n)=seq.checked_add(1)else{p.errors.push("PBS编号已用尽，本批次拒绝".into());break;};seq=n;n};
@@ -86,10 +86,10 @@ impl EngCraftDesktopApp{
                 }
                 BatchKind::Clear=>classification=TagClassification::Draft,
             }
-            if e.locked_by.is_some(){p.locked+=1;p.rows.push(format!("{} · 锁定跳过",e.name));continue;}
+            if e.locked_by.is_some(){p.locked+=1;p.rows.push((format!("{} · 锁定跳过",e.name),format!("{} · Locked; skipped",e.name)));continue;}
             if matches!(request.kind,BatchKind::Rules|BatchKind::Material(_)){
                 if let Some(pid)=&desired{if self.doc.property_library.get(pid).is_none_or(|m|m.validate().is_err()){
-                    p.missing+=1;p.errors.push(format!("{}：目标材料 {} 不存在或无效",e.name,pid));p.rows.push(format!("{} · 无效材料{reason}",e.name));continue;
+                    p.missing+=1;p.errors.push(format!("{}：目标材料 {} 不存在或无效",e.name,pid));p.rows.push((format!("{} · 无效材料{reason}",e.name),format!("{} · Invalid material{reason_en}",e.name)));continue;
                 }}
             }
             let changed=e.property_id!=desired||e.classification!=classification;
@@ -97,7 +97,11 @@ impl EngCraftDesktopApp{
                 BatchKind::Rules|BatchKind::Material(_)=>format!("材料 {} → {}",e.property_id.as_deref().unwrap_or("未分配"),desired.as_deref().unwrap_or("未分配")),
                 _=>format!("{} → {}",text_label(&e.classification),text_label(&classification)),
             };
-            p.rows.push(format!("{} · {summary} · {}{reason}",e.name,if changed{"待更新"}else{"不变"}));
+            let summary_en=match request.kind{
+                BatchKind::Rules|BatchKind::Material(_)=>format!("Material {} → {}",e.property_id.as_deref().unwrap_or("Unassigned"),desired.as_deref().unwrap_or("Unassigned")),
+                _=>summary.clone(),
+            };
+            p.rows.push((format!("{} · {summary} · {}{reason}",e.name,if changed{"待更新"}else{"不变"}),format!("{} · {summary_en} · {}{reason_en}",e.name,if changed{"Pending update"}else{"Unchanged"})));
             if changed{
                 p.changes.push(Change{entity_id:e.id,before_material:e.property_id.clone(),after_material:desired.clone(),before_classification:e.classification.clone(),after_classification:classification.clone(),rule:source});
                 e.property_id=desired;e.classification=classification;
@@ -149,32 +153,32 @@ impl EngCraftDesktopApp{
         Ok(())
     }
     pub(super) fn batch_editor(&mut self,ui:&mut Ui){
-        Self::group_box(ui,"作用范围与事务预览",|ui|{
-            ui.horizontal_wrapped(|ui|{for s in Scope::ALL{ui.selectable_value(&mut self.props_state.batch_scope,s,s.label());}});
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"作用范围与事务预览"),|ui|{
+            ui.horizontal_wrapped(|ui|{for s in Scope::ALL{ui.selectable_value(&mut self.props_state.batch_scope,s,crate::localize::tr(ui.ctx(),s.label()));}});
             let scope=self.props_state.batch_scope;
-            if let Some(a)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)){ui.small(format!("基准构件：{} · {} / {}",a.name,a.category.as_str(),a.assembly_group));}
-            else if scope!=Scope::All{ui.small("选择构件作为范围基准。");}
+            if let Some(a)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)){ui.small(crate::localize::tr_message(ui.ctx(),format!("基准构件：{} · {} / {}",a.name,a.category.as_str(),a.assembly_group)));}
+            else if scope!=Scope::All{ui.small(crate::localize::tr(ui.ctx(),"选择构件作为范围基准。"));}
             let current=self.props_state.batch_material_id.clone();
-            egui::ComboBox::from_id_salt("batch-material").selected_text(self.doc.property_library.get(&current).map_or("选择目标材料",|p|p.name.as_str())).show_ui(ui,|ui|{
+            egui::ComboBox::from_id_salt("batch-material").selected_text(self.doc.property_library.get(&current).map_or(crate::localize::tr(ui.ctx(),"选择目标材料"),|p|p.name.as_str())).show_ui(ui,|ui|{
                 for p in self.doc.property_library.profiles.values(){ui.selectable_value(&mut self.props_state.batch_material_id,p.id.clone(),&p.name);}
             });
-            if ui.button("预览范围材料赋值").clicked(){let r=self.batch_request(BatchKind::Material(self.props_state.batch_material_id.clone()),scope);self.manager.rules=Some(self.make_batch_plan(r));}
+            if ui.button(crate::localize::tr(ui.ctx(),"预览范围材料赋值")).clicked(){let r=self.batch_request(BatchKind::Material(self.props_state.batch_material_id.clone()),scope);self.manager.rules=Some(self.make_batch_plan(r));}
             ui.separator();let templates=default_paired_templates();let t=self.selected_tpl_idx.and_then(|i|templates.get(i));
-            egui::ComboBox::from_id_salt("batch-template").selected_text(t.map_or("选择赋码模板",|t|t.label.as_str())).show_ui(ui,|ui|{
+            egui::ComboBox::from_id_salt("batch-template").selected_text(t.map_or(crate::localize::tr(ui.ctx(),"选择赋码模板"),|t|t.label.as_str())).show_ui(ui,|ui|{
                 for (i,t) in templates.iter().enumerate(){ui.selectable_value(&mut self.selected_tpl_idx,Some(i),format!("{} · {}",t.label,t.unit));}
             });
             egui::ComboBox::from_id_salt("batch-riba-stage").selected_text(format!("RIBA {}",self.props_state.riba_stage.code())).show_ui(ui,|ui|{
                 for (i,s) in [RibaStage::S0StrategicDefinition,RibaStage::S1PreparationAndBrief,RibaStage::S2ConceptDesign,RibaStage::S3SpatialCoordination,RibaStage::S4TechnicalDesign,RibaStage::S5ManufacturingAndConstruction,RibaStage::S6Handover,RibaStage::S7Use].iter().enumerate(){ui.selectable_value(&mut self.props_state.riba_stage,*s,format!("RIBA {i}"));}
             });
-            ui.checkbox(&mut self.props_state.batch_replace_tags,"允许替换已有成对标签（保留PBS序号）");
-            if ui.button("预览范围成对赋码").clicked(){self.preview_classify(scope,self.props_state.batch_replace_tags);}
-            ui.small("同类模板 · 锁定项跳过");
-            ui.checkbox(&mut self.props_state.batch_priority_conflicts,"明确采用最高列表优先级解决冲突");
-            if ui.button("预览规则批配").clicked(){self.preview_rules();}
+            ui.checkbox(&mut self.props_state.batch_replace_tags,crate::localize::tr(ui.ctx(),"允许替换已有成对标签（保留PBS序号）"));
+            if ui.button(crate::localize::tr(ui.ctx(),"预览范围成对赋码")).clicked(){self.preview_classify(scope,self.props_state.batch_replace_tags);}
+            ui.small(crate::localize::tr(ui.ctx(),"同类模板 · 锁定项跳过"));
+            ui.checkbox(&mut self.props_state.batch_priority_conflicts,crate::localize::tr(ui.ctx(),"明确采用最高列表优先级解决冲突"));
+            if ui.button(crate::localize::tr(ui.ctx(),"预览规则批配")).clicked(){self.preview_rules();}
 
         });
-        ui.collapsing("规则库 · 优先级",|ui|{
-            ui.label(format!("规则库版本 V{}",self.doc.property_library.rule_set_revision));
+        ui.collapsing(crate::localize::tr(ui.ctx(),"规则库 · 优先级"),|ui|{
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("规则库版本 V{}",self.doc.property_library.rule_set_revision)));
             let mut rules=self.doc.property_library.rules.clone();let mut move_op=None;
             for (i,r) in rules.iter_mut().enumerate(){
                 ui.horizontal(|ui|{
@@ -183,23 +187,23 @@ impl EngCraftDesktopApp{
                     let title=if r.name.chars().count()>37{format!("{}…",r.name.chars().take(37).collect::<String>())}else{r.name.clone()};
                     ui.label(format!("#{} {} v{}",i+1,title,r.version)).on_hover_text(&r.name);
                 });
-                ui.small(format!("目标：{}",r.assign_property_id));
-                ui.small(format!("类别：{} · Uniclass：{} · CBS：{}",r.match_category.as_deref().unwrap_or("*"),r.match_uniclass_prefix.as_deref().unwrap_or("*"),r.match_cbs_prefix.as_deref().unwrap_or("*")));
+                ui.small(crate::localize::tr_message(ui.ctx(),format!("目标：{}",r.assign_property_id)));
+                ui.small(crate::localize::tr_message(ui.ctx(),format!("类别：{} · Uniclass：{} · CBS：{}",r.match_category.as_deref().unwrap_or("*"),r.match_uniclass_prefix.as_deref().unwrap_or("*"),r.match_cbs_prefix.as_deref().unwrap_or("*"))));
             }
             if let Some((a,b))=move_op{rules.swap(a,b);}
             if rules!=self.doc.property_library.rules{match self.update_rule_set(rules){Ok(())=>self.notify("规则库已更新版本，未应用到任何构件",false),Err(e)=>self.notify(e,true)}}
             Self::prop_row(ui,"名称:",&mut self.props_state.new_rule_name);
-            egui::ComboBox::from_id_salt("rule-category").selected_text(if self.props_state.new_rule_cat.is_empty(){"类别（不限）"}else{self.props_state.new_rule_cat.as_str()}).show_ui(ui,|ui|{
-                ui.selectable_value(&mut self.props_state.new_rule_cat,String::new(),"不限类别");
+            egui::ComboBox::from_id_salt("rule-category").selected_text(if self.props_state.new_rule_cat.is_empty(){crate::localize::tr(ui.ctx(),"类别（不限）")}else{self.props_state.new_rule_cat.as_str()}).show_ui(ui,|ui|{
+                ui.selectable_value(&mut self.props_state.new_rule_cat,String::new(),crate::localize::tr(ui.ctx(),"不限类别"));
                 for cat in [EntityCategory::MepSkidFrame,EntityCategory::MepPipe,EntityCategory::MepDuct,EntityCategory::MepCableTray,EntityCategory::MepEquipment,EntityCategory::BimColumn,EntityCategory::BimBeam,EntityCategory::BimSlab,EntityCategory::BimWall,EntityCategory::BimCurtainWall,EntityCategory::SiteEarthworks,EntityCategory::SketchExtrusion]{ui.selectable_value(&mut self.props_state.new_rule_cat,cat.as_str().into(),cat.as_str());}
             });
             Self::prop_row(ui,"CBS 前缀:",&mut self.props_state.new_rule_cbs);
             Self::prop_row(ui,"Uniclass 前缀:",&mut self.props_state.new_rule_uniclass);
-            egui::ComboBox::from_id_salt("rule-material").selected_text(self.doc.property_library.get(&self.props_state.new_rule_prop_id).map_or("选择目标材料",|p|p.name.as_str())).show_ui(ui,|ui|{
+            egui::ComboBox::from_id_salt("rule-material").selected_text(self.doc.property_library.get(&self.props_state.new_rule_prop_id).map_or(crate::localize::tr(ui.ctx(),"选择目标材料"),|p|p.name.as_str())).show_ui(ui,|ui|{
                 for p in self.doc.property_library.profiles.values(){ui.selectable_value(&mut self.props_state.new_rule_prop_id,p.id.clone(),&p.name);}
             });
-            ui.checkbox(&mut self.props_state.allow_global_rule,"明确允许空条件规则匹配所有范围内构件");
-            if ui.button("+ 添加规则").clicked(){
+            ui.checkbox(&mut self.props_state.allow_global_rule,crate::localize::tr(ui.ctx(),"明确允许空条件规则匹配所有范围内构件"));
+            if ui.button(crate::localize::tr(ui.ctx(),"+ 添加规则")).clicked(){
                 fn opt(s:&str)->Option<String>{(!s.trim().is_empty()).then(||s.trim().to_owned())}
                 let rule=BatchAssignmentRule{id:format!("rule-custom-{}",Uuid::new_v4()),version:1,name:self.props_state.new_rule_name.trim().into(),match_category:opt(&self.props_state.new_rule_cat),match_uniclass_prefix:opt(&self.props_state.new_rule_uniclass),match_cbs_prefix:opt(&self.props_state.new_rule_cbs),assign_property_id:self.props_state.new_rule_prop_id.clone(),enabled:true};
                 if rule.match_category.is_none()&&rule.match_uniclass_prefix.is_none()&&rule.match_cbs_prefix.is_none()&&!self.props_state.allow_global_rule{self.notify("空条件须明确允许全匹配",true);}
@@ -210,19 +214,19 @@ impl EngCraftDesktopApp{
     pub(crate) fn rule_window(&mut self,ctx:&egui::Context){
         let Some(p)=self.manager.rules.take() else{return};
         let (mut open,mut apply,mut refresh,mut cancel)=(true,false,false,false);
-        egui::Window::new(format!("{} · 事务预览",p.request.kind.label())).id(egui::Id::new("property-batch-preview")).open(&mut open).default_width(670.).show(ctx,|ui|{
-            ui.strong(format!("{} · 构件范围 {} · 更新 {} · 锁定 {} · 冲突 {} · 无效材料 {}",p.request.scope.label(),p.scope_count,p.changes.len(),p.locked,p.conflicts,p.missing));
-            ui.small(format!("工程 R{} · 规则库 V{} · {}",p.revision,p.rule_set_revision,if p.request.priority_conflicts{"优先级冲突已明确授权"}else{"冲突默认拒绝"}));
-            if let Some((mass,total,carbon))=p.projected{ui.label(format!("计量质量 {} → {} kg\n已计含税金额 {} → {} {}\n已计隐含碳 {} → {} tCO₂e",self.qto.total_mass_kg,mass,self.cost.grand_total_incl_tax,total,self.cost.currency.code(),self.cost.total_embodied_carbon_tco2e,carbon));}
-            if let Some(direct)=p.projected_direct{ui.label(format!("已计直接费 {} → {} {}",self.cost.direct_cost_total,direct,self.cost.currency.code()));}
-            if !p.pricing_issues.is_empty(){ui.colored_label(SW_ERR,format!("候选仍有 {} 项未计量/计价，不代表完整预算",p.pricing_issues.len()));}
-            for error in &p.errors{ui.colored_label(SW_ERR,error);}
+        egui::Window::new(crate::localize::tr_message(ctx,format!("{} · 事务预览",crate::localize::tr(ctx,p.request.kind.label())))).id(egui::Id::new("property-batch-preview")).open(&mut open).default_width(670.).show(ctx,|ui|{
+            ui.strong(crate::localize::tr_message(ui.ctx(),format!("{} · 构件范围 {} · 更新 {} · 锁定 {} · 冲突 {} · 无效材料 {}",crate::localize::tr(ui.ctx(),p.request.scope.label()),p.scope_count,p.changes.len(),p.locked,p.conflicts,p.missing)));
+            ui.small(crate::localize::tr_message(ui.ctx(),format!("工程 R{} · 规则库 V{} · {}",p.revision,p.rule_set_revision,crate::localize::tr(ui.ctx(),if p.request.priority_conflicts{"优先级冲突已明确授权"}else{"冲突默认拒绝"}))));
+            if let Some((mass,total,carbon))=p.projected{ui.label(crate::localize::tr_message(ui.ctx(),format!("计量质量 {} → {} kg\n已计含税金额 {} → {} {}\n已计隐含碳 {} → {} tCO₂e",self.qto.total_mass_kg,mass,self.cost.grand_total_incl_tax,total,self.cost.currency.code(),self.cost.total_embodied_carbon_tco2e,carbon)));}
+            if let Some(direct)=p.projected_direct{ui.label(crate::localize::tr_message(ui.ctx(),format!("已计直接费 {} → {} {}",self.cost.direct_cost_total,direct,self.cost.currency.code())));}
+            if !p.pricing_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("候选仍有 {} 项未计量/计价，不代表完整预算",p.pricing_issues.len())));}
+            for error in &p.errors{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),error));}
             ui.horizontal(|ui|{
-                apply=ui.add_enabled(p.errors.is_empty()&&!p.changes.is_empty()&&self.doc.revision==p.revision,egui::Button::new("确认批配")).clicked();
-                refresh=ui.button("刷新预览").clicked();
-                if ui.button("取消批配").clicked(){cancel=true;}
+                apply=ui.add_enabled(p.errors.is_empty()&&!p.changes.is_empty()&&self.doc.revision==p.revision,egui::Button::new(crate::localize::tr(ui.ctx(),"确认批配"))).clicked();
+                refresh=ui.button(crate::localize::tr(ui.ctx(),"刷新预览")).clicked();
+                if ui.button(crate::localize::tr(ui.ctx(),"取消批配")).clicked(){cancel=true;}
             });
-            egui::ScrollArea::vertical().max_height(430.).show(ui,|ui|{for row in &p.rows{ui.label(row);ui.separator();}});
+            egui::ScrollArea::vertical().max_height(430.).show(ui,|ui|{for (zh,en) in &p.rows{ui.label(if crate::localize::english(ui.ctx()){en}else{zh});ui.separator();}});
         });
         if apply{match self.commit_batch(&p){Ok(n)=>self.notify(format!("已原子更新 {n} 个构件；审计及下游已重算"),false),Err(e)=>{self.notify(e,true);self.manager.rules=Some(p);}}}
         else if refresh{let mut r=p.request.clone();if r.scope!=Scope::All{r.anchor=self.selected_id;}self.manager.rules=Some(self.make_batch_plan(r));}
@@ -259,7 +263,7 @@ mod tests{
     }
     fn rule(id:&str,pid:&str)->BatchAssignmentRule{BatchAssignmentRule{id:id.into(),version:1,name:format!("合成规则 {id}"),match_category:Some("SketchExtrusion".into()),match_uniclass_prefix:None,match_cbs_prefix:None,assign_property_id:pid.into(),enabled:true}}
     fn click(a:&mut EngCraftDesktopApp,label:&str,modal:bool){
-        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1500.,1000.))),events,..Default::default()},|ctx|{
             egui::CentralPanel::default().show(ctx,|ui|{if !modal{a.props_dimension_editor(ui);}});if modal{a.rule_window(ctx);}
         });
@@ -291,6 +295,19 @@ mod tests{
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();
         std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1920,1200],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+    }
+    #[test]
+    fn properties_i18n_actual_batch_dialog(){
+        let mut a=fixture();let rev=a.doc.revision;let old=a.doc.entities.clone();
+        a.ui_lang=UiLang::EnUs;click(&mut a,"Preview paired classification",false);
+        let p=a.manager.rules.as_ref().unwrap();
+        assert_eq!((p.scope_count,p.changes.len(),p.locked),(3,2,1));assert!(p.errors.is_empty());
+        assert_eq!(a.doc.entities,old);assert_eq!(a.doc.revision,rev);
+        assert!(p.rows.iter().any(|(_,en)|en.contains("Pending update")));
+        assert!(p.rows.iter().any(|(_,en)|en.contains("Locked; skipped")));
+        capture(&mut a,"UI02B_04_en_batch");
+        click(&mut a,"Confirm assignment",true);
+        assert_eq!(a.doc.revision,rev+1);assert_eq!(a.qto.total_mass_kg,dec!(3000));assert_eq!(a.doc.entities[2],old[2]);assert_eq!(a.doc.entities[3],old[3]);
     }
     #[test]
     fn scoped_classification_rule_priority_atomicity_and_roundtrip_actual_clicks(){
