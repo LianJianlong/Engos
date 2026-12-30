@@ -1393,7 +1393,7 @@ impl Drawing {
     ) {
         let scene = self.scene(doc, hidden, limit);
         ui.horizontal(|ui| {
-            if ui.small_button("适配 F").clicked() {
+            if ui.small_button(crate::localize::tr(ui.ctx(),"适配 F")).clicked() {
                 self.reset_camera();
             }
             for (t, k) in [("−", 0.8), ("+", 1.25)] {
@@ -1403,18 +1403,18 @@ impl Drawing {
             }
             ui.label(format!("{:.0}%", self.zoom * 100.));
             if ui
-                .add_enabled(!self.undo.is_empty(), egui::Button::new("撤销"))
+                .add_enabled(!self.undo.is_empty(), egui::Button::new(crate::localize::tr(ui.ctx(),"撤销")))
                 .clicked()
             {
                 self.history(false, doc);
             }
             if ui
-                .add_enabled(!self.redo.is_empty(), egui::Button::new("重做"))
+                .add_enabled(!self.redo.is_empty(), egui::Button::new(crate::localize::tr(ui.ctx(),"重做")))
                 .clicked()
             {
                 self.history(true, doc);
             }
-            if ui.small_button("选择 / Esc").clicked() {
+            if ui.small_button(crate::localize::tr(ui.ctx(),"选择 / Esc")).clicked() {
                 self.set_tool(Tool::Select);
             }
         });
@@ -1577,7 +1577,7 @@ impl EngCraftDesktopApp {
         self.vp.mode = ViewportMode::Drawing2D;
         self.drawing.group = group;
         self.drawing.set_tool(tool);
-        self.task_tab = TaskTab::ViewPalette;
+        self.task_tab=TaskTab::None;self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
     }
     pub(super) fn insert_standard_views(&mut self)->bool{
         if self.drawing.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty(){
@@ -1677,7 +1677,7 @@ impl EngCraftDesktopApp {
         if btn(
             SwIcon::CostingBoq,
             "表格",
-            self.drawing.group == 3 && self.task_tab == TaskTab::ViewPalette,
+            self.drawing.group==3&&self.left_pane_visible,
             "图纸明细表、算量表及修订记录",
         ) {
             self.sheet_edit(3, Tool::Select);
@@ -1685,11 +1685,11 @@ impl EngCraftDesktopApp {
         if btn(
             SwIcon::ViewPaletteIcon,
             "视图调色板",
-            self.task_tab == TaskTab::ViewPalette,
+            self.left_pane_visible&&self.left_tab==LeftTab::PropertyMgr,
             "打开或收起图纸设置",
         ) {
-            if self.task_tab == TaskTab::ViewPalette {
-                self.task_tab = TaskTab::None;
+            if self.left_pane_visible&&self.left_tab==LeftTab::PropertyMgr {
+                self.left_pane_visible=false;
             } else {
                 self.sheet_edit(0, Tool::Select);
             }
@@ -1746,21 +1746,16 @@ impl EngCraftDesktopApp {
         let mut issue_action=None;
         let current_issue_source=if self.drawing.group==4{self.drawing.issue_source(&self.doc,&self.hidden_ids,self.rollback_limit)}else{String::new()};
         let d = &mut self.drawing;
-        ui.horizontal_wrapped(|ui| {
-            for (i, t) in ["图纸", "剖面 / 局部", "标注", "表格", "发图记录"].iter().enumerate() {
-                if ui.selectable_label(d.group == i, *t).clicked() {
-                    d.group = i;
-                    d.set_tool(Tool::Select);
-                }
-            }
-        });
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"图纸",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"剖面 / 局部",SwIcon::SectionCut),crate::compact_ui::TreeEntry::new(2,"标注",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(3,"表格",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(4,"发图记录",SwIcon::ExportArrow)];
+        if crate::compact_ui::tree(ui,"工程图",&nodes,&mut d.group){d.set_tool(Tool::Select);}
+
         ui.separator();
         match d.group {
             0 => {
-                ui.strong("A3 横向 · 420 × 297 mm");
-                ui.label("图名");
+                ui.strong(crate::localize::tr(ui.ctx(),"A3 横向 · 420 × 297 mm"));
+                ui.label(crate::localize::tr(ui.ctx(),"图名"));
                 ui.add(egui::TextEdit::singleline(&mut d.sheet.title).char_limit(36));
-                ui.label("图号 / 制图人");
+                ui.label(crate::localize::tr(ui.ctx(),"图号 / 制图人"));
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut d.sheet.number)
@@ -1771,18 +1766,18 @@ impl EngCraftDesktopApp {
                         egui::TextEdit::singleline(&mut d.sheet.author)
                             .desired_width(100.)
                             .char_limit(18)
-                            .hint_text("制图人"),
+                            .hint_text(crate::localize::tr(ui.ctx(),"制图人")),
                     );
                 });
                 if d.sheet.frame_style==FrameStyle::ProfessionalA3{
                     ui.horizontal(|ui|{
-                        ui.label("审核");
+                        ui.label(crate::localize::tr(ui.ctx(),"审核"));
                         ui.add(egui::TextEdit::singleline(&mut d.sheet.checker).desired_width(85.).char_limit(24));
-                        ui.label("日期");
+                        ui.label(crate::localize::tr(ui.ctx(),"日期"));
                         ui.add(egui::TextEdit::singleline(&mut d.sheet.date).desired_width(90.).char_limit(20));
                     });
                 }
-                ui.small(if d.sheet.views_inserted{"已插入标准三视图"}else{"尚未插入三视图；选择范围本身不生成视图。"});
+                ui.small(if d.sheet.views_inserted{crate::localize::tr(ui.ctx(),"标准视图：已插入")}else{crate::localize::tr(ui.ctx(),"标准视图：未插入")});
                 ui.separator();
                 let scope = d
                     .sheet
@@ -1794,7 +1789,7 @@ impl EngCraftDesktopApp {
                     .selected_text(short(scope, 26))
                     .width(220.)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut d.sheet.scope, None, "全部可见构件");
+                        ui.selectable_value(&mut d.sheet.scope, None, crate::localize::tr(ui.ctx(),"全部可见构件"));
                         for e in self
                             .doc
                             .entities
@@ -1805,12 +1800,12 @@ impl EngCraftDesktopApp {
                             ui.selectable_value(&mut d.sheet.scope, Some(e.id), &e.name);
                         }
                     });
-                if ui.button("仅显示当前选中构件").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"仅显示当前选中构件")).clicked() {
                     d.sheet.scope = self.selected_id;
                 }
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut d.sheet.first, false, "第三角投影");
-                    ui.selectable_value(&mut d.sheet.first, true, "第一角投影");
+                    ui.selectable_value(&mut d.sheet.first, false, crate::localize::tr(ui.ctx(),"第三角投影"));
+                    ui.selectable_value(&mut d.sheet.first, true, crate::localize::tr(ui.ctx(),"第一角投影"));
                 });
                 ui.horizontal(|ui| {
                     if ui
@@ -1826,16 +1821,16 @@ impl EngCraftDesktopApp {
                             .speed(1.),
                     );
                 });
-                ui.small("0 为自动。滚轮只改变屏幕显示比例。");
-                ui.checkbox(&mut d.sheet.hidden, "显示内部轮廓虚线");
-                ui.label("辅助投影");
+
+                ui.checkbox(&mut d.sheet.hidden, crate::localize::tr(ui.ctx(),"显示内部轮廓虚线"));
+                ui.label(crate::localize::tr(ui.ctx(),"辅助投影"));
                 let visible_model=!d.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty();
                 ui.horizontal_wrapped(|ui| {
                     for v in [View::Left, View::Back, View::Bottom, View::Blank] {
                         if ui.add_enabled(visible_model||v==View::Blank,egui::SelectableLabel::new(d.sheet.extra==v,v.label())).clicked(){d.sheet.extra=v;}
                     }
                 });
-                if !visible_model{ui.small("无可见模型，需先建模或选择可见范围。");}
+                if !visible_model{ui.small(crate::localize::tr(ui.ctx(),"无可见模型"));}
             }
             1 => {
                 let visible_model=!d.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty();
@@ -1889,7 +1884,7 @@ impl EngCraftDesktopApp {
                             .char_limit(60)
                             .desired_width(158.),
                     );
-                    if ui.button("注释").clicked() {
+                    if ui.button(crate::localize::tr(ui.ctx(),"注释")).clicked() {
                         d.set_tool(Tool::Note);
                     }
                 });
@@ -1929,7 +1924,7 @@ impl EngCraftDesktopApp {
                     if ui.button("手动序号").clicked() {
                         d.set_tool(Tool::Balloon);
                     }
-                    if ui.button("中心线").clicked() {
+                    if ui.button(crate::localize::tr(ui.ctx(),"中心线")).clicked() {
                         d.set_tool(Tool::Center);
                     }
                 });
@@ -1994,7 +1989,7 @@ impl EngCraftDesktopApp {
                         if ui.add_enabled(movable, egui::Button::new("移动")).clicked() {
                             d.set_tool(Tool::Move);
                         }
-                        if ui.button("删除").clicked() {
+                        if ui.button(crate::localize::tr(ui.ctx(),"删除")).clicked() {
                             d.sheet.marks.remove(i);
                             d.set_tool(Tool::Select);
                         }
@@ -2057,14 +2052,14 @@ impl EngCraftDesktopApp {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            inspect=ui.button("出图检查").clicked();
-            if ui.button("导出 DXF").clicked() {
+            inspect=ui.button(crate::localize::tr(ui.ctx(),"出图检查")).clicked();
+            if ui.button(crate::localize::tr(ui.ctx(),"导出 DXF")).clicked() {
                 export = Some(false)
             }
-            if ui.button("打印用 SVG").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"打印用 SVG")).clicked() {
                 export = Some(true)
             }
-            if ui.button("保存工程包").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"保存工程包")).clicked() {
                 save = true;
             }
         });

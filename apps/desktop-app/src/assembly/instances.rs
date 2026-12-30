@@ -349,7 +349,11 @@ impl EngCraftDesktopApp{
         match serde_json::to_vec_pretty(&data){Ok(bytes)=>self.save_export_file(&format!("assembly-instances-r{}-{}.json",d.revision,&digest[..12]),&bytes),Err(e)=>self.notify(e.to_string(),true)}
     }
     pub(crate) fn instance_panel(&mut self,ui:&mut Ui){
-        ui.label("独立实例装配：组原点相对父组，实例原点相对组。只支持平移。源CAD实体与工程QTO不变。");
+        let mut page=if self.sidebar.pages[5]<10{11}else{self.sidebar.pages[5]};
+        let nodes=[crate::compact_ui::TreeEntry::new(10,"节点树",SwIcon::TreeAssembly),crate::compact_ui::TreeEntry::new(11,"实例与位姿",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(12,"配合",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(13,"事务预览",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(14,"碰撞与计量",SwIcon::CostingBoq)];
+        crate::compact_ui::tree(ui,"独立实例",&nodes,&mut page);self.sidebar.pages[5]=page;ui.separator();
+
+        ui.small("独立实例 · 平移 · 不改变CAD/QTO");
         let d=self.doc.assembly_instances.clone();let r=self.current_instance_report();
         if let Err(e)=validate_audit(&d){ui.colored_label(SW_ERR,e);}
         ui.horizontal(|ui|{
@@ -357,6 +361,7 @@ impl EngCraftDesktopApp{
             if ui.button("重做实例操作").clicked(){self.instance_history(true);}
             if ui.button("导出实例装配JSON").clicked(){self.export_instances();}
         });
+        if page==10{
         Self::group_box(ui,"1. 稳定装配节点树",|ui|{
             ui.label(format!("布局 R{} · {}组 · {}实例 · {}关系",d.revision,d.layout.groups.len(),d.layout.instances.len(),d.layout.mates.len()));
             if ui.selectable_label(self.assembly_state.instances.group.is_none(),"根装配坐标 ROOT").clicked(){self.instance_select_group(None);}
@@ -371,7 +376,9 @@ impl EngCraftDesktopApp{
                 });
             }
         });
+        }
         let mut todo=None;
+        if page==11{
         Self::group_box(ui,"2. 源、父组、局部位姿（mm）",|ui|{
             let s=&mut self.assembly_state.instances;
             egui::ComboBox::from_id_salt("inst_group").width(250.).selected_text(format!("父组/目标组：{}",d.layout.groups.iter().find(|g|Some(g.id)==s.group).map(|g|g.name.as_str()).unwrap_or("ROOT"))).show_ui(ui,|ui|{
@@ -388,6 +395,8 @@ impl EngCraftDesktopApp{
                 for (b,o) in [("预览新组",Op::Group),("预览移动组",Op::MoveGroup),("预览删除空组",Op::DeleteGroup),("预览插入实例",Op::Insert),("预览复制实例",Op::Duplicate),("预览移动实例",Op::Move),("预览更新源绑定",Op::Rebind),("预览固定/解固",Op::Fix),("预览抑制/恢复",Op::Suppress),("预览删除实例",Op::Delete)]{if ui.button(b).clicked(){todo=Some(o);}}
             });
         });
+        }
+        if page==12{
         Self::group_box(ui,"3. 实例相对面配合",|ui|{
             let s=&mut self.assembly_state.instances;
             ui.label(format!("A：{}",d.layout.instances.iter().find(|i|Some(i.id)==s.selected).map(|i|i.name.as_str()).unwrap_or("请选择实例")));
@@ -401,11 +410,13 @@ impl EngCraftDesktopApp{
                 ui.horizontal(|ui|{if ui.small_button(if m.suppressed{"预览恢复"}else{"预览暂停"}).clicked(){todo=Some(Op::ToggleMate(axis.id));}if ui.small_button("预览删除关系").clicked(){todo=Some(Op::DeleteMate(axis.id));}});
             }}
         });
-        if let Some(op)=todo{self.prepare_instance(op);}
+        }
+        if let Some(op)=todo{self.prepare_instance(op);if self.assembly_state.instances.plan.is_some(){page=13;self.sidebar.pages[5]=13;}}
         if let Some(e)=&self.assembly_state.instances.error{ui.colored_label(SW_ERR,e);}
         let mut confirm=false;let mut cancel=false;
         if let Some(p)=&self.assembly_state.instances.plan{
             let current=self.instance_plan_current();
+            if page==13{
             Self::group_box(ui,"4. 实例事务预览（尚未提交）",|ui|{
                 ui.strong(p.op.label());ui.small(format!("输入SHA {}…",&p.source[..12]));
                 ui.label(format!("有效实例 {} → {} · 干涉/候选 {} → {}",p.before.resolved,p.after.resolved,p.before.clashes.len(),p.after.clashes.len()));
@@ -416,9 +427,11 @@ impl EngCraftDesktopApp{
                 if !current{ui.colored_label(SW_ERR,"来源或输入过期，请重新预览");}
                 ui.horizontal(|ui|{confirm=ui.add_enabled(current&&p.blockers.is_empty(),egui::Button::new("确认实例事务")).clicked();cancel=ui.button("取消实例预览").clicked();});
             });
+            }
         }
-        if cancel{self.assembly_state.instances.plan=None;self.assembly_state.instances.error=None;self.vp.fit_next=true;}
-        if confirm{if let Err(e)=self.commit_instance(){self.assembly_state.instances.error=Some(e.clone());self.notify(e,true);}}
+        if cancel{self.assembly_state.instances.plan=None;self.assembly_state.instances.error=None;self.vp.fit_next=true;self.sidebar.pages[5]=11;}
+        if confirm{if let Err(e)=self.commit_instance(){self.assembly_state.instances.error=Some(e.clone());self.notify(e,true);}else{self.sidebar.pages[5]=11;}}
+        if page==14{
         Self::group_box(ui,"5. 当前实例场景与工程计量边界",|ui|{
             ui.label(format!("有效 {} / 抑制 {} · 独立源 {} · 未知实体量 {}",r.resolved,r.suppressed,r.unique_sources,r.unknown_volume_instances));
             ui.label(format!("按源去重的已知几何量 {} m³",r.source_known_volume_m3.round_dp(6)));
@@ -433,6 +446,7 @@ impl EngCraftDesktopApp{
                 ui.small(format!("{} · 源几何SHA {:.12}",row.status,row.source_hash));
             }
         });
+        }
     }
     fn inst_field(ui:&mut Ui,label:&str,value:&mut String){ui.horizontal(|ui|{ui.label(label);ui.add(egui::TextEdit::singleline(value).desired_width(135.));});}
 }
@@ -489,7 +503,7 @@ mod tests{
         std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1920,1500],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
     }
     fn commit(a:&mut EngCraftDesktopApp,label:&str){
-        click(a,label);let plan=a.assembly_state.instances.plan.as_ref().unwrap_or_else(||panic!("no plan: {:?}",a.assembly_state.instances.error));
+        click(a,if label=="预览实例轴向配合"{"配合"}else{"实例与位姿"});click(a,label);let plan=a.assembly_state.instances.plan.as_ref().unwrap_or_else(||panic!("no plan: {:?}",a.assembly_state.instances.error));
         assert!(plan.blockers.is_empty(),"{:?}",plan.blockers);
         click(a,"确认实例事务");assert!(a.assembly_state.instances.plan.is_none());
     }
@@ -520,11 +534,11 @@ mod tests{
         assert!(validate_audit(&a.doc.assembly_instances).is_ok());
         // Fixed occurrence anchors parent group pose.
         a.instance_pick(ai);commit(&mut a,"预览固定/解固");
-        a.instance_select_group(Some(g1));fields(&mut a,"G1","5000","0","0");click(&mut a,"预览移动组");
+        a.instance_select_group(Some(g1));fields(&mut a,"G1","5000","0","0");click(&mut a,"实例与位姿");click(&mut a,"预览移动组");
         assert!(a.assembly_state.instances.plan.as_ref().unwrap().blockers.iter().any(|s|s.contains("固定实例")));
         let before=a.doc.assembly_instances.clone();assert!(a.commit_instance().is_err());assert_eq!(a.doc.assembly_instances,before);
         a.instance_pick(bi);a.assembly_state.instances.group=Some(g2);fields(&mut a,"B","200","0","0");
-        click(&mut a,"预览移动实例");assert!(a.assembly_state.instances.plan.as_ref().unwrap().blockers.iter().any(|s|s.contains("相交")||s.contains("间隔")));
+        click(&mut a,"实例与位姿");click(&mut a,"预览移动实例");assert!(a.assembly_state.instances.plan.as_ref().unwrap().blockers.iter().any(|s|s.contains("相交")||s.contains("间隔")));
         capture(&mut a,"06B_conflict");click(&mut a,"取消实例预览");assert_eq!(a.doc.entities,vec![source.clone()]);
         let saved=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&saved).unwrap().1);
         assert_eq!(a.doc.assembly_instances.layout.instances.len(),2);assert_eq!(a.doc.assembly_instances.layout.mates[0].axis.as_ref().unwrap().id,mateid);assert!(validate_audit(&a.doc.assembly_instances).is_ok());

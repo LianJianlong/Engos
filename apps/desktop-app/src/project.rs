@@ -60,24 +60,27 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn audit_panel(&mut self, ui: &mut Ui) {
-        ui.heading("10 工程审计");
+        let mut page=self.sidebar.pages[9];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"规则检查",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(1,"问题定位",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(2,"量价核对",SwIcon::CostingBoq)];
+        crate::compact_ui::tree(ui,"工程审计",&nodes,&mut page);self.sidebar.pages[9]=page;ui.separator();
+
         if ui.button("导出可打印报告（HTML）").clicked() {
             self.export_audit();
         }
-        ui.label("基于当前工程规则及包围盒检查，需人工复核。");
+        ui.small("需人工复核");
         if ui.button("重新核算").clicked() {
             self.refresh_document();
         }
-        for c in &self.constraints.checks {
+        if page==0{for c in &self.constraints.checks {
             ui.colored_label(
                 if c.passed { SW_OK } else { Color32::DARK_RED },
                 format!("{} · {}", if c.passed { "通过" } else { "复核" }, c.title),
             );
             ui.label(format!("实测 {} / 阈值 {}", c.actual_value, c.threshold))
                 .on_hover_text(&c.message);
-        }
+        }}
         ui.separator();
-        let hard = self
+        if page==1{let hard = self
             .constraints
             .clashes
             .iter()
@@ -95,7 +98,8 @@ impl EngCraftDesktopApp {
         {
             self.switch_module(ModuleId::Props);
         }
-        let total: Decimal = self.cost.boq_lines.iter().map(|l| l.line_total).sum();
+        }
+        if page==2{let total: Decimal = self.cost.boq_lines.iter().map(|l| l.line_total).sum();
         ui.label(format!(
             "BOQ 明细合计 {} {}\n与直接费差额 {}",
             self.cost.currency_symbol,
@@ -104,7 +108,7 @@ impl EngCraftDesktopApp {
         ));
         if ui.button("核对项目造价").clicked() {
             self.switch_module(ModuleId::Costing);
-        }
+        }}
     }
 }
 
@@ -461,7 +465,7 @@ impl EngCraftDesktopApp {
                                                     key = k.into();
                                                     val = value.clone();
                                                 }
-                                                if ui.small_button("删除").clicked() {
+                                                if ui.small_button(crate::localize::tr(ui.ctx(),"删除")).clicked() {
                                                     action = Some((k.to_owned(), None));
                                                 }
                                             });

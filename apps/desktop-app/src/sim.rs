@@ -421,6 +421,10 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn sim_panel(&mut self, ui: &mut Ui) {
+        let mut page=self.sidebar.pages[4];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"目标与类型",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"边界与荷载",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(2,"结果",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(3,"算例历史",SwIcon::TreeFolder)];
+        crate::compact_ui::tree(ui,"仿真",&nodes,&mut page);self.sidebar.pages[4]=page;ui.separator();
+
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -432,7 +436,7 @@ impl EngCraftDesktopApp {
                         .clicked()
                     {
                         let d = self.sim_state.domain;
-                        self.sim_run_with_state(d);
+                        self.sim_run_with_state(d);self.sidebar.pages[4]=2;page=2;
                     }
                     if ui.button(RichText::new("× 清除").color(SW_ERR)).clicked() {
                         self.sim_result = None;
@@ -450,6 +454,7 @@ impl EngCraftDesktopApp {
             .map(|e| e.name.clone())
             .unwrap_or_else(|| "未选中构件".into());
 
+        if page==0{
         Self::group_box(ui, "1. 算例类型与目标构件", |ui| {
             ui.label(
                 RichText::new(format!("目标构件: {sel_name}"))
@@ -488,10 +493,12 @@ impl EngCraftDesktopApp {
                 }
             });
         });
+        }
 
+        if page==1{
         Self::group_box(ui, "2. 解析估算 · 边界与采样", |ui| {
-            ui.label(if self.sim_state.domain==SimulationDomain::PhysicalStructural{"仅水平单跨实心矩形钢梁，Euler–Bernoulli小变形弹性筛查；非通用有限元、不含稳定、连接、疲劳或规范荷载组合。"}else{"仅均质实心矩形单板，用户明确法向、材料适用与边界。非耦合场、有限元或认证。"});
-            ui.small("静力Deck是未执行的模板；其他专业导出解析计算记录。采样不是网格或收敛，3D只标识目标。");
+            ui.small("解析筛查 · 非有限元").on_hover_text("适用范围见指南");
+
             if self.sim_state.domain == SimulationDomain::PhysicalStructural {
                 egui::ComboBox::from_id_salt("sim_fixture_cb")
                     .width(235.0)
@@ -579,10 +586,13 @@ impl EngCraftDesktopApp {
                 "显示视口示意网格（非有限元求解）",
             );
         });
+        }
 
         self.invalidate_case();
         if let Some(error)=&self.sim_state.error{ui.colored_label(SW_ERR,error);}
+        if page==2&&self.sim_result.is_none(){ui.small("暂无有效算例结果");}
         if let Some(sim) = self.sim_result.clone() {
+            if page==2{
             Self::group_box(ui, "3. 解析筛查结果与站位探针", |ui| {
                 let status_col = if sim.passed { SW_OK } else { SW_ERR };
                 let status_txt=if sim.structural.as_ref().is_some_and(|t|!t.small_deflection||!t.response_elastic){"× 超出线弹性/小变形适用域"}else if sim.passed{"输入筛查限值内（不是认证）"}else{"× 超出筛查限值"};
@@ -648,11 +658,13 @@ impl EngCraftDesktopApp {
 
                 });
             });
+            }
         }
 
         if !self.sim_state.history.is_empty() {
+            if page==3{
             Self::group_box(ui, "4. 算例历史对比", |ui| {
-                ui.label("最多32份历史记录，不自动覆盖旧案。复算使用当前构件和材料；JSON保留原输入、来源和结果。");
+                ui.small("最多32份 · 复算用当前输入");
                 let hist = self.sim_state.history.clone();
                 for case in &hist {
                     let item = &case.result;
@@ -699,6 +711,7 @@ impl EngCraftDesktopApp {
                     });
                 }
             });
+            }
         }
     }
 }

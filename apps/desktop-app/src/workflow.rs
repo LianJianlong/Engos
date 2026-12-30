@@ -24,6 +24,8 @@ impl EngCraftDesktopApp {
             .unwrap()
     }
     pub(super) fn step_context(&self) -> String {
+        if self.ui_lang==UiLang::EnUs{return match self.active_module{
+            ModuleId::Sketch=>format!("{} sketch records",self.doc.sketches.len()),ModuleId::Features=>format!("{} components",self.doc.entities.len()),ModuleId::Drawing2D=>format!("A3 sheet · {}",self.doc.project_code),ModuleId::Props=>format!("{} uncoded",self.qto.unclassified_draft_ids.len()),ModuleId::Simulation=>if self.sim_result.is_some(){"Analytical screening (not certification)".into()}else{"No case run".into()},ModuleId::Assembly=>if self.instance_mode(){format!("Instance layout R{} · {} instances",self.doc.assembly_instances.revision,self.doc.assembly_instances.layout.instances.len())}else{format!("{} interferences / candidates",self.constraints.clashes.len())},ModuleId::Motion4D=>if self.external_mode(){format!("Imported scenario R{} · source dates unchanged",self.doc.imported_motion.revision)}else if self.activity_mode(){format!("Activity calendar through D{} (review required)",self.activity_horizon())}else{format!("Legacy timing {} days",self.constraints.total_schedule_days)},ModuleId::Qto=>format!("{} quantity rows",self.qto.lines.len()),ModuleId::Costing=>format!("{}{} incl. tax{}",self.cost.currency_symbol,self.cost.grand_total_incl_tax,if self.cost.pricing_issues.is_empty(){""}else{" (incomplete)"}),ModuleId::Audit=>format!("{} rules to review",self.constraints.checks.iter().filter(|c|!c.passed).count()),ModuleId::Phase4Vo=>format!("Rev {} → {}",self.baseline.revision,self.doc.revision),ModuleId::SyncOperation=>format!("Project {}",self.doc.project_code),};}
         match self.active_module {
             ModuleId::Sketch => format!("工程内已有 {} 条草图记录", self.doc.sketches.len()),
             ModuleId::Features => format!("{} 个构件", self.doc.entities.len()),
@@ -102,17 +104,17 @@ impl EngCraftDesktopApp {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(if finished {
-                            "流程已结束".into()
+                            self.ui_lang.text("流程已结束","Workflow complete").into()
                         } else {
-                            format!("第 {} / 12 步", i + 1)
+                            if self.ui_lang==UiLang::EnUs{format!("Step {} / 12",i+1)}else{format!("第 {} / 12 步",i+1)}
                         })
                         .strong()
                         .color(SW_BLUE)
                         .size(11.5),
                     );
-                    ui.label(RichText::new(format!("完成 {done} · 跳过 {skipped}")).size(11.));
+                    ui.label(RichText::new(if self.ui_lang==UiLang::EnUs{format!("Done {done} · Skipped {skipped}")}else{format!("完成 {done} · 跳过 {skipped}")}).size(11.));
                     ui.separator();
-                    ui.label(RichText::new(STEPS[i].1).size(11.));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),STEPS[i].1)).size(11.));
                     if ui.available_width() > 560. {
                         ui.label(RichText::new(self.step_context()).size(11.).color(SW_MUTED));
                     }
@@ -121,31 +123,31 @@ impl EngCraftDesktopApp {
                             .add(
                                 egui::Button::new(
                                     RichText::new(if i == 11 {
-                                        "完成本步"
+                                        self.ui_lang.text("完成本步","Complete step")
                                     } else {
-                                        "完成并继续  ›"
+                                        self.ui_lang.text("完成并继续  ›","Complete & continue ›")
                                     })
                                     .color(Color32::WHITE)
                                     .size(11.5),
                                 )
                                 .fill(SW_BLUE),
                             )
-                            .on_hover_text("手动标记当前步骤完成，不会自动运行计算")
+                            .on_hover_text(crate::localize::tr(ui.ctx(),"手动标记当前步骤完成，不会自动运行计算"))
                             .clicked()
                         {
                             mark = Some(Done);
                         }
                         if ui
-                            .button("跳过")
-                            .on_hover_text("保留已提交的工程数据，丢弃未确认的特征预览。可稍后返回")
+                            .button(self.ui_lang.text("跳过","Skip"))
+                            .on_hover_text(crate::localize::tr(ui.ctx(),"保留已提交的工程数据，丢弃未确认的特征预览。可稍后返回"))
                             .clicked()
                         {
                             mark = Some(Skipped);
                         }
-                        if ui.add_enabled(i > 0, egui::Button::new("上一步")).clicked() {
+                        if ui.add_enabled(i > 0, egui::Button::new(self.ui_lang.text("上一步","Previous"))).clicked() {
                             go = Some(i - 1);
                         }
-                        if states[i] != Pending && ui.button("重开本步").clicked() {
+                        if states[i] != Pending && ui.button(self.ui_lang.text("重开本步","Reopen")).clicked() {
                             self.doc.workflow.steps[i] = Pending;
                         }
                         if finished && ui.button("保存工程").clicked() {

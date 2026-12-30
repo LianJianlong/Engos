@@ -259,6 +259,10 @@ impl EngCraftDesktopApp {
         });
         if was!=self.assembly_state.instances.mode{self.vp.fit_next=true;self.vp.context_menu_entity=None;if self.assembly_state.instances.mode{self.selected_id=None;}}
         if self.assembly_state.instances.mode{self.instance_panel(ui);return;}
+        let mut page=self.sidebar.pages[5].min(2);
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"定位与配合",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"干涉检查",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(2,"视图与运输",SwIcon::TreeFolder)];
+        crate::compact_ui::tree(ui,"装配",&nodes,&mut page);self.sidebar.pages[5]=page;ui.separator();
+
 
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
@@ -282,6 +286,7 @@ impl EngCraftDesktopApp {
             .selected_id
             .and_then(|id| self.doc.entities.iter().find(|e| e.id == id).cloned());
 
+        if page==0{
         Self::group_box(ui, "1. 装配配合 (SOLIDWORKS Mates)", |ui| {
             let a_name = sel_ent
                 .as_ref()
@@ -320,7 +325,7 @@ impl EngCraftDesktopApp {
                 });
             ui.label("沿全局轴定位与真实对面配合（B固定参考）");
             ui.indent("axis_placement", |ui| {
-                ui.small("A单轴平移，其他两轴不变；面配合只支持实心长方体，要求其他两轴投影重叠。");
+                ui.small("单轴平移 · 实心矩形面").on_hover_text("其他两轴投影需重叠；详见指南");
                 ui.checkbox(&mut self.assembly_state.connect,"确认时同时建立稳定轴向面配合");
                 ui.horizontal_wrapped(|ui| {
                     for (i, label) in ["+X", "−X", "+Y", "−Y", "+Z", "−Z"].iter().enumerate()
@@ -385,7 +390,7 @@ impl EngCraftDesktopApp {
                 });
             }
 
-            ui.small("下方为旧式检查条件，不会求解或移动构件；平行/同心需真实拓扑，未实现。");
+            ui.small("净距检查（不移动）");
             if ui.button("+ 添加净距检查条件").clicked() {
                 if let (Some(a), Some(b)) = (
                     sel_ent.as_ref(),
@@ -420,7 +425,7 @@ impl EngCraftDesktopApp {
                     ui.horizontal_wrapped(|ui|{
                         let mut suppressed=m.suppressed;
                         ui.add_enabled_ui(editable,|ui|{
-                            if ui.checkbox(&mut suppressed,"暂停").changed(){action=Some((idx,Some(suppressed)));}
+                            if ui.checkbox(&mut suppressed,crate::localize::tr(ui.ctx(),"暂停")).changed(){action=Some((idx,Some(suppressed)));}
                             if ui.small_button("× 删除").clicked(){action=Some((idx,None));}
                         });
                         let label=if let Some(axis)=&m.axis{format!("轴向 {} / {} mm · ID {}…",["+X","−X","+Y","−Y","+Z","−Z"].get(axis.face as usize).unwrap_or(&"?"),axis.gap_mm,&axis.id.to_string()[..8])}else{format!("旧检查 {} {:?}",m.kind.label(),m.distance_mm)};
@@ -436,8 +441,9 @@ impl EngCraftDesktopApp {
                 }
             }
         });
+        }
 
-        if let (Some(a),Some(b))=(sel_ent.as_ref(),self.doc.entities.iter().find(|e|Some(e.id)==self.assembly_state.partner&&Some(e.id)!=self.selected_id)){
+        if page==1{if let (Some(a),Some(b))=(sel_ent.as_ref(),self.doc.entities.iter().find(|e|Some(e.id)==self.assembly_state.partner&&Some(e.id)!=self.selected_id)){
             Self::group_box(ui,"A/B 实体校核（当前几何）",|ui|{
                 let p=spatial_pair(a,b);
                 ui.label(p.basis.label());
@@ -446,6 +452,8 @@ impl EngCraftDesktopApp {
                 ui.small(&p.detail);
             });
         }
+        }
+        if page==1{
         Self::group_box(ui, "2. 实体干涉与包围盒候选", |ui| {
             let clashes = self.constraints.clashes.clone();
             if let Some(check)=self.constraints.checks.iter().find(|c|c.id=="chk-spatial-clash"&&!c.passed){ui.colored_label(SW_ERR,&check.actual_value);}
@@ -490,7 +498,9 @@ impl EngCraftDesktopApp {
                 }
             }
         });
+        }
 
+        if page==2{
         Self::group_box(ui, "3. 爆炸视图与 DfMA 40ft 包络", |ui| {
             ui.checkbox(&mut self.vp.exploded_view, "展开爆炸视图 (Exploded View)");
             ui.checkbox(&mut self.vp.section_view_enabled, "剖面视图 (Section Cut)");
@@ -529,6 +539,7 @@ impl EngCraftDesktopApp {
                 }
             }
         });
+        }
     }
 }
 

@@ -715,7 +715,8 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
 
 /// Borderless flat SolidWorks CommandManager large icon button (icon top + text bottom, soft sky-blue hover).
 pub fn sw_ribbon_btn(ui: &mut Ui, icon: SwIcon, label: &str, active: bool) -> egui::Response {
-    let desired = Vec2::new(56.0, 52.0);
+    let label=super::localize::tr(ui.ctx(),label);let width=if super::localize::english(ui.ctx()){(label.chars().count() as f32*5.5+12.).max(56.)}else{56.};
+    let desired = Vec2::new(width,52.);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
     #[cfg(test)]
     if ui.is_enabled() && ui.clip_rect().contains(rect.center()) {
@@ -762,7 +763,8 @@ pub fn sw_ribbon_flyout_btn(
         ui.memory_mut(|m| m.open_popup(popup_id));
     }
     let is_open = ui.memory(|m| m.is_popup_open(popup_id));
-    let desired = Vec2::new(60.0, 52.0);
+    let label=super::localize::tr(ui.ctx(),label);let width=if super::localize::english(ui.ctx()){(label.chars().count() as f32*5.5+18.).max(60.)}else{60.};
+    let desired = Vec2::new(width,52.);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
     #[cfg(test)]
     if ui.is_enabled() && ui.clip_rect().contains(rect.center()) {
@@ -833,5 +835,5 @@ pub fn sw_icon_btn(ui: &mut Ui, icon: SwIcon, size: f32, active: bool, tip: &str
     }
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(size));
     paint_icon(ui.painter(), icon_rect, icon);
-    resp.on_hover_text(tip)
+    resp.on_hover_text(super::localize::tr(ui.ctx(),tip))
 }

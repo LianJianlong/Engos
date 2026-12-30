@@ -521,6 +521,9 @@ impl EngCraftDesktopApp {
         self.show_report("选区工期、清单与碰撞", lines.join("\n"));
     }
     pub(super) fn manager_tree(&mut self, ui: &mut Ui) {
+        if self.active_module==ModuleId::Features{
+            let mut page=self.sidebar.pages[1];let nodes=[crate::compact_ui::TreeEntry::new(0,"构件树",SwIcon::TreeAssembly),crate::compact_ui::TreeEntry::new(1,"特征历史",SwIcon::TreePart)];crate::compact_ui::tree(ui,"模型",&nodes,&mut page);self.sidebar.pages[1]=page;ui.separator();if page==1{self.model_feature_history_ui(ui,self.selected_id);return;}
+        }
         ui.spacing_mut().indent = 10.;
         ui.add(
             egui::TextEdit::singleline(&mut self.tree_filter)

@@ -13,6 +13,9 @@ mod sim;
 mod workflow;
 mod project;
 mod commands;
+mod compact_ui;
+mod localize;
+#[cfg(test)] mod compact_ui_tests;
 mod manager;
 mod proposal;
 mod audit;
@@ -186,6 +189,7 @@ enum UiLang {
 }
 
 impl UiLang {
+    fn text<'a>(&self,zh:&'a str,en:&'a str)->&'a str{if *self==Self::EnUs{en}else{zh}}
     fn toggle(&mut self) {
         *self = match self {
             Self::ZhCn => Self::EnUs,
@@ -313,6 +317,7 @@ struct EngCraftDesktopApp {
     rollback_limit: usize, // SolidWorks FeatureManager blue Rollback Bar
     unit_system: UnitSystem,
     ui_lang: UiLang,
+    ui_lang_path:Option<PathBuf>,
     welcome_open: bool,
     task_pinned: bool,
     manager: manager::Manager,
@@ -351,6 +356,7 @@ struct EngCraftDesktopApp {
     custom_fee_name: String,
     custom_fee_pct: String,
     guide_open: bool,
+    sidebar:compact_ui::SidebarState,
     project_file: String,
     export_dir: PathBuf,
     status_toast: Option<(String, bool)>,
@@ -360,7 +366,7 @@ struct EngCraftDesktopApp {
 impl EngCraftDesktopApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_solidworks_theme(&cc.egui_ctx);
-        Self::blank()
+        let mut a=Self::blank();a.ui_lang_path=localize::preference_path();if let Some(p)=&a.ui_lang_path{a.ui_lang=localize::read_language(p);}localize::set_context(&cc.egui_ctx,a.ui_lang);a
     }
 
     fn blank() -> Self {
@@ -451,7 +457,7 @@ impl EngCraftDesktopApp {
             transparent_ids: HashSet::new(),
             rollback_limit: entity_count,
             unit_system: UnitSystem::Mmgs,
-            ui_lang: UiLang::ZhCn,
+            ui_lang: UiLang::ZhCn,ui_lang_path:None,
             welcome_open: false,
             task_pinned: false,
             manager: Default::default(),
@@ -484,7 +490,7 @@ impl EngCraftDesktopApp {
             pareto_report: None,
             custom_fee_name: "BIM/Digital Twin Handover Fee".into(),
             custom_fee_pct: "1.5".into(),
-            guide_open:false, project_file,
+            guide_open:false,sidebar:Default::default(), project_file,
             export_dir,
             status_toast: None,
             demo_flyout_id: None,
@@ -560,15 +566,15 @@ impl EngCraftDesktopApp {
             ModuleId::Sketch => {
                 self.start_cad_sketch();
                 self.left_pane_visible = true;
-                self.left_tab = LeftTab::FeaturePbs;
+                self.left_tab = LeftTab::PropertyMgr;
             }
             ModuleId::Features => {
                 self.left_pane_visible = true;
             }
             ModuleId::Drawing2D => {
-                self.left_pane_visible=false;
+                self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
                 self.vp.mode = ViewportMode::Drawing2D;
-                self.task_tab=if self.drawing.is_blank_sheet(){TaskTab::None}else{TaskTab::ViewPalette};
+                self.task_tab=TaskTab::None;
             }
             ModuleId::Props => {
                 self.active_command = ActiveCommand::EditDualTags;
@@ -611,7 +617,7 @@ impl EngCraftDesktopApp {
                 self.left_tab = LeftTab::PropertyMgr;
                 self.refresh_document();
             }
-            ModuleId::SyncOperation => { self.task_tab = TaskTab::None; }
+            ModuleId::SyncOperation => { self.task_tab = TaskTab::None;self.left_pane_visible=false; }
             ModuleId::Phase4Vo => {
                 self.left_pane_visible = true;
                 self.left_tab = LeftTab::PropertyMgr;
@@ -798,6 +804,7 @@ impl EngCraftDesktopApp {
         self.sim_state.restore_cases(&doc);
         self.props_state=Default::default();
         self.qto_cost_state=Default::default();
+        self.sidebar=Default::default();
         self.assembly_state=Default::default();
         self.assembly_state.instances.mode=!doc.assembly_instances.layout.is_empty();
         self.motion4d_state=Default::default();
@@ -1226,6 +1233,7 @@ impl EngCraftDesktopApp {
 
 impl EngCraftDesktopApp {
     fn top_bar(&mut self, ctx: &egui::Context) {
+        localize::set_context(ctx,self.ui_lang);
         // ==================== 1. AUTHENTIC SOLIDWORKS 2026 MENU BAR + STANDARD TOOLBAR + VECTOR COMMANDMANAGER ====================
         egui::TopBottomPanel::top("sw_top_chrome")
             .frame(Frame::none().fill(SW_BG_CHROME))
@@ -1283,7 +1291,7 @@ impl EngCraftDesktopApp {
                             }
                             // Top-Right: Authentic SOLIDWORKS Search Commands Box + Zero-Float Precision Indicator
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("AI 助手").clicked(){self.task_tab=TaskTab::Ai;}
+                                if ui.button(self.ui_lang.text("AI 助手","AI assistant")).clicked(){self.task_tab=TaskTab::Ai;}
                                 ui.label(
                                     RichText::new("i128 nm")
                                         .strong()
@@ -1297,7 +1305,7 @@ impl EngCraftDesktopApp {
                                 let resp = ui.add(
                                     egui::TextEdit::singleline(&mut self.cmd_search)
                                         .desired_width(175.0)
-                                        .hint_text("搜索命令 (草图/工程图/仿真/BOQ)..."),
+                                        .hint_text(self.ui_lang.text("搜索命令 (草图/工程图/仿真/BOQ)...","Search commands (sketch/drawing/QTO/BOQ)...")),
                                 );
                                 if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                                     let q = self.cmd_search.to_lowercase();
@@ -1353,19 +1361,19 @@ impl EngCraftDesktopApp {
                             |ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 // Left Dual Dropdown Block: Row 1 = Industry Sector (6 Industries), Row 2 = Functional Module (12 Modules)
-                                ui.allocate_ui_with_layout(egui::vec2(158.0, 60.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                                    ui.set_width(158.0);
+                                ui.allocate_ui_with_layout(egui::vec2(if self.ui_lang==UiLang::EnUs{230.}else{158.}, 60.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.set_width(if self.ui_lang==UiLang::EnUs{230.}else{158.});
                                     ui.add_space(3.0);
                                     ui.spacing_mut().item_spacing.y = 4.0;
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new("行业").strong().size(10.5).color(SW_BLUE));
+                                        ui.label(RichText::new(self.ui_lang.text("行业","Industry")).strong().size(10.5).color(SW_BLUE));
                                         let mut chosen_ind = self.active_industry;
                                         egui::ComboBox::from_id_salt("industry_selector_top")
-                                            .width(122.0).height(340.0)
-                                            .selected_text(RichText::new(self.active_industry.label()).strong().size(10.5).color(SW_BLUE))
+                                            .width(if self.ui_lang==UiLang::EnUs{174.}else{122.}).height(340.0)
+                                            .selected_text(RichText::new(localize::industry_label(self.active_industry,self.ui_lang)).strong().size(10.5).color(SW_BLUE))
                                             .show_ui(ui, |ui| {
                                                 for ind in IndustrySector::ALL {
-                                                    ui.selectable_value(&mut chosen_ind, ind, ind.label());
+                                                    ui.selectable_value(&mut chosen_ind, ind, localize::industry_label(ind,self.ui_lang));
                                                 }
                                             });
                                         if chosen_ind != self.active_industry {
@@ -1373,19 +1381,19 @@ impl EngCraftDesktopApp {
                                         }
                                     });
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new("模块").strong().size(10.5).color(SW_TEXT));
+                                        ui.label(RichText::new(self.ui_lang.text("模块","Module")).strong().size(10.5).color(SW_TEXT));
                                         let mut chosen_mod = self.active_module;
                                         egui::ComboBox::from_id_salt("module_selector")
-                                            .width(122.0).height(340.0)
-                                            .selected_text(RichText::new(self.active_module.label()).strong().size(10.5).color(SW_TEXT))
+                                            .width(if self.ui_lang==UiLang::EnUs{174.}else{122.}).height(340.0)
+                                            .selected_text(RichText::new(localize::module_label(self.active_module,self.ui_lang)).strong().size(10.5).color(SW_TEXT))
                                             .show_ui(ui, |ui| {
                                                 let workflow = self.active_industry.recommended_modules();
                                                 for m in ModuleId::ALL {
                                                     let color = if workflow.contains(&m) { SW_BLUE } else { SW_TEXT };
-                                                    ui.selectable_value(&mut chosen_mod, m, RichText::new(m.label()).color(color));
+                                                    ui.selectable_value(&mut chosen_mod, m, RichText::new(localize::module_label(m,self.ui_lang)).color(color));
                                                 }
                                                 ui.separator();
-                                                ui.small("蓝色为当前行业常用模块");
+                                                ui.small(self.ui_lang.text("蓝色为当前行业常用模块","Blue: common industry modules"));
 
                                             });
                                         if chosen_mod != self.active_module {
@@ -1693,6 +1701,7 @@ impl EngCraftDesktopApp {
 
 impl eframe::App for EngCraftDesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        localize::set_context(ctx,self.ui_lang);
         self.invalidate_case();
         self.recovery_tick(ctx);
         if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND,egui::Key::S)){self.export_format("ecp");}
@@ -1754,7 +1763,7 @@ impl eframe::App for EngCraftDesktopApp {
             ctx.request_repaint();
         }
 
-        egui::Window::new("Engos 操作指南").open(&mut self.guide_open).default_width(550.).vscroll(true).show(ctx,|ui|{ui.label(include_str!("../../../LOCAL.md"));});
+        self.user_guide_window(ctx);
         self.invalidate_case();
         self.top_bar(ctx);
         self.invalidate_case();
@@ -1804,16 +1813,10 @@ impl eframe::App for EngCraftDesktopApp {
                         // Language Switcher (Simplified Chinese / English)
                         if ui
                             .small_button(RichText::new(self.ui_lang.badge()).strong().color(SW_BLUE).size(10.0))
-                            .on_hover_text("切换界面语言：简体中文 / English")
+                            .on_hover_text(self.ui_lang.text("切换界面语言：简体中文 / English","Switch UI language: English / Chinese"))
                             .clicked()
                         {
-                            self.ui_lang.toggle();
-                            let msg = if self.ui_lang == UiLang::EnUs {
-                                "UI Language switched to English"
-                            } else {
-                                "界面语言已切换为简体中文"
-                            };
-                            self.notify(msg, false);
+                            self.toggle_ui_language(ctx);
                         }
                         ui.separator();
                         // Official SOLIDWORKS Clickable Status Bar Unit System Selector
@@ -1915,7 +1918,7 @@ impl eframe::App for EngCraftDesktopApp {
 
         }
         // ==================== 3. AUTHENTIC SOLIDWORKS LEFT MANAGER PANE (ICON-ONLY TABS + COMPACT FEATURE TREE) ====================
-        if self.left_pane_visible {
+        if self.left_pane_visible && self.active_module!=ModuleId::SyncOperation {
             egui::SidePanel::left("sw_left_mgr")
                 .default_width(276.0)
                 .min_width(235.0)
@@ -1959,6 +1962,7 @@ impl eframe::App for EngCraftDesktopApp {
                         Frame::none().inner_margin(Margin::symmetric(5.0, 4.0)).show(ui, |ui| match self.left_tab {
                             LeftTab::FeaturePbs => self.manager_tree(ui),
                             LeftTab::PropertyMgr if self.cad_active() => self.cad_panel(ui),
+                            LeftTab::PropertyMgr if self.active_module == ModuleId::Drawing2D => self.drawing_palette(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Simulation => self.sim_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Assembly => self.assembly_panel(ui),
                             LeftTab::PropertyMgr if self.active_module == ModuleId::Motion4D => self.motion4d_panel(ui),
@@ -2036,7 +2040,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     .selected_id
                                     .and_then(|id| self.doc.entities.iter().find(|e| e.id == id).cloned());
                                 let tpls = default_paired_templates();
-                                Self::group_box(ui, "PBS + CBS 双标签 (原子必选)", |ui| {
+                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==8{Self::group_box(ui, "成对赋码", |ui| {
                                     if let Some(ref e) = sel_ent {
                                         ui.label(RichText::new(format!("构件: {}", e.name)).strong());
                                         match &e.classification {
@@ -2076,7 +2080,8 @@ impl eframe::App for EngCraftDesktopApp {
                                     }
                                 });
 
-                                Self::group_box(ui, "材料与六维属性 (物理/化学/电磁/价/碳)", |ui| {
+                                }
+                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==9{Self::group_box(ui, "材料绑定", |ui| {
                                     if let Some(ref e) = sel_ent {
                                         let current_pid = e.property_id.clone().unwrap_or_default();
                                         let current_name = self
@@ -2107,7 +2112,8 @@ impl eframe::App for EngCraftDesktopApp {
                                     }
                                 });
 
-                                Self::group_box(ui, "Σ 全局零浮点方程式 (mm)", |ui| {
+                                }
+                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==10{Self::group_box(ui, "方程式 (mm)", |ui| {
                                     let keys: Vec<String> = self.doc.params.defs.keys().cloned().collect();
                                     let mut apply_req: Option<(String, String)> = None;
                                     for k in keys {
@@ -2138,7 +2144,8 @@ impl eframe::App for EngCraftDesktopApp {
                                     }
                                 });
 
-                                Self::group_box(ui, "轻量地块土方 (Cut / Fill)", |ui| {
+                                }
+                                if self.active_module!=ModuleId::Props||self.sidebar.pages[3]==11{Self::group_box(ui, "土方汇总", |ui| {
                                     ui.label(
                                         RichText::new(format!(
                                             "挖方 Cut: {} m³   填方 Fill: {} m³\n净平衡 Net: {} m³ · 面积 {} m²",
@@ -2151,6 +2158,7 @@ impl eframe::App for EngCraftDesktopApp {
                                         .size(10.5),
                                     );
                                 });
+                                }
                             }
 
                             LeftTab::CbsCost => {
@@ -2304,7 +2312,7 @@ impl eframe::App for EngCraftDesktopApp {
                     ] {
                         let active = self.task_tab == tab;
                         if sw_icon_btn(ui, icon, 16.0, active, tip).clicked() {
-                            self.task_tab = if active { TaskTab::None } else { tab };
+                            if tab==TaskTab::ViewPalette&&self.active_module==ModuleId::Drawing2D{self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;self.task_tab=TaskTab::None;}else{self.task_tab = if active { TaskTab::None } else { tab };}
                         }
                     }
                 });

@@ -3,6 +3,13 @@ use rust_decimal::Decimal;
 use std::str::FromStr;
 mod opening_review;
 
+/// Keep stored charging basis visible; fixed USD and USD/day are not percentages.
+fn compact_fee_label(item:&CostFeeItem)->String{
+ let category=match item.category.as_str(){"Indirects"=>"措施费","Overheads"=>"管理费","Testing"=>"检测调试","Risk"=>"风险费","Provisional"=>"暂列金","Profit"=>"利润","Tax"=>"税费",_=>item.name.as_str()};
+ let v=item.value.normalize();let basis=match item.basis{FeeBasis::PercentOfDirect=>format!("{v}% 直接费"),FeeBasis::PercentOfSubtotal=>format!("{v}% 小计"),FeeBasis::FixedAmount=>format!("{v} USD"),FeeBasis::PerScheduleDay=>format!("{v} USD/天")};
+ format!("{category} · {basis}")
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct QtoCostState {
     pub(super) qto_filter: String,
@@ -81,11 +88,13 @@ impl EngCraftDesktopApp {
                     ui.label(RichText::new("QTO 工程计量").strong().size(11.5));
                 });
             });
-        ui.add_space(4.0);
+        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor)];
+        let mut page=self.sidebar.pages[7];crate::compact_ui::tree(ui,"算量",&entries,&mut page);self.sidebar.pages[7]=page;
+        ui.separator();
         let stale = self.doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).count();
-        if stale > 0 { ui.colored_label(SW_ERR, format!("{stale} 件实体的草图来源或特征依赖待复核：当前工程量仅对应已提交实体，不是重新生成量。")); }
+        if stale > 0 { ui.colored_label(SW_ERR, format!("来源待核 {stale} 件")); }
 
-        Self::group_box(ui, "1. 工程量汇总（已知/待核区分）", |ui| {
+        if page==0{Self::group_box(ui, "工程量汇总", |ui| {
             ui.label(
                 RichText::new(format!(
                     "已计入构件: {}  ·  清单条数: {}",
@@ -106,10 +115,10 @@ impl EngCraftDesktopApp {
                 .size(10.0)
                 .color(SW_BLUE),
             );
-            if !self.qto.geometry_issues.is_empty(){ui.colored_label(SW_ERR,format!("几何/计量规则待核 {} 项（不可作为完整工程量）",self.qto.geometry_issues.len()));for issue in self.qto.geometry_issues.iter().take(6){ui.small(issue);}}
+            if !self.qto.geometry_issues.is_empty(){ui.colored_label(SW_ERR,format!("计量待核 {} 项",self.qto.geometry_issues.len()));ui.collapsing("待核明细",|ui|for issue in &self.qto.geometry_issues{ui.small(issue);});}
             if !self.qto.material_issues.is_empty(){
-                ui.colored_label(SW_ERR,"质量/算量不完整：缺失或无效材料，零值不是已核定质量。");
-                for issue in self.qto.material_issues.iter().take(6){ui.small(issue);}
+                ui.colored_label(SW_ERR,format!("材料待核 {} 项",self.qto.material_issues.len()));
+                ui.collapsing("材料明细",|ui|for issue in &self.qto.material_issues{ui.small(issue);});
             }
             if !self.qto.unclassified_draft_ids.is_empty() {
                 ui.separator();
@@ -129,13 +138,14 @@ impl EngCraftDesktopApp {
             }
         });
 
-        if let Some(e)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)).filter(|e|e.openings.is_empty()).cloned(){
+        }
+        if page==3{if let Some(e)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)).cloned(){
             Self::group_box(ui,"所选构件计量溯源",|ui|{
                 match eng_qto::measurement_trace(&e){Ok(t)=>opening_review::draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,err);}}
             });
-        }
-        self.qto_opening_panel(ui);
-        Self::group_box(ui, "3. 清单检索与 3D 联动定位", |ui| {
+        }else{ui.small("请选择构件");}}
+        if page==1{self.qto_opening_panel(ui);}
+        if page==2{Self::group_box(ui, "工程量清单", |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("筛选:").size(10.0));
                 ui.add(
@@ -186,22 +196,26 @@ impl EngCraftDesktopApp {
                 let csv = QtoCostState::export_qto_csv(&self.qto);
                 self.save_export_file("qto_exact_report.csv", csv.as_bytes());
             }
-        });
+        });}
     }
 
     pub(super) fn cost_panel(&mut self, ui: &mut Ui) {
+        let mut page=self.sidebar.pages[8];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt)];
+        crate::compact_ui::tree(ui,"算价",&nodes,&mut page);self.sidebar.pages[8]=page;ui.separator();
+
         if !self.cost.pricing_issues.is_empty(){
-            ui.colored_label(SW_ERR,"未计价项存在：所有总价/碳排为已计部分，不可作为完整预算。");
-            for issue in self.cost.pricing_issues.iter().take(8){ui.small(issue);}
+            ui.colored_label(SW_ERR,format!("未计价 {} 项 · 非完整预算",self.cost.pricing_issues.len()));
+            ui.collapsing("异常明细",|ui|for issue in &self.cost.pricing_issues{ui.small(issue);});
         }
-        let cfg=&mut self.doc.costing_config;
+        if page==3{let cfg=&mut self.doc.costing_config;
         let mut changed=ui.checkbox(&mut cfg.follow_schedule,"按 4D 工期计算每日费用").changed();
         if !cfg.follow_schedule {
             changed |= ui.add(egui::DragValue::new(&mut cfg.schedule_duration_days).range(1..=36500).prefix("固定计费天数 ")).changed();
         }
         ui.label(format!("排期 {} 天 · 计费 {} 天",self.qto.schedule_days,cfg.billing_days(&self.qto)));
         if changed {self.recompute_all();}
-        self.boq_notes(ui);
+        self.boq_notes(ui);}
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -220,6 +234,7 @@ impl EngCraftDesktopApp {
             });
         ui.add_space(4.0);
 
+        if page==1{
         Self::group_box(ui, "1. 计价标准与币种 (热插拔)", |ui| {
             let packs = available_standard_packs();
             let cur_pack = self.doc.costing_config.standard_pack_id.clone();
@@ -265,7 +280,9 @@ impl EngCraftDesktopApp {
                 self.notify(format!("已切换显示币种为 {:?}", next_cur), false);
             }
         });
+        }
 
+        if page==0{
         Self::group_box(ui, "2. 造价汇总与 30 年全生命周期 (LCC)", |ui| {
             let sym = &self.cost.currency_symbol;
             ui.label(
@@ -302,7 +319,9 @@ impl EngCraftDesktopApp {
                 .color(SW_MUTED),
             );
         });
+        }
 
+        if page==2{
         Self::group_box(ui, "3. 费率管理与 BOQ 导出", |ui| {
             let mut changed = false;
             for item in &mut self.doc.costing_config.fee_items {
@@ -310,10 +329,7 @@ impl EngCraftDesktopApp {
                     if ui.checkbox(&mut item.enabled, "").changed() {
                         changed = true;
                     }
-                    ui.label(
-                        RichText::new(format!("{} ({}%)", item.name, item.value))
-                            .size(9.8),
-                    );
+                    ui.label(RichText::new(compact_fee_label(item)).size(10.5)).on_hover_text(format!("{} · {}",item.name,item.code));
                 });
             }
             if changed {
@@ -343,11 +359,12 @@ impl EngCraftDesktopApp {
                 }
             });
             ui.separator();
-            if ui.small_button("导出全费用 BOQ 清单 (boq_priced_export.csv)").clicked() {
+            if ui.small_button("导出 BOQ CSV").on_hover_text("boq_priced_export.csv · 全费用清单").clicked() {
                 let csv = self.project_csv();
                 self.save_export_file("boq_priced_export.csv", csv.as_bytes());
             }
         });
+        }
     }
 }
 
@@ -356,6 +373,12 @@ mod tests {
     use super::*;
     use rust_decimal_macros::dec;
 
+    #[test]
+    fn compact_fee_units_preserve_charging_basis(){
+        let c=eng_costing::CostingConfig::default();for f in c.fee_items{
+            let t=compact_fee_label(&f);match f.basis{FeeBasis::FixedAmount=>{assert!(t.contains("USD"));assert!(!t.contains('%'));},FeeBasis::PerScheduleDay=>{assert!(t.contains("USD/天"));assert!(!t.contains('%'));},FeeBasis::PercentOfDirect=>assert!(t.contains("% 直接费")),FeeBasis::PercentOfSubtotal=>assert!(t.contains("% 小计"))}
+        }
+    }
     #[test]
     fn qto_csv_export_and_fee_pct_validation() {
         let doc = seed::build_seed_project();

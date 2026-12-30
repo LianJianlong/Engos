@@ -363,10 +363,12 @@ impl EngCraftDesktopApp {
                 s.last_poll = Some(Instant::now());
             }
         }
-        egui::SidePanel::right("sync_operations").default_width(312.).width_range(268.0..=420.0).show(ctx,|ui|{
+        egui::SidePanel::left("sync_operations").default_width(276.).width_range(235.0..=400.0).show(ctx,|ui|{
             ui.add_space(8.);
-            ui.heading("SyncOperation");
-            ui.small("本机协同  /  同一 Windows 用户下的共享空间");
+            let mut page=match s.page{Page::Account=>0,Page::Project=>1,Page::History=>2};let nodes=[crate::compact_ui::TreeEntry::new(0,"账号",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"共享工程",SwIcon::OpenFolder),crate::compact_ui::TreeEntry::new(2,"协作记录",SwIcon::SearchGlass)];
+            ui.add_enabled_ui(!s.user.is_empty(),|ui|{if crate::compact_ui::tree(ui,"协同",&nodes,&mut page){s.tab([Page::Account,Page::Project,Page::History][page]);}});
+
+            ui.small("本机协同");
             ui.separator();
             ScrollArea::vertical().id_salt("sync_body").show(ui,|ui|{
                 if s.user.is_empty(){
@@ -380,7 +382,7 @@ impl EngCraftDesktopApp {
                             }
                         }
                     });
-                    ui.label("本机所有注册账号均可拉取、签出和发布共享工程。退出账号会保留当前窗口的模型。");
+
                 }else{
                     ui.horizontal(|ui|{
                         ui.colored_label(SW_BLUE,&s.user);
@@ -395,19 +397,16 @@ impl EngCraftDesktopApp {
                     else if s.owner.is_empty(){ui.label("可签出");}
                     else{ui.label(format!("{} 已签出 · 本地副本可编辑",s.owner));}
                     ui.separator();
-                    ui.horizontal(|ui|{
-                        if ui.selectable_label(s.page!=Page::History,"协同操作").clicked(){s.tab(Page::Project);}
-                        if ui.selectable_label(s.page==Page::History,"记录与留言").clicked(){s.tab(Page::History);}
-                    });
+
                     if s.page==Page::Account {
-                        ui.label("切换账号前请先签入或另存本地工程。退出会释放该窗口持有的编辑锁。");
+                        ui.colored_label(SW_MUTED,"退出前签入或另存");
                     }
                     if s.page!=Page::History {
                         if s.head>s.version(key){ui.colored_label(SW_BLUE,"有新版本，请先拉取再签出。");}
                         ui.horizontal_wrapped(|ui|{
-                            if ui.add_enabled(s.head>0 && !cad_pending,egui::Button::new("拉取最新")).on_disabled_hover_text("请先处理未提交草图或特征预览").clicked(){s.confirm=true;}
+                            if ui.add_enabled(s.head>0 && !cad_pending,egui::Button::new(crate::localize::tr(ui.ctx(),"拉取最新"))).on_disabled_hover_text("请先处理未提交草图或特征预览").clicked(){s.confirm=true;}
                             if ui.button(if s.mine{"续期 30 分钟"}else{"签出编辑"}).clicked(){s.run(&self.doc,Action::Checkout);}
-                            if ui.add_enabled(s.mine,egui::Button::new("释放锁")).clicked(){s.run(&self.doc,Action::Release);}
+                            if ui.add_enabled(s.mine,egui::Button::new(crate::localize::tr(ui.ctx(),"释放锁"))).clicked(){s.run(&self.doc,Action::Release);}
                         });
                         if s.confirm {
                             ui.group(|ui|{
@@ -421,7 +420,7 @@ impl EngCraftDesktopApp {
                                 });
                             });
                         }
-                        ui.small("签出有效期 30 分钟。可切换到其他模块修改模型，再回来签入。");
+                        ui.small("编辑锁 · 30min");
                     }
                     ui.add(egui::TextEdit::multiline(&mut s.note).desired_rows(3).char_limit(500).hint_text("填写修改说明或协作留言"));
                     ui.horizontal(|ui|{

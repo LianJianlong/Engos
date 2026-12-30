@@ -168,9 +168,12 @@ impl EngCraftDesktopApp{
             });
             ui.checkbox(&mut self.props_state.batch_replace_tags,"允许替换已有成对标签（保留PBS序号）");
             if ui.button("预览范围成对赋码").clicked(){self.preview_classify(scope,self.props_state.batch_replace_tags);}
-            ui.small("同一赋码模板只允许单一类别批次；锁定项明确跳过，不修改其它范围。");
+            ui.small("同类模板 · 锁定项跳过");
+            ui.checkbox(&mut self.props_state.batch_priority_conflicts,"明确采用最高列表优先级解决冲突");
+            if ui.button("预览规则批配").clicked(){self.preview_rules();}
+
         });
-        Self::group_box(ui,"规则库 · 列表顺序即优先级",|ui|{
+        ui.collapsing("规则库 · 优先级",|ui|{
             ui.label(format!("规则库版本 V{}",self.doc.property_library.rule_set_revision));
             let mut rules=self.doc.property_library.rules.clone();let mut move_op=None;
             for (i,r) in rules.iter_mut().enumerate(){
@@ -202,9 +205,6 @@ impl EngCraftDesktopApp{
                 if rule.match_category.is_none()&&rule.match_uniclass_prefix.is_none()&&rule.match_cbs_prefix.is_none()&&!self.props_state.allow_global_rule{self.notify("空条件须明确允许全匹配",true);}
                 else{let mut rules=self.doc.property_library.rules.clone();rules.push(rule);match self.update_rule_set(rules){Ok(())=>self.notify("已添加新规则，尚未应用",false),Err(e)=>self.notify(e,true)}}
             }
-            ui.checkbox(&mut self.props_state.batch_priority_conflicts,"明确采用最高列表优先级解决冲突");
-            ui.small("默认冲突拒绝；如选择优先级，预览列出全部竞争规则。");
-            if ui.button("预览规则批配").clicked(){self.preview_rules();}
         });
     }
     pub(crate) fn rule_window(&mut self,ctx:&egui::Context){

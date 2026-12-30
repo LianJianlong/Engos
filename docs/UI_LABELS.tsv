@@ -1,0 +1,423 @@
+草图	Sketch
+模型	Model
+工程图	Drawings
+属性	Properties
+仿真	Analysis
+装配	Assembly
+4D	4D
+算量	Quantities
+算价	Costing
+审计	Audit
+工程审计	Audit
+变更	Variations
+协同	Collaboration
+草图库	Sketch library
+图元与尺寸	Geometry & dimensions
+工作平面	Workplanes
+参数	Parameters
+轮廓检查	Profile check
+构件树	Component tree
+特征历史	Feature history
+图纸	Sheet
+剖面 / 局部	Sections / details
+标注	Dimensions
+表格	Tables
+发图记录	Issue history
+总览	Overview
+物理	Physical
+化学	Chemical
+电磁	Electromagnetic
+价格	Rates
+碳与寿命	Carbon & life
+自定义	Custom
+规则	Rules
+成对赋码	Assign paired codes
+材料绑定	Assign material
+方程式	Equations
+土方汇总	Earthworks summary
+目标与类型	Target & domain
+边界与荷载	Loads & boundaries
+结果	Results
+算例历史	Case history
+定位与配合	Position & mates
+干涉检查	Interference
+视图与运输	View & transport
+独立实例	Instances
+节点树	Node tree
+实例与位姿	Instance & pose
+配合	Mate
+事务预览	Transaction preview
+碰撞与计量	Collision & quantities
+施工模拟	Construction simulation
+导入计划	Import schedule
+动作与路径	Actions & paths
+时间轴	Timeline
+碰撞检测	Collision detection
+静态	Static
+动态	Dynamic
+汇总	Summary
+洞口规则	Opening rules
+工程量清单	Quantity schedule
+构件追溯	Trace component
+人工复核	Manual review
+造价汇总	Cost summary
+标准与币种	Standard & currency
+费率与导出	Rates & export
+计费天数与附注	Billing & notes
+规则检查	Rule checks
+问题定位	Locate issues
+量价核对	Quantity / cost check
+基准与变更	Baseline & VO
+材料比选	Material options
+模型统计	Model statistics
+账号	Account
+共享工程	Shared project
+协作记录	History
+欢迎页	Welcome page
+软件使用指南	Software user guide
+12 模块验收	12-module review
+AI 指令示例	AI command examples
+AI 自然语言构件	AI natural-language model
+DfMA 包络校核	DfMA envelope check
+OBJ 交换	OBJ exchange
+三维剖面视图	3D section view
+下一待处理步骤	Next pending step
+二维工程图	2D drawings
+从设计库插入构件	Insert from library
+保存工程包    Ctrl+S	Save project package  Ctrl+S
+全套工程交付包	Complete delivery package
+关于 Engos / 当前工程	About Engos / current project
+关闭当前窗口	Close current window
+切换造价标准	Switch costing standard
+另存为 / 切换工程文件	Save as / switch project file
+四维工期与甘特	4D schedule and Gantt
+四视图	Four views
+完成并继续	Complete and continue
+定位待赋码构件	Locate uncoded objects
+定位未赋码构件	Locate uncoded objects
+导入	Import
+导入 2D DXF	Import 2D DXF
+导出	Export
+导出求解器文件	Export solver file
+尺寸与几何检查	Dimension / geometry check
+局部放大	Zoom area
+工程图 A3 SVG	Drawing A3 SVG
+工程图 DXF	Drawing DXF
+工程图出图检查	Drawing issue check
+工程校核	Engineering review
+干涉与时序碰撞	Interference / timed collision
+快捷键总览	Keyboard shortcuts
+打开工程包 / 最近文件	Open project / recent files
+执行 VO 核算	Calculate variation order
+插入 DXF 图形	Insert DXF
+新建	New
+新建二维工程图视图	New drawing view
+新建工程窗口	New project window
+新建空白工程	New blank project
+显示 AI 助手	Show AI assistant
+显示任务窗格	Show task pane
+显示全部构件	Show all components
+显示属性管理器	Show property manager
+显示构件树	Show component tree
+显示设置	Display settings
+最小净距	Minimum clearance
+欢迎对话框	Welcome dialog
+清除未确认预览	Clear unconfirmed preview
+生成审计报告	Generate audit report
+确认关闭（不保存）	Confirm close without saving
+确认打开	Confirm open
+确认新建	Confirm new
+确认退出	Confirm exit
+第三方许可	Third-party licenses
+编辑属性与方程式	Edit properties and equations
+自动备份与恢复	Automatic backup / recovery
+草图辅助	Sketch aids
+规则批量配属性	Batch property assignment
+视图方向	View orientation
+设计库与材料	Library and materials
+语言 · 中文 / English	Language · Chinese / English
+跳过本步骤	Skip step
+运行当前仿真估算	Run current screening
+退出	Exit
+适配全部	Fit all
+适配选中构件	Fit selected component
+重建模型    Ctrl+Q	Rebuild model  Ctrl+Q
+重开本步骤	Reopen step
+重新核算并导出 VO JSON	Recalculate and export VO JSON
+重新算量	Recalculate quantities
+重置面板布局	Reset pane layout
+项目设置	Project settings
+高级 CAD 交换	Advanced CAD exchange
+2D工程图	2D drawing
+3D四视图	Four 3D views
+3D接触	3D contact
+5D S曲线	5D S-curve
+6D碳排	6D carbon
+CBS汇总	CBS summary
+DXF转3D	DXF to 3D
+价格属性	Rate properties
+保存.ecp	Save .ecp
+全周期	Lifecycle
+关键帧	Keyframe
+关键路径	Critical path
+内置属性库	Property library
+几何关系	Geometric relations
+几何分析	Geometry analysis
+刷新检查	Refresh checks
+刷新算价	Refresh costing
+刷新装配	Refresh assembly
+剖面检查	Section check
+加载.ecp	Load .ecp
+动态检测	Dynamic detection
+化学:腐蚀	Corrosion
+化学属性	Chemical properties
+升级Rev	Advance revision
+半标注拦截	Reject partial codes
+参考几何	Reference geometry
+变更核算	VO calculation
+吊装拆解	Lift / disassembly
+后一天	Next day
+后一步	Next step
+土方挖填	Cut / fill
+基准面	Reference plane
+外观显示	Appearance
+外部载荷	External loads
+多币种	Currency
+夹具顾问	Fixture advisor
+完成草图	Finish sketch
+实例装配	Instance assembly
+审计报告	Audit report
+导出BOQ	Export BOQ
+导出MuJoCo	Export MuJoCo
+导出QTO	Export QTO
+导出实例	Export instances
+导出模型	Export model
+导出活动	Export activities
+导出计划	Export schedule
+导出计算/Deck	Export calculation/deck
+差异高亮	Highlight differences
+帕累托寻优	Pareto options
+干涉排查	Check interference
+应用材料	Apply material
+应用草图	Apply sketch
+弹簧阻尼	Spring / damping
+截面属性	Section properties
+拉伸预览	Extrusion preview
+拉取最新	Pull latest
+探测结果	Probe results
+插入部件	Insert component
+新增费用	Add fees
+新建图纸	New sheet
+新算例	New case
+施工书签	Construction bookmark
+旧构件时段	Legacy timing
+时段干涉	Timed interference
+模板钢筋	Formwork / rebar
+步进+10天	Step +10 days
+洞口计量	Opening measurement
+测量	Measure
+清空Draft	Clear to draft
+清除结果	Clear results
+源构件空间	Source components
+爆炸视图	Exploded view
+物理:热传	Heat transfer
+物理:静力	Structural static
+物理属性	Physical properties
+电磁:吸收	EM absorption
+电磁属性	EM properties
+直接BOQ	Direct BOQ
+空间索引	Spatial index
+签入版本	Check in
+签出编辑	Check out
+算量明细	Quantity details
+索引统计	Index statistics
+线性阵列	Linear pattern
+编辑草图	Edit sketch
+自定义属性	Custom properties
+草图曲线	Sketch curves
+草稿核查	Draft check
+行业库	Industry library
+装配体	Assembly
+装配评估	Assembly review
+规则批配	Batch rules
+解析采样	Analytical samples
+质量属性	Mass properties
+转换实体	Convert entities
+释放锁	Release lock
+重力场	Gravity
+重新审计	Recheck audit
+重算量	Recalculate QTO
+锁定基准	Lock baseline
+镜像零件	Mirror parts
+间隙验证	Clearance check
+零件 / 特征	Parts / features
+静态检测	Static detection
+预算红线	Budget limit
+预设特征	Preset features
+风险P80/90	Risk P80/90
+马达驱动	Motor drive
+高级曲线	Advanced curves
+草图绘制	Sketch
+智能尺寸	Smart dimension
+直线	Line
+矩形	Rectangle
+中心矩形	Center rectangle
+圆	Circle
+圆弧	Arc
+直槽口	Straight slot
+多边形	Polygon
+样条曲线	Spline
+文字	Text
+参考点	Reference point
+剪裁实体	Trim entities
+草图圆角	Sketch fillet
+草图倒角	Sketch chamfer
+等距实体	Offset entities
+延伸实体	Extend entities
+拉伸凸台	Extrude boss
+拉伸切除	Extrude cut
+直孔	Hole
+圆角	Fillet
+倒角	Chamfer
+抽壳	Shell
+拔模	Draft
+旋转凸台	Revolve boss
+扫描	Sweep
+放样	Loft
+筋	Rib
+撤销特征	Undo feature
+重做特征	Redo feature
+水平分割实体	Split body
+合并实体	Merge bodies
+标准三视图	Standard views
+投影视图	Projected view
+剖面视图	Section view
+局部视图	Detail view
+注释	Note
+零件序号	Balloon
+形位公差	Geometric tolerance
+基准特征	Datum feature
+中心线	Centerline
+视图调色板	View palette
+导出DXF	Export DXF
+返回3D	Return to 3D
+国际NRM	International NRM
+中国GB50	China GB50
+北美CSI	North America CSI
+协同账号	Account
+全专业协同	All disciplines
+行业	Industry
+模块	Module
+蓝色为当前行业常用模块	Blue indicates common modules for this industry
+AI 助手	AI assistant
+几何已变化，需重新复核此步骤	Geometry changed; this step requires review
+绘制轮廓、标注尺寸并添加几何约束	Draw profiles, dimension and constrain
+选择闭合区域，预览并确认拉伸或切除	Select a region and preview / confirm features
+核对三视图、标注和明细表	Review views, dimensions and tables
+为构件绑定 PBS / CBS 和材料	Assign PBS/CBS and materials
+选中构件，设置算例并查看结果	Select a target, run and review a case
+检查配合、碰撞及制造包络	Check mates, clashes and envelopes
+施工模拟、静态及动态碰撞检测	Construction simulation and static / dynamic clashes
+复核分类、净体积和工程量清单	Review classification, net volume and QTO
+选定标准、币种并核对费用	Select standard, currency and review cost
+复核碰撞、合规规则与清单差额	Review clashes, rules and quantity differences
+比较基准与当前修订，检查变更量	Compare baseline and revision
+拉取、签出、签入或留言	Pull, check out, check in or comment
+完成本步	Complete step
+完成并继续  ›	Complete & continue ›
+跳过	Skip
+上一步	Previous
+重开本步	Reopen
+手动标记当前步骤完成，不会自动运行计算	Mark this step complete; does not execute calculations
+保留已提交的工程数据，丢弃未确认的特征预览。可稍后返回	Keep committed data; discard unconfirmed preview; return later
+选择	Select
+三点圆	3-point circle
+椭圆	Ellipse
+弧槽口	Arc slot
+轮廓	Profile
+分割实体	Split entities
+镜像实体	Mirror entities
+草图阵列	Sketch pattern
+镜像	Mirror
+暂停	Pause
+播放	Play
+暂停4D	Pause 4D
+播放4D	Play 4D
+土方场平	Site grading
+柱网墙板	Columns / walls
+道路断面	Road section
+预应力箱梁	Prestressed box girder
+精密零件	Precision parts
+赋码核查	Check classification
+碰撞复核	Review collisions
+费用核对	Review cost
+差异高亮	Highlight differences
+低碳优先	Carbon first
+成本优先	Cost first
+STEP 产品信息（无实体）	STEP product metadata (no solid)
+IFC 属性（无实体）	IFC properties (no solid)
+SolidCraft 脚本	SolidCraft script
+MuJoCo 动力学场景	MuJoCo dynamics scene
+QTO 算量报表 CSV	QTO quantity CSV
+BOQ 造价明细 CSV	BOQ costing CSV
+4D 甘特计划 CSV	4D schedule CSV
+确认退出	Confirm exit
+撤销	Undo
+重做	Redo
+前视	Front
+后视	Back
+左视	Left
+右视	Right
+上视	Top
+下视	Bottom
+等轴测	Isometric
+当前工程将被替换，请先保存。	The current project will be replaced; save first.
+未保存的更改将丢失	Unsaved changes will be lost
+栅格捕捉	Grid snap
+对象捕捉	Object snap
+平滑视角	Smooth views
+图名	Drawing title
+图号 / 制图人	Drawing no. / author
+制图人	Author
+审核	Reviewer
+日期	Date
+全部可见构件	All visible components
+仅显示当前选中构件	Only selected component
+第三角投影	Third-angle
+第一角投影	First-angle
+自动比例	Auto scale
+显示内部轮廓虚线	Show hidden lines
+辅助投影	Auxiliary projection
+左视图	Left view
+后视图	Back view
+仰视图	Bottom view
+空白	Blank
+无可见模型	No visible model
+出图检查	Issue check
+导出 DXF	Export DXF
+打印用 SVG	Printable SVG
+保存工程包	Save package
+适配 F	Fit F
+选择 / Esc	Select / Esc
+标准视图：已插入	Standard views inserted
+标准视图：未插入	Standard views not inserted
+A3 横向 · 420 × 297 mm	A3 landscape · 420 × 297 mm
+空白 A3 图框 · 点击「标准三视图」插入模型视图，或打开视图调色板编辑标题栏	Blank A3 sheet · Insert standard views or edit the title block
+未提交	Uncommitted
+已应用 / 空草图	Applied / empty sketch
+轮廓诊断	Diagnose profile
+拉伸	Extrude
+切除	Cut
+放弃本次草图	Discard sketch draft
+捕捉 mm	Snap mm
+图元	Geometry
+构造线	Construction geometry
+显示尺寸标注	Show dimensions
+宽度	Width
+高度	Height
+控制点坐标	Control point coordinates
+尺寸表达式 mm	Dimension expression mm
+应用尺寸表达式	Apply dimension expression
+解除尺寸表达式	Unbind dimension expression
+删除对象 Del	Delete object Del
+删除	Delete

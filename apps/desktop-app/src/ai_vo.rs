@@ -222,6 +222,10 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn vo_panel(&mut self, ui: &mut Ui) {
+        let mut page=self.sidebar.pages[10];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"基准与变更",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"材料比选",SwIcon::TreeMaterial),crate::compact_ui::TreeEntry::new(2,"模型统计",SwIcon::TreePart)];
+        crate::compact_ui::tree(ui,"变更",&nodes,&mut page);self.sidebar.pages[10]=page;ui.separator();
+
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -239,6 +243,7 @@ impl EngCraftDesktopApp {
             });
         ui.add_space(4.0);
 
+        if page==0{
         Self::group_box(ui, "1. 基准锁定与 VO 工程变更单", |ui| {
             ui.label(
                 RichText::new(format!(
@@ -260,12 +265,12 @@ impl EngCraftDesktopApp {
                     self.notify(format!("工程已升版至 Rev {}", self.doc.revision), false);
                 }
             });
-            ui.label(if self.doc.vo_baseline.is_some() {
-                "锁定基准随工程保存 · 统一按当前币种折算"
+            ui.small(if self.doc.vo_baseline.is_some() {
+                "基准已锁定"
             } else {
-                "未锁定 · 使用打开工程时的临时基准"
+                "未锁定 · 临时基准"
             });
-            if ui.small_button("重新核算并导出 VO JSON").clicked() {
+            if ui.small_button(crate::localize::tr(ui.ctx(),"重新核算并导出 VO JSON")).clicked() {
                 self.export_vo();
             }
             if let Some(ref vo) = self.vo_report {
@@ -293,7 +298,9 @@ impl EngCraftDesktopApp {
                 );
             }
         });
+        }
 
+        if page==1{
         Self::group_box(ui, "2. 帕累托性能-造价-碳排多目标优化", |ui| {
             if ui.small_button("运行帕累托材料比选 (选中构件)").clicked() {
                 if let Some(id) = self.selected_id {
@@ -314,7 +321,9 @@ impl EngCraftDesktopApp {
                 );
             }
         });
+        }
 
+        if page==2{
         Self::group_box(ui, "3. 大场景精确空间索引统计", |ui| {
             ui.label(
                 RichText::new(format!(
@@ -329,6 +338,7 @@ impl EngCraftDesktopApp {
                 .color(SW_MUTED),
             );
         });
+        }
     }
 }
 

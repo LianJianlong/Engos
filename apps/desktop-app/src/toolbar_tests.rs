@@ -227,7 +227,7 @@ fn menus_open_at_minimum_width() {
         ("行业", IndustrySector::ALL[1].label()),
         ("协同", "进入协同工作区"),
         ("窗口", "显示构件树"),
-        ("帮助", "操作指南"),
+        ("帮助", "软件使用指南"),
     ] {
         let ctx = Context::default();
         install_solidworks_theme(&ctx);

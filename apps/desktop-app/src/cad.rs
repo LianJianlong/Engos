@@ -2128,9 +2128,11 @@ impl Cad {
         }
         self.change(d)
     }
-    fn properties(&mut self, ui: &mut Ui) {
-        ui.heading("XY 草图");
-        if let Some(name) = self.pending_edit {
+    #[cfg(test)]
+    fn properties(&mut self,ui:&mut Ui){self.properties_section(ui,None);}
+    fn properties_section(&mut self, ui: &mut Ui,page:Option<usize>) {
+        if page.is_none(){ui.heading("XY 草图");}
+        if page.is_none_or(|p|p==1){if let Some(name) = self.pending_edit {
             ui.strong(name);
             ui.label(
                 self.selected
@@ -2180,8 +2182,9 @@ impl Cad {
                 }
             });
             ui.separator();
-        }
-        ui.small("所有尺寸均为毫米 · 拖动数值或单击输入");
+        }}
+        if page.is_none_or(|p|p==4){
+        ui.small("尺寸 mm");
         if ui.button("检查闭合轮廓与面积").clicked() {
             self.message = match self.profile() {
                 Ok(r) => format!("{} 个闭合区域，净面积 {:.3} mm²（离散轮廓；构造线除外）", r.0.len(), r.unsigned_area()),
@@ -2189,20 +2192,20 @@ impl Cad {
             };
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("撤销").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"撤销")).clicked() {
                 self.history(false)
             }
-            if ui.button("重做").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"重做")).clicked() {
                 self.history(true)
             }
-            if ui.button("适配 F").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"适配 F")).clicked() {
                 self.fit = true
             }
         });
-        ui.small(format!("草图 ID: {} · v{}", self.drawing.id, self.drawing.version));
-        ui.label("工作平面：水平 XY / 工程Z轴向上");
-        ui.small("画布、固定关系与尺寸为局部坐标；原点和绕Z角度控制工程布置。前视/右视仅为观察方向，暂不支持竖直或倾斜层实体工作面。");
-        ui.collapsing("工作平面坐标与旋转",|ui| {
+        }
+        if page.is_none_or(|p|p==2){
+        ui.small(format!("草图 v{} · XY",self.drawing.version)).on_hover_text(format!("草图 UUID {}",self.drawing.id));
+        egui::CollapsingHeader::new("工作平面坐标与旋转").default_open(page==Some(2)).show(ui,|ui| {
             let mut f=self.drawing.frame;
             let mut changed=number(ui,"原点 X（工程mm）",&mut f.origin_x_mm,-1e7);
             changed|=number(ui,"原点 Y（工程mm）",&mut f.origin_y_mm,-1e7);
@@ -2223,7 +2226,8 @@ impl Cad {
             let mut d = self.drawing.clone(); d.z = z;
             if let Err(e) = self.change(d) { self.message = e.into(); }
         }
-        ui.collapsing("草图参数与方程式（mm）", |ui| {
+        }
+        if page.is_none_or(|p|p==3){egui::CollapsingHeader::new("草图参数与方程式（mm）").default_open(page==Some(3)).show(ui, |ui| {
             let defs: Vec<_> = self.drawing.params.defs.values().cloned().collect();
             for param in defs {
                 if ui.button(format!("{} = {} → {} mm", param.name, param.expression, self.drawing.params.get(&param.name).unwrap_or_default())).clicked() {
@@ -2249,7 +2253,9 @@ impl Cad {
                 }
             });
         });
-        number(ui, "捕捉步长（0 关闭）", &mut self.snap, 0.);
+        }
+        if page.is_none_or(|p|p==1){
+        number(ui, "捕捉 mm", &mut self.snap, 0.);
         if self.tool == Poly {
             ui.add(egui::Slider::new(&mut self.sides, 3..=32).text("边数"));
         }
@@ -2257,30 +2263,12 @@ impl Cad {
             ui.text_edit_singleline(&mut self.text);
         }
         ui.separator();
-        ui.label(format!("{} 个对象", self.drawing.curves.len()));
-        egui::ScrollArea::vertical()
-            .id_salt("cad-elements")
-            .max_height(122.)
-            .show(ui, |ui| {
-                for (j, c) in self.drawing.curves.iter().enumerate() {
-                    if ui
-                        .selectable_label(
-                            self.selected == Some(j),
-                            format!(
-                                "{}  {}  {}",
-                                j + 1,
-                                c.kind.title(),
-                                if c.construction { "构造" } else { "" }
-                            ),
-                        )
-                        .clicked()
-                    {
-                        self.selected = Some(j);
-                        self.tool = Pick;
-                        self.points.clear();
-                    }
-                }
-            });
+        let labels=self.drawing.curves.iter().enumerate().map(|(i,c)|format!("{} · {}{}",i+1,c.kind.title(),if c.construction{"（构造）"}else{""})).collect::<Vec<_>>();
+        let mut selected=self.selected.unwrap_or(usize::MAX);
+        egui::ScrollArea::vertical().id_salt("cad-elements").max_height(122.).show(ui,|ui|{
+            let nodes=labels.iter().enumerate().map(|(i,label)|crate::compact_ui::TreeEntry::new(i,label,SwIcon::TreePart)).collect::<Vec<_>>();
+            if crate::compact_ui::tree(ui,"图元",&nodes,&mut selected){self.selected=Some(selected);self.tool=Pick;self.points.clear();}
+        });
         if let Some(i) = self.selected {
             let mut d = self.drawing.clone();
             let (prior, after) = d.curves.split_at_mut(i);
@@ -2288,14 +2276,14 @@ impl Cad {
             let mut changed = false;
             ui.separator();
             ui.strong(format!("{} · {}", i + 1, c.kind.title()));
-            ui.small(format!("图元 ID: {}", c.id));
+            ui.small(format!("ID {:.8}",c.id.to_string())).on_hover_text(c.id.to_string());
             ui.small(match local_freedom(c) {
-                Some(n) => format!("局部自由度 {n}（参考对象固定；不代表整个草图）"),
+                Some(n) => format!("局部自由度 {n}"),
                 None => "该曲线的局部自由度尚未建模".to_string(),
             });
             if c.kind != Text {
-                if c.kind==RefPoint { ui.small("参考点用于捕捉定位，不参与拉伸或算量"); }
-                else { changed |= ui.checkbox(&mut c.construction,"构造线（不参与拉伸）").changed(); }
+                if c.kind==RefPoint { ui.small(crate::localize::tr(ui.ctx(),"参考点")); }
+                else { changed |= ui.checkbox(&mut c.construction,crate::localize::tr(ui.ctx(),"构造线")).changed(); }
                 let old = c.rule;
                 egui::ComboBox::from_id_salt("constraint")
                     .selected_text(rule_name(old))
@@ -2348,7 +2336,7 @@ impl Cad {
                             }
                         });
                 }
-                if c.kind!=RefPoint { changed |= ui.checkbox(&mut c.dim, "显示尺寸标注").changed(); }
+                if c.kind!=RefPoint { changed |= ui.checkbox(&mut c.dim, crate::localize::tr(ui.ctx(),"显示尺寸标注")).changed(); }
             }
             ui.add_enabled_ui(c.rule != Rule::Fixed, |ui| {
                 if c.kind == Text {
@@ -2417,7 +2405,7 @@ impl Cad {
                             .changed();
                     }
                 }
-                ui.collapsing("控制点坐标", |ui| {
+                ui.collapsing(crate::localize::tr(ui.ctx(),"控制点坐标"), |ui| {
                     for (j, q) in c.pts.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
                             ui.label(format!("P{}", j + 1));
@@ -2438,17 +2426,17 @@ impl Cad {
                     self.binding_expression = c.dimension_expr.clone().unwrap_or_default();
                 }
                 if supports_dimension_expression(c) || c.dimension_expr.is_some() {
-                    ui.label("主尺寸表达式（长度/宽度/直径 A，mm）");
+                    ui.label(crate::localize::tr(ui.ctx(),"尺寸表达式 mm"));
                     ui.text_edit_singleline(&mut self.binding_expression);
                     ui.horizontal(|ui| {
-                        if ui.button("应用尺寸表达式").clicked() {
+                        if ui.button(crate::localize::tr(ui.ctx(),"应用尺寸表达式")).clicked() {
                             let expr = self.binding_expression.clone();
                             match self.bind_selected_dimension(&expr) {
                                 Ok(()) => self.message = "尺寸表达式已重算".into(),
                                 Err(e) => self.message = e.into(),
                             }
                         }
-                        if ui.button("解除尺寸表达式").clicked() {
+                        if ui.button(crate::localize::tr(ui.ctx(),"解除尺寸表达式")).clicked() {
                             self.binding_expression.clear();
                             if let Err(e) = self.bind_selected_dimension("") { self.message = e.into(); }
                         }
@@ -2458,6 +2446,7 @@ impl Cad {
             if ui.button("删除对象  Del").clicked() {
                 self.remove(i);
             }
+        }
         }
         ui.separator();
         match self.profile() {
@@ -2569,7 +2558,7 @@ impl EngCraftDesktopApp {
         let in_draft = self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature();
         if self.cad.storage_error.is_some() { ui.colored_label(SW_ERR,"草图库数据无法安全读取"); return; }
         let active = if self.doc.cad_sketch.is_null() { None } else { Some(if in_draft { &self.cad.saved } else { &self.cad.drawing }) };
-        let mut entries: Vec<_> = self.cad.archive.iter().chain(active).map(|d| (d.id,format!("{} · v{} · XY {:.3}mm · {}",d.name,d.version,d.z,&d.id.to_string()[..8]))).collect();
+        let mut entries: Vec<_> = self.cad.archive.iter().chain(active).map(|d| (d.id,format!("{} · v{} · {}",d.name,d.version,&d.id.to_string()[..8]))).collect();
         entries.sort_by(|a,b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
         ui.label(format!("已应用草图库：{} 项", entries.len()));
         if ui.add_enabled(!in_draft,egui::Button::new("新草图")).on_disabled_hover_text("先应用或放弃当前工作草图 / 取消预览").clicked() { self.new_working_sketch(); }
@@ -2933,7 +2922,7 @@ impl EngCraftDesktopApp {
             self.vp.show_ref_planes,
             false,
             |ui| {
-                ui.checkbox(&mut self.vp.show_ref_planes, "基准面");
+                ui.checkbox(&mut self.vp.show_ref_planes, crate::localize::tr(ui.ctx(),"基准面"));
                 ui.checkbox(&mut self.vp.show_grid, "轴网");
                 ui.checkbox(&mut self.vp.show_origin, "原点");
             },
@@ -2973,29 +2962,30 @@ impl EngCraftDesktopApp {
     pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
         if self.cad.model.rebuild.is_some(){self.model_rebuild_panel(ui);return;}
         if self.cad.editing {
-            ui.collapsing("草图库 / 独立草图选择", |ui| self.sketch_library_ui(ui));
-            ui.label(if self.sketch_has_draft() { "工作草图：有未提交修改" } else { "工作草图：无未提交修改" });
+            let mut page=self.sidebar.pages[0];
+            if self.cad.pending_edit.is_some(){page=1;}
+            let nodes=[crate::compact_ui::TreeEntry::new(0,"草图库",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"图元与尺寸",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(2,"工作平面",SwIcon::TreePlane),crate::compact_ui::TreeEntry::new(3,"参数",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"轮廓检查",SwIcon::ProbeSensor)];
+            crate::compact_ui::tree(ui,"草图",&nodes,&mut page);self.sidebar.pages[0]=page;
+            ui.small(if self.sketch_has_draft() { "未提交" } else { "已应用 / 空草图" });
             ui.horizontal_wrapped(|ui| {
-                if ui.button("轮廓诊断").clicked(){self.profile_report();}
-                if ui.button("应用草图").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"轮廓诊断")).clicked(){self.profile_report();}
+                if ui.button(crate::localize::tr(ui.ctx(),"应用草图")).clicked() {
                     self.apply_sketch();
                 }
-                if ui.button("完成草图").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"完成草图")).clicked() {
                     self.mark_and_advance(eng_bundle::StepStatus::Done);
                 }
-                if ui.button("拉伸").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"拉伸")).clicked() {
                     self.cad_feature(Op::Boss);
                 }
-                if ui.button("切除").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"切除")).clicked() {
                     self.cad_feature(Op::Cut);
                 }
-                if ui.button("放弃本次草图").clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"放弃本次草图")).clicked() {
                     self.discard_sketch();
                 }
             });
-            if self.cad.editing {
-                self.cad.properties(ui);
-            }
+            if self.cad.editing {if self.sidebar.pages[0]==0{self.sketch_library_ui(ui);}else{self.cad.properties_section(ui,Some(self.sidebar.pages[0]));}}
         } else if self.cad.op != Op::None {
             let op = self.cad.op;
             ui.heading(op.title());
@@ -3045,7 +3035,7 @@ impl EngCraftDesktopApp {
                     }
                 }
                 Op::Revolve => {
-                    ui.label("草图 X 为半径方向，Y 为高度。绕轮廓左侧轴旋转，32 层近似。");
+                    ui.small("旋转 · 32层近似");
                     number(ui, "左侧轴距", &mut self.cad.size, 0.);
                     ui.add(
                         egui::Slider::new(&mut self.cad.model.angle, 1.0..=360.0).text("角度 °"),
@@ -3053,27 +3043,26 @@ impl EngCraftDesktopApp {
                     ui.checkbox(&mut self.cad.reverse, "反向旋转");
                 }
                 Op::Sweep => {
-                    ui.label("沿 XY 草图路径扫描圆截面，24 层近似。");
+                    ui.small("圆截面扫描 · 24层近似");
                     number(ui, "直径", &mut self.cad.size, 0.01);
                 }
                 Op::Rib => {
-                    ui.label("沿草图中心线生成独立加强筋。");
                     number(ui, "筋宽", &mut self.cad.size, 0.01);
                     number(ui, "高度", &mut self.cad.depth, 0.01);
                 }
                 Op::Loft => {
-                    ui.label("草图中的两个闭合图元分别作为底部与顶部截面，32 层近似。");
+                    ui.small("双闭合截面 · 32层近似");
                     number(ui, "截面间距", &mut self.cad.depth, 0.01);
                     ui.checkbox(&mut self.cad.reverse, "互换底部和顶部截面");
                 }
                 Op::Mirror | Op::Pattern => self.cad.copy_controls(ui),
-                Op::Split => { number(ui,"分割世界 Z 标高 mm",&mut self.cad.elevation,-1e7);ui.small("保留下部原ID，上部生成新ID并待PBS/CBS赋码；两件净体积之和保持不变。"); }
+                Op::Split => { number(ui,"分割世界 Z 标高 mm",&mut self.cad.elevation,-1e7);ui.small("上部新ID · 待赋码"); }
                 Op::Merge => {
                     let label=self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target).map_or("选择第二实体",|e|e.name.as_str());
                     egui::ComboBox::from_id_salt("cad_merge_target").selected_text(label).show_ui(ui,|ui|{
                         for e in &self.doc.entities { if Some(e.id)!=self.selected_id { ui.selectable_value(&mut self.cad.model.merge_target,Some(e.id),&e.name); } }
                     });
-                    ui.small("实体须有实际体积交集或重合端面；保留第一实体ID，第二实体被消耗。需同材料、同专业/CBS及业务属性。保留第一PBS，第二PBS退役；存在装配、工期或图纸引用时拒绝。");
+                    ui.small("合并须满足几何与业务一致性");
                 }
                 Op::Hole | Op::Cut => {
                     if op == Op::Cut { ui.small("草图轮廓沿Z方向投影到选定目标端面；切深从端面起算，不从草图标高起算。"); }
@@ -4759,9 +4748,9 @@ impl EngCraftDesktopApp{
         ui.menu_button("建模特征",|ui|self.feature_menu(ui));
     }
     pub(super) fn sketch_helpers(&mut self,ui:&mut Ui){
-        if ui.button("轮廓诊断").clicked(){self.profile_report();ui.close_menu();}
-        ui.checkbox(&mut self.osnap_enabled,"对象捕捉");
-        ui.checkbox(&mut self.snap_grid,"栅格捕捉");
+        if ui.button(crate::localize::tr(ui.ctx(),"轮廓诊断")).clicked(){self.profile_report();ui.close_menu();}
+        ui.checkbox(&mut self.osnap_enabled,crate::localize::tr(ui.ctx(),"对象捕捉"));
+        ui.checkbox(&mut self.snap_grid,crate::localize::tr(ui.ctx(),"栅格捕捉"));
         for (label,t) in [("智能尺寸",Dim),("几何关系",Pick),("剪裁实体",Trim)]{
             if ui.button(label).clicked(){self.cad_open(t);ui.close_menu();}
         }
@@ -4985,4 +4974,10 @@ fn fusion_blank_to_model_to_schedule_assembly_simulation_vo_and_review_roundtrip
     a.start_project();
     assert!(a.doc.entities.is_empty()&&a.doc.model_features.is_empty()&&a.doc.cad_sketch_archive.is_empty()&&a.doc.mates.is_empty()&&a.doc.simulation_cases.is_empty()&&a.doc.vo_baseline.is_none());
     assert_ne!(a.doc.project_id,blank_id);assert!(a.baseline.entities.is_empty());assert!(a.doc.sketches.is_empty());
+}
+
+#[test]
+fn compact_sketch_tree_selection_and_capture(){
+ let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Sketch);assert_eq!(a.left_tab,LeftTab::PropertyMgr);a.cad.start(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(100.,60.)).unwrap();a.cad.selected=Some(0);
+ crate::compact_ui_tests::capture(&mut a,"UI01_after_01");crate::compact_ui_tests::click(&mut a,"参数");assert_eq!(a.sidebar.pages[0],3);crate::compact_ui_tests::click(&mut a,"工作平面");assert_eq!(a.sidebar.pages[0],2);crate::compact_ui_tests::click(&mut a,"图元与尺寸");assert_eq!(a.sidebar.pages[0],1);crate::compact_ui_tests::assert_no_sidebar_guide(&mut a);assert!(!a.guide_open);
 }

@@ -33,7 +33,7 @@ impl EngCraftDesktopApp{
         let u=&mut self.qto_cost_state.opening;u.preview=None;u.error=None;
         let rule=e.property_overrides.get("qto.opening_rule").cloned().unwrap_or_else(||if e.category==EntityCategory::BimWall{"legacy-wall-0.50".into()}else{"net-all".into()});
         u.draft=Draft{target:Some(id),rule,threshold:e.property_overrides.get("qto.opening_threshold_m2").cloned().unwrap_or("0.50".into()),basis:e.property_overrides.get("qto.opening_rule_source").cloned().unwrap_or_default(),slab_confirm:BTreeSet::new()};
-        self.selected_id=Some(id);
+        self.selected_id=Some(id);self.sidebar.pages[7]=1;
     }
     fn qto_rule_signature(&self)->String{sha(&(&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,&self.qto_cost_state.opening.draft))}
     fn qto_preview_rule(&mut self)->Result<(),String>{
@@ -66,47 +66,47 @@ impl EngCraftDesktopApp{
     pub(super) fn qto_opening_panel(&mut self,ui:&mut Ui){
         let candidates=self.doc.entities.iter().filter(|e|matches!(e.category,EntityCategory::BimWall|EntityCategory::BimSlab)&&!e.openings.is_empty()).cloned().collect::<Vec<_>>();
         let mut pick=None;let mut preview=false;let mut commit=false;let mut cancel=false;
-        Self::group_box(ui,"2. 洞口计量与规则复核",|ui|{
-            ui.small("原生墙/板贯通矩形洞口；物理净量全部真实开洞扣减，商业扣减依版本化项目规则。无通用NRM2阈值声明。");
+        Self::group_box(ui,"洞口规则",|ui|{
+            ui.small("墙 / 板 · 贯通洞口");
             let u=&mut self.qto_cost_state.opening;
             egui::ComboBox::from_id_salt("qto_opening_target").selected_text(u.draft.target.and_then(|id|candidates.iter().find(|e|e.id==id)).map(|e|e.name.as_str()).unwrap_or("选择墙或板（含待核构件）")).show_ui(ui,|ui|{
                 for e in &candidates{if ui.selectable_label(u.draft.target==Some(e.id),format!("{} · {:.8}",e.name,e.id.to_string())).clicked(){pick=Some(e.id);}}
             });
             if let Some(e)=u.draft.target.and_then(|id|candidates.iter().find(|e|e.id==id)){
                 ui.label(format!("宿主 {} · {}×{}×{} m",e.category.as_str(),e.dims.length.to_decimal_m(),e.dims.width.to_decimal_m(),e.dims.height.to_decimal_m()));
-                match measurement_trace(e){Ok(t)=>draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,err);}}
-                ui.separator();ui.label("商业计量项目假设（不改物理净量）");
+                match measurement_trace(e){Ok(t)=>draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,short_error(&err)).on_hover_text(err);}}
+                ui.separator();ui.label("商业规则");
                 ui.horizontal_wrapped(|ui|{
                     ui.selectable_value(&mut u.draft.rule,"net-all".into(),"全洞口扣减");
                     if e.category==EntityCategory::BimWall{ui.selectable_value(&mut u.draft.rule,"legacy-wall-0.50".into(),"旧墙≥0.50m²");}
                     ui.selectable_value(&mut u.draft.rule,"custom-area".into(),"自定义阈值");
                 });
-                if u.draft.rule=="custom-area"{ui.horizontal(|ui|{ui.label("商业阈值 m²");ui.text_edit_singleline(&mut u.draft.threshold);});}
+                if u.draft.rule=="custom-area"{ui.horizontal(|ui|{ui.label("阈值 m²");ui.text_edit_singleline(&mut u.draft.threshold);});}
                 if e.category==EntityCategory::BimSlab{
                     for op in e.openings.iter().filter(|op|op.orientation.is_none()){
                         let mut checked=u.draft.slab_confirm.contains(&op.id);
-                        if ui.checkbox(&mut checked,format!("确认 {} 为XY矩形贯通Z，第二偏移为Y",op.id)).changed(){if checked{u.draft.slab_confirm.insert(op.id.clone());}else{u.draft.slab_confirm.remove(&op.id);}}
+                        if ui.checkbox(&mut checked,format!("{} · XY→Z",op.id)).on_hover_text("确认矩形贯通Z，第二偏移为Y").changed(){if checked{u.draft.slab_confirm.insert(op.id.clone());}else{u.draft.slab_confirm.remove(&op.id);}}
                     }
                 }
-                ui.label("依据/复核记录（用户填入已核资料，不自动假定标准）");
+                ui.label("依据");
                 ui.add(egui::TextEdit::multiline(&mut u.draft.basis).desired_rows(2).desired_width(ui.available_width()));
-                preview=ui.button("预览计量规则与洞口复核").clicked();
+                preview=ui.button("预览计量").clicked();
             }
-            if let Some(err)=&u.error{ui.colored_label(SW_ERR,err);}
+            if let Some(err)=&u.error{ui.colored_label(SW_ERR,short_error(&err)).on_hover_text(err);}
         });
         if let Some(id)=pick{self.qto_select_opening(id)}
         if preview{self.qto_cost_state.opening.preview=None;let result=self.qto_preview_rule();self.qto_cost_state.opening.error=result.err();}
         if let Some(p)=self.qto_cost_state.opening.preview.clone(){
             let valid=self.qto_rule_valid();
-            Self::group_box(ui,"计量候选（未修改工程）",|ui|{
-                draw_trace(ui,&p.new);
-                ui.label(format!("已知物理净量 {} → {} m³",p.old.as_ref().ok().map(|t|shown(t.physical_net_volume_m3)).unwrap_or("待核".into()),shown(p.new.physical_net_volume_m3)));
+            Self::group_box(ui,"候选 / 未确认",|ui|{
+                ui.label(format!("物理净量 {} → {} m³",p.old.as_ref().ok().map(|t|shown(t.physical_net_volume_m3)).unwrap_or("待核".into()),shown(p.new.physical_net_volume_m3)));
                 ui.label(format!("商业净量 {} → {} m³",p.old.as_ref().ok().map(|t|shown(t.contractual_net_volume_m3)).unwrap_or("待核".into()),shown(p.new.contractual_net_volume_m3)));
-                for l in &p.new_lines{ui.label(format!("{} · 原量 {} {} · 计费量 {} · {}",l.line_id,l.raw_quantity,l.unit,l.billable_quantity,l.quantity_status));}
-                ui.small(format!("已计价直接费小计 {} → {} {}（缺价/组合项不补估）",p.old_cost,p.new_cost,self.cost.currency.code()));
-                ui.small(format!("输入SHA {}…",&p.sha[..12]));
+                for l in &p.new_lines{ui.label(format!("原量 {} {} · 计费 {}",l.raw_quantity,l.unit,l.billable_quantity)).on_hover_text(format!("{} · {}",l.line_id,l.quantity_status));}
+                ui.small(format!("已计直费 {} → {} {}",p.old_cost,p.new_cost,self.cost.currency.code()));
+                ui.collapsing("候选明细",|ui|draw_trace(ui,&p.new));
+
                 if !valid{ui.colored_label(SW_ERR,"来源/规则/输入或修订变化，须重新预览");}
-                ui.horizontal(|ui|{commit=ui.add_enabled(valid,egui::Button::new("确认计量复核")).clicked();cancel=ui.button("取消计量预览").clicked();});
+                ui.horizontal(|ui|{commit=ui.add_enabled(valid,egui::Button::new("确认计量")).clicked();cancel=ui.button("取消预览").clicked();});
             });
         }
         if commit{let r=self.qto_commit_rule();self.qto_cost_state.opening.error=r.err();}
@@ -114,16 +114,25 @@ impl EngCraftDesktopApp{
         if ui.button("导出QTO计量依据 JSON").clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&serde_json::json!({"project":self.doc.project_id,"revision":self.doc.revision,"report":self.qto,"audit":self.doc.qto_audit})){self.save_export_file("qto-geometry-rule-trace.json",&bytes);}}
     }
 }
+fn short_error(s:&str)->&str{
+    if s.contains("重叠"){"洞口重叠"}else if s.contains("缺少明确 XY"){"楼板方向待核"}else if s.contains("越界"){"洞口越界"}else if s.contains("锁定"){"构件已锁定"}else if s.contains("输入")||s.contains("修订"){"预览已过期"}else if s.contains("依据"){"缺少依据"}else{"计量待核"}
+}
 pub(super) fn draw_trace(ui:&mut Ui,t:&MeasurementTrace){
-    ui.label(format!("规则 {} v{} · {}",t.rule_id,t.rule_version,t.source));
-    ui.label(format!("物理毛量 {} / 净量 {} m³\n商业净体积 {} m³ / 商业净面积 {} m²",shown(t.physical_gross_volume_m3),shown(t.physical_net_volume_m3),shown(t.contractual_net_volume_m3),shown(t.contractual_net_area_m2)));
-    if let Some(rule)=&t.opening_rule{
-        ui.small(format!("阈值 {} m² · {}",rule.threshold_m2,if rule.confirmed{"已记录用户依据"}else{"未确认项目假设"}));
-    }
-    for o in &t.openings{
-        ui.label(format!("{} · {:?} · 面积 {} m² × 实际贯通深度 {} m",o.opening_id,o.orientation,o.area_m2,o.actual_depth_m));
-        ui.small(format!("物理扣减 {} m³ · 商业扣减 {} m³（{} m²）",o.actual_volume_m3,o.commercial_volume_m3,o.commercial_area_m2));
-    }
+    let label=match t.rule_id.as_str(){"net-all"=>"全扣减","legacy-wall-0.50"=>"旧墙阈值","custom-area"=>"自定义阈值","cad-committed-net-v1"=>"CAD净量","native-rect-solid-v1"=>"原生实体","native-envelope-v1"=>"外包几何",_=>"原生几何"};
+    ui.strong(format!("{} · v{}",label,t.rule_version)).on_hover_text(format!("{} · {}",t.rule_id,t.source));
+    egui::Grid::new(("qto_trace",t.entity_id,t.rule_id.as_str())).num_columns(2).striped(true).show(ui,|ui|{
+        for (k,v) in [("物理毛量 m³",shown(t.physical_gross_volume_m3)),("物理净量 m³",shown(t.physical_net_volume_m3)),("商业净量 m³",shown(t.contractual_net_volume_m3)),("商业净面积 m²",shown(t.contractual_net_area_m2))]{ui.label(k);ui.monospace(v);ui.end_row();}
+        if let Some(r)=&t.opening_rule{ui.label("阈值 m²");ui.monospace(r.threshold_m2.to_string());ui.end_row();}
+    });
+    if t.opening_rule.as_ref().is_some_and(|r|!r.confirmed){ui.colored_label(SW_ERR,"规则待确认");}
+    if !t.openings.is_empty(){ui.collapsing("洞口明细",|ui|{
+        for o in &t.openings{
+            ui.strong(&o.opening_id);
+            egui::Grid::new(("opening",o.opening_id.as_str(),t.entity_id)).num_columns(2).show(ui,|ui|{
+                for (k,v) in [("面积 m²",o.area_m2),("贯通深度 m",o.actual_depth_m),("物理扣减 m³",o.actual_volume_m3),("商业扣减 m³",o.commercial_volume_m3)]{ui.label(k);ui.monospace(v.to_string());ui.end_row();}
+            });
+        }
+    });}
     // Genuine 2D measurement view: face coordinates, not B-rep hole rendering.
     if !t.openings.is_empty(){
         let w=t.host_length_m;let h=if t.category=="BimSlab"{t.host_width_m}else{t.host_height_m};
@@ -134,7 +143,7 @@ pub(super) fn draw_trace(ui:&mut Ui,t:&MeasurementTrace){
         let base=egui::pos2(r.left()+11.,r.bottom()-11.);let pt=|x:Decimal,y:Decimal|base+egui::vec2(x.to_f32().unwrap_or(0.)*k,-y.to_f32().unwrap_or(0.)*k);
         let face=egui::Rect::from_two_pos(pt(Decimal::ZERO,Decimal::ZERO),pt(w,h));p.rect_filled(face,0.,egui::Color32::from_rgb(206,221,238));p.rect_stroke(face,0.,egui::Stroke::new(1.0_f32,SW_BLUE));
         for o in &t.openings{let hole=egui::Rect::from_two_pos(pt(o.x_offset_m,o.face_offset_m),pt(o.x_offset_m+o.width_m,o.face_offset_m+o.face_height_or_width_m));p.rect_filled(hole,0.,Color32::WHITE);p.rect_stroke(hole,0.,Stroke::new(2.0_f32,if o.commercial_volume_m3==Decimal::ZERO{SW_MUTED}else{SW_ERR}));}
-        ui.small(if t.category=="BimSlab"{"真实二维计量截面 XY → Z贯通（白洞均为物理扣减；红边商业扣减）"}else{"真实二维计量截面 XZ → Y贯通（白洞均为物理扣减；红边商业扣减）"});
+        ui.small(if t.category=="BimSlab"{"XY→Z · 红边商业扣减"}else{"XZ→Y · 红边商业扣减"});
     }
 }
 
@@ -165,8 +174,8 @@ mod tests{
     fn capture(a:&mut EngCraftDesktopApp,name:&str){
         let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE")else{return};
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);ctx.set_pixels_per_point(1.);
-        let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1920.,1750.))),..Default::default()},|ctx|{
-            a.top_bar(ctx);egui::SidePanel::left("qto-capture").exact_width(800.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.qto_panel(ui));});
+        let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1440.,1100.))),..Default::default()},|ctx|{
+            a.top_bar(ctx);egui::SidePanel::left("qto-capture").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.qto_panel(ui));});
             egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
                 ui.colored_label(SW_BLUE,"原生洞口按左侧二维计量截面复核。三维原生包络不是CAD布尔洞口证明。");
                 show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,&a.doc.entities,&a.hidden_ids,&a.transparent_ids,a.doc.entities.len(),a.selected_id,None,None,None,None,true);
@@ -175,7 +184,7 @@ mod tests{
         for _ in 0..10{let _=render(a);}let out=render(a);
         let mesh=ctx.tessellate(out.shapes,out.pixels_per_point);let font=ctx.fonts(|f|f.image());let pixels:Vec<u8>=font.srgba_pixels(None).flat_map(|c|c.to_array()).collect();
         let meshes:Vec<_>=mesh.into_iter().map(|m|{let egui::epaint::Primitive::Mesh(v)=m.primitive else{panic!("capture requires vector mesh");};assert_eq!(v.texture_id,egui::TextureId::Managed(0));let vertices:Vec<_>=v.vertices.iter().map(|v|serde_json::json!([v.pos.x,v.pos.y,v.uv.x,v.uv.y,v.color.to_array()])).collect();serde_json::json!({"clip":[m.clip_rect.min.x,m.clip_rect.min.y,m.clip_rect.max.x,m.clip_rect.max.y],"vertices":vertices,"indices":v.indices})}).collect();let dir=std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1920,1750],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1440,1100],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
     }
     #[test]
     fn actual_wall_slab_rule_orientation_and_cost_preview_roundtrip(){
@@ -186,17 +195,17 @@ mod tests{
         assert!(a.qto.lines[0].line_id.contains(&wall.to_string()));
         a.qto_select_opening(wall);capture(&mut a,"08A_wall_legacy");
         let u=&mut a.qto_cost_state.opening;u.draft.rule="net-all".into();u.draft.basis="合成验收：全部贯通洞口按项目计量协议扣除".into();
-        let before=a.doc.entities.clone();let rev=a.doc.revision;click(&mut a,"预览计量规则与洞口复核");assert!(a.qto_rule_valid(),"{:?}",a.qto_cost_state.opening.error);
+        let before=a.doc.entities.clone();let rev=a.doc.revision;click(&mut a,"预览计量");assert!(a.qto_rule_valid(),"{:?}",a.qto_cost_state.opening.error);
         let p=a.qto_cost_state.opening.preview.as_ref().unwrap();assert_eq!(p.new.physical_net_volume_m3,Some(dec!(7.128)));assert_eq!(p.new.contractual_net_volume_m3,Some(dec!(7.128)));assert_eq!(p.new.contractual_net_area_m2,Some(dec!(35.64)));assert_eq!(p.new_lines[0].raw_quantity,dec!(7.128));assert_eq!(p.old_cost,dec!(720));assert_eq!(p.new_cost,dec!(712.8));assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.entities,before);capture(&mut a,"08A_wall_preview");
-        click(&mut a,"确认计量复核");assert_eq!(a.doc.qto_audit.len(),1);assert_eq!(a.qto.lines[0].raw_quantity,dec!(7.128));
+        click(&mut a,"确认计量");assert_eq!(a.doc.qto_audit.len(),1);assert_eq!(a.qto.lines[0].raw_quantity,dec!(7.128));
         a.qto_select_opening(slab);capture(&mut a,"08A_slab_unverified");
         let u=&mut a.qto_cost_state.opening;u.draft.rule="custom-area".into();u.draft.threshold="0.50".into();u.draft.basis="合成验收：楼板施工洞口平面轴向/商业0.50m²阈值，项目假设".into();
-        click(&mut a,"预览计量规则与洞口复核");assert!(a.qto_cost_state.opening.error.as_ref().unwrap().contains("缺少明确 XY"));assert_eq!(a.doc.qto_audit.len(),1);
-        click(&mut a,"确认 S-small 为XY矩形贯通Z，第二偏移为Y");click(&mut a,"确认 S-large 为XY矩形贯通Z，第二偏移为Y");
-        click(&mut a,"预览计量规则与洞口复核");assert!(a.qto_rule_valid(),"{:?}",a.qto_cost_state.opening.error);
+        click(&mut a,"预览计量");assert!(a.qto_cost_state.opening.error.as_ref().unwrap().contains("缺少明确 XY"));assert_eq!(a.doc.qto_audit.len(),1);
+        click(&mut a,"S-small · XY→Z");click(&mut a,"S-large · XY→Z");
+        click(&mut a,"预览计量");assert!(a.qto_rule_valid(),"{:?}",a.qto_cost_state.opening.error);
         let p=a.qto_cost_state.opening.preview.as_ref().unwrap();assert_eq!(p.new.physical_net_volume_m3,Some(dec!(6.825)));assert_eq!(p.new.contractual_net_volume_m3,Some(dec!(6.9)));assert_eq!(p.new.contractual_net_area_m2,Some(dec!(23)));assert_eq!(p.new.openings[0].actual_depth_m,dec!(0.3));assert_eq!(p.new.openings[1].commercial_volume_m3,dec!(0.3));assert_eq!(p.new_cost,dec!(690));capture(&mut a,"08A_slab_preview");
         a.qto_cost_state.opening.draft.threshold="0.7".into();assert!(a.qto_commit_rule().is_err());a.qto_cost_state.opening.draft.threshold="0.50".into();
-        click(&mut a,"确认计量复核");assert_eq!(a.doc.qto_audit.len(),2);assert_eq!(a.qto.lines.len(),2);assert_eq!(a.qto.total_mass_kg,dec!(27906));assert_eq!(a.cost.direct_cost_total,dec!(1402.8));assert!(a.qto.geometry_issues.is_empty());capture(&mut a,"08A_slab_confirmed");
+        click(&mut a,"确认计量");assert_eq!(a.doc.qto_audit.len(),2);assert_eq!(a.qto.lines.len(),2);assert_eq!(a.qto.total_mass_kg,dec!(27906));assert_eq!(a.cost.direct_cost_total,dec!(1402.8));assert!(a.qto.geometry_issues.is_empty());capture(&mut a,"08A_slab_confirmed");
         let previous=a.doc.qto_audit.clone();let archive=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&archive).unwrap().1);assert_eq!(a.doc.qto_audit,previous);assert_eq!(a.qto.total_mass_kg,dec!(27906));assert_eq!(a.qto.lines[1].raw_quantity,dec!(6.9));assert_eq!(a.cost.direct_cost_total,dec!(1402.8));assert!(a.qto.lines[1].line_id.contains(&slab.to_string()));a.switch_module(ModuleId::Qto);a.qto_select_opening(slab);
         // overlap/bounds invalidation must exclude the entire unsupported entity, not double subtract.
         a.doc.entities[1].openings[1].offset_x=FixedLength::from_mm(1000);a.doc.entities[1].openings[1].sill_height=FixedLength::from_mm(1000);a.recompute_all();
@@ -209,7 +218,7 @@ mod tests{
         for (k,v) in [("cad.volume_m3","0.064"),("cad.area_m2","0.64"),("cad.surface_m2","1.92")]{e.property_overrides.insert(k.into(),v.into());}
         let trace=measurement_trace(&e).unwrap();assert_eq!(trace.physical_gross_volume_m3,None);assert_eq!(trace.physical_net_volume_m3,Some(dec!(0.064)));assert_eq!(trace.contractual_net_volume_m3,Some(dec!(0.064)));
         let q=eng_qto::run_qto(&[e.clone()],&a.doc.property_library);assert_eq!(q.lines[0].raw_quantity,dec!(0.064));assert_eq!(q.total_mass_kg,dec!(128));
-        a.doc.entities=vec![e.clone()];a.selected_id=Some(e.id);a.recompute_all();capture(&mut a,"08A_CAD_net_profile");
+        a.doc.entities=vec![e.clone()];a.selected_id=Some(e.id);a.recompute_all();a.sidebar.pages[7]=3;capture(&mut a,"08A_CAD_net_profile");
         let mut mixed=e.clone();mixed.openings.push(op("mixed",100,100,0,0));assert!(measurement_trace(&mixed).unwrap_err().contains("重复扣减"));
         e.property_overrides.insert("cad.volume_m3".into(),"0.065".into());let q=eng_qto::run_qto(&[e],&a.doc.property_library);assert!(q.lines.is_empty());assert!(q.geometry_issues[0].contains("缓存数量不一致"));
         let seed=seed::build_seed_project();let q=eng_qto::run_qto(&seed.entities,&seed.property_library);

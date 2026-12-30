@@ -41,7 +41,7 @@ impl PropDimTab {
             PropDimTab::Chemical => "化学",
             PropDimTab::Electromagnetic => "电磁",
             PropDimTab::Cost => "价格",
-            PropDimTab::Carbon => "6D碳",
+            PropDimTab::Carbon => "碳与寿命",
             PropDimTab::Custom => "自定义",
             PropDimTab::BatchRules => "规则",
         }
@@ -458,7 +458,7 @@ impl EngCraftDesktopApp {
         {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
-            self.props_state.active_tab = PropDimTab::BatchRules;
+            self.props_state.active_tab = PropDimTab::BatchRules;self.sidebar.pages[3]=0;
             self.preview_rules();
         }
         if sw_ribbon_btn(
@@ -471,7 +471,7 @@ impl EngCraftDesktopApp {
         {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
-            self.props_state.active_tab = PropDimTab::Physical;
+            self.props_state.active_tab = PropDimTab::Physical;self.sidebar.pages[3]=0;
         }
         if sw_ribbon_btn(
             ui,
@@ -483,7 +483,7 @@ impl EngCraftDesktopApp {
         {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
-            self.props_state.active_tab = PropDimTab::Chemical;
+            self.props_state.active_tab = PropDimTab::Chemical;self.sidebar.pages[3]=0;
         }
         if sw_ribbon_btn(
             ui,
@@ -495,7 +495,7 @@ impl EngCraftDesktopApp {
         {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
-            self.props_state.active_tab = PropDimTab::Electromagnetic;
+            self.props_state.active_tab = PropDimTab::Electromagnetic;self.sidebar.pages[3]=0;
         }
         if sw_ribbon_btn(
             ui,
@@ -507,7 +507,7 @@ impl EngCraftDesktopApp {
         {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
-            self.props_state.active_tab = PropDimTab::Cost;
+            self.props_state.active_tab = PropDimTab::Cost;self.sidebar.pages[3]=0;
         }
         if sw_ribbon_btn(
             ui,
@@ -519,7 +519,7 @@ impl EngCraftDesktopApp {
         {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
-            self.props_state.active_tab = PropDimTab::Carbon;
+            self.props_state.active_tab = PropDimTab::Carbon;self.sidebar.pages[3]=0;
         }
         if sw_ribbon_btn(
             ui,
@@ -531,7 +531,7 @@ impl EngCraftDesktopApp {
         {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
-            self.props_state.active_tab = PropDimTab::Custom;
+            self.props_state.active_tab = PropDimTab::Custom;self.sidebar.pages[3]=0;
         }
         ui.separator();
         if sw_ribbon_btn(
@@ -572,31 +572,10 @@ impl EngCraftDesktopApp {
     pub(super) fn props_dimension_editor(&mut self, ui: &mut Ui) {
         self.props_sync_selected_profile();
 
-        // Compact 6D dimension tab strip (SOLIDWORKS / SolidCraft PropertyManager style)
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
-            for tab in PropDimTab::ALL {
-                let active = self.props_state.active_tab == tab;
-                let text = RichText::new(tab.label()).size(10.5).color(if active {
-                    Color32::WHITE
-                } else {
-                    SW_TEXT
-                });
-                let btn = egui::Button::new(text)
-                    .fill(if active {
-                        SW_BLUE
-                    } else {
-                        Color32::from_rgb(236, 240, 246)
-                    })
-                    .rounding(Rounding::same(3.0))
-                    .min_size(Vec2::new(30.0, 20.0));
-                if ui.add(btn).clicked() {
-                    self.props_state.active_tab = tab;
-                }
-            }
-        });
-        ui.add_space(4.0);
-
+        let mut page=if self.sidebar.pages[3]>=8{self.sidebar.pages[3]}else{PropDimTab::ALL.iter().position(|t|*t==self.props_state.active_tab).unwrap_or(0)};
+        let mut nodes:Vec<_>=PropDimTab::ALL.iter().enumerate().map(|(i,t)|crate::compact_ui::TreeEntry::new(i,t.label(),if i==0{SwIcon::TreePart}else if i==7{SwIcon::RuleBolt}else{SwIcon::TreeMaterial})).collect();
+        nodes.extend([crate::compact_ui::TreeEntry::new(8,"成对赋码",SwIcon::DualTags),crate::compact_ui::TreeEntry::new(9,"材料绑定",SwIcon::TreeMaterial),crate::compact_ui::TreeEntry::new(10,"方程式",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(11,"土方汇总",SwIcon::TreePart)]);
+        crate::compact_ui::tree(ui,"属性",&nodes,&mut page);self.sidebar.pages[3]=page;ui.separator();if page>=8{return;}self.props_state.active_tab=PropDimTab::ALL[page];
         // Governance progress summary banner
         let total = self.doc.entities.len();
         let drafts = self.qto.unclassified_draft_ids.len();

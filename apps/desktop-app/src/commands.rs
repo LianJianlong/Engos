@@ -1,7 +1,7 @@
 use super::*;
 impl EngCraftDesktopApp {
     pub(super) fn save_as_menu(&mut self, ui: &mut Ui) {
-        ui.menu_button("另存为 / 切换工程文件", |ui| {
+        ui.menu_button(crate::localize::tr(ui.ctx(),"另存为 / 切换工程文件"), |ui| {
             ui.label(self.export_dir.display().to_string());
             let mut name = ui
                 .data_mut(|d| d.get_temp::<String>(ui.id()))
@@ -72,8 +72,8 @@ impl EngCraftDesktopApp {
                 .enumerate()
             {
                 if ui
-                    .selectable_label(m == self.active_module, format!("{:02} {label}{}", i + 1,if self.doc.workflow.needs_review[i]{" *"}else{""}))
-                    .on_hover_text(if self.doc.workflow.needs_review[i]{"几何已变化，需重新复核此步骤"}else{workflow::STEPS[i].1})
+                    .selectable_label(m == self.active_module, format!("{:02} {}{}", i + 1,crate::localize::tr(ui.ctx(),label),if self.doc.workflow.needs_review[i]{" *"}else{""}))
+                    .on_hover_text(if self.doc.workflow.needs_review[i]{crate::localize::tr(ui.ctx(),"几何已变化，需重新复核此步骤")}else{crate::localize::tr(ui.ctx(),workflow::STEPS[i].1)})
                     .clicked()
                 {
                     self.navigate(m);
@@ -103,21 +103,21 @@ impl EngCraftDesktopApp {
         let en = self.ui_lang == UiLang::EnUs;
         macro_rules! action {
             ($ui:expr,$label:expr,$body:expr) => {
-                if $ui.button($label).clicked() {
+                if $ui.button(crate::localize::tr($ui.ctx(),$label)).clicked() {
                     $ui.close_menu();
                     $body;
                 }
             };
         }
         ui.menu_button(if en { "File" } else { "文件" }, |ui| {
-            ui.menu_button("新建", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"新建"), |ui| {
                 action!(ui, "欢迎对话框", self.welcome_open = true);
-                ui.menu_button("新建空白工程", |ui| {
-                    ui.label("当前工程将被替换，请先保存。");
+                ui.menu_button(crate::localize::tr(ui.ctx(),"新建空白工程"), |ui| {
+                    ui.label(crate::localize::tr(ui.ctx(),"当前工程将被替换，请先保存。"));
                     action!(ui, "确认新建", self.start_project());
                 });
             });
-            ui.menu_button("打开工程包 / 最近文件", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"打开工程包 / 最近文件"), |ui| {
                 let mut files = std::fs::read_dir(&self.export_dir)
                     .into_iter()
                     .flatten()
@@ -143,19 +143,19 @@ impl EngCraftDesktopApp {
             });
             action!(ui, "保存工程包    Ctrl+S", self.export_format("ecp"));
             self.save_as_menu(ui);
-            ui.menu_button("自动备份与恢复", |ui| self.recovery_menu(ui));
+            ui.menu_button(crate::localize::tr(ui.ctx(),"自动备份与恢复"), |ui| self.recovery_menu(ui));
             ui.separator();
-            ui.menu_button("导入", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"导入"), |ui| {
                 action!(ui, "导入 2D DXF", self.task_tab = TaskTab::Dxf);
-                ui.menu_button("高级 CAD 交换", |ui| self.exchange_menu(ui));
-                ui.menu_button("OBJ 交换", |ui| self.obj_menu(ui));
+                ui.menu_button(crate::localize::tr(ui.ctx(),"高级 CAD 交换"), |ui| self.exchange_menu(ui));
+                ui.menu_button(crate::localize::tr(ui.ctx(),"OBJ 交换"), |ui| self.obj_menu(ui));
                 action!(ui, "从设计库插入构件", self.task_tab = TaskTab::Library);
             });
-            ui.menu_button("导出", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"导出"), |ui| {
                 action!(ui, "工程图出图检查", self.inspect_sheet());
                 action!(ui, "工程图 A3 SVG", self.export_sheet(true));
                 action!(ui, "工程图 DXF", self.export_sheet(false));
-                ui.menu_button("高级 CAD 交换", |ui| self.exchange_menu(ui));
+                ui.menu_button(crate::localize::tr(ui.ctx(),"高级 CAD 交换"), |ui| self.exchange_menu(ui));
                 for (label, fmt) in [
                     ("STEP 产品信息（无实体）", "step"),
                     ("IFC 属性（无实体）", "ifc"),
@@ -170,15 +170,15 @@ impl EngCraftDesktopApp {
                 action!(ui, "重新核算并导出 VO JSON", self.export_vo());
                 action!(ui, "全套工程交付包", self.deliver());
             });
-            ui.menu_button("项目设置", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"项目设置"), |ui| {
                 self.project_settings(ui);
-                ui.checkbox(&mut self.snap_grid, "栅格捕捉");
-                ui.checkbox(&mut self.osnap_enabled, "对象捕捉");
-                ui.checkbox(&mut self.vp.smooth, "平滑视角");
+                ui.checkbox(&mut self.snap_grid, crate::localize::tr(ui.ctx(),"栅格捕捉"));
+                ui.checkbox(&mut self.osnap_enabled, crate::localize::tr(ui.ctx(),"对象捕捉"));
+                ui.checkbox(&mut self.vp.smooth, crate::localize::tr(ui.ctx(),"平滑视角"));
             });
-            action!(ui, "语言 · 中文 / English", self.ui_lang.toggle());
-            ui.menu_button("退出", |ui| {
-                ui.label("未保存的更改将丢失");
+            action!(ui, "语言 · 中文 / English", self.toggle_ui_language(ui.ctx()));
+            ui.menu_button(crate::localize::tr(ui.ctx(),"退出"), |ui| {
+                ui.label(crate::localize::tr(ui.ctx(),"未保存的更改将丢失"));
                 action!(
                     ui,
                     "确认退出",
@@ -202,7 +202,7 @@ impl EngCraftDesktopApp {
             });
         });
         ui.menu_button(if en { "View" } else { "视图" }, |ui| {
-            ui.menu_button("视图方向", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"视图方向"), |ui| {
                 for (name, dir) in [
                     ("等轴测", [1, -1, 1]),
                     ("前视", [0, -1, 0]),
@@ -219,18 +219,18 @@ impl EngCraftDesktopApp {
                     self.vp.mode = ViewportMode::QuadView3D;
                 });
             });
-            ui.menu_button("显示设置", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"显示设置"), |ui| {
                 ui.checkbox(&mut self.vp.show_grid, "绘图网格");
-                ui.checkbox(&mut self.vp.show_ref_planes, "基准面");
+                ui.checkbox(&mut self.vp.show_ref_planes, crate::localize::tr(ui.ctx(),"基准面"));
                 ui.checkbox(&mut self.vp.show_origin, "原点");
                 ui.checkbox(&mut self.vp.show_fea_mesh, "示意网格");
-                ui.checkbox(&mut self.vp.exploded_view, "爆炸视图");
+                ui.checkbox(&mut self.vp.exploded_view, crate::localize::tr(ui.ctx(),"爆炸视图"));
                 ui.checkbox(&mut self.left_pane_visible, "左侧管理器");
                 ui.checkbox(&mut self.display_pane_open, "显示窗格");
                 action!(ui, "显示全部构件", self.hidden_ids.clear());
             });
             action!(ui, "二维工程图", self.navigate(ModuleId::Drawing2D));
-            ui.menu_button("三维剖面视图", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"三维剖面视图"), |ui| {
                 ui.checkbox(&mut self.vp.section_view_enabled, "启用剖切");
                 self.vp.section_settings(ui);
             });
@@ -243,7 +243,7 @@ impl EngCraftDesktopApp {
                 self.vp.fit_next = true;
             });
             action!(ui, "适配选中构件", self.focus_selection());
-            ui.checkbox(&mut self.vp.smooth, "平滑视角");
+            ui.checkbox(&mut self.vp.smooth, crate::localize::tr(ui.ctx(),"平滑视角"));
         });
         ui.menu_button(if en { "Insert" } else { "插入" }, |ui| {
             self.cad_insert_menu(ui);
@@ -254,8 +254,8 @@ impl EngCraftDesktopApp {
         });
         ui.menu_button(if en { "Tools" } else { "工具" }, |ui| {
             action!(ui,"12 模块验收",self.run_review());
-            ui.menu_button("草图辅助", |ui| self.sketch_helpers(ui));
-            ui.menu_button("工程校核", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"草图辅助"), |ui| self.sketch_helpers(ui));
+            ui.menu_button(crate::localize::tr(ui.ctx(),"工程校核"), |ui| {
                 action!(ui, "尺寸与几何检查", self.geometry_check());
                 action!(ui, "最小净距", self.measure_clearance());
                 action!(ui, "干涉与时序碰撞", self.clash_report());
@@ -287,7 +287,7 @@ impl EngCraftDesktopApp {
         });
         ui.menu_button(if en { "Modules" } else { "模块" }, |ui| {
             for m in ModuleId::ALL {
-                action!(ui, m.label(), self.navigate(m));
+                action!(ui, crate::localize::module_label(m,self.ui_lang), self.navigate(m));
             }
             ui.separator();
             action!(ui, "完成并继续", self.mark_and_advance(Done));
@@ -301,7 +301,7 @@ impl EngCraftDesktopApp {
         });
         ui.menu_button(if en { "Industry" } else { "行业" }, |ui| {
             for i in IndustrySector::ALL {
-                action!(ui, i.label(), self.switch_industry(i));
+                action!(ui, crate::localize::industry_label(i,self.ui_lang), self.switch_industry(i));
             }
         });
         ui.menu_button(if en { "Sync" } else { "协同" }, |ui| self.sync_menu(ui));
@@ -323,7 +323,7 @@ impl EngCraftDesktopApp {
                 self.display_pane_open = false;
                 ui.ctx().memory_mut(|m| m.reset_areas());
             });
-            ui.menu_button("关闭当前窗口", |ui| {
+            ui.menu_button(crate::localize::tr(ui.ctx(),"关闭当前窗口"), |ui| {
                 action!(
                     ui,
                     "确认关闭（不保存）",
@@ -332,12 +332,10 @@ impl EngCraftDesktopApp {
             });
         });
         ui.menu_button(if en{"Help"}else{"帮助"},|ui|{
-            action!(ui,"快速上手",self.welcome_open=true);
-            action!(ui,"操作指南",self.guide_open=true);
-            action!(ui,"当前模块帮助",self.module_help());
+            action!(ui,"欢迎页",self.welcome_open=true);
+            action!(ui,"软件使用指南",self.open_user_guide());
             action!(ui,"快捷键总览",self.show_report("快捷键","Ctrl+S 保存  Ctrl+Q 重算  Ctrl+PageUp / PageDown 切换模块\nL 直线  R 矩形  C 圆  A 圆弧  D 尺寸  Esc 取消\nF 聚焦  F6 等轴测  F3 对象捕捉  Shift+F9 栅格捕捉".into()));
             action!(ui,"AI 指令示例",self.task_tab=TaskTab::Ai);
-            action!(ui,"高级 CAD 安装指南 / 格式说明",self.show_report("CAD 交换",include_str!("../../../LOCAL.md").split("## v0.6.0").next().unwrap_or_default().into()));
             action!(ui,"第三方许可",self.show_report("许可",include_str!("../../../ATTRIBUTION.md").into()));
             action!(ui,"关于 Engos / 当前工程",self.show_report("关于 Engos",format!("Engos {}\n{} · {}\nRev {} · {} 件\n{}",env!("CARGO_PKG_VERSION"),self.doc.project_name,self.doc.project_code,self.doc.revision,self.doc.entities.len(),self.export_dir.display())));
         });
@@ -385,19 +383,6 @@ impl EngCraftDesktopApp {
         } else {
             self.notify("请先选择构件", true);
         }
-    }
-    pub(super) fn module_help(&mut self) {
-        let (name, desc) = workflow::STEPS[self.doc.workflow.current];
-        self.show_report(
-            "模块帮助",
-            format!(
-                "{} · {}\n{}\n{}",
-                self.active_module.label(),
-                name,
-                desc,
-                self.step_context()
-            ),
-        );
     }
     pub(super) fn deliver(&mut self) {
         let result = (|| -> Result<PathBuf, String> {
