@@ -1182,6 +1182,7 @@ impl Scene {
     }
 }
 impl Drawing {
+    pub(crate) fn has_pending_edit(&self)->bool{!self.anchors.is_empty()||self.review.is_some()||self.replace_dimension.is_some()||self.issue_preview.is_some()}
     pub(super) fn has_inserted_view(&self)->bool{self.sheet.views_inserted||self.sheet.extra!=View::Blank}
     pub(super) fn is_blank_sheet(&self)->bool{!self.has_inserted_view()&&self.sheet.table==3&&self.sheet.marks.is_empty()}
     pub(super) fn cancel_tool(&mut self) {

@@ -12,6 +12,7 @@ pub(super) struct Manager {
     clipboard: Vec<EngineeringEntity>,
 }
 impl Manager {
+    pub(crate) fn has_pending_edit(&self)->bool{self.rules.is_some()||self.edit.is_some()}
     pub(super) fn clear_project(&mut self) {
         let hide = self.hide_status;
         *self = Default::default();

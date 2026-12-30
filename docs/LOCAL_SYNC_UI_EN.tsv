@@ -1,0 +1,33 @@
+找不到用户主目录	User home directory unavailable
+当前平台没有受支持的本地协同目录	No supported local collaboration directory on this platform
+共享档案字节摘要不匹配，未替换工程	Shared archive byte digest mismatch; project not replaced
+共享档案包含恢复草稿，拒绝替换	Shared archive has recovery draft; replacement rejected
+共享档案包含恢复草稿，拒绝签入	Shared archive has recovery draft; check-in rejected
+当前工程有恢复草稿，拒绝拉取	Current project has recovery draft; pull rejected
+请先退出当前账号	Sign out of current account first
+请填写1–500字修改说明或留言	Enter a change note or comment (1–500 characters)
+共享版本编号已达上限	Shared version limit reached
+已拉取 V{version}，字节摘要已核验，原工程已备份	Pulled V{0}; byte digest verified, previous project backed up
+已拉取旧版 V{version}；仅核验ECP状态摘要，原工程已备份	Pulled legacy V{0}; ECP state digest only, previous project backed up
+共享档案摘要已记录	Shared archive digest recorded
+旧版档案无字节摘要	Legacy archive has no byte digest
+本机数据目录	Local data directory
+未确认工作候选	Unconfirmed working candidates
+草图或特征候选	Sketch or feature candidate
+未应用方程式	Unapplied parameter expression
+工程图候选	Drawing candidate
+材料草稿	Material draft
+构件或赋码事务	Component or classification transaction
+装配事务	Assembly transaction
+施工场景或活动候选	Construction scenario or activity candidate
+计量规则候选	Measurement rule candidate
+费用规则草稿	Fee rule draft
+计价依据草稿	Pricing basis draft
+审计规则草稿	Audit rule draft
+VO基准候选	VO baseline candidate
+建模提案候选	Model proposal candidate
+存在未确认工作候选，先确认或取消；共享版本未改变	Unconfirmed working candidates; confirm or cancel first. Shared version unchanged
+请先确认或取消未确认候选	Confirm or cancel working candidates first
+将先完整备份已提交工程，再替换为最新共享版本。未确认候选须先处理。	Back up the committed project, then replace with latest shared version. Resolve unconfirmed candidates first.
+账号需 1–32 个字符，密码需8–128个字符	Account 1–32 characters; password 8–128 characters
+已签出 · 暂不可签入	Checked out · check-in blocked

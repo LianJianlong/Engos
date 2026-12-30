@@ -284,13 +284,20 @@ CREATE TABLE IF NOT EXISTS model_features (
 );
 "#;
 
-/// Writes the ProjectDocument into an in-memory SQLite file (validating `chk_pbs_cbs_atomic`)
+struct TemporarySidecar(std::path::PathBuf);
+impl Drop for TemporarySidecar{fn drop(&mut self){let _=std::fs::remove_file(&self.0);}}
+
+/// Writes the ProjectDocument into a private temporary SQLite file (validating `chk_pbs_cbs_atomic`)
 /// and serializes it into a complete `.ecp` ZIP byte buffer.
 pub fn pack_ecp_bundle(doc: &ProjectDocument) -> Result<Vec<u8>, BundleError> {
     // 1. Build verified SQLite sidecar in a temp path and read raw bytes
     let tmp_path = std::env::temp_dir().join(format!("engcraft_{}.sqlite", uuid::Uuid::new_v4()));
+    let mut options=std::fs::OpenOptions::new();options.create_new(true).write(true);
+    #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
+    drop(options.open(&tmp_path)?);
+    let temp=TemporarySidecar(tmp_path);
     {
-        let conn = Connection::open(&tmp_path)?;
+        let conn = Connection::open(&temp.0)?;
         conn.execute_batch(SQLITE_SCHEMA_DDL)?;
         conn.execute(
             "INSERT INTO project_meta (project_id, project_code, project_name, revision, world_origin_json, costing_config_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -348,8 +355,8 @@ pub fn pack_ecp_bundle(doc: &ProjectDocument) -> Result<Vec<u8>, BundleError> {
             conn.execute("INSERT INTO model_features (feature_uid,operation,committed_revision,applied,review_reason,payload_json) VALUES (?1,?2,?3,?4,?5,?6)",params![f.id.to_string(),f.operation,f.committed_revision,f.applied,f.review_reason,serde_json::to_string(f)?])?;
         }
     }
-    let sqlite_bytes = std::fs::read(&tmp_path)?;
-    let _ = std::fs::remove_file(&tmp_path);
+    let sqlite_bytes = std::fs::read(&temp.0)?;
+    drop(temp);
 
     // 2. Build upstream-compatible SolidCraft script
     let mut sc_script = SolidCraftScript::new();

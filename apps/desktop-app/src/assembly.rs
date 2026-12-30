@@ -54,6 +54,7 @@ impl Default for AssemblyState {
 }
 
 impl AssemblyState {
+    pub(crate) fn has_pending_edit(&self)->bool{self.preview.is_some()}
     pub(super) fn add_mate(
         mates: &mut Vec<AssemblyMate>,
         a: &EngineeringEntity,

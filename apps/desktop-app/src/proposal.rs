@@ -28,6 +28,7 @@ fn hard(r: &ConstraintEvaluationReport) -> usize {
 }
 
 impl EngCraftDesktopApp {
+    pub(crate) fn proposal_has_pending(&self)->bool{self.proposals.pending.is_some()}
     pub(super) fn cancel_preview(&mut self) {
         self.proposals.pending = None;
     }

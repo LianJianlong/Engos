@@ -275,6 +275,15 @@ struct MaterialPreview{
     fingerprint:String, old_totals:[Decimal;3],new_totals:[Decimal;3],issues:Vec<String>
 }
 impl EngCraftDesktopApp {
+    pub(crate) fn material_has_pending(&self)->bool{
+        if self.props_state.preview.is_some(){return true;}
+        let Some(id)=&self.props_state.loaded_profile_id else{return false;};
+        let Some(base)=self.doc.property_library.get(id) else{return true;};
+        let mut original=self.props_state.clone();original.load_from_profile(base);
+        let draft=&self.props_state;
+        let equal=[(&draft.mat_name,&original.mat_name),(&draft.mat_category,&original.mat_category),(&draft.source_reference,&original.source_reference),(&draft.density,&original.density),(&draft.youngs,&original.youngs),(&draft.poisson,&original.poisson),(&draft.yield_str,&original.yield_str),(&draft.thermal_k,&original.thermal_k),(&draft.specific_heat,&original.specific_heat),(&draft.thermal_exp,&original.thermal_exp),(&draft.composition,&original.composition),(&draft.corrosion_class,&original.corrosion_class),(&draft.ph_min,&original.ph_min),(&draft.ph_max,&original.ph_max),(&draft.corrosion_rate,&original.corrosion_rate),(&draft.fire_rating,&original.fire_rating),(&draft.elec_cond,&original.elec_cond),(&draft.rel_perm,&original.rel_perm),(&draft.rel_permit,&original.rel_permit),(&draft.loss_tan,&original.loss_tan),(&draft.shielding_db,&original.shielding_db),(&draft.cost_unit,&original.cost_unit),(&draft.labor_rate,&original.labor_rate),(&draft.material_rate,&original.material_rate),(&draft.plant_rate,&original.plant_rate),(&draft.subcontract_rate,&original.subcontract_rate),(&draft.wastage_pct,&original.wastage_pct),(&draft.embodied_carbon,&original.embodied_carbon),(&draft.design_life,&original.design_life),(&draft.annual_maint_pct,&original.annual_maint_pct)].iter().all(|(a,b)|a==b);
+        !equal&&draft.build_profile(base).map_or(true,|p|p!=*base)
+    }
     fn material_summary(q:&QtoReport,c:&CostSummaryReport)->[Decimal;3]{[q.total_mass_kg,c.direct_cost_total,c.total_embodied_carbon_tco2e]}
     fn material_preview(&self)->Result<MaterialPreview,String>{
         let pid=self.props_state.loaded_profile_id.as_ref().ok_or("当前构件未分配材料")?;
@@ -350,7 +359,7 @@ impl EngCraftDesktopApp {
 
     pub(super) fn props_cancel_material_edits(&mut self){
         if let Some(p)=self.props_state.loaded_profile_id.as_ref().and_then(|id|self.doc.property_library.get(id)).cloned(){self.props_state.load_from_profile(&p);}
-        else{self.props_state.preview=None;}
+        else{self.props_state.preview=None;self.props_state.loaded_profile_id=None;}
         self.notify("已取消未提交的材料修改；工程未改变",false);
     }
     pub(super) fn props_apply_material_edits(&mut self) -> Result<String, String> {
