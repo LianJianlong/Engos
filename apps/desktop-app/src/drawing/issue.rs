@@ -134,6 +134,7 @@ impl EngCraftDesktopApp{
         if manual>0&&!d.manual_ack{issues.push("手工尺寸需人工核对确认".into());}
         if !issues.is_empty(){return Err(issues.join("；"));}
         let list=d.list(&self.doc,&self.hidden_ids,self.rollback_limit);
+        if list.iter().any(|e|e.is_reference_geometry()){return Err("图纸包含参照几何，实体发布范围待核 / Reference geometry requires review before issue".into());}
         let source_sha256=d.issue_source(&self.doc,&self.hidden_ids,self.rollback_limit);
         let sequence=d.issue_book.records.len() as u32+1;
         let mut frozen=scene;

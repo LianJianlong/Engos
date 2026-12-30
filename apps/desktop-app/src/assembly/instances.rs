@@ -40,7 +40,7 @@ fn source_valid(e:&EngineeringEntity)->Result<(),String>{
     if ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true")){return Err("源几何无效/陈旧或无法核验原始轮廓".into());}
     let mut local=e.clone();local.origin=FixedPoint3D::ORIGIN;
     if !valid_spatial_source(&local){return Err("源几何无效/陈旧或无法核验原始轮廓".into());}
-    if e.category==EntityCategory::SiteEarthworks||e.property_overrides.contains_key("engos.reference.mesh"){return Err("场地土方/参考网格未验证实例坐标，不能作为本阶段可复用装配实体".into());}
+    if e.category==EntityCategory::SiteEarthworks||e.is_reference_geometry(){return Err("场地土方/参考网格未验证实例坐标，不能作为本阶段可复用装配实体".into());}
     Ok(())
 }
 fn materialize(i:&AssemblyOccurrence,l:&AssemblyLayout,sources:&[EngineeringEntity])->Result<EngineeringEntity,String>{

@@ -112,6 +112,12 @@ impl EngCraftDesktopApp {
         if d.mode != Mode::Copy && selected.iter().any(|e| e.locked_by.is_some()) {
             return Err("范围包含锁定构件，未进行任何修改".into());
         }
+        if d.mode!=Mode::Delete && selected.iter().any(|e|eng_bim::reference_geometry_status(e)==eng_bim::ReferenceGeometryStatus::LegacySuspect){
+            return Err("旧OBJ疑似参照，禁止改名改组直至来源复核 / Legacy OBJ reference requires review before editing".into());
+        }
+        if selected.iter().any(|e|e.is_reference_geometry())&&(d.material.is_some()||d.template.is_some()){
+            return Err("参照几何不得赋实体材料或商业标签 / Reference geometry cannot receive solid material or commercial tags".into());
+        }
         let mut property_audit=None;
         if d.mode == Mode::Delete {
             if d.ids.iter().any(|id|self.doc.activity_schedule.references_source(*id)){return Err("构件被当前独立活动计划引用；先解除活动链接".into());}
@@ -586,7 +592,7 @@ impl EngCraftDesktopApp {
                                 let e=&self.doc.entities[idx];
                                 let id=e.id;
                                 let mut flags=Vec::new();
-                                if !e.classification.is_classified(){flags.push(crate::localize::tr(ui.ctx(),"待赋码"));}
+                                if e.is_reference_geometry(){flags.push(crate::localize::tr(ui.ctx(),"参照"));}else if !e.classification.is_classified(){flags.push(crate::localize::tr(ui.ctx(),"待赋码"));}
                                 if self.hidden_ids.contains(&id){flags.push(crate::localize::tr(ui.ctx(),"隐藏"));}
                                 if idx>=self.rollback_limit{flags.push(crate::localize::tr(ui.ctx(),"回退"));}
                                 if e.time.is_temporary{flags.push(crate::localize::tr(ui.ctx(),"临时"));}

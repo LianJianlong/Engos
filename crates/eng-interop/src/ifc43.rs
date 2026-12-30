@@ -47,7 +47,7 @@ fn rect(l:Decimal,w:Decimal)->Ring{vec![[Z,Z],[l,Z],[l,w],[Z,w],[Z,Z]]}
 fn plan(e:&EngineeringEntity)->Result<Plan,String>{
     if e.id.is_nil(){return Err("构件UUID无效".into());}
     if e.category==EntityCategory::SiteEarthworks{return Err("场地土方网格不属于本实体交换范围".into());}
-    if e.property_overrides.contains_key("engos.reference.mesh"){return Err("参考网格不作为已验证实体导出".into());}
+    if e.is_reference_geometry(){return Err("参考几何或旧OBJ疑似包围盒不得作为实体导出 / Reference geometry cannot be exported as a solid".into());}
     if ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|s|s=="true")){return Err("源草图或特征依赖待复核".into());}
     let origin=[e.origin.x,e.origin.y,e.origin.z].map(|v|v.to_decimal_mm());
     let [l,w,h]=[e.dims.length,e.dims.width,e.dims.height].map(|v|v.to_decimal_mm());

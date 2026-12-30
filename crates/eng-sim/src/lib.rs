@@ -103,6 +103,7 @@ pub fn run_case(
     stations: u32,
 ) -> Result<SimulationResult,String> {
     if req.entity_id!=entity.id{return Err("算例目标与构件ID不一致".into());}
+    if entity.is_reference_geometry(){return Err("参照几何不能用于实心体解析 / Reference geometry is not a solid".into());}
     let prop_id=entity.property_id.as_deref().ok_or("构件未绑定材料")?;
     let mat=prop_lib.get(prop_id).ok_or("绑定的材料不存在")?;
     if mat.id!=prop_id{return Err("材料库键与材料身份不一致".into());}

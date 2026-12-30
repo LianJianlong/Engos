@@ -60,6 +60,7 @@ impl EngCraftDesktopApp{
             let e=&mut entities[i];
             let scoped=match request.scope{Scope::All=>true,Scope::Current=>Some(e.id)==request.anchor,Scope::Category=>anchor.is_some_and(|a|a.category==e.category),Scope::Group=>anchor.is_some_and(|a|a.assembly_group==e.assembly_group)};
             if !scoped{continue;}p.scope_count+=1;
+            if e.is_reference_geometry()&&!matches!(request.kind,BatchKind::Clear){p.rows.push((format!("{} · 参照跳过",e.name),format!("{} · Reference; skipped",e.name)));continue;}
             let mut desired=e.property_id.clone();let mut classification=e.classification.clone();let mut source=None;
             let mut reason=String::new();let mut reason_en=String::new();
             match &request.kind{

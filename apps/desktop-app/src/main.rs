@@ -906,6 +906,7 @@ impl EngCraftDesktopApp {
         let Some(src) = self.doc.entities.iter().find(|e| e.id == sel_id).cloned() else {
             return;
         };
+        if src.is_reference_geometry(){self.notify("参照几何不得生成实体阵列 / Reference geometry cannot form a solid pattern",true);return;}
         let mut copy = src.clone();
         copy.id = Uuid::new_v4();
         copy.name = format!("{} [Pattern-{}]", src.name, self.doc.entities.len() + 1);
@@ -925,6 +926,7 @@ impl EngCraftDesktopApp {
         let Some(src) = self.doc.entities.iter().find(|e| e.id == sel_id).cloned() else {
             return;
         };
+        if src.is_reference_geometry(){self.notify("参照几何不得镜像为实体 / Reference geometry cannot be mirrored as a solid",true);return;}
         let mut copy = src.clone();
         copy.id = Uuid::new_v4();
         Self::mirror_profile(&mut copy);

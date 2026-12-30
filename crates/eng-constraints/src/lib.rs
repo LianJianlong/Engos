@@ -172,6 +172,7 @@ pub fn compute_5d_cash_flow(
         let mut active_cnt = 0usize;
 
         for ent in entities {
+            if ent.is_reference_geometry(){continue;}
             let s = ent.time.start_day.max(1);
             let e = ent.time.end_day.max(s);
             let overlap_start = s.max(m_start);

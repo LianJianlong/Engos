@@ -31,6 +31,7 @@ fn number(v:&serde_json::Value)->Result<Decimal,String>{
 /// Verify native layer data, not merely its bounding box. Conservatively allow
 /// only closed rectangular full sections with exact matching bounds.
 pub(super) fn solid_rectangle_basis(entity:&EngineeringEntity)->Result<String,String>{
+    if entity.is_reference_geometry(){return Err("参照几何不能用于实心体解析 / Reference geometry is not a solid".into());}
     if entity.cylinder.is_some()||!entity.openings.is_empty()||entity.property_overrides.contains_key("engos.reference.mesh"){return Err("圆管、开孔、参考网格不属于本阶段矩形实心体".into());}
     if ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|entity.property_overrides.get(*k).is_some_and(|v|v=="true")){return Err("模型来源待复核，不能求解旧几何".into());}
     let Some(raw)=entity.property_overrides.get("engcraft.profile.v1")else{

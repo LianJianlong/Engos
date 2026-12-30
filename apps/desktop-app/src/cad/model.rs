@@ -144,6 +144,7 @@ impl Cad {
     pub(super) fn copies(&self, source: Option<&EngineeringEntity>) -> Res<Vec<EngineeringEntity>> {
         self.validate_feature_parameters()?;
         let src = source.ok_or("请选择要复制的构件")?;
+        if src.is_reference_geometry(){return Err("参照几何不得生成实体阵列或镜像");}
         if self.op==Op::CircularPattern{return self.circular_copies(src);}
         if src.param_bindings!=Default::default(){return Err("构件有外部几何参数绑定，暂不支持阵列/镜像");}
         let axis = self.model.axis;

@@ -421,3 +421,9 @@ A3 横向 · 420 × 297 mm	A3 landscape · 420 × 297 mm
 解除尺寸表达式	Unbind dimension expression
 删除对象 Del	Delete object Del
 删除	Delete
+
+OBJ 参照外包（非实体）	OBJ reference envelopes (not solids)
+预览 OBJ 参照外包	Preview OBJ reference envelopes
+参照外包（非实体）	Reference envelope (not a solid)
+参照	Reference
+新增 {} 个参照对象 · 外包尺寸与坐标单位 mm	Add {0} reference objects · envelope dimensions and coordinates in mm

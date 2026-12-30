@@ -163,7 +163,10 @@ pub fn sha256_bytes(bytes:&[u8])->String { hex::encode(Sha256::digest(bytes)) }
 /// exact dimensions/origin/openings. A property-only edit must not invalidate it.
 pub fn model_geometry_sha256(e:&EngineeringEntity) -> String {
     let keys=["engcraft.profile.v1","engos.reference.mesh","cad.volume_m3","cad.area_m2","cad.surface_m2"];
-    let payload: Vec<_>=keys.into_iter().map(|k|(k,e.property_overrides.get(k))).collect();
+    let mut payload: Vec<_>=keys.into_iter().map(|k|(k,e.property_overrides.get(k))).collect();
+    if e.property_overrides.contains_key(eng_bim::REFERENCE_ENVELOPE_KEY){
+        payload.push((eng_bim::REFERENCE_ENVELOPE_KEY,e.property_overrides.get(eng_bim::REFERENCE_ENVELOPE_KEY)));
+    }
     let bytes=serde_json::to_vec(&(&e.origin,&e.dims,&e.cylinder,&e.openings,payload)).expect("serializable geometry");
     hex::encode(Sha256::digest(bytes))
 }

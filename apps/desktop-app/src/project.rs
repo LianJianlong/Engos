@@ -426,7 +426,7 @@ impl EngCraftDesktopApp {
                                 .and_then(|pid| self.doc.property_library.get(pid));
                             match title {
                                 "几何" => {
-                                    ui.label(crate::localize::category_label(e.category,self.ui_lang));
+                                    if e.is_reference_geometry(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"参照外包（非实体）"));}else{ui.label(crate::localize::category_label(e.category,self.ui_lang));}
                                     ui.label(format!("{} · {}", e.assembly_group, e.storey));
                                     ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                         "长 × 宽 × 高 (mm)\n{} × {} × {}",
@@ -440,7 +440,7 @@ impl EngCraftDesktopApp {
                                         e.origin.y.to_decimal_mm(),
                                         e.origin.z.to_decimal_mm()
                                     )));
-                                    if let Some(v) = e.property_overrides.get("cad.volume_m3") {
+                                    if let Some(v) = e.property_overrides.get("cad.volume_m3").filter(|_|!e.is_reference_geometry()) {
                                         ui.label(crate::localize::tr_message(ui.ctx(),format!("体积 {v} m³")));
                                     }
                                 }

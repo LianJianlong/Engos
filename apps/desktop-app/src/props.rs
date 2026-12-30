@@ -626,6 +626,7 @@ impl EngCraftDesktopApp {
                 if let Some(id)=self.selected_id{
                     if let Some(e)=self.doc.entities.iter().find(|e|e.id==id){
                         ui.strong(&e.name);
+                        if e.is_reference_geometry(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"参照外包（非实体）"));return;}
                         let m=eng_qto::measure_entity_exact(e);
                         ui.label(crate::localize::tr_message(ui.ctx(),format!("计量净体积 {} m³（NRM口径）",m.net_volume_m3)));
                         if let Some(p)=e.property_id.as_ref().and_then(|k|self.doc.property_library.get(k)){

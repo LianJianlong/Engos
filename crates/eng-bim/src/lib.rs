@@ -146,7 +146,30 @@ pub struct EngineeringEntity {
     pub color_hex: String,
 }
 
+/// Source-only geometry is never evidence of a physical solid.
+pub const REFERENCE_ENVELOPE_KEY: &str = "engos.reference.envelope.v1";
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub enum ReferenceGeometryStatus { Native, ReferenceMesh, ReferenceEnvelope, LegacySuspect, InvalidProvenance }
+pub fn reference_geometry_status(e:&EngineeringEntity)->ReferenceGeometryStatus {
+    use ReferenceGeometryStatus::*;
+    if let Some(raw)=e.property_overrides.get(REFERENCE_ENVELOPE_KEY){
+        let valid=serde_json::from_str::<serde_json::Value>(raw).ok().is_some_and(|v|{
+            v["format"]=="OBJ" && v["coordinate_unit"]=="mm" && v["source_sha256"].as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))
+            && v["group_index"].as_u64().is_some_and(|n|n>0) && v["origin_mm"].as_array().is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_i64().is_some()))
+            && v["size_mm"].as_array().is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_i64().is_some_and(|n|n>0)))
+            && v["quantization"]=="floor_min_ceil_max"
+        });
+        return if valid{ReferenceEnvelope}else{InvalidProvenance};
+    }
+    if e.property_overrides.contains_key("engos.reference.mesh"){return ReferenceMesh;}
+    // Old imports had no protected marker. A remaining group or name is
+    // sufficient to require review, not proof of their actual source bytes.
+    if e.assembly_group.eq_ignore_ascii_case("OBJ")||e.name.starts_with("OBJ 参照 "){return LegacySuspect;}
+    Native
+}
 impl EngineeringEntity {
+    pub fn is_reference_geometry(&self)->bool{reference_geometry_status(self)!=ReferenceGeometryStatus::Native}
+
     pub fn bbox(&self) -> ExactBBox3D {
         ExactBBox3D::from_origin_and_dims(self.origin, self.dims).unwrap_or(ExactBBox3D {
             min: self.origin,
@@ -339,6 +362,7 @@ pub fn check_dfma_transport_envelope(
 pub fn schedule_days(entities: &[EngineeringEntity]) -> i32 {
     entities
         .iter()
+        .filter(|e| !e.is_reference_geometry())
         .map(|e| e.time.end_day.max(e.time.start_day).max(1))
         .max()
         .unwrap_or(0)

@@ -34,7 +34,7 @@ fn stale(e:&EngineeringEntity)->bool{
 /// Only explicitly representable rectangular solids (not outer equipment envelope).
 pub fn is_plain_solid_box(e:&EngineeringEntity)->bool{
     matches!(e.category,EntityCategory::BimBeam|EntityCategory::BimColumn|EntityCategory::BimSlab|EntityCategory::BimWall|EntityCategory::SketchExtrusion)
-    && !stale(e)&&e.cylinder.is_none()&&e.openings.is_empty()&&!["engcraft.profile.v1","engos.reference.mesh","cad.volume_m3","cad.area_m2","cad.surface_m2"].iter().any(|k|e.property_overrides.contains_key(*k))
+    && !e.is_reference_geometry()&&!stale(e)&&e.cylinder.is_none()&&e.openings.is_empty()&&!["engcraft.profile.v1","engos.reference.mesh","cad.volume_m3","cad.area_m2","cad.surface_m2"].iter().any(|k|e.property_overrides.contains_key(*k))
     && [e.dims.length,e.dims.width,e.dims.height].iter().all(|d|(1..=10_000_000_000_000).contains(&d.as_nm()))
     && bounds(e).is_some()
 }
@@ -51,6 +51,7 @@ fn bounds(e:&EngineeringEntity)->Option<ExactBBox3D>{
     Some(b)
 }
 fn layers(e:&EngineeringEntity)->Result<Vec<Layer>,String>{
+    if e.is_reference_geometry(){return Err("参照几何仅包围盒候选 / Reference geometry: bounds only".into());}
     let d=[e.dims.length,e.dims.width,e.dims.height].map(mm);
     if d.iter().any(|v|!v.is_finite()||*v<0.01||*v>MAX_MM)||stale(e)||e.cylinder.is_some()||!e.openings.is_empty()||e.property_overrides.contains_key("engos.reference.mesh"){return Err("几何陈旧、原生圆柱/洞口、网格或超出层体数值范围".into());}
     if is_plain_solid_box(e){return Ok(vec![Layer{lo:0.,hi:d[2],area:MultiPolygon(vec![Rect::new((0.,0.),(d[0],d[1])).to_polygon()])}]);}

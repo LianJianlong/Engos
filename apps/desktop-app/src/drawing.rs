@@ -834,7 +834,7 @@ impl Scene {
                     self.text(TABLE, pos2(x + 33., cy), 2.45, head);
                 }
                 let val = if s.table == 1 {
-                    format!("{:.5}", eng_qto::measure_entity_exact(e).net_volume_m3)
+                    if e.is_reference_geometry(){"REF / 未核".into()}else{format!("{:.5}", eng_qto::measure_entity_exact(e).net_volume_m3)}
                 } else {
                     short(e.property_id.as_deref().unwrap_or("未分配"), 20)
                 };

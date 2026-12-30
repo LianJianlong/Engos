@@ -33,7 +33,7 @@ impl EngCraftDesktopApp {
         self.proposals.pending = None;
     }
     pub(super) fn stage(&mut self, title: String, items: Vec<EngineeringEntity>) {
-        self.proposals.pending = None;
+        if self.proposal_has_pending(){self.notify("请先确认或取消现有候选 / Confirm or cancel the existing proposal first",true);return;}
         if items.is_empty() {
             self.notify("未识别出可建模的对象，工程未修改", true);
             return;
@@ -72,7 +72,7 @@ impl EngCraftDesktopApp {
                 cost.grand_total_incl_tax - self.cost.grand_total_incl_tax
             ),
         ];
-        if !q.unclassified_draft_ids.is_empty() || !cost.pricing_issues.is_empty() {
+        if !q.unclassified_draft_ids.is_empty() || !q.geometry_issues.is_empty() || !cost.pricing_issues.is_empty() {
             impact.push("存在草稿或未计价项，质量/造价小计不完整；不得作为完整预算。".into());
         }
         self.proposals.pending = Some(Preview {
@@ -192,8 +192,11 @@ impl EngCraftDesktopApp {
             .default_width(430.)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.strong(&p.title);
-                ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} 个构件 · 尺寸与坐标单位 mm", p.items.len())));
+                if p.title=="OBJ 参照外包（非实体）" {ui.strong(crate::localize::tr(ui.ctx(),&p.title));}
+                else{ui.strong(&p.title);}
+                if p.items.iter().all(|e|e.is_reference_geometry()){
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} 个参照对象 · 外包尺寸与坐标单位 mm",p.items.len())));
+                }else{ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} 个构件 · 尺寸与坐标单位 mm", p.items.len())));}
                 egui::ScrollArea::vertical()
                     .max_height(155.)
                     .show(ui, |ui| {
@@ -209,7 +212,7 @@ impl EngCraftDesktopApp {
                             ]
                             .map(FixedLength::to_decimal_mm);
                             ui.label(crate::localize::tr_message(ui.ctx(),format!("{l} × {w} × {h}   原点 ({x}, {y}, {z})")));
-                            ui.small(e.property_id.as_deref().unwrap_or(crate::localize::tr(ui.ctx(),"未指定材料")));
+                            if e.is_reference_geometry(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"参照外包（非实体）"));}else{ui.small(e.property_id.as_deref().unwrap_or(crate::localize::tr(ui.ctx(),"未指定材料")));}
                         }
                     });
                 ui.separator();

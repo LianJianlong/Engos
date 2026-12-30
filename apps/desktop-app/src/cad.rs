@@ -582,7 +582,7 @@ fn box_region(w: f64, h: f64) -> Region {
 }
 impl Body {
     fn load(e: &EngineeringEntity) -> Res<Self> {
-        if e.property_overrides.contains_key(exchange::MESH) {
+        if e.is_reference_geometry() {
             return Err("参照网格无法编辑实体特征");
         }
         if let Some(data) = e.property_overrides.get(KEY) {

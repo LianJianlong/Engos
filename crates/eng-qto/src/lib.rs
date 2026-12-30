@@ -181,7 +181,7 @@ pub fn measurement_trace(e:&EngineeringEntity)->Result<MeasurementTrace,String>{
     if [e.dims.length,e.dims.width,e.dims.height].iter().any(|d|!(1..=10_000_000_000_000).contains(&d.as_nm())){
         return Err("尺寸必须为正且不超过10km".into())
     }
-    if e.property_overrides.contains_key("engos.reference.mesh"){return Err("参照网格未核定实体量".into())}
+    if e.is_reference_geometry(){return Err("参照几何或旧OBJ疑似包围盒，实体量未核定 / Reference geometry: solid quantity unknown".into())}
     let has_profile=e.property_overrides.contains_key("engcraft.profile.v1");
     let derived=["cad.volume_m3","cad.area_m2","cad.surface_m2"].iter().any(|k|e.property_overrides.contains_key(*k));
     if derived&&!has_profile{return Err("有派生数量但缺少原始CAD轮廓".into())}
@@ -229,6 +229,7 @@ pub fn run_qto_with_policy(entities:&[EngineeringEntity],prop_lib:&PropertyLibra
 
     for ent in entities {
         let line_start = lines.len();
+        if ent.is_reference_geometry(){if matches!(ent.classification,TagClassification::Draft){unclassified_draft_ids.push(ent.id);unclassified_draft_names.push(ent.name.clone());}geometry_issues.push(format!("{} [{}]: 参照几何：实体量待核 / Reference geometry: solid quantity unknown",ent.name,ent.id));continue;}
         let (pbs, cbs) = match &ent.classification {
             TagClassification::Draft => {
                 unclassified_draft_ids.push(ent.id);
