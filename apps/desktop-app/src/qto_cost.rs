@@ -454,7 +454,7 @@ fn bilingual_cost_audit_exact_fee_and_incomplete_budget(){
  assert_eq!(a.cost.grand_total_incl_tax,dec!(258.50));
  a.switch_module(ModuleId::Audit);click(&mut a,"Quantity / cost check");capture(&mut a,"UI02D_10_en_reconciliation");
  assert_eq!(a.cost.boq_lines.iter().map(|l|l.line_total).sum::<Decimal>(),a.cost.direct_cost_total);
- a.doc.entities[0].property_id=None;a.recompute_all();
+ crate::audit::install_fixture_project_rules(&mut a);a.doc.entities[0].property_id=None;a.recompute_all();
  assert!(!a.cost.pricing_issues.is_empty());assert!(a.constraints.checks.iter().filter(|c|c.kind=="CUSTOM").any(|c|!c.passed));
  click(&mut a,"Rule checks");capture(&mut a,"UI02D_10_en_incomplete");
  a.ui_lang=UiLang::ZhCn;capture(&mut a,"UI02D_10_zh_incomplete");

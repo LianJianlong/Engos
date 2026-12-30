@@ -50,7 +50,7 @@ impl EngCraftDesktopApp {
             &self.doc.costing_config,
             &self.fx,
         );
-        let checks = evaluate_constraints(&model, &cost, &self.custom_rules);
+        let checks = evaluate_constraints(&model, &cost, &self.doc.audit_rules);
         let mut impact = vec![
             format!("清单行数  {} → {}", self.qto.lines.len(), q.lines.len()),
             format!(

@@ -56,12 +56,33 @@ pub struct ConstraintCheckResult {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq,Eq,Serialize,Deserialize)]
 pub struct CustomRuleSpec {
     pub id: String,
     pub title: String,
-    pub metric: String, // "grand_total_incl_tax" | "total_carbon_tco2e" | "max_duration_days" | "clash_count"
+    pub metric: String,
     pub max_limit: Decimal,
+    #[serde(default)] pub version:u32,
+    #[serde(default)] pub unit:String,
+    #[serde(default)] pub evidence:String,
+    #[serde(default)] pub enabled:bool,
+}
+impl CustomRuleSpec{
+    pub fn validate(&self)->Result<(),String>{
+        if self.id.trim().is_empty()||self.title.trim().is_empty()||self.title.chars().count()>128||self.version==0{return Err("rule ID, title and positive version are required".into());}
+        let unit_ok=match self.metric.as_str(){
+            "grand_total_incl_tax"=>matches!(self.unit.as_str(),"USD"|"EUR"|"GBP"|"CNY"|"SAR"|"AED"),
+            "total_carbon_tco2e"=>self.unit=="tCO2e",
+            "max_duration_days"=>self.unit=="day",
+            "clash_count"=>self.unit=="pair",
+            _=>return Err(format!("unsupported project rule metric {}",self.metric)),
+        };
+        if !unit_ok{return Err(format!("invalid unit {} for rule metric {}",self.unit,self.metric));}
+        if self.max_limit<Decimal::ZERO||self.max_limit>dec!(1000000000000)||self.max_limit.normalize().scale()>6{return Err("rule limit must be 0–10^12 with up to 6 decimals".into());}
+        if matches!(self.metric.as_str(),"max_duration_days"|"clash_count")&&self.max_limit.fract()!=Decimal::ZERO{return Err("day/pair limits must be integers".into());}
+        if self.enabled&&(self.evidence.trim().is_empty()||self.evidence.chars().count()>500){return Err("enabled project rule requires 1–500 characters of evidence".into());}
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -269,30 +290,44 @@ pub fn evaluate_constraints(
         });
     }
 
-    // 4. Custom user-defined engineering assertions
-    for r in custom_rules {
-        let actual = match r.metric.as_str() {
-            "grand_total_incl_tax" => cost.grand_total_incl_tax,
-            "total_carbon_tco2e" => cost.total_embodied_carbon_tco2e,
-            "max_duration_days" => Decimal::from(total_schedule_days),
-            "clash_count" => Decimal::from(hard_clashes as u64),
-            _ => dec!(0),
+    // 4. Explicit project-configured thresholds. Unsupported, duplicate,
+    // unit-mismatched and evidence-free rules are never evaluated as zero.
+    let mut ids=std::collections::BTreeMap::new();for r in custom_rules{*ids.entry(r.id.as_str()).or_insert(0usize)+=1;}
+    let draft_entities=entities.iter().any(|e|!e.classification.is_classified());
+    for r in custom_rules.iter().filter(|r|r.enabled){
+        let invalid=if ids.get(r.id.as_str()).copied().unwrap_or(0)!=1{Some("duplicate project rule ID".to_owned())}
+          else if let Err(e)=r.validate(){Some(e)}
+          else if r.metric=="grand_total_incl_tax"&&r.unit!=cost.currency.code(){Some(format!("rule currency {} differs from valuation currency {}; review required",r.unit,cost.currency.code()))}
+          else{None};
+        let threshold=format!("<= {} {}",r.max_limit,r.unit);
+        if let Some(message)=invalid{
+            checks.push(ConstraintCheckResult{id:r.id.clone(),kind:"CUSTOM_INVALID".into(),title:r.title.clone(),passed:false,actual_value:"Not evaluated".into(),threshold,message});continue
+        }
+        let actual=match r.metric.as_str(){
+            "grand_total_incl_tax"=>cost.grand_total_incl_tax,
+            "total_carbon_tco2e"=>cost.total_embodied_carbon_tco2e,
+            "max_duration_days"=>Decimal::from(total_schedule_days),
+            "clash_count"=>Decimal::from(hard_clashes as u64),
+            _=>unreachable!("metric validated above"),
         };
-        let incomplete = match r.metric.as_str(){"grand_total_incl_tax"=>!cost.pricing_issues.is_empty(),"total_carbon_tco2e"=>!cost.carbon_issues.is_empty(),_=>false};
-        let passed = !incomplete && actual <= r.max_limit;
-        checks.push(ConstraintCheckResult {
-            id: r.id.clone(),
-            kind: "CUSTOM".into(),
-            title: r.title.clone(),
-            passed,
-            actual_value: if incomplete{format!("{actual} (partial; {})",if r.metric=="total_carbon_tco2e"{"carbon basis unconfirmed"}else{"pricing basis unconfirmed"})}else{actual.to_string()},
-            threshold: format!("<= {}", r.max_limit),
-            message: if incomplete{if r.metric=="total_carbon_tco2e"{"Incomplete measurement/material carbon basis; cannot verify threshold".into()}else{"Incomplete material/pricing basis; cannot verify threshold".into()}}else if passed {
-                "Within custom engineering threshold".into()
-            } else {
-                format!("Exceeded limit by {}", (actual - r.max_limit).normalize())
-            },
-        });
+        let empty=entities.is_empty();
+        let incomplete=empty||match r.metric.as_str(){
+            "grand_total_incl_tax"=>draft_entities||cost.boq_lines.is_empty()||!cost.pricing_issues.is_empty(),
+            "total_carbon_tco2e"=>draft_entities||cost.carbon_lines.is_empty()||!cost.carbon_issues.is_empty(),
+            "clash_count"=>invalid_bounds>0,
+            _=>false,
+        };
+        let passed=!incomplete&&actual<=r.max_limit;
+        let message=if empty{"No model entities; threshold not verified".into()}
+          else if incomplete{match r.metric.as_str(){
+              "total_carbon_tco2e"=>"Incomplete measurement/material carbon basis; cannot verify threshold".into(),
+              "grand_total_incl_tax"=>"Incomplete material/pricing basis; cannot verify threshold".into(),
+              _=>"Incomplete geometry bounds; cannot verify threshold".into(),
+          }}
+          else if passed{"Within custom engineering threshold".into()}
+          else{format!("Exceeded limit by {}",(actual-r.max_limit).normalize())};
+        let actual_value=if incomplete{format!("{actual} {} (partial; basis unconfirmed)",r.unit)}else{format!("{actual} {}",r.unit)};
+        checks.push(ConstraintCheckResult{id:r.id.clone(),kind:"CUSTOM".into(),title:r.title.clone(),passed,actual_value,threshold,message});
     }
 
     let all_passed = checks.iter().all(|c| c.passed);

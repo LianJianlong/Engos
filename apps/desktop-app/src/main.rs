@@ -38,7 +38,7 @@ use eng_bim::{
     EarthworksResult, EngineeringEntity, EntityCategory, ParametricBindings, TimeConstraint,
 };
 use eng_bundle::{pack_ecp_bundle, unpack_ecp_bundle, ProjectDocument};
-use eng_constraints::{evaluate_constraints, ConstraintEvaluationReport, CustomRuleSpec};
+use eng_constraints::{evaluate_constraints, ConstraintEvaluationReport};
 use eng_core::{
     Currency, ExactDimension3D, FixedLength, FixedPoint3D, FxRates, Sketch2D,
 };
@@ -291,7 +291,7 @@ struct EngCraftDesktopApp {
     qto_cost_state: qto_cost::QtoCostState,
     doc: ProjectDocument,
     baseline: eng_bundle::VoBaseline,
-    custom_rules: Vec<CustomRuleSpec>,
+    audit_state:audit::AuditUi,
     fx: FxRates,
 
     qto: QtoReport,
@@ -392,25 +392,10 @@ impl EngCraftDesktopApp {
             .map(|(k, v)| (k.clone(), v.expression.clone()))
             .collect();
 
-        let custom_rules = vec![
-            CustomRuleSpec {
-                id: "rule-budget".into(),
-                title: "Project Budget Cap (Incl. Tax)".into(),
-                metric: "grand_total_incl_tax".into(),
-                max_limit: dec!(1500000),
-            },
-            CustomRuleSpec {
-                id: "rule-carbon".into(),
-                title: "RIBA 2030 Embodied Carbon Cap (tCO2e)".into(),
-                metric: "total_carbon_tco2e".into(),
-                max_limit: dec!(250),
-            },
-        ];
-
         let fx = FxRates::default();
         let qto = run_qto(&doc.entities, &doc.property_library);
         let cost = evaluate_costing(&qto, &doc.property_library, &doc.costing_config, &fx);
-        let constraints = evaluate_constraints(&doc.entities, &cost, &custom_rules);
+        let constraints = evaluate_constraints(&doc.entities, &cost, &doc.audit_rules);
         let earthworks_res = doc.earthworks.compute_cut_fill();
         let spatial_stats =
             ExactSpatialIndex::build(&doc.entities, FixedLength::from_m(5)).compute_stats(&doc.entities);
@@ -426,7 +411,7 @@ impl EngCraftDesktopApp {
             geometry:workflow::geometry(&doc),
             doc,
             baseline,
-            custom_rules,
+            audit_state:Default::default(),
             fx,
             qto,
             cost,
@@ -649,7 +634,7 @@ impl EngCraftDesktopApp {
             &self.doc.costing_config,
             &self.fx,
         );
-        self.constraints = evaluate_constraints(&self.doc.entities, &self.cost, &self.custom_rules);
+        self.constraints = evaluate_constraints(&self.doc.entities, &self.cost, &self.doc.audit_rules);
         self.earthworks_res = self.doc.earthworks.compute_cut_fill();
         self.spatial_stats = ExactSpatialIndex::build(&self.doc.entities, FixedLength::from_m(5))
             .compute_stats(&self.doc.entities);
@@ -745,6 +730,7 @@ impl EngCraftDesktopApp {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
             Ok(()) if filename.ends_with(".ecp") && self.price_basis_pending() => self.notify(format!("已保存已确认工程（未确认计价依据草稿未纳入）：{}",path.display()),true),
+            Ok(()) if filename.ends_with(".ecp") && self.audit_rule_pending() => self.notify(format!("已保存已确认工程（未确认审计规则草稿未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.fee_pending() => self.notify(format!("已保存已确认工程（未确认费用规则草稿未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.qto_rule_pending() => self.notify(format!("已保存已确认工程（未确认计量规则预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.external_pending() => self.notify(format!("已保存已提交工程（未确认4D场景预览未纳入）：{}",path.display()),true),
@@ -806,6 +792,7 @@ impl EngCraftDesktopApp {
         self.sim_state.restore_cases(&doc);
         self.props_state=Default::default();
         self.qto_cost_state=Default::default();
+        self.audit_state=Default::default();
         self.sidebar=Default::default();
         self.assembly_state=Default::default();
         self.assembly_state.instances.mode=!doc.assembly_instances.layout.is_empty();
@@ -1609,11 +1596,12 @@ impl EngCraftDesktopApp {
                                                     if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "预算红线", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Costing;
-                                                        if !self.cost.pricing_issues.is_empty(){self.notify("预算未确认：计价或费用规则尚待复核",true);}
-                                                        else if let Some(rule)=self.custom_rules.iter().find(|r|r.metric=="grand_total_incl_tax"){
-                                                            let total=self.cost.grand_total_incl_tax;
-                                                            self.notify(format!("含税造价 {} {} / 预算上限 {} · 余额 {}",self.cost.currency.code(),total,rule.max_limit,rule.max_limit-total),total>rule.max_limit);
-                                                        }else{self.notify("未设置含税预算规则",true);}
+                                                        self.refresh_document();
+                                                        let ids=self.doc.audit_rules.iter().filter(|r|r.enabled&&r.metric=="grand_total_incl_tax").map(|r|r.id.clone()).collect::<Vec<_>>();
+                                                        let checks=self.constraints.checks.iter().filter(|c|ids.contains(&c.id)).collect::<Vec<_>>();
+                                                        if checks.is_empty(){self.notify("未设置含税预算规则",true);}
+                                                        else if let Some(c)=checks.iter().find(|c|!c.passed){self.notify(format!("{}: {} / {} · {}",c.title,c.actual_value,c.threshold,c.message),true);}
+                                                        else{self.notify(format!("{}: {} / {}",checks[0].title,checks[0].actual_value,checks[0].threshold),false);}
                                                     }
                                                     ui.separator();
                                                     if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出BOQ", false).clicked() {

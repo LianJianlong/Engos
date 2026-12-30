@@ -1,4 +1,6 @@
 use super::*;
+mod project_review;
+pub(super) use project_review::AuditUi;
 use std::fmt::Write;
 
 fn escape(s: &str) -> String {
@@ -16,13 +18,14 @@ impl EngCraftDesktopApp {
 h1,h2{line-height:1.3}h2{font-size:18px;border-bottom:2px solid #14695e;margin-top:30px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:6px;border-bottom:1px solid #ccd6dd;text-align:left;overflow-wrap:anywhere}th{background:#edf4f6}
 tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d6574}@page{size:A4;margin:16mm}@media print{body{margin:0;padding:0;font-size:11px}}</style>
-<body><small>ENGOS　/　10　工程审计</small>"#,
+<body><small>ENGOS　/　10　工程审计 · 实时 / 非冻结</small>"#,
         );
         let doc = &self.doc;
         let c = &self.cost;
         let rule = &self.constraints;
         let currency = c.currency.code();
         let sum: Decimal = c.boq_lines.iter().map(|l| l.line_total).sum();
+        let incomplete=!c.pricing_issues.is_empty()||!self.qto.unclassified_draft_ids.is_empty()||c.boq_lines.is_empty();
         let cash: Decimal = rule.cash_flow_s_curve.iter().map(|p| p.period_cost).sum();
         writeln!(
             html,
@@ -34,6 +37,15 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
         )
         .unwrap();
         writeln!(html,"<p>构件 {} 件　清单 {} 行　排期 {} 天　计费 {} 天　{}计费</p><h2>含税总价　{} {}</h2><p>直接费 {}　间接及附加费 {}　税额 {}</p><p>清单合计与直接费差额 {}　现金流与含税总价差额 {}</p>",doc.entities.len(),c.boq_lines.len(),self.qto.schedule_days,doc.costing_config.billing_days(&self.qto),if doc.costing_config.follow_schedule{"按排期"}else{"固定天数"},currency,c.grand_total_incl_tax,c.direct_cost_total,c.indirect_and_fees_total,c.tax_total,sum-c.direct_cost_total,cash-c.grand_total_incl_tax).unwrap();
+        if incomplete{html.push_str("<p class=warn>上述仅为已计价部分，不能作为完整预算。</p>");}
+        for e in &c.pricing_issues{writeln!(html,"<p class=warn>{}</p>",escape(e)).unwrap();}
+        writeln!(html,"<h2>独立碳估算</h2><p>{} tCO2e · 原始材料估算依据，非产品EPD认证。</p>",c.total_embodied_carbon_tco2e).unwrap();
+        for e in &c.carbon_issues{writeln!(html,"<p class=warn>{}</p>",escape(e)).unwrap();}
+        html.push_str("<h2>项目配置阈值及依据</h2>");
+        if !doc.audit_rules.iter().any(|r|r.enabled){html.push_str("<p>未启用项目阈值，不代表全部通过。</p>");}
+        for r in &doc.audit_rules{writeln!(html,"<p>{} · {} v{} · {} ≤ {} {} · {} · {}</p>",escape(&r.title),escape(&r.id),r.version,escape(&r.metric),r.max_limit,escape(&r.unit),if r.enabled{"启用"}else{"停用"},escape(&r.evidence)).unwrap();}
+        let ext=self.external_audit_evidence();
+        writeln!(html,"<h2>独立导入施工场景证据</h2><p>采样结果不是连续安全证明。</p><pre>{}</pre>",escape(&serde_json::to_string_pretty(&ext).unwrap_or_default())).unwrap();
         let stale: Vec<_> = doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).collect();
         if !stale.is_empty() {
             html.push_str("<h2 class=warn>草图或特征依赖待复核 · 工程量需复核</h2><p>下列构件仍为已提交实体，未自动按新来源或依赖重建。</p><ul>");
@@ -70,7 +82,7 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
             )
             .unwrap();
         }
-        html.push_str("</tbody></table><h2>施工时段实体干涉与候选</h2>");
+        html.push_str("</tbody></table><h2>旧构件时段实体干涉与候选</h2>");
         let mut pairs = rule
             .clashes
             .iter()
@@ -98,7 +110,7 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
         for n in &self.qto.unclassified_draft_names {
             writeln!(html, "<li>{}</li>", escape(n)).unwrap();
         }
-        html.push_str("</ul><h2>现金流</h2><table><thead><tr><th>周期<th>活跃构件<th>当期金额<th>累计金额</thead><tbody>");
+        html.push_str("</ul><h2>旧构件时段现金流（非导入计划）</h2><table><thead><tr><th>周期<th>活跃构件<th>当期金额<th>累计金额</thead><tbody>");
         for m in &rule.cash_flow_s_curve {
             writeln!(
                 html,
@@ -110,7 +122,7 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
             )
             .unwrap();
         }
-        html.push_str("</tbody></table><p>碰撞检查依据构件包围盒和施工时段。未赋码构件未计价。本报告用于内部复核，不能替代专业审查。</p></body></html>");
+        html.push_str("</tbody></table><p>旧施工时段检查与独立导入场景采样分开；未证实几何不能宣称安全。未赋码构件未计价。本报告用于内部复核，不能替代专业审查。</p></body></html>");
         html
     }
     pub(super) fn export_audit(&mut self) {
@@ -130,4 +142,9 @@ fn report_escapes_project_data() {
     assert!(html.contains("&lt;script&gt;A&amp;B&lt;/script&gt;"));
     assert!(!html.contains("<script>"));
     assert!(html.contains(&a.cost.grand_total_incl_tax.to_string()));
+}
+
+#[cfg(test)]
+pub(crate) fn install_fixture_project_rules(a:&mut EngCraftDesktopApp){
+ a.doc.audit_rules=vec![eng_constraints::CustomRuleSpec{id:"fixture-budget".into(),title:"Synthetic Budget Cap".into(),metric:"grand_total_incl_tax".into(),max_limit:rust_decimal_macros::dec!(1000),version:1,unit:a.cost.currency.code().into(),evidence:"Synthetic acceptance only".into(),enabled:true},eng_constraints::CustomRuleSpec{id:"fixture-carbon".into(),title:"Synthetic Carbon Cap".into(),metric:"total_carbon_tco2e".into(),max_limit:rust_decimal_macros::dec!(1),version:1,unit:"tCO2e".into(),evidence:"Synthetic acceptance only".into(),enabled:true}];
 }

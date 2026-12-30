@@ -1174,7 +1174,8 @@ mod material_acceptance{
         a.props_state.preview=Some(p);a.props_apply_material_edits().unwrap();
         assert!(a.cost.boq_lines.is_empty());assert!(!a.cost.pricing_issues.is_empty());assert!(!a.qto.material_issues.is_empty());assert_eq!(a.qto.lines[0].billable_quantity,dec!(6000));
         a.props_state.active_tab=PropDimTab::Overview;capture(&mut a,"04A_unit_mismatch");
-        assert!(a.constraints.checks.iter().filter(|c|c.id=="rule-budget"||c.id=="rule-carbon").all(|c|!c.passed));
+        crate::audit::install_fixture_project_rules(&mut a);a.refresh_document();
+        assert!(a.constraints.checks.iter().any(|c|c.id=="fixture-budget"&&!c.passed));assert!(a.constraints.checks.iter().any(|c|c.id=="fixture-carbon"&&!c.passed));
         let rev=a.doc.revision;a.assign_material(a.doc.entities[0].id,"missing".into());assert_eq!(a.doc.revision,rev);
         a.doc.entities[0].property_id=None;a.recompute_all();assert_eq!(a.qto.total_mass_kg,Decimal::ZERO);assert!(a.qto.lines.is_empty());assert!(!a.qto.material_issues.is_empty());
         assert!(!a.cost.pricing_issues.is_empty());assert_eq!(a.doc.property_library.get(&pid).unwrap().cost.unit,"m3");

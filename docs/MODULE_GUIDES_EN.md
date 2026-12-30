@@ -24,6 +24,7 @@ Pricing basis: standards map classification codes; new projects do not apply hid
 
 ## 10 Audit
 Review geometric/classification, material, screening, assembly, construction and cost/quantity provenance; rules have defined applicability and evidence. Distinguish exact geometry, numerical approximations, unconfirmed candidates and missing inputs. Passing a button is not specialist approval; frozen issue records and audit trails are not electronic signatures.
+Project thresholds are disabled by default. Enter project-defined budget currency, carbon estimate, legacy component schedule days or legacy clash pairs, limit evidence and change reason, then preview and confirm. Currency mismatch, missing material/pricing, or unknown metrics require review, never a zero assumption. Freeze committed source digest, current checks and runtime evidence; historical evidence is immutable. Imported 4D samples are separate and do not guarantee continuous clearance. Export the digest-verifiable JSON archive; it is not legal, RIBA or professional approval.
 ## 11 Variations
 Define a baseline and current revision; compare additions, deletions and changes by stable object ID and source. Variation quantities/rates need validated inputs and commercial approval. Preserve original baseline and review records; do not overwrite history or call estimated deltas contractual amounts.
 ## 12 Collaboration

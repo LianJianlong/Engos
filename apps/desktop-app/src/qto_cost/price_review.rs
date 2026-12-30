@@ -154,8 +154,8 @@ mod tests{
   click(&mut a,"取消计价草稿");assert!(!a.price_basis_pending());
   // An invalid persisted FX table excludes the affected priced row but
   // never hides otherwise valid carbon and physical model quantities.
-  let mut basis=PricingBasis::default();basis.fx_rates=Some(FxRates{per_usd:BTreeMap::from([(Currency::USD,Decimal::ONE)])});basis.fx_confirmed=true;basis.fx_reference="synthetic incomplete table".into();basis.fx_date="2026-12-29".into();a.doc.costing_config.pricing_basis=Some(basis);a.recompute_all();assert!(a.cost.boq_lines.is_empty());assert_eq!(a.cost.direct_cost_total,Decimal::ZERO);assert!(!a.cost.pricing_issues.is_empty());assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.050));assert_eq!(a.cost.carbon_lines.len(),1);assert!(a.cost.carbon_issues.is_empty());assert_eq!(a.qto.total_mass_kg,dec!(2000));assert!(a.project_csv().contains("CARBON_ONLY"));assert!(csv_widths(&a.project_csv()).iter().all(|n|*n==26));
-  assert!(a.constraints.checks.iter().filter(|c|c.title.contains("Budget Cap")).all(|c|!c.passed));assert!(a.constraints.checks.iter().filter(|c|c.title.contains("Carbon Cap")).all(|c|c.passed));
+  let mut basis=PricingBasis::default();basis.fx_rates=Some(FxRates{per_usd:BTreeMap::from([(Currency::USD,Decimal::ONE)])});basis.fx_confirmed=true;basis.fx_reference="synthetic incomplete table".into();basis.fx_date="2026-12-29".into();a.doc.costing_config.pricing_basis=Some(basis);crate::audit::install_fixture_project_rules(&mut a);a.recompute_all();assert!(a.cost.boq_lines.is_empty());assert_eq!(a.cost.direct_cost_total,Decimal::ZERO);assert!(!a.cost.pricing_issues.is_empty());assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.050));assert_eq!(a.cost.carbon_lines.len(),1);assert!(a.cost.carbon_issues.is_empty());assert_eq!(a.qto.total_mass_kg,dec!(2000));assert!(a.project_csv().contains("CARBON_ONLY"));assert!(csv_widths(&a.project_csv()).iter().all(|n|*n==26));
+  assert!(a.constraints.checks.iter().any(|c|c.id=="fixture-budget"&&!c.passed));assert!(a.constraints.checks.iter().any(|c|c.id=="fixture-carbon"&&c.passed));
   a.switch_module(ModuleId::Audit);capture(&mut a,"09B_zh_partial_price_carbon");
  }
 }

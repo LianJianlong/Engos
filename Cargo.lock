@@ -1109,6 +1109,7 @@ dependencies = [
  "chrono",
  "eng-bim",
  "eng-core",
+ "eng-constraints",
  "eng-costing",
  "eng-props",
  "eng-tags",

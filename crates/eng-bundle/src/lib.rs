@@ -200,6 +200,9 @@ pub struct ProjectDocument {
     pub qto_audit:Vec<serde_json::Value>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub cost_audit:Vec<serde_json::Value>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub audit_rules:Vec<eng_constraints::CustomRuleSpec>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub audit_rule_events:Vec<serde_json::Value>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub audit_snapshots:Vec<serde_json::Value>,
     pub costing_config: CostingConfig,
 }
 

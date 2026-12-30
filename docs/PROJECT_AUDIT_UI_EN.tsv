@@ -1,0 +1,71 @@
+项目阈值	Project limits
+审计快照	Audit snapshots
+启用规则	Enable rule
+未设置项目阈值	No project thresholds set
+编辑项目规则	Edit project rules
+新增项目规则	Add project rule
+规则名称	Rule name
+含税预算上限	Budget incl. tax cap
+隐含碳估算上限	Embodied carbon estimate cap
+旧构件时段天数上限	Legacy schedule days cap
+旧时段干涉/候选数上限	Legacy clash/candidate count cap
+未知指标	Unknown metric
+项目限值	Project limit
+阈值依据	Limit evidence
+删除候选规则	Remove draft rule
+变更原因	Change reason
+预览项目规则	Preview project rules
+确认项目规则	Confirm project rules
+取消规则编辑	Cancel rule edit
+候选已过期	Preview is stale
+限定范围证据，非专业签章	Bounded evidence, not professional sign-off
+生成审计预览	Preview audit evidence
+冻结审计证据	Freeze audit evidence
+冻结证据	Frozen evidence
+阻断	Blocked
+未检查	Not checked
+定位	Locate
+证据明细	Evidence details
+档案摘要一致	Archive digest verified
+档案摘要异常	Archive digest mismatch
+当前证据一致	Current evidence matches
+来源一致；运行证据为历史快照	Source matches; runtime evidence is historical
+历史版本；来源已变更	Historical version; source changed
+导出冻结证据 JSON	Export frozen evidence JSON
+存在未确认工作草稿	Unconfirmed working draft
+提交模型及来源复核	Committed model and source review
+工程图关联与可见视图	Drawing association and visible views
+材料及PBS/CBS分类	Material and PBS/CBS classification
+当前选中构件解析筛查	Selected component analytical screening
+旧构件时段干涉与实例候选	Legacy time interference and instance candidates
+导入施工场景动态采样	Imported construction dynamic samples
+工程量及来源依据	Quantity and source basis
+BOQ计价与直接费核对	BOQ pricing and direct cost reconciliation
+独立碳估算依据	Independent carbon estimate basis
+项目自定义阈值	Project-defined thresholds
+当前修订变更核算	Current revision change calculation
+没有项目规则草稿	No project rule draft
+请填写1–500字项目规则变更原因	Enter a change reason (1–500 characters)
+最多256条项目规则	Maximum 256 project rules
+项目限值缺失	Project limit missing
+项目规则ID重复	Duplicate project rule ID
+项目规则版本已达上限	Project rule version limit reached
+项目规则没有变化	No project rule changes
+先确认或取消当前模型/计价候选	Confirm or cancel model/pricing previews first
+项目规则候选已过期；重新预览	Project rule preview stale; preview again
+审计规则版本达到容量上限，旧记录保留	Audit rule history capacity reached; old records retained
+项目规则已确认并记录审计	Project rules confirmed and recorded
+先确认或取消草稿，再冻结已提交工程证据	Confirm or cancel drafts before freezing evidence
+审计候选的来源或运行证据已变；重新预览	Source or runtime evidence changed; preview again
+审计快照已达128份上限，未覆盖旧记录	128 audit snapshot limit; no archive overwritten
+审计快照超过4MiB；缩小审查范围	Audit snapshot exceeds 4 MiB; narrow review scope
+审计证据已冻结；不代表专业签章	Audit evidence frozen; not professional sign-off
+先冻结当前工程审计证据	Freeze the current audit evidence first
+审计证据档案摘要异常	Audit archive digest mismatch
+历史审计证据不是当前项目状态；重新检查	Historical evidence differs from current project; review again
+审计证据仍有阻断/待复核项	Audit evidence has blocked/review items
+已另存已提交工程；未确认审计规则草稿未纳入	Committed project saved; draft audit rules omitted
+规则 {id} 的限值必须是精确十进制	Rule {0} limit must be exact decimal
+已保存已确认工程（未确认审计规则草稿未纳入）：{path}	Saved confirmed project (draft audit rules omitted): {0}
+未设置含税预算规则	No budget incl. tax rule configured
+已确认启用	Committed enabled

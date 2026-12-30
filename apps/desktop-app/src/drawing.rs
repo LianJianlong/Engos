@@ -2391,6 +2391,11 @@ impl EngCraftDesktopApp {
         }
         notes
     }
+    pub(super) fn audit_sheet_basis(&self)->(bool,Vec<String>){
+        let hidden=std::collections::HashSet::new();
+        let scene=self.drawing.scene(&self.doc,&hidden,self.doc.entities.len());
+        (!scene.hits.is_empty(),self.check_sheet_scene(&scene))
+    }
     pub(super) fn sheet_issues(&self) -> Vec<String> {
         self.check_sheet_scene(&self.drawing.scene(
             &self.doc,

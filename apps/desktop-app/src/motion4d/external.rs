@@ -270,6 +270,20 @@ impl EngCraftDesktopApp{
         for e in &mut posed{if findings.iter().any(|f|f.a==e.id||f.b==e.id){e.color_hex="#dc2626".into();}}
         Some(posed)
     }
+    pub(crate) fn external_audit_evidence(&self)->serde_json::Value{
+        let u=&self.motion4d_state.external;
+        if let Some(r)=self.motion_record(){
+            let sig=sha(&r.scenario);let t=self.motion_time(&r.scenario);
+            let dynamic=u.dynamic.as_ref().filter(|s|s.signature==sig);
+            let static_result=u.static_result.as_ref().filter(|s|s.signature==sha(&(&r.scenario,t)));
+            serde_json::json!({"state":"imported_scenario","scenario_sha256":r.sha256,"source_hash":sig,"actions":r.scenario.actions.len(),"source_tasks":r.scenario.import.tasks.len(),"time_bounds":bounds(&r.scenario),"current_time":t,"dynamic_sample_scan":dynamic,"static_snapshot":static_result,"scope":"Sampled times only; not continuous clearance proof"})
+        }else if !self.doc.imported_motion.is_empty(){serde_json::json!({"state":"stale_or_invalid_import","scope":"No valid current scenario"})}
+        else{
+            let scene=self.motion_source(u.space).ok();let current=scene.as_ref().map(|es|scene_sha(es));
+            let static_result=u.static_result.as_ref().filter(|s|current.as_ref().is_some_and(|v|v==&s.signature));
+            serde_json::json!({"state":"no_import","static_snapshot":static_result,"scope":"Static snapshot only; no dynamic construction path evidence"})
+        }
+    }
     pub(crate) fn external_completion_check(&self)->Result<(),String>{
         if self.external_pending(){return Err("4D场景尚未确认".into())}
         let r=self.motion_record().ok_or("须有有效导入计划与场景")?;
@@ -564,6 +578,7 @@ mod tests{
         click(&mut a,"动态");a.motion4d_state.external.step_seconds="18000".into();click(&mut a,"运行动态路径碰撞扫描");assert!(a.motion4d_state.external.dynamic.as_ref().unwrap().findings.is_empty());
         a.motion4d_state.external.step_seconds="3600".into();click(&mut a,"运行动态路径碰撞扫描");let scan=a.motion4d_state.external.dynamic.as_ref().unwrap();assert_eq!(scan.findings.len(),1);assert_eq!(scan.findings[0].second,t+7200);assert!(scan.findings[0].a==moving&&scan.findings[0].b==obstacle);assert_eq!(scan.findings[0].basis,eng_constraints::SpatialBasis::ExactSolidBoxes);
         a.motion4d_state.external.instant=Some(end);click(&mut a,"跳转碰撞时点");assert_eq!(a.motion4d_state.external.instant,Some(t+7200));capture(&mut a,"07BR_dynamic_found");
+        let evidence=a.external_audit_evidence();assert_eq!(evidence["state"],"imported_scenario");assert_eq!(evidence["dynamic_sample_scan"]["findings"].as_array().unwrap().len(),1);assert_eq!(evidence["dynamic_sample_scan"]["sampled"],true);assert_eq!(evidence["dynamic_sample_scan"]["interval_seconds"],3600);assert_eq!(evidence["dynamic_sample_scan"]["findings"][0]["second"].as_i64(),Some(t+7200));assert!(!evidence["static_snapshot"].is_null());let audit=a.audit_payload();assert!(audit["findings"].as_array().unwrap().iter().any(|f|f["code"]=="imported_motion"&&f["status"]=="REVIEW"));
         assert!(a.external_completion_check().is_err());assert_eq!(a.doc.entities,es);assert_eq!(a.qto.lines,qty);assert_eq!(sha(&a.cost.boq_lines),sha(&boq));assert_eq!(a.doc.imported_motion,prior);
         // Same target/time incompatible, invalid path, and stale preview never write.
         a.motion4d_state.external.collision_tab=false;click(&mut a,"动作与路径");click(&mut a,"新建动作");let u=&mut a.motion4d_state.external;u.target=Some(moving);u.selected_task=Some("101".into());u.move_path=true;u.waypoints="0,0,0,0\n100,5000,0,0".into();
@@ -573,7 +588,7 @@ mod tests{
         let dir=std::env::temp_dir().join(format!("motion-export-{}",Uuid::new_v4()));a.export_dir=dir.clone();a.external_export_plan();let csv=std::fs::read_to_string(dir.join("imported-motion-source-dates.csv")).unwrap();assert!(csv.contains("2027-01-04 08:00:00,2027-01-04 12:00:00"));assert!(csv.contains(&imported.source_sha256));std::fs::remove_dir_all(dir).unwrap();
         let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);a.switch_module(ModuleId::Motion4D);
         assert_eq!(a.doc.imported_motion,prior);a.motion4d_state.external.instant=Some(t+7200);assert_eq!(a.external_scene().unwrap().iter().find(|e|e.id==moving).unwrap().origin.x.to_decimal_mm(),dec!(2000));
-        a.doc.entities[0].dims.length=FixedLength::from_mm(1001);assert!(a.motion_record().is_none());assert!(a.external_scene().unwrap().is_empty());std::fs::remove_file(p).unwrap();
+        a.doc.entities[0].dims.length=FixedLength::from_mm(1001);assert!(a.motion_record().is_none());assert_eq!(a.external_audit_evidence()["state"],"stale_or_invalid_import");assert!(a.external_scene().unwrap().is_empty());std::fs::remove_file(p).unwrap();
     }
     #[test]
     fn piecewise_motion_exact_waypoints_and_conservative_candidates(){

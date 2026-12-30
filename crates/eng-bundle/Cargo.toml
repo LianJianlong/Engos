@@ -10,6 +10,7 @@ eng-tags = { path = "../eng-tags" }
 eng-props = { path = "../eng-props" }
 eng-bim = { path = "../eng-bim" }
 eng-costing = { path = "../eng-costing" }
+eng-constraints = { path = "../eng-constraints" }
 serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true

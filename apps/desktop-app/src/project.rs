@@ -61,8 +61,10 @@ impl EngCraftDesktopApp {
 
     pub(super) fn audit_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[9];
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"规则检查",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(1,"问题定位",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(2,"量价核对",SwIcon::CostingBoq)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"规则检查",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(1,"问题定位",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(2,"量价核对",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"项目阈值",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"审计快照",SwIcon::ProbeSensor)];
         crate::compact_ui::tree(ui,"工程审计",&nodes,&mut page);self.sidebar.pages[9]=page;ui.separator();
+        if page==3{self.audit_rule_panel(ui);return;}
+        if page==4{self.audit_snapshot_panel(ui);return;}
 
         if ui.button(crate::localize::tr(ui.ctx(),"导出可打印报告（HTML）")).clicked() {
             self.export_audit();
@@ -212,7 +214,7 @@ pub(super) fn blank_document()->ProjectDocument{
         property_library:Default::default(),
         material_audit:vec![],
         qto_audit:vec![],
-        cost_audit:vec![],
+        cost_audit:vec![],audit_rules:vec![],audit_rule_events:vec![],audit_snapshots:vec![],
         costing_config,
     }
 }

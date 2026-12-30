@@ -67,3 +67,17 @@ invalid project FX basis	项目汇率依据无效
 Incomplete measurement/material carbon basis; cannot verify threshold	计量/材料碳估算依据不完整，无法确认阈值
 {} (partial; pricing basis unconfirmed)	{0}（部分估算；计价依据待核）
 {} (partial; carbon basis unconfirmed)	{0}（部分估算；碳依据待核）
+Not evaluated	未评估
+rule ID, title and positive version are required	规则需要ID、名称与正版本号
+unsupported project rule metric {0}	不支持的项目规则指标 {0}
+invalid unit {0} for rule metric {1}	规则指标 {1} 的单位 {0} 无效
+rule limit must be 0–10^12 with up to 6 decimals	限值须在0–10^12且最多6位小数
+day/pair limits must be integers	天数或对数限值须为整数
+enabled project rule requires 1–500 characters of evidence	启用规则须填写1–500字依据
+duplicate project rule ID	项目规则ID重复
+rule currency {0} differs from valuation currency {1}; review required	规则币种 {0} 与计价币种 {1} 不一致；待核
+No model entities; threshold not verified	无模型构件；未验证阈值
+Incomplete measurement/material carbon basis; cannot verify threshold	计量或材料碳依据不全；不能验证阈值
+Incomplete material/pricing basis; cannot verify threshold	材料或计价依据不全；不能验证阈值
+Incomplete geometry bounds; cannot verify threshold	几何边界不完整；不能验证阈值
+{0} {1} (partial; basis unconfirmed)	{0} {1}（部分值；依据待核）
