@@ -139,8 +139,7 @@ impl EngCraftDesktopApp {
             .rounding(Rounding::same(3.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(RichText::new(crate::localize::tr(ui.ctx(),"✓ 重算工程量")).strong().color(SW_OK))
+                    if crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"✓ 重算工程量",true,false)
                         .clicked()
                     {
                         self.recompute_all();
@@ -194,7 +193,7 @@ impl EngCraftDesktopApp {
                     .strong()
                     .size(10.0),
                 );
-                if ui.small_button(crate::localize::tr(ui.ctx(),"前往第 04 步补齐 PBS+CBS 赋码")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::DualTags,"前往第 04 步补齐 PBS+CBS 赋码",true,false).clicked() {
                     self.switch_module(ModuleId::Props);
                     self.props_select_next_draft();
                 }
@@ -225,9 +224,9 @@ impl EngCraftDesktopApp {
             let filtered=self.qto.lines.iter().filter(|l|self.doc.entities.iter().find(|e|e.id==l.entity_id).is_some_and(|e|manual_review::matches_row(e,l,&self.doc.property_library,&kw))).collect::<Vec<_>>();
             let max_page=filtered.len().saturating_sub(1)/10;self.qto_cost_state.list_page=self.qto_cost_state.list_page.min(max_page);
             ui.horizontal(|ui|{
-                if ui.add_enabled(self.qto_cost_state.list_page>0,egui::Button::new(crate::localize::tr(ui.ctx(),"上页"))).clicked(){self.qto_cost_state.list_page-=1;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::Previous,"上页",self.qto_cost_state.list_page>0,false).clicked(){self.qto_cost_state.list_page-=1;}
                 ui.small(crate::localize::tr_message(ui.ctx(),format!("{}条 · {}/{}",filtered.len(),self.qto_cost_state.list_page+1,max_page+1)));
-                if ui.add_enabled(self.qto_cost_state.list_page<max_page,egui::Button::new(crate::localize::tr(ui.ctx(),"下页"))).clicked(){self.qto_cost_state.list_page+=1;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::StepForward,"下页",self.qto_cost_state.list_page<max_page,false).clicked(){self.qto_cost_state.list_page+=1;}
             });
             let lines:Vec<(Uuid,String,String,Decimal,Decimal,String)>=filtered.iter().skip(self.qto_cost_state.list_page*10).take(10)
                 .map(|l| {
@@ -257,11 +256,11 @@ impl EngCraftDesktopApp {
                 self.selected_id = Some(id);
             }
             ui.horizontal_wrapped(|ui|{
-                if ui.add_enabled(self.selected_id.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),"隔离选中"))).clicked(){let selected=self.selected_id;self.hidden_ids=self.doc.entities.iter().filter_map(|e|(Some(e.id)!=selected).then_some(e.id)).collect();self.vp.fit_next=true;}
-                if ui.button(crate::localize::tr(ui.ctx(),"全部显示")).clicked(){self.hidden_ids.clear();self.vp.fit_next=true;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::EyeHidden,"隔离选中",self.selected_id.is_some(),false).clicked(){let selected=self.selected_id;self.hidden_ids=self.doc.entities.iter().filter_map(|e|(Some(e.id)!=selected).then_some(e.id)).collect();self.vp.fit_next=true;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::EyeVisible,"全部显示",true,false).clicked(){self.hidden_ids.clear();self.vp.fit_next=true;}
             });
             ui.separator();
-            if ui.small_button(crate::localize::tr(ui.ctx(),"导出精确算量表 (qto_exact_report.csv)")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出精确算量表 (qto_exact_report.csv)",true,false).clicked() {
                 let csv = QtoCostState::export_qto_csv(&self.qto);
                 self.save_export_file("qto_exact_report.csv", csv.as_bytes());
             }
@@ -320,7 +319,7 @@ impl EngCraftDesktopApp {
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.custom_fee_pct).desired_width(60.0));
                 ui.label(crate::localize::tr(ui.ctx(),"% Direct"));
-                if ui.button(crate::localize::tr(ui.ctx(),"添加")).clicked() {
+                if crate::icons::action_button_target(ui,SwIcon::InsertComponent,"新增自定义费用","",crate::localize::tr(ui.ctx(),"添加"),true,false).clicked() {
                     match qto_cost::QtoCostState::parse_fee_pct(&self.custom_fee_pct){
                         Ok(pct)=>{let name=self.custom_fee_name.clone();let code=format!("CUSTOM-{}",self.doc.costing_config.fee_items.len()+1);self.add_quick_custom_fee(&code,&name,"Custom",pct);},
                         Err(e)=>self.notify(e,true),
@@ -346,7 +345,7 @@ impl EngCraftDesktopApp {
           let cfg=&self.doc.costing_config;
           ui.small(crate::localize::tr(ui.ctx(),if cfg.follow_schedule{"按旧构件时段计费"}else{"采用固定计费天数"}));
           ui.label(crate::localize::tr_message(ui.ctx(),format!("排期 {} 天 · 计费 {} 天",self.qto.schedule_days,cfg.billing_days(&self.qto))));
-          if ui.button(crate::localize::tr(ui.ctx(),"编辑计费依据")).clicked(){self.begin_fee_edit(None,None);}
+          if crate::icons::action_button(ui,crate::icons::SwIcon::RuleBolt,"编辑计费依据",true,false).clicked(){self.begin_fee_edit(None,None);}
           self.boq_notes(ui);
         }
         Frame::none()
@@ -355,8 +354,7 @@ impl EngCraftDesktopApp {
             .rounding(Rounding::same(3.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(RichText::new(crate::localize::tr(ui.ctx(),"✓ 刷新造价")).strong().color(SW_OK))
+                    if crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"✓ 刷新造价",true,false)
                         .clicked()
                     {
                         self.refresh_document();
@@ -458,7 +456,7 @@ impl EngCraftDesktopApp {
                         .desired_width(45.0)
                         .hint_text(crate::localize::tr(ui.ctx(),"%")),
                 );
-                if ui.small_button(crate::localize::tr(ui.ctx(),"+ 添加")).clicked() {
+                if crate::icons::action_button_target(ui,SwIcon::InsertComponent,"新增自定义费用","",crate::localize::tr(ui.ctx(),"+ 添加"),true,false).clicked() {
                     match QtoCostState::parse_fee_pct(&self.qto_cost_state.new_fee_pct) {
                         Ok(pct) => {
                             let code = self.qto_cost_state.new_fee_code.clone();
@@ -470,7 +468,7 @@ impl EngCraftDesktopApp {
                 }
             });
             ui.separator();
-            if ui.small_button(crate::localize::tr(ui.ctx(),"导出 BOQ CSV")).on_hover_text(crate::localize::tr(ui.ctx(),"boq_priced_export.csv · 全费用清单")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出 BOQ CSV",true,false).clicked() {
                 let csv = self.project_csv();
                 self.save_export_file("boq_priced_export.csv", csv.as_bytes());
             }

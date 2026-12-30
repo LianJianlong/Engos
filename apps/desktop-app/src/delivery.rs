@@ -112,10 +112,10 @@ impl EngCraftDesktopApp{
                 else{ui.colored_label(SW_ERR,crate::localize::tr(ctx,"内部审阅交付阻断项"));for e in &a.release_blockers{ui.label(format!("• {}",crate::localize::tr_message(ctx,e)));}}
             });
             ui.separator();ui.horizontal_wrapped(|ui|{
-                if ui.add_enabled(current&&a.pending.is_empty(),egui::Button::new(crate::localize::tr(ctx,"导出工作参考包"))).clicked(){issue=Some(false);}
-                if ui.add_enabled(current&&a.pending.is_empty()&&a.release_blockers.is_empty(),egui::Button::new(crate::localize::tr(ctx,"导出内部审阅交付包"))).clicked(){issue=Some(true);}
-                refresh=ui.button(crate::localize::tr(ctx,"刷新交付预览")).clicked();
-                cancel=ui.button(crate::localize::tr(ctx,"取消交付预览")).clicked();
+                if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出工作参考包",current&&a.pending.is_empty(),false).clicked(){issue=Some(false);}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"导出内部审阅交付包",current&&a.pending.is_empty()&&a.release_blockers.is_empty(),false).clicked(){issue=Some(true);}
+                refresh=crate::icons::action_button(ui,crate::icons::SwIcon::RebuildTrafficLight,"刷新交付预览",true,false).clicked();
+                cancel=crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消交付预览",true,false).clicked();
             });
         });
         if !open||cancel{self.delivery_preview=None;return;}

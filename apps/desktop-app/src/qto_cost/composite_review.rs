@@ -117,7 +117,7 @@ impl EngCraftDesktopApp{
   if !self.composite_pending(){
    let current=self.qto_cost_state.composite.selected.or(self.selected_id);
    egui::ComboBox::from_id_salt("composite_host").selected_text(current.and_then(|id|hosts.iter().find(|e|e.0==id).map(|h|h.1.clone())).unwrap_or_else(||label(ui,"选择复合清单主构件"))).show_ui(ui,|ui|for(id,name,_)in &hosts{ui.selectable_value(&mut self.qto_cost_state.composite.selected,Some(*id),name);});
-   if ui.button(label(ui,"编辑复合子项")).clicked(){self.qto_cost_state.composite.error=self.composite_begin().err();}
+   if crate::icons::action_button(ui,crate::icons::SwIcon::TabPropertyMgr,"编辑复合子项",true,false).clicked(){self.qto_cost_state.composite.error=self.composite_begin().err();}
   }
   let selected=self.qto_cost_state.composite.selected.or(self.selected_id);
   if let Some(e)=selected.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)){
@@ -127,7 +127,7 @@ impl EngCraftDesktopApp{
     if r.active&&self.qto.lines.iter().find(|l|l.entity_id==e.id&&!l.is_composite_subitem).is_none_or(|main|composite::evaluate_with_policy(e,main,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref()).is_err()){ui.colored_label(SW_ERR,label(ui,"子项待重新复核；原记录保留"));}
     if r.active&&self.doc.property_library.get(&r.main_profile_id).is_none_or(|p|composite::price_hash(p)!=r.main_price_sha256)||r.active&&!r.price_current(&self.doc.property_library){ui.colored_label(SW_ERR,label(ui,"计价仍待核；非完整预算"));}
     if r.active&&self.doc.property_library.get(&r.main_profile_id).is_none_or(|p|composite::carbon_hash(p)!=r.main_carbon_sha256){ui.colored_label(SW_ERR,label(ui,"碳估算仍待核"));}
-    if ui.button(label(ui,"导出复合计量依据 JSON")).clicked(){
+    if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出复合计量依据 JSON",true,false).clicked(){
       let rows=self.qto.lines.iter().filter(|l|l.entity_id==e.id).collect::<Vec<_>>();
       let data=serde_json::json!({"project":self.doc.project_id,"revision":self.doc.revision,"entity":e.id,"rule":r,"qto_rows":rows,"audit":self.doc.qto_audit});
       let name=format!("composite-{}-R{}.json",e.id,self.doc.revision);
@@ -141,7 +141,7 @@ impl EngCraftDesktopApp{
   let u=&mut self.qto_cost_state.composite;
   if let Some(d)=&mut u.draft{
    ui.separator();ui.label(format!("{} · v{}",d.recipe,d.revision));
-   ui.horizontal_wrapped(|ui|{preview=ui.button(label(ui,"预览复合计量")).clicked();commit=ui.add_enabled(valid,egui::Button::new(label(ui,"确认复合计量"))).clicked();cancel=ui.button(label(ui,"取消复合计量候选")).clicked();});
+   ui.horizontal_wrapped(|ui|{preview=crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览复合计量",true,false).clicked();commit=crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认复合计量",valid,false).clicked();cancel=crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消复合计量候选",true,false).clicked();});
    ui.horizontal_wrapped(|ui|for (i,name) in ["主项边界","子项计量","子项价格","子项碳","候选结果"].into_iter().enumerate(){if ui.selectable_label(u.section==i,label(ui,name)).clicked(){u.section=i;}});
    if u.section==0{
     ui.label(label(ui,"变更原因"));ui.add(egui::TextEdit::multiline(&mut d.reason).desired_rows(2));

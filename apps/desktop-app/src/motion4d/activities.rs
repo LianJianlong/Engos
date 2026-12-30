@@ -294,11 +294,11 @@ impl EngCraftDesktopApp{
 impl EngCraftDesktopApp{
     pub(crate) fn activity_ribbon(&mut self,ui:&mut Ui){
         let max=self.activity_horizon();
-        if sw_ribbon_btn(ui,SwIcon::Motion4D,if self.playing_4d{"暂停4D"}else{"播放4D"},self.playing_4d).clicked(){
+        if sw_ribbon_btn(ui,if self.playing_4d{SwIcon::Pause}else{SwIcon::Play},if self.playing_4d{"暂停4D"}else{"播放4D"},self.playing_4d).clicked(){
             if self.displayed_plan().is_none(){self.notify("先预览或提交有效活动计划",true);}
             else{if self.active_day.is_none_or(|d|d>=max){self.active_day=Some(1);}self.playing_4d=!self.playing_4d;}
         }
-        if sw_ribbon_btn(ui,SwIcon::RuleBolt,"后一天",false).clicked(){self.active_day=Some((self.active_day.unwrap_or(0)+1).clamp(1,max));self.playing_4d=false;}
+        if sw_ribbon_btn(ui,SwIcon::StepForward,"后一天",false).clicked(){self.active_day=Some((self.active_day.unwrap_or(0)+1).clamp(1,max));self.playing_4d=false;}
         if sw_ribbon_btn(ui,SwIcon::RebuildTrafficLight,"全周期",self.active_day.is_none()).clicked(){self.active_day=None;self.playing_4d=false;}
         if sw_ribbon_btn(ui,SwIcon::BenchmarkGauge,"关键路径",false).clicked(){self.activity_replan();}
         if sw_ribbon_btn(ui,SwIcon::KeyframeDiamond,"施工书签",false).clicked(){self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;}
@@ -320,12 +320,12 @@ impl EngCraftDesktopApp{
         Self::group_box(ui,crate::localize::tr(ui.ctx(),"1. 计划、锁定基准与甘特图"),|ui|{
             ui.label(crate::localize::tr_message(ui.ctx(),format!("活动台账 R{} · 当前计划 {} · 基准 {}",d.revision,d.current.as_ref().map(|p|format!("R{}",p.data.schedule_revision)).unwrap_or_else(||crate::localize::tr(ui.ctx(),"未提交").into()),d.baseline.as_ref().map(|p|format!("R{}",p.data.schedule_revision)).unwrap_or_else(||crate::localize::tr(ui.ctx(),"未锁定").into()))));
             ui.horizontal_wrapped(|ui|{
-                if ui.button(crate::localize::tr(ui.ctx(),"新建活动")).clicked(){let s=&mut self.motion4d_state.activities;s.selected=None;s.draft=Draft::default();s.preview=None;s.error=None;}
-                replan=ui.button(crate::localize::tr(ui.ctx(),"预览重排已提交活动")).clicked();freeze=ui.add_enabled(d.baseline.is_none()&&current.is_some()&&preview.is_none(),egui::Button::new(crate::localize::tr(ui.ctx(),"锁定当前计划为基准"))).clicked();
-                export=ui.button(crate::localize::tr(ui.ctx(),"导出活动计划 CSV/JSON")).clicked();
+                if crate::icons::action_button(ui,crate::icons::SwIcon::NewDoc,"新建活动",true,false).clicked(){let s=&mut self.motion4d_state.activities;s.selected=None;s.draft=Draft::default();s.preview=None;s.error=None;}
+                replan=crate::icons::action_button(ui,crate::icons::SwIcon::RebuildTrafficLight,"预览重排已提交活动",true,false).clicked();freeze=crate::icons::action_button(ui,crate::icons::SwIcon::Lock,"锁定当前计划为基准",d.baseline.is_none()&&current.is_some()&&preview.is_none(),false).clicked();
+                export=crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出活动计划 CSV/JSON",true,false).clicked();
             });
             if !d.prior_plans.is_empty(){ui.collapsing(crate::localize::tr(ui.ctx(),"历史计划（完整结果保留，复算为新版本）"),|ui|for p in d.prior_plans.iter().rev(){
-                if ui.button(crate::localize::tr_message(ui.ctx(),format!("预览历史定义 R{} · D{}",p.data.schedule_revision,p.data.finish_day))).clicked(){historical=Some(p.data.id);}
+                if crate::icons::action_button_target(ui,SwIcon::Reopen,"预览历史定义",&format!("R{} · D{}",p.data.schedule_revision,p.data.finish_day),&crate::localize::tr_message(ui.ctx(),format!("预览历史定义 R{} · D{}",p.data.schedule_revision,p.data.finish_day)),true,false).clicked(){historical=Some(p.data.id);}
             });}
             ui.horizontal(|ui|{
                 let s=&mut self.motion4d_state.activities;
@@ -337,9 +337,9 @@ impl EngCraftDesktopApp{
             let mut day=self.active_day.unwrap_or(max).clamp(1,max);
             if ui.add(egui::Slider::new(&mut day,1..=max).prefix("D").text(format!("/ D{max}"))).changed(){self.active_day=Some(day);self.playing_4d=false;}
             ui.horizontal(|ui|{
-                if ui.button(crate::localize::tr(ui.ctx(),"前一天")).clicked(){self.active_day=Some((day-1).max(1));self.playing_4d=false;}
-                if ui.button(crate::localize::tr(ui.ctx(),"后一天")).clicked(){self.active_day=Some((day+1).min(max));self.playing_4d=false;}
-                if ui.button(crate::localize::tr(ui.ctx(),if self.playing_4d{"暂停"}else{"播放"})).clicked(){self.playing_4d=!self.playing_4d;self.active_day=Some(if day==max{1}else{day});}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::Previous,"前一天",true,false).clicked(){self.active_day=Some((day-1).max(1));self.playing_4d=false;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::StepForward,"后一天",true,false).clicked(){self.active_day=Some((day+1).min(max));self.playing_4d=false;}
+                if crate::icons::action_button(ui,if self.playing_4d{SwIcon::Pause}else{SwIcon::Play},if self.playing_4d{"暂停"}else{"播放"},true,self.playing_4d).clicked(){self.playing_4d=!self.playing_4d;self.active_day=Some(if day==max{1}else{day});}
             });
             ui.small(crate::localize::tr(ui.ctx(),if self.motion4d_state.activities.actual_view{"实际回看：只显示截至所选数据日已记录开工的构件；完整模型可见不等于已实物完成。"}else{"计划回放：开工后显示完整模型；永久保留，临时设施完工日后撤除。状态为所选日结束时的计划状态，不是实际验收。"}));
             if let Some(p)=&proposed{
@@ -397,13 +397,13 @@ impl EngCraftDesktopApp{
                 for k in [ActivityDependencyKind::FS,ActivityDependencyKind::SS,ActivityDependencyKind::FF,ActivityDependencyKind::SF]{ui.selectable_value(&mut s.draft.kind,k,format!("{k:?}"));}
             });
             Self::text_field(ui,"滞后/提前（±日）",&mut s.draft.lag);
-            if ui.button(crate::localize::tr(ui.ctx(),"添加到前置草稿")).clicked(){
+            if crate::icons::action_button(ui,crate::icons::SwIcon::Chain,"添加到前置草稿",true,false).clicked(){
                 if let (Some(id),Ok(lag))=(s.draft.new_pred,s.draft.lag.trim().parse::<i32>()){
                     if s.draft.pred.iter().any(|p|p.predecessor==id&&p.kind==s.draft.kind){s.error=Some("同一前置/类型已存在".into());}else{s.draft.pred.push(ActivityDependency{predecessor:id,kind:s.draft.kind,lag_days:lag});}
                 }else{s.error=Some("请选择前置并输入整数滞后".into());}
             }
-            let mut rem=None;for(i,p)in s.draft.pred.iter().enumerate(){ui.horizontal(|ui|{ui.small(crate::localize::tr_message(ui.ctx(),format!("前置 {:.8} {:?} {:+}日",p.predecessor.to_string(),p.kind,p.lag_days)));if ui.small_button("×").clicked(){rem=Some(i);}});}if let Some(i)=rem{s.draft.pred.remove(i);}
-            ui.horizontal(|ui|{edit=ui.button(crate::localize::tr(ui.ctx(),"预览活动编辑")).clicked();delete=ui.add_enabled(s.selected.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),"预览删除活动"))).clicked();});
+            let mut rem=None;for(i,p)in s.draft.pred.iter().enumerate(){ui.horizontal(|ui|{ui.small(crate::localize::tr_message(ui.ctx(),format!("前置 {:.8} {:?} {:+}日",p.predecessor.to_string(),p.kind,p.lag_days)));if crate::icons::action_button_target(ui,SwIcon::Trash,"删除前置草稿",&p.predecessor.to_string(),"×",true,false).clicked(){rem=Some(i);}});}if let Some(i)=rem{s.draft.pred.remove(i);}
+            ui.horizontal(|ui|{edit=crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览活动编辑",true,false).clicked();delete=crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"预览删除活动",s.selected.is_some(),false).clicked();});
         });
         if edit||delete{self.preview_activity(edit,delete);}
         let mut confirm=false;let mut cancel=false;
@@ -414,7 +414,7 @@ impl EngCraftDesktopApp{
                 ui.small(crate::localize::tr_message(ui.ctx(),format!("输入SHA {}…",&p.record.data.input_sha256[..12])));
                 for r in &p.record.data.rows{if r.quantity.is_some(){ui.label(crate::localize::tr_message(ui.ctx(),format!("{}：{} {} → {}日",r.task.name,r.quantity.unwrap(),r.quantity_unit.as_deref().unwrap_or(""),r.timing.duration_days)));}}
                 if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"输入/来源/修订变化，须重新预览"));}
-                ui.horizontal(|ui|{confirm=ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认活动计划"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消计划预览")).clicked();});
+                ui.horizontal(|ui|{confirm=crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认活动计划",valid,false).clicked();cancel=crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消计划预览",true,false).clicked();});
             });
         }
         if confirm{if let Err(e)=self.commit_activity_plan(){self.motion4d_state.activities.error=Some(e);}}
@@ -425,13 +425,13 @@ impl EngCraftDesktopApp{
             let s=&mut self.motion4d_state.activities;
             ui.small(crate::localize::tr_message(ui.ctx(),format!("活动：{}",tasks(&d).iter().find(|t|Some(t.id)==s.selected).map(|t|t.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"请选择已提交活动")))));
             Self::text_field(ui,"数据日D",&mut s.data_day);Self::text_field(ui,"实际开工D（可空）",&mut s.actual_start);Self::text_field(ui,"实际完工D（可空）",&mut s.actual_finish);Self::text_field(ui,"实际完成 %",&mut s.percent);Self::text_field(ui,"事实依据",&mut s.note);
-            progress=ui.button(crate::localize::tr(ui.ctx(),"追加实际进度")).clicked();
+            progress=crate::icons::action_button(ui,crate::icons::SwIcon::InsertComponent,"追加实际进度",true,false).clicked();
             for p in d.progress.iter().filter(|p|Some(p.task_id)==s.selected).rev().take(3){ui.small(crate::localize::tr_message(ui.ctx(),format!("D{} · {}% · 开工 {:?} · 完工 {:?}",p.data_day,p.percent,p.actual_start,p.actual_finish)));}
-            Self::text_field(ui,"施工节点说明",&mut s.key_note);key=ui.button(crate::localize::tr(ui.ctx(),"保存当前施工书签")).clicked();
+            Self::text_field(ui,"施工节点说明",&mut s.key_note);key=crate::icons::action_button(ui,crate::icons::SwIcon::SaveDisk,"保存当前施工书签",true,false).clicked();
             let current_id=current.as_ref().map(|p|p.data.id);
             for k in &d.keyframes{
                 let enabled=Some(k.plan_id)==current_id&&k.actual==s.actual_view;
-                if ui.add_enabled(enabled,egui::Button::new(format!("D{} {} · {}",k.day,k.note,crate::localize::tr(ui.ctx(),if enabled{"当前"}else{"历史"})))).clicked(){self.active_day=Some(k.day);self.playing_4d=false;}
+                if ui.add_enabled_ui(enabled,|ui|ui.selectable_label(self.active_day==Some(k.day),format!("D{} {} · {}",k.day,k.note,crate::localize::tr(ui.ctx(),if enabled{"当前"}else{"历史"})))).inner.clicked(){self.active_day=Some(k.day);self.playing_4d=false;}
             }
         });
         if progress{if let Err(e)=self.record_progress(){self.motion4d_state.activities.error=Some(e);}}
@@ -467,7 +467,7 @@ mod tests{
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,2150.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.motion4d_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
-        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing control {label}"));
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }

@@ -323,3 +323,52 @@ fn ui04b_actual_secondary_and_cross_module_context_help(){
     let mut assembly=EngCraftDesktopApp::initial();assembly.switch_module(ModuleId::Assembly);
     run(&mut assembly,"配合","06_zh_mates",false,false,["打开可支持的配合类型选择。","选目标与参考面，预览定位并确认。","建立受支持的单轴面对面配合。"],false);
 }
+
+#[test]
+fn ui04c_existing_07_09_actions_no_persistent_text(){
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Motion4D);a.sidebar.pages[6]=5;
+    for _ in 0..4{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
+    assert!(!o.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="运行动态路径碰撞扫描")),"real dynamic scan still paints action text");
+    a.switch_module(ModuleId::Costing);for _ in 0..4{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
+    assert!(!o.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="固定风险加成")),"real cost ribbon still paints action text");
+}
+
+#[test]
+fn ui04c_real_hover_shift_option_release_and_guarded_clicks(){
+    fn run(a:&mut EngCraftDesktopApp,key:&str,name:&str,english:bool,alt:bool,click_action:bool,disabled:bool){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);let mut time=0.;
+        let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,mods:egui::Modifiers|{time+=0.7;full_frame_input(a,&ctx,events,mods,Some(time))};
+        let texts=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let help=crate::action_help::lookup(key,english).unwrap();
+        for _ in 0..5{let _=step(a,vec![],Default::default());}
+        let o=step(a,vec![],Default::default());assert!(!texts(&o).iter().any(|t|t==help.title),"persistent action text {key}");dump(&ctx,o,&format!("UI04C_{name}_idle"));
+        let target=crate::action_help::test_position(&ctx,key).unwrap_or_else(||panic!("actual response unavailable {key}"));
+        let before=serde_json::to_value(&a.doc).unwrap();
+        let _=step(a,vec![egui::Event::PointerMoved(target)],Default::default());for _ in 0..4{let _=step(a,vec![],Default::default());}
+        let o=step(a,vec![],Default::default());let l=texts(&o);assert!(l.iter().any(|t|t==help.title),"missing normal hover {}",help.title);assert!(!l.iter().any(|t|t==if english{"How to use"}else{"操作指南"}));
+        let mods=if alt{egui::Modifiers{alt:true,..Default::default()}}else{egui::Modifiers{shift:true,..Default::default()}};
+        for _ in 0..4{let _=step(a,vec![],mods);}
+        let o=step(a,vec![],mods);let l=texts(&o);let headings=if english{["Function","How to use","Example"]}else{["功能","操作指南","功能示例"]};
+        for key in headings.into_iter().chain([help.function,help.steps,help.example]){assert!(l.iter().any(|t|t==key),"missing detail {key}: {l:?}");}
+        if disabled{assert!(l.iter().any(|t|t.contains(if english{"Unavailable until"}else{"当前条件未满足"})));}
+        dump(&ctx,o,&format!("UI04C_{name}_detail"));
+        assert_eq!(serde_json::to_value(&a.doc).unwrap(),before,"hover must not commit");
+        let o=step(a,vec![],Default::default());assert!(!texts(&o).iter().any(|t|t==headings[1]));
+        if click_action{for pressed in [true,false]{let _=step(a,vec![egui::Event::PointerButton{pos:target,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}],Default::default());}}
+        if disabled{assert_eq!(serde_json::to_value(&a.doc).unwrap(),before,"disabled action must not commit");}
+    }
+    let mut motion=EngCraftDesktopApp::blank();motion.switch_module(ModuleId::Motion4D);motion.sidebar.pages[6]=5;
+    run(&mut motion,"运行动态路径碰撞扫描","07_zh_dynamic",false,false,true,false);
+    assert!(motion.doc.imported_motion.current.is_none());assert_eq!(motion.external_audit_evidence()["state"],"no_import");assert!(motion.external_completion_check().is_err());
+    let mut qto=EngCraftDesktopApp::initial();qto.ui_lang=UiLang::EnUs;qto.switch_module(ModuleId::Qto);qto.sidebar.pages[7]=6;
+    let original=serde_json::to_value(&qto.doc.costing_config).unwrap();run(&mut qto,"编辑项目精度","08_en_precision",true,true,true,false);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut qto,&ctx,"预览数量精度");assert_eq!(serde_json::to_value(&qto.doc.costing_config).unwrap(),original);
+    run(&mut qto,"确认数量精度","08_en_disabled",true,true,true,true);assert_eq!(serde_json::to_value(&qto.doc.costing_config).unwrap(),original);
+    full_click(&mut qto,&ctx,"取消精度候选");assert_eq!(serde_json::to_value(&qto.doc.costing_config).unwrap(),original);
+    let mut cost=EngCraftDesktopApp::initial();cost.switch_module(ModuleId::Costing);let original=serde_json::to_value(&cost.doc.costing_config).unwrap();
+    run(&mut cost,"固定风险加成","09_zh_risk",false,false,true,false);assert_eq!(serde_json::to_value(&cost.doc.costing_config).unwrap(),original);
+    let mut fees=EngCraftDesktopApp::initial();fees.ui_lang=UiLang::EnUs;fees.switch_module(ModuleId::Costing);fees.sidebar.pages[8]=4;
+    let original=serde_json::to_value(&fees.doc.costing_config).unwrap();run(&mut fees,"编辑费用规则","09_en_fee",true,true,true,false);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut fees,&ctx,"预览费用规则");assert_eq!(serde_json::to_value(&fees.doc.costing_config).unwrap(),original);assert!(fees.doc.cost_audit.is_empty());
+    full_click(&mut fees,&ctx,"取消费用草稿");assert_eq!(serde_json::to_value(&fees.doc.costing_config).unwrap(),original);
+}

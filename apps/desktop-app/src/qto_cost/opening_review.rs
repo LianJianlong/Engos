@@ -93,7 +93,7 @@ impl EngCraftDesktopApp{
                 }
                 ui.label(crate::localize::tr(ui.ctx(),"依据"));
                 ui.add(egui::TextEdit::multiline(&mut u.draft.basis).desired_rows(2).desired_width(ui.available_width()));
-                preview=ui.button(crate::localize::tr(ui.ctx(),"预览计量")).clicked();
+                preview=crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览计量",true,false).clicked();
             }
             if let Some(err)=&u.error{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),short_error(&err))).on_hover_text(crate::localize::tr_message(ui.ctx(),err));}
         });
@@ -109,12 +109,12 @@ impl EngCraftDesktopApp{
                 ui.collapsing(crate::localize::tr(ui.ctx(),"候选明细"),|ui|draw_trace(ui,&p.new));
 
                 if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"来源/规则/输入或修订变化，须重新预览"));}
-                ui.horizontal_wrapped(|ui|{commit=ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认计量"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消预览")).clicked();});
+                ui.horizontal_wrapped(|ui|{commit=crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认计量",valid,false).clicked();cancel=crate::icons::action_button_target(ui,SwIcon::ClearX,"取消洞口预览","",crate::localize::tr(ui.ctx(),"取消预览"),true,false).clicked();});
             });
         }
         if commit{let r=self.qto_commit_rule();self.qto_cost_state.opening.error=r.err();}
         if cancel{self.qto_cost_state.opening.preview=None;self.qto_cost_state.opening.error=None;}
-        if ui.button(crate::localize::tr(ui.ctx(),"导出QTO计量依据 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&serde_json::json!({"project":self.doc.project_id,"revision":self.doc.revision,"report":self.qto,"audit":self.doc.qto_audit})){self.save_export_file("qto-geometry-rule-trace.json",&bytes);}}
+        if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出QTO计量依据 JSON",true,false).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&serde_json::json!({"project":self.doc.project_id,"revision":self.doc.revision,"report":self.qto,"audit":self.doc.qto_audit})){self.save_export_file("qto-geometry-rule-trace.json",&bytes);}}
     }
 }
 fn short_error(s:&str)->&str{
@@ -170,7 +170,7 @@ mod tests{
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,2150.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.qto_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
-        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing control {label}"));
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }

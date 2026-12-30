@@ -1505,7 +1505,7 @@ impl EngCraftDesktopApp {
                                                             "cn-gb50500" => "中国GB50",
                                                             _ => "北美CSI",
                                                         };
-                                                        if sw_ribbon_btn(ui, SwIcon::CostingBoq, lbl, active).clicked() {
+                                                        if sw_ribbon_btn(ui, match pack.id.as_str(){"rics-nrm-intl"=>SwIcon::StandardRics,"cn-gb50500"=>SwIcon::StandardCn,_=>SwIcon::StandardCsi}, lbl, active).clicked() {
                                                             self.stage_cost_standard(&pack.id);
                                                         }
                                                     }
@@ -2244,7 +2244,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 }
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button(crate::localize::tr(ui.ctx(),if self.drawer_open { "▼ 收起" } else { "▲ 展开数据表" })).clicked() {
+                                if crate::icons::action_button(ui,if self.drawer_open{SwIcon::Down}else{SwIcon::Up},if self.drawer_open{"收起数据表"}else{"展开数据表"},true,self.drawer_open).clicked() {
                                     self.drawer_open = !self.drawer_open;
                                 }
                             });
@@ -2353,7 +2353,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     if ui.add(egui::Slider::new(&mut day, 0..=max_d).text(crate::localize::tr(ui.ctx(),"4D 施工进度 (天)"))).changed() {
                                         self.active_day = Some(day);
                                     }
-                                    if ui.button(crate::localize::tr(ui.ctx(),if self.playing_4d { "‖ 暂停" } else { "▶ 播放" })).clicked() {
+                                    if crate::icons::action_button_target(ui,if self.playing_4d{SwIcon::Pause}else{SwIcon::Play},if self.playing_4d{"暂停4D"}else{"播放4D"},"",crate::localize::tr(ui.ctx(),if self.playing_4d{"‖ 暂停"}else{"▶ 播放"}),true,self.playing_4d).clicked() {
                                         if self.active_day.is_none() {
                                             self.active_day = Some(1);
                                         }

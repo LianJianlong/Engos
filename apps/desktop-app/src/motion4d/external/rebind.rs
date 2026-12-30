@@ -146,8 +146,8 @@ impl EngCraftDesktopApp{
                     });
                     if state!=Status::Unchanged{
                         if state==Status::Missing{ui.small(crate::localize::tr(ui.ctx(),"移除后可手动创建新动作，不自动替换目标。"));}
-                        if state!=Status::Missing&&ui.add_enabled(current,egui::Button::new(crate::localize::tr(ui.ctx(),"复核同UUID及原世界路径"))).clicked(){d.decisions.insert(a.id,Decision::KeepSame);changed=true;}
-                        if ui.add_enabled(current,egui::Button::new(crate::localize::tr(ui.ctx(),"移除该动作"))).clicked(){d.decisions.insert(a.id,Decision::Remove);changed=true;}
+                        if state!=Status::Missing&&crate::icons::action_button(ui,crate::icons::SwIcon::Chain,"复核同UUID及原世界路径",current,false).clicked(){d.decisions.insert(a.id,Decision::KeepSame);changed=true;}
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"移除该动作",current,false).clicked(){d.decisions.insert(a.id,Decision::Remove);changed=true;}
                         ui.small(crate::localize::tr(ui.ctx(),match d.decisions.get(&a.id){Some(Decision::KeepSame)=>"已选择复核同UUID",Some(Decision::Remove)=>"已选择移除",None=>"待选择"}));
                     }
                 });
@@ -155,10 +155,10 @@ impl EngCraftDesktopApp{
         }
         if changed{self.motion4d_state.external.rebind=Some(d.clone());self.motion4d_state.external.preview=None;}
         let ready=self.rebind_candidate(&d).is_ok();
-        if ui.add_enabled(ready,egui::Button::new(crate::localize::tr(ui.ctx(),"预览重绑候选"))).clicked(){let r=self.preview_scene_rebind();self.external_error(r);}
+        if crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览重绑候选",ready,false).clicked(){let r=self.preview_scene_rebind();self.external_error(r);}
         let valid=self.imported_preview_valid();
         if valid{ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"重绑候选 · 未确认；旧碰撞证据不可复用"));}
-        if ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认重绑新场景"))).clicked(){let r=self.commit_motion();self.external_error(r);}
-        if ui.button(crate::localize::tr(ui.ctx(),"取消重绑审阅")).clicked(){self.motion4d_state.external.rebind=None;self.motion4d_state.external.preview=None;self.motion4d_state.external.error=None;self.playing_4d=false;}
+        if crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认重绑新场景",valid,false).clicked(){let r=self.commit_motion();self.external_error(r);}
+        if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消重绑审阅",true,false).clicked(){self.motion4d_state.external.rebind=None;self.motion4d_state.external.preview=None;self.motion4d_state.external.error=None;self.playing_4d=false;}
     }
 }

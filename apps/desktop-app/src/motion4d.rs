@@ -138,7 +138,7 @@ impl EngCraftDesktopApp {
         } else {
             "播放4D"
         };
-        if sw_ribbon_btn(ui, SwIcon::Motion4D, play_lbl, self.playing_4d).clicked() {
+        if sw_ribbon_btn(ui, if self.playing_4d{SwIcon::Pause}else{SwIcon::Play}, play_lbl, self.playing_4d).clicked() {
             if self.active_day.is_none()
                 || self.active_day.unwrap_or(0) >= self.constraints.total_schedule_days
             {
@@ -272,7 +272,7 @@ impl EngCraftDesktopApp {
 
     pub(super) fn motion4d_panel(&mut self, ui: &mut Ui) {
         if self.external_mode(){self.external_panel(ui);return;}
-        if ui.button(crate::localize::tr(ui.ctx(),"返回施工模拟 / 碰撞检测")).clicked(){self.motion4d_state.external.mode=true;self.motion4d_state.activities.mode=false;self.playing_4d=false;return;}
+        if crate::icons::action_button(ui,crate::icons::SwIcon::Previous,"返回施工模拟 / 碰撞检测",true,false).clicked(){self.motion4d_state.external.mode=true;self.motion4d_state.activities.mode=false;self.playing_4d=false;return;}
         let was=self.motion4d_state.activities.mode;
         ui.horizontal(|ui|{ui.selectable_value(&mut self.motion4d_state.activities.mode,false,crate::localize::tr(ui.ctx(),"旧构件时段"));ui.selectable_value(&mut self.motion4d_state.activities.mode,true,crate::localize::tr(ui.ctx(),"独立活动排程"));});
         if was!=self.motion4d_state.activities.mode{self.active_day=None;self.playing_4d=false;self.vp.fit_next=true;}
@@ -317,16 +317,7 @@ impl EngCraftDesktopApp {
             .rounding(Rounding::same(3.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(
-                            RichText::new(crate::localize::tr(ui.ctx(),if self.playing_4d {
-                                "‖ 暂停"
-                            } else {
-                                "▶ 播放"
-                            }))
-                            .strong()
-                            .color(SW_OK),
-                        )
+                    if crate::icons::action_button_target(ui,if self.playing_4d{SwIcon::Pause}else{SwIcon::Play},if self.playing_4d{"暂停4D"}else{"播放4D"},"",crate::localize::tr(ui.ctx(),if self.playing_4d{"‖ 暂停"}else{"▶ 播放"}),true,self.playing_4d)
                         .clicked()
                     {
                         if self.active_day.is_none() || self.active_day.unwrap_or(0) >= max_day {
@@ -334,7 +325,7 @@ impl EngCraftDesktopApp {
                         }
                         self.playing_4d = !self.playing_4d;
                     }
-                    if ui.button(crate::localize::tr(ui.ctx(),"全周期")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::RebuildTrafficLight,"全周期",true,false).clicked() {
                         self.playing_4d = false;
                         self.active_day = None;
                     }
@@ -373,8 +364,7 @@ impl EngCraftDesktopApp {
             ui.horizontal(|ui| {
                 for (label, step) in [("前一天", -1), ("后一天", 1)] {
                     let next = cur.saturating_add(step).clamp(1, max_day);
-                    if ui
-                        .add_enabled(cur != next, egui::Button::new(crate::localize::tr(ui.ctx(),label)))
+                    if crate::icons::action_button(ui,if step<0{SwIcon::Previous}else{SwIcon::StepForward},label,cur!=next,false)
                         .clicked()
                     {
                         self.active_day = Some(next);
@@ -452,10 +442,10 @@ impl EngCraftDesktopApp {
                 self.motion4d_sync_selected();
             }
             ui.horizontal(|ui| {
-                if ui.small_button(crate::localize::tr(ui.ctx(),"施工计划来源 / 旧构件时段")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"施工计划来源 / 旧构件时段",true,false).clicked() {
                     self.export_schedule_reference();
                 }
-                if ui.small_button(crate::localize::tr(ui.ctx(),"预览关键路径")).clicked() {
+                if crate::icons::action_button(ui,crate::icons::SwIcon::BenchmarkGauge,"预览关键路径",true,false).clicked() {
                     self.schedule_action(false);
                 }
                 if ui
@@ -507,7 +497,7 @@ impl EngCraftDesktopApp {
             ui.menu_button(
                 crate::localize::tr_message(ui.ctx(),format!("前置任务（{}）", draft.draft_pred.len())),
                 |ui| {
-                    if ui.button(crate::localize::tr(ui.ctx(),"清空前置任务")).clicked() {
+                    if crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"清空前置任务",true,false).clicked() {
                         draft.draft_pred.clear();
                     }
                     egui::ScrollArea::vertical()
@@ -545,7 +535,7 @@ impl EngCraftDesktopApp {
                 ui.add(egui::DragValue::new(&mut draft.draft_lag))
                     .on_hover_text(crate::localize::tr(ui.ctx(),"0 为同日交接，1 为次日，负数允许搭接"));
             });
-            if ui.small_button(crate::localize::tr(ui.ctx(),"✓ 应用工期并重算 5D")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"✓ 应用工期并重算 5D",true,false).clicked() {
                 match self.commit_task() {
                     Ok(text) => self.notify(text, false),
                     Err(err) => self.notify(err, true),
@@ -575,7 +565,7 @@ impl EngCraftDesktopApp {
                         .desired_width(68.0),
                 );
             });
-            if ui.small_button(crate::localize::tr(ui.ctx(),"+ 为选中设备添加动作驱动")).clicked() {
+            if crate::icons::action_button(ui,crate::icons::SwIcon::MotorActuator,"+ 为选中设备添加动作驱动",true,false).clicked() {
                 let target = self
                     .selected_id
                     .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
@@ -603,7 +593,7 @@ impl EngCraftDesktopApp {
                         ))
                         .size(9.5),
                     );
-                    if ui.small_button("×").clicked() {
+                    if crate::icons::action_button(ui,SwIcon::Trash,"移除动作驱动",true,false).clicked() {
                         rem = Some(idx);
                     }
                 });

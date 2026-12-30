@@ -102,13 +102,13 @@ impl EngCraftDesktopApp{
  pub(super) fn fee_rule_panel(&mut self,ui:&mut Ui){
   ui.small(crate::localize::tr(ui.ctx(),"示例费率不是法定税率；按项目依据确认。"));
   if !self.fee_pending(){
-   if ui.button(crate::localize::tr(ui.ctx(),"编辑费用规则")).clicked(){self.begin_fee_edit(None,None);}
+   if crate::icons::action_button(ui,crate::icons::SwIcon::RuleBolt,"编辑费用规则",true,false).clicked(){self.begin_fee_edit(None,None);}
    ui.label(crate::localize::tr_message(ui.ctx(),format!("费用审计 {} 条",self.doc.cost_audit.len())));
    if let Some(last)=self.doc.cost_audit.iter().rev().find(|r|r.get("operation").and_then(|v|v.as_str())==Some("fee_rule_commit")){
     ui.small(last.get("project_evidence").and_then(|v|v.as_str()).unwrap_or(""));
     let restore=last.get("before_config").cloned().and_then(|v|serde_json::from_value::<CostingConfig>(v).ok());
-    if let Some(old)=restore{if ui.button(crate::localize::tr(ui.ctx(),"恢复上一版费用规则")).clicked(){let mut c=self.doc.costing_config.clone();c.fee_items=old.fee_items;c.follow_schedule=old.follow_schedule;c.schedule_duration_days=old.schedule_duration_days;self.begin_fee_edit(Some(c),None);}}
-    if ui.small_button(crate::localize::tr(ui.ctx(),"导出费用审计 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.cost_audit){self.save_export_file("cost_fee_audit.json",&bytes);}}
+    if let Some(old)=restore{if crate::icons::action_button(ui,crate::icons::SwIcon::Reopen,"恢复上一版费用规则",true,false).clicked(){let mut c=self.doc.costing_config.clone();c.fee_items=old.fee_items;c.follow_schedule=old.follow_schedule;c.schedule_duration_days=old.schedule_duration_days;self.begin_fee_edit(Some(c),None);}}
+    if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出费用审计 JSON",true,false).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.cost_audit){self.save_export_file("cost_fee_audit.json",&bytes);}}
    }
    return
   }
@@ -116,8 +116,8 @@ impl EngCraftDesktopApp{
   {
    let u=&mut self.qto_cost_state.fee_editor;let d=u.draft.as_mut().unwrap();
    ui.horizontal_wrapped(|ui|{
-    add=ui.button(crate::localize::tr(ui.ctx(),"新增规则")).clicked();
-    load=ui.small_button(crate::localize::tr(ui.ctx(),"载入示例费率")).on_hover_text(crate::localize::tr(ui.ctx(),"仅替换候选费率，确认前不改已提交工程。")).clicked();
+    add=crate::icons::action_button(ui,crate::icons::SwIcon::InsertComponent,"新增规则",true,false).clicked();
+    load=crate::icons::action_button(ui,crate::icons::SwIcon::OpenFolder,"载入示例费率",true,false).clicked();
    });
    let current=u.selected.as_ref().and_then(|id|d.config.fee_items.iter().find(|f|&f.id==id)).map(|f|f.name.as_str()).unwrap_or("—");
    egui::ComboBox::from_id_salt("fee-edit-select").width(ui.available_width()-12.).selected_text(current).show_ui(ui,|ui|{
@@ -150,9 +150,9 @@ impl EngCraftDesktopApp{
       });
      }
      ui.horizontal(|ui|{
-      if ui.add_enabled(i>0,egui::Button::new("↑")).clicked(){shift=-1;}
-      if ui.add_enabled(i+1<candidates.len()+1,egui::Button::new("↓")).clicked(){shift=1;}
-      delete=ui.small_button(crate::localize::tr(ui.ctx(),"移除规则")).clicked();
+      if crate::icons::action_button_target(ui,SwIcon::Up,"费用规则上移",&f.name,"↑",i>0,false).clicked(){shift=-1;}
+      if crate::icons::action_button_target(ui,SwIcon::Down,"费用规则下移",&f.name,"↓",i+1<candidates.len()+1,false).clicked(){shift=1;}
+      delete=crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"移除规则",true,false).clicked();
      });
      ui.small(crate::localize::tr_message(ui.ctx(),format!("规则 {} · {}/{}",f.id.chars().take(12).collect::<String>(),i+1,candidates.len()+1))).on_hover_text(&f.id);
     }
@@ -160,7 +160,7 @@ impl EngCraftDesktopApp{
    ui.separator();ui.checkbox(&mut d.config.follow_schedule,crate::localize::tr(ui.ctx(),"按旧构件时段计费"));
    if !d.config.follow_schedule{ui.add(egui::DragValue::new(&mut d.config.schedule_duration_days).range(1..=36500).prefix(format!("{} ",crate::localize::tr(ui.ctx(),"固定计费天数"))));}
    ui.label(crate::localize::tr(ui.ctx(),"项目费用依据"));ui.add(egui::TextEdit::multiline(&mut d.evidence).desired_rows(2).char_limit(500));
-   ui.horizontal_wrapped(|ui|{preview=ui.button(crate::localize::tr(ui.ctx(),"预览费用规则")).clicked();cancel=ui.small_button(crate::localize::tr(ui.ctx(),"取消费用草稿")).clicked();});
+   ui.horizontal_wrapped(|ui|{preview=crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览费用规则",true,false).clicked();cancel=crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消费用草稿",true,false).clicked();});
    if let Some(e)=&u.error{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"费用规则未通过")).on_hover_text(fee_error_ui(ui.ctx(),e));ui.collapsing(crate::localize::tr(ui.ctx(),"错误详情"),|ui|{ui.label(fee_error_ui(ui.ctx(),e));});}
   }
   if cancel{self.qto_cost_state.fee_editor=FeeEditor::default();return;}
@@ -179,7 +179,7 @@ impl EngCraftDesktopApp{
     ui.strong(format!("{} → {} {}",p.before.grand_total_incl_tax,p.after.grand_total_incl_tax,p.after.currency.code()));
     if !p.after.pricing_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("仍有 {} 项计价待核",p.after.pricing_issues.len())));}
     if !current{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"候选已过期"));}
-    confirm=ui.add_enabled(current,egui::Button::new(crate::localize::tr(ui.ctx(),"确认费用规则"))).clicked();
+    confirm=crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认费用规则",current,false).clicked();
     for f in &p.after.fee_lines{egui::CollapsingHeader::new(&f.name).id_salt(&f.id).default_open(f.category=="Tax").show(ui,|ui|{ui.label(fee_error_ui(ui.ctx(),&f.basis_label));if let Some(base)=f.base_amount{ui.label(crate::localize::tr_message(ui.ctx(),if f.billing_days.is_some(){format!("每日费率 {} {}",base,p.after.currency.code())}else{format!("计费基数 {} {}",base,p.after.currency.code())}));}ui.strong(format!("{} {}",f.amount,p.after.currency.code()));if !f.dependency_ids.is_empty(){ui.small(f.dependency_ids.join(", "));}});}
    });
   }

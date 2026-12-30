@@ -111,8 +111,8 @@ impl EngCraftDesktopApp{
    ui.small(if b.factor_reference.is_empty(){crate::localize::tr(ui.ctx(),"按材料原单价")}else{&b.factor_reference});
    ui.separator();ui.label(crate::localize::tr(ui.ctx(),if b.fx_confirmed{"项目汇率已确认"}else{"未确认汇率，仅作估算"}));
    if b.fx_confirmed{ui.small(&b.fx_reference);ui.small(&b.fx_date);}
-   if ui.button(crate::localize::tr(ui.ctx(),"编辑计价依据")).clicked(){self.begin_price_basis();}
-   if let Some(last)=self.doc.cost_audit.iter().rev().find(|r|r.get("operation").and_then(|v|v.as_str()) .is_some_and(|o|matches!(o,"price_basis_commit"|"cost_standard_currency_commit"))){ui.small(last.get("project_evidence").and_then(|v|v.as_str()).unwrap_or(""));if ui.small_button(crate::localize::tr(ui.ctx(),"导出费用审计 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.cost_audit){self.save_export_file("cost_fee_audit.json",&bytes);}}}
+   if crate::icons::action_button(ui,crate::icons::SwIcon::CurrencyFx,"编辑计价依据",true,false).clicked(){self.begin_price_basis();}
+   if let Some(last)=self.doc.cost_audit.iter().rev().find(|r|r.get("operation").and_then(|v|v.as_str()) .is_some_and(|o|matches!(o,"price_basis_commit"|"cost_standard_currency_commit"))){ui.small(last.get("project_evidence").and_then(|v|v.as_str()).unwrap_or(""));if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出费用审计 JSON",true,false).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.cost_audit){self.save_export_file("cost_fee_audit.json",&bytes);}}}
    return
   }
   let (mut preview,mut cancel,mut confirm)=(false,false,false);
@@ -136,7 +136,7 @@ impl EngCraftDesktopApp{
    }else{ui.small(crate::localize::tr(ui.ctx(),"跨币种仍是未确认汇率估算。"));}
    }
    ui.label(crate::localize::tr(ui.ctx(),"计价依据变更原因"));ui.add(egui::TextEdit::multiline(&mut d.reason).desired_rows(2).char_limit(500));
-   ui.horizontal_wrapped(|ui|{preview=ui.button(crate::localize::tr(ui.ctx(),"预览计价依据")).clicked();cancel=ui.small_button(crate::localize::tr(ui.ctx(),"取消计价草稿")).clicked();});
+   ui.horizontal_wrapped(|ui|{preview=crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览计价依据",true,false).clicked();cancel=crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消计价草稿",true,false).clicked();});
    if let Some(e)=&u.error{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"计价依据未通过")).on_hover_text(shown(ui.ctx(),e));ui.collapsing(crate::localize::tr(ui.ctx(),"错误详情"),|ui|{ui.label(shown(ui.ctx(),e));});}
   }
   if cancel{self.qto_cost_state.price_editor=PriceEditor::default();return}
@@ -148,7 +148,7 @@ impl EngCraftDesktopApp{
    ui.strong(format!("{} {} → {} {}",p.before.grand_total_incl_tax,p.before.currency.code(),p.after.grand_total_incl_tax,p.after.currency.code()));
    if !p.after.pricing_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("仍有 {} 项计价待核",p.after.pricing_issues.len())));}
    if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"候选已过期"));}
-   confirm=ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认计价依据"))).clicked();
+   confirm=crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认计价依据",valid,false).clicked();
    for (i,l) in p.after.boq_lines.iter().take(5).enumerate(){egui::CollapsingHeader::new(&l.entity_name).id_salt(&l.line_id).default_open(i==0).show(ui,|ui|{
      ui.label(crate::localize::tr_message(ui.ctx(),format!("原单价 {} {} / {}",l.source_composite_rate.unwrap_or_default(),l.source_currency.unwrap_or(p.after.currency).code(),l.unit)));
      ui.small(crate::localize::tr_message(ui.ctx(),format!("因子 {} · 汇率 {}",l.project_rate_factor.unwrap_or(Decimal::ONE),l.applied_cross_rate.unwrap_or(Decimal::ONE))));

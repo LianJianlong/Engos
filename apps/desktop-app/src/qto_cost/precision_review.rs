@@ -93,8 +93,8 @@ impl EngCraftDesktopApp{
         }else{ui.small(label(ui,"旧版：逐行三位小数，保留原报价")); }
         let mut begin=false;let mut preview=false;let mut commit=false;let mut cancel=false;let mut export=false;
         if self.qto_cost_state.precision.draft.is_none(){
-            if ui.button(label(ui,"编辑项目精度")).clicked(){begin=true;}
-            if let Some(r)=&self.qto.precision{groups(ui,r,&mut self.qto_cost_state.precision.group);if ui.button(label(ui,"导出精度汇总 JSON")).clicked(){export=true;}}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::SmartDimension,"编辑项目精度",true,false).clicked(){begin=true;}
+            if let Some(r)=&self.qto.precision{groups(ui,r,&mut self.qto_cost_state.precision.group);if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出精度汇总 JSON",true,false).clicked(){export=true;}}
         }else{
             let current=self.precision_current();
             ui.horizontal_wrapped(|ui|{
@@ -118,10 +118,10 @@ impl EngCraftDesktopApp{
                 ui.label(label(ui,"项目计量依据"));ui.add(egui::TextEdit::multiline(&mut d.reason).desired_rows(2));
             }
             ui.horizontal_wrapped(|ui|{
-                if ui.button(label(ui,"预览数量精度")).clicked(){preview=true;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览数量精度",true,false).clicked(){preview=true;}
                 let enabled=current&&self.qto_cost_state.precision.preview.as_ref().is_some_and(|p|p.blockers.is_empty());
-                if ui.add_enabled(enabled,egui::Button::new(label(ui,"确认数量精度"))).clicked(){commit=true;}
-                if ui.button(label(ui,"取消精度候选")).clicked(){cancel=true;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认数量精度",enabled,false).clicked(){commit=true;}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消精度候选",true,false).clicked(){cancel=true;}
             });
             if !self.qto_cost_state.precision.show_edit{if let Some(p)=&self.qto_cost_state.precision.preview{
                 ui.separator();ui.strong(label(ui,"数量精度候选"));

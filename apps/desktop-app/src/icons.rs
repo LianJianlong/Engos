@@ -16,7 +16,7 @@ pub const ICON_GREY_LIGHT: Color32 = Color32::from_rgb(206, 214, 224);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwIcon {
-    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody, Trash, ZoomIn, ZoomOut, Move, Copy, Lock, Play, Chain, ExtendLine, SplitLine,
+    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody, Trash, ZoomIn, ZoomOut, Move, Copy, Lock, Play, Chain, ExtendLine, SplitLine, Pause, StepForward, First, Last, Up, Down, StandardRics, StandardCn, StandardCsi, StaticClash, DynamicScan,
     // Standard Toolbar
     WelcomeHome,
     NewDoc,
@@ -217,6 +217,39 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
             painter.line_segment([p(0.12,0.80),p(0.63,0.29)],sblue);
             if icon==SwIcon::ExtendLine{painter.line_segment([p(0.69,0.23),p(0.78,0.14)],Stroke::new(1.2_f32,ICON_AMBER));painter.line_segment([p(0.83,0.09),p(0.92,0.0)],Stroke::new(1.2_f32,ICON_AMBER));}
             else{painter.circle_filled(p(0.40,0.52),w*0.08,ICON_RED);painter.line_segment([p(0.69,0.23),p(0.90,0.02)],sblue);}
+        }
+        SwIcon::Pause=>{
+            for a in [0.25,0.58]{painter.rect_filled(Rect::from_min_max(p(a,0.18),p(a+0.17,0.82)),Rounding::same(1.),ICON_BLUE);}
+        }
+        SwIcon::StepForward|SwIcon::First|SwIcon::Last=>{
+            let reverse=icon==SwIcon::First;let q=|a:f32,b:f32|p(if reverse{1.-a}else{a},b);
+            painter.add(Shape::convex_polygon(vec![q(0.13,0.18),q(0.73,0.50),q(0.13,0.82)],ICON_BLUE_LIGHT,sblue));
+            painter.line_segment([q(0.84,0.15),q(0.84,0.85)],sblue);
+            if icon==SwIcon::StepForward{painter.circle_filled(p(0.10,0.10),w*0.055,ICON_AMBER);}
+        }
+        SwIcon::Up|SwIcon::Down=>{
+            let b=|v:f32|if icon==SwIcon::Up{v}else{1.-v};
+            painter.line_segment([p(0.5,b(0.82)),p(0.5,b(0.18))],sblue);
+            painter.add(Shape::line(vec![p(0.2,b(0.48)),p(0.5,b(0.18)),p(0.8,b(0.48))],sblue));
+        }
+        SwIcon::StandardRics|SwIcon::StandardCn|SwIcon::StandardCsi=>{
+            painter.rect(Rect::from_min_max(p(0.12,0.10),p(0.88,0.90)),Rounding::same(1.),Color32::WHITE,s1);
+            let col=match icon{SwIcon::StandardRics=>ICON_BLUE,SwIcon::StandardCn=>ICON_RED,_=>ICON_GREEN};
+            painter.rect_filled(Rect::from_min_max(p(0.12,0.10),p(0.88,0.27)),Rounding::ZERO,col);
+            match icon{
+                SwIcon::StandardRics=>for v in [0.42,0.59,0.76]{painter.line_segment([p(0.24,v),p(0.75,v)],sblue);},
+                SwIcon::StandardCn=>for yv in [0.43,0.70]{for xv in [0.34,0.66]{painter.rect_stroke(Rect::from_center_size(p(xv,yv),Vec2::splat(w*0.20)),Rounding::ZERO,Stroke::new(1.0_f32,col));}},
+                _=>for (xv,yv) in [(0.5,0.40),(0.32,0.64),(0.68,0.64)]{painter.rect_filled(Rect::from_center_size(p(xv,yv),Vec2::splat(w*0.22)),Rounding::ZERO,col);}
+            }
+        }
+        SwIcon::StaticClash|SwIcon::DynamicScan=>{
+            painter.rect(Rect::from_min_max(p(0.12,0.24),p(0.61,0.74)),Rounding::ZERO,ICON_BLUE_LIGHT,sb);
+            painter.rect(Rect::from_min_max(p(0.39,0.37),p(0.86,0.87)),Rounding::ZERO,Color32::from_rgba_unmultiplied(212,48,48,100),Stroke::new(1.4_f32,ICON_RED));
+            if icon==SwIcon::DynamicScan{
+                painter.add(Shape::line(vec![p(0.09,0.12),p(0.52,0.12),p(0.81,0.12)],sblue));
+                painter.add(Shape::line(vec![p(0.67,0.02),p(0.81,0.12),p(0.67,0.22)],sblue));
+                for v in [0.22,0.43,0.64]{painter.circle_filled(p(v,0.12),w*0.055,ICON_AMBER);}
+            }
         }
         // ===== STANDARD TOOLBAR =====
         SwIcon::WelcomeHome => {

@@ -113,8 +113,8 @@ impl EngCraftDesktopApp{
         ui.label(crate::localize::tr(ui.ctx(),"构件筛选"));ui.add(egui::TextEdit::singleline(&mut u.filter).hint_text(crate::localize::tr(ui.ctx(),"名称/PBS/CBS/楼层/材料/单位")));
         ui.small(crate::localize::tr_message(ui.ctx(),format!("筛中 {} 件 · 本批 {} 件",rows.len(),u.draft.rows.len())));
         ui.horizontal_wrapped(|ui|{
-            if ui.button(crate::localize::tr(ui.ctx(),"添加选中构件")).clicked(){add=Some(self.selected_id.into_iter().collect::<Vec<_>>());}
-            if ui.button(crate::localize::tr(ui.ctx(),"添加筛中构件")).clicked(){add=Some(rows.iter().map(|r|r.0).collect());}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::InsertComponent,"添加选中构件",true,false).clicked(){add=Some(self.selected_id.into_iter().collect::<Vec<_>>());}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::LinearPattern,"添加筛中构件",true,false).clicked(){add=Some(rows.iter().map(|r|r.0).collect());}
         });
         ui.collapsing(crate::localize::tr(ui.ctx(),"筛中构件"),|ui|for (id,name,unit) in rows.iter().take(100){if ui.selectable_label(u.draft.rows.contains_key(id),format!("{} · {}",name,unit)).clicked(){add=Some(vec![*id]);}});
         ui.separator();ui.small(crate::localize::tr(ui.ctx(),"人工商业量仅改计价，不改物理或原材料损耗估计。"));ui.checkbox(&mut u.draft.restore,crate::localize::tr(ui.ctx(),"恢复模型原量和损耗"));ui.label(crate::localize::tr(ui.ctx(),"项目依据 / 恢复原因"));ui.add(egui::TextEdit::multiline(&mut u.draft.evidence).desired_rows(2));
@@ -124,10 +124,10 @@ impl EngCraftDesktopApp{
                 let l=self.qto.lines.iter().find(|l|l.entity_id==id&&!l.is_composite_subitem);let name=self.doc.entities.iter().find(|e|e.id==id).map(|e|e.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"已删除"));ui.strong(name);
                 if let Some(l)=l{ui.label(crate::localize::tr_message(ui.ctx(),format!("模型计量原量 {} {}",l.model_quantity.unwrap_or(l.raw_quantity),l.unit)));ui.small(crate::localize::tr_message(ui.ctx(),format!("原材料损耗估计 {}% · 量 {}",l.model_wastage_pct.unwrap_or(l.wastage_pct),l.model_billable_quantity.unwrap_or(l.billable_quantity))));ui.small(crate::localize::tr_message(ui.ctx(),format!("当前商业量 {} · 商业附加 {}%",l.raw_quantity,l.wastage_pct)));if let Some(m)=&l.manual_review{ui.small(crate::localize::tr_message(ui.ctx(),format!("人工记录 {}",crate::localize::tr(ui.ctx(),if m.status=="APPLIED"{"已确认"}else{"待复核"}))));}}
                 if !u.draft.restore{ui.horizontal(|ui|{ui.label(crate::localize::tr_message(ui.ctx(),format!("人工原量 {}",d.unit)));ui.add(egui::TextEdit::singleline(&mut d.quantity).desired_width(90.).hint_text(crate::localize::tr(ui.ctx(),"空=模型量")));});ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"商业附加 %"));ui.add(egui::TextEdit::singleline(&mut d.waste).desired_width(90.).hint_text(crate::localize::tr(ui.ctx(),"空=原材料损耗值"))).on_hover_text(crate::localize::tr(ui.ctx(),"留空沿用原材料损耗估计"));});}
-                if ui.small_button(crate::localize::tr(ui.ctx(),"从本批移除")).clicked(){remove=Some(id);}
+                if crate::icons::action_button(ui,crate::icons::SwIcon::Trash,"从本批移除",true,false).clicked(){remove=Some(id);}
             }
         }
-        if ui.button(crate::localize::tr(ui.ctx(),"预览人工计量")).clicked(){preview=true;}
+        if crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览人工计量",true,false).clicked(){preview=true;}
         if let Some(e)=&u.error{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"人工计量未通过")).on_hover_text(manual_error_ui(ui.ctx(),e,&self.doc.entities));ui.collapsing(crate::localize::tr(ui.ctx(),"错误详情"),|ui|{ui.label(manual_error_ui(ui.ctx(),e,&self.doc.entities));});}
         if let Some(ids)=add{let r=self.manual_add_ids(&ids);self.qto_cost_state.manual.error=r.err();}
         if let Some(id)=pick{self.qto_cost_state.manual.selected=Some(id);self.selected_id=Some(id);}
@@ -137,7 +137,7 @@ impl EngCraftDesktopApp{
             ui.label(crate::localize::tr_message(ui.ctx(),format!("{} 件 · 已计直接费",p.changes.len())));ui.strong(format!("{} → {} {}",p.old_total,p.new_total,self.cost.currency.code()));ui.small(crate::localize::tr_message(ui.ctx(),format!("原碳估算 {} tCO2e 不变（非产品EPD）",p.carbon_estimate)));
             if !p.issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("仍有 {} 项计价待核",p.issues.len())));}
             for (i,c) in p.changes.iter().enumerate(){egui::CollapsingHeader::new(&c.entity.name).id_salt(c.entity.id).default_open(i==0).show(ui,|ui|{ui.label(crate::localize::tr_message(ui.ctx(),format!("商业原量 {} → {} {}",c.before.raw_quantity,c.after.raw_quantity,c.after.unit)));ui.label(crate::localize::tr_message(ui.ctx(),format!("计费 {} → {}",c.before.billable_quantity,c.after.billable_quantity)));ui.label(crate::localize::tr_message(ui.ctx(),format!("已计金额 {} → {}",c.old_cost,c.new_cost)));ui.small(crate::localize::tr_message(ui.ctx(),format!("物理质量 {} kg 不变",c.after.mass_kg)));ui.small(crate::localize::tr_message(ui.ctx(),format!("原材料损耗估计量 {} {} 不变",c.after.model_billable_quantity.unwrap_or(c.after.billable_quantity),c.after.unit)));});}
-            if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"候选已过期"));}ui.horizontal_wrapped(|ui|{commit=ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认整批计量"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消人工预览")).clicked();});
+            if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"候选已过期"));}ui.horizontal_wrapped(|ui|{commit=crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认整批计量",valid,false).clicked();cancel=crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消人工预览",true,false).clicked();});
         });}
         if commit{let r=self.commit_manual();self.qto_cost_state.manual.error=r.err();}
         if cancel{self.qto_cost_state.manual.preview=None;self.qto_cost_state.manual.error=None;}
