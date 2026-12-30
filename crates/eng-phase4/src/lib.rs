@@ -398,23 +398,26 @@ pub fn run_pareto_optimization(
             variant.dims.height = FixedLength::from_decimal_mm(h_mm).unwrap_or(entity.dims.height);
             variant.property_id = Some(mat_id.to_string());
 
-            let sim = run_simulation(
+            let Ok(sim) = run_simulation(
                 &variant,
                 prop_lib,
                 &SimulationRequest {
                     entity_id: variant.id,
                     domain: SimulationDomain::PhysicalStructural,
                     load_param: applied_load_kn_m2,
-                    secondary_param: dec!(30),
+                    secondary_param: dec!(250),
+                    structural_load_kind:eng_sim::StructuralLoadKind::PressureKnm2,
+                    structural_point_kn:Decimal::ZERO,
+                    structural_screen_factor:min_required_sf.max(dec!(1.5)),
                 },
-            );
+            )else{continue;};
 
             let qto = run_qto(&[variant], prop_lib);
             let cost = evaluate_costing(&qto, prop_lib, cost_cfg, fx);
             let carbon_kg = (cost.total_embodied_carbon_tco2e * dec!(1000))
                 .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
 
-            let feasible = sim.safety_factor >= min_required_sf && sim.passed;
+            let feasible = sim.safety_factor >= min_required_sf && sim.passed && cost.pricing_issues.is_empty() && qto.unclassified_draft_ids.is_empty();
             candidates.push(ParetoCandidate {
                 option_id: format!("OPT-{:02}", idx),
                 material_id: mat_id.to_string(),

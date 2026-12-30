@@ -105,7 +105,7 @@ impl ModuleId {
             Self::Features => "02 模型 / 3D-BIM",
             Self::Drawing2D => "03 工程图 (Drawing 2D)",
             Self::Props => "04 属性与PBS/CBS",
-            Self::Simulation => "05 有限元仿真 (FEA)",
+            Self::Simulation => "05 仿真与解析筛查",
             Self::Assembly => "06 装配体 (Assembly)",
             Self::Motion4D => "07 4D 模拟与碰撞",
             Self::Qto => "08 精准算量 (QTO)",
@@ -886,7 +886,7 @@ impl EngCraftDesktopApp {
                 dec!(1.5),
             ));
             self.task_tab = TaskTab::Pareto;
-            self.notify("帕累托性能-造价-碳排前沿计算完成", false);
+            if self.pareto_report.as_ref().is_some_and(|r|r.candidates.is_empty()){self.notify("当前几何/材料不满足受支持的单跨矩形梁解析范围；无可用方案",true);}else{self.notify("示例载荷8 kN/m²、筛查系数1.5的候选比较完成；非设计认证",false);}
         }
     }
 
@@ -1456,7 +1456,7 @@ impl EngCraftDesktopApp {
                                                         IndustrySector::Bridge => {
                                                             if ui.button("生成 14m 跨预应力箱梁 (3200×1800)").clicked() { self.spawn_industry_preset("bridge_box_girder"); }
                                                             if ui.button("生成桥墩与盖梁 (1800×2200×4800)").clicked() { self.spawn_industry_preset("bridge_pier"); }
-                                                            if ui.button("运行箱梁静力弯矩 FEA 校核").clicked() { self.run_sim_for_selected(SimulationDomain::PhysicalStructural); }
+                                                            if ui.button("静力解析（仅实心矩形梁）").clicked() { self.run_sim_for_selected(SimulationDomain::PhysicalStructural); }
                                                         }
                                                         IndustrySector::Manufacturing => {
                                                             if ui.button("生成模块化水泵钢撬块 (40ft DfMA)").clicked() { self.spawn_industry_preset("mfg_pump_skid"); }
@@ -1682,6 +1682,7 @@ impl EngCraftDesktopApp {
 
 impl eframe::App for EngCraftDesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.invalidate_case();
         self.recovery_tick(ctx);
         if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND,egui::Key::S)){self.export_format("ecp");}
         if !ctx.wants_keyboard_input() && !cad::sketch_editing(self) && self.active_module!=ModuleId::Drawing2D {
@@ -1840,7 +1841,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 ui.checkbox(&mut self.vp.show_grid, "显示绘图网格 (GRID / F7)");
                                 ui.checkbox(&mut self.vp.show_ref_planes, "显示基准面 (前/上/右)");
                                 ui.checkbox(&mut self.vp.section_view_enabled, "剖面视图 (Section Cut)");
-                                ui.checkbox(&mut self.vp.show_fea_mesh, "叠加 FEA 有限元网格");
+                                ui.checkbox(&mut self.vp.show_fea_mesh, "叠加示意网格（非求解网格）");
                                 ui.checkbox(&mut self.vp.exploded_view, "爆炸视图 (Exploded)");
                                 ui.separator();
                                 if ui.button("四视图 / 单视图切换").clicked() {
@@ -2499,7 +2500,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 (DrawerMode::Motion4D, "运动算例 1 (4D/5D)"),
                                 (DrawerMode::Costing, "BOQ 全费用算价表"),
                                 (DrawerMode::Qto, "精准算量"),
-                                (DrawerMode::Sim, "FEA 仿真"),
+                                (DrawerMode::Sim, "解析仿真"),
                                 (DrawerMode::Assembly, "装配碰撞"),
                                 (DrawerMode::Vo, "VO 变更"),
                             ] {
@@ -2656,13 +2657,12 @@ impl eframe::App for EngCraftDesktopApp {
                                     ui.columns(2, |cols| {
                                         cols[0].label(RichText::new(format!("{} — {:?}", sim.entity_name, sim.domain)).strong());
                                         cols[0].label(RichText::new(&sim.solver_backend).color(SW_MUTED));
-                                        cols[0].label(RichText::new(format!("{}: {} {} (限值 {}) | SF={}", sim.primary_metric_name, sim.primary_value, sim.primary_unit, sim.allowable_limit, sim.safety_factor)).monospace().strong().color(if sim.passed { SW_OK } else { SW_ERR }));
+                                        cols[0].label(RichText::new(format!("{}: {} {} (筛查限值 {})", sim.primary_metric_name, sim.primary_value, sim.primary_unit, sim.allowable_limit)).monospace().strong().color(if sim.passed { SW_OK } else { SW_ERR }));
                                         cols[0].label(RichText::new(format!("{}: {} {}", sim.secondary_metric_name, sim.secondary_value, sim.secondary_unit)).monospace());
                                         cols[0].label(&sim.summary);
-                                        if cols[0].button(format!("■ 导出求解器文件 ({})", sim.deck_filename)).clicked() {
-                                            self.save_export_file(&sim.deck_filename, sim.solver_deck_preview.as_bytes());
-                                        }
-                                        cols[1].label(RichText::new("求解器输入 Deck 预览").strong());
+                                        if cols[0].button("导出未执行的复核模板").clicked(){self.export_solver();}
+                                        if cols[0].button("导出完整计算记录 JSON").clicked(){self.export_current_case();}
+                                        cols[1].label(RichText::new("未执行的外部求解器模板（非求解结果）").strong());
                                         cols[1].add(
                                             egui::TextEdit::multiline(&mut sim.solver_deck_preview.clone())
                                                 .font(egui::TextStyle::Monospace)
@@ -2671,7 +2671,7 @@ impl eframe::App for EngCraftDesktopApp {
                                         );
                                     });
                                 } else {
-                                    ui.label("请从顶部左侧下拉选择【04 有限元仿真 (FEA)】运行物理/化学/电磁求解，或右键构件执行静力仿真。");
+                                    ui.label("请在05仿真选择构件、设置载荷后运行解析筛查；历史算例不会自动成为当前结果。");
                                 }
                             });
                         }

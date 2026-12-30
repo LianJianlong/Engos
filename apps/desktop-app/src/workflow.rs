@@ -30,7 +30,7 @@ impl EngCraftDesktopApp {
             ModuleId::Drawing2D => format!("图纸 A3 · {}", self.doc.project_code),
             ModuleId::Props => format!("{} 个待赋码", self.qto.unclassified_draft_ids.len()),
             ModuleId::Simulation => if self.sim_result.is_some() {
-                "已有算例结果"
+                "已有解析估算（非认证）"
             } else {
                 "尚未运行算例"
             }

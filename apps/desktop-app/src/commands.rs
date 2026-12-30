@@ -437,7 +437,7 @@ impl EngCraftDesktopApp {
         if let Some(sim) = self.sim_result.clone() {
             self.save_export_file(&sim.deck_filename, sim.solver_deck_preview.as_bytes());
         } else {
-            self.notify("请先运行仿真估算生成求解器输入", true);
+            self.notify("请先运行有效当前算例，生成未执行的外部复核模板", true);
         }
     }
 }

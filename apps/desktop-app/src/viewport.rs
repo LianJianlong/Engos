@@ -502,7 +502,7 @@ fn render_3d_scene_in_rect(
             };
             painter.add(Shape::convex_polygon(vec![p0, p1, p2, p3], fill, edge_stroke));
 
-            // Optional SOLIDWORKS Simulation FEA Tetrahedral Mesh Overlay
+            // Optional visual grid overlay only; this is not finite element mesh or stress data.
             if show_fea_mesh {
                 let mesh_s = Stroke::new(0.75_f32, Color32::from_rgba_unmultiplied(15, 23, 42, 130));
                 let m01 = Pos2::new((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
