@@ -25,6 +25,7 @@ mod recovery;
 mod library;
 mod obj;
 mod icons;
+mod action_help;
 mod sync;
 #[cfg(test)]
 mod seed;
@@ -1221,7 +1222,7 @@ impl EngCraftDesktopApp {
                             }
                             // Top-Right: Authentic SOLIDWORKS Search Commands Box + Zero-Float Precision Indicator
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button(self.ui_lang.text("AI 助手","AI assistant")).clicked(){self.task_tab=TaskTab::Ai;}
+                                if icons::action_button(ui,SwIcon::AiSparkCube,"AI 助手",true,self.task_tab==TaskTab::Ai).clicked(){self.task_tab=TaskTab::Ai;}
                                 ui.label(
                                     RichText::new("i128 nm")
                                         .strong()
@@ -1352,8 +1353,8 @@ impl EngCraftDesktopApp {
                                             let is_demo = |id: &str| demo_fly.as_deref() == Some(id);
 
                                             // Industry-Specific Quick Tool + Industry Parametric Component Flyout (6 Industries)
-                                            let (ind_lbl, ind_ic, ind_tip) = self.active_industry.special_tool_label();
-                                            if sw_ribbon_btn(ui, ind_ic, ind_lbl, false).on_hover_text(ind_tip).clicked() {
+                                            let (ind_lbl, ind_ic, _ind_tip) = self.active_industry.special_tool_label();
+                                            if sw_ribbon_btn(ui, ind_ic, ind_lbl, false).clicked() {
                                                 let target = match self.active_industry {
                                                     IndustrySector::Manufacturing => ModuleId::Assembly,
                                                     IndustrySector::Comprehensive => ModuleId::Costing,
@@ -1738,45 +1739,19 @@ impl eframe::App for EngCraftDesktopApp {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 3.0;
-                        // Language Switcher (Simplified Chinese / English)
-                        if ui
-                            .small_button(RichText::new(self.ui_lang.badge()).strong().color(SW_BLUE).size(10.0))
-                            .on_hover_text(self.ui_lang.text("切换界面语言：简体中文 / English","Switch UI language: English / Chinese"))
-                            .clicked()
-                        {
-                            self.toggle_ui_language(ctx);
+                        // Icon controls keep state and semantic names; status values remain labels.
+                        ui.label(self.ui_lang.badge());
+                        if icons::action_button(ui,SwIcon::Language,"切换界面语言",true,false).clicked(){self.toggle_ui_language(ctx);}
+                        ui.separator();
+                        ui.label(self.unit_system.label());
+                        if icons::action_button(ui,SwIcon::Units,"切换单位制",true,false).clicked(){
+                            self.unit_system=self.unit_system.next();self.notify(format!("单位制已切换为 {}",self.unit_system.label()),false);
                         }
                         ui.separator();
-                        // Official SOLIDWORKS Clickable Status Bar Unit System Selector
-                        if ui
-                            .small_button(RichText::new(self.unit_system.label()).strong().color(SW_BLUE).size(10.0))
-                            .on_hover_text(crate::localize::tr(ui.ctx(),"点击切换单位制 (MMGS / MKS / IPS，底层恒定 Exact i128 nm)"))
-                            .clicked()
-                        {
-                            self.unit_system = self.unit_system.next();
-                            self.notify(format!("单位制已切换为 {}", self.unit_system.label()), false);
-                        }
-                        ui.separator();
-
-                        // Autodesk-style Display Settings & Snap Toggles (GRID / SNAP / ORTHO / OSNAP / POLAR / DISPLAY)
-                        let adsk_toggle = |ui: &mut Ui, label: &str, active: bool, tip: &str| -> bool {
-                            let btn = egui::Button::new(
-                                RichText::new(crate::localize::tr(ui.ctx(),label))
-                                    .size(10.0)
-                                    .strong()
-                                    .color(if active { Color32::WHITE } else { SW_MUTED }),
-                            )
-                            .fill(if active {
-                                SW_BLUE
-                            } else {
-                                Color32::from_rgb(225, 229, 235)
-                            })
-                            .stroke(Stroke::NONE)
-                            .rounding(Rounding::same(2.0))
-                            .min_size(Vec2::new(28.0, 16.0));
-                            ui.add(btn).on_hover_text(crate::localize::tr(ui.ctx(),tip)).clicked()
+                        let adsk_toggle=|ui:&mut Ui,label:&str,active:bool,_tip:&str|{
+                            let icon=match label{"极轴"=>SwIcon::Polar,"对象捕捉"=>SwIcon::ProbeSensor,"正交"=>SwIcon::Ortho,"捕捉"=>SwIcon::Snap,_=>SwIcon::Grid};
+                            sw_icon_btn(ui,icon,14.,active,label).clicked()
                         };
-
                         ui.menu_button(
                             RichText::new(crate::localize::tr(ui.ctx(),"显示设置▼")).size(10.0).strong().color(SW_TEXT),
                             |ui| {

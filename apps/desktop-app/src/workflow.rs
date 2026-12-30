@@ -118,40 +118,11 @@ impl EngCraftDesktopApp {
                         ui.label(RichText::new(self.step_context()).size(11.).color(SW_MUTED));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(if i == 11 {
-                                        self.ui_lang.text("完成本步","Complete step")
-                                    } else {
-                                        self.ui_lang.text("完成并继续  ›","Complete & continue ›")
-                                    })
-                                    .color(Color32::WHITE)
-                                    .size(11.5),
-                                )
-                                .fill(SW_BLUE),
-                            )
-                            .on_hover_text(crate::localize::tr(ui.ctx(),"手动标记当前步骤完成，不会自动运行计算"))
-                            .clicked()
-                        {
-                            mark = Some(Done);
-                        }
-                        if ui
-                            .button(self.ui_lang.text("跳过","Skip"))
-                            .on_hover_text(crate::localize::tr(ui.ctx(),"保留已提交的工程数据，丢弃未确认的特征预览。可稍后返回"))
-                            .clicked()
-                        {
-                            mark = Some(Skipped);
-                        }
-                        if ui.add_enabled(i > 0, egui::Button::new(self.ui_lang.text("上一步","Previous"))).clicked() {
-                            go = Some(i - 1);
-                        }
-                        if states[i] != Pending && ui.button(self.ui_lang.text("重开本步","Reopen")).clicked() {
-                            self.doc.workflow.steps[i] = Pending;
-                        }
-                        if finished && ui.button(crate::localize::tr(ui.ctx(),"保存工程")).clicked() {
-                            self.export_format("ecp");
-                        }
+                        if crate::icons::action_button(ui,SwIcon::Complete,if i==11{"完成本步"}else{"完成并继续  ›"},true,false).clicked(){mark=Some(Done);}
+                        if crate::icons::action_button(ui,SwIcon::Skip,"跳过",true,false).clicked(){mark=Some(Skipped);}
+                        if crate::icons::action_button(ui,SwIcon::Previous,"上一步",i>0,false).clicked(){go=Some(i-1);}
+                        if states[i]!=Pending&&crate::icons::action_button(ui,SwIcon::Reopen,"重开本步",true,false).clicked(){self.doc.workflow.steps[i]=Pending;}
+                        if finished&&crate::icons::action_button(ui,SwIcon::SaveDisk,"保存工程",true,false).clicked(){self.export_format("ecp");}
                     });
                 });
             });

@@ -16,6 +16,7 @@ pub const ICON_GREY_LIGHT: Color32 = Color32::from_rgb(206, 214, 224);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwIcon {
+    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody,
     // Standard Toolbar
     WelcomeHome,
     NewDoc,
@@ -140,6 +141,51 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
     let sblue = Stroke::new((w * 0.070).clamp(1.2, 1.8), ICON_BLUE);
 
     match icon {
+        SwIcon::Undo|SwIcon::Redo|SwIcon::Reopen => {
+            let flip=icon==SwIcon::Redo;
+            let q=|a:f32,b:f32|p(if flip{1.-a}else{a},b);
+            painter.add(Shape::line(vec![q(0.18,0.42),q(0.36,0.42),q(0.65,0.42),q(0.79,0.55),q(0.76,0.72),q(0.59,0.80),q(0.34,0.80)],sblue));
+            painter.add(Shape::line(vec![q(0.43,0.16),q(0.18,0.42),q(0.43,0.66)],sblue));
+            if icon==SwIcon::Reopen{painter.circle_filled(p(0.79,0.23),w*0.10,ICON_AMBER);}
+        }
+        SwIcon::Previous|SwIcon::Skip|SwIcon::Complete => {
+            let left=icon==SwIcon::Previous;
+            let q=|a:f32,b:f32|p(if left{1.-a}else{a},b);
+            let col=if icon==SwIcon::Complete{ICON_GREEN}else{ICON_BLUE};
+            painter.line_segment([q(0.12,0.50),q(0.79,0.50)],Stroke::new(1.7_f32,col));
+            painter.add(Shape::line(vec![q(0.54,0.25),q(0.81,0.50),q(0.54,0.75)],Stroke::new(1.7_f32,col)));
+            if icon==SwIcon::Skip{painter.line_segment([p(0.91,0.21),p(0.91,0.79)],s1);}
+            if icon==SwIcon::Complete{painter.add(Shape::line(vec![p(0.13,0.18),p(0.23,0.29),p(0.42,0.10)],Stroke::new(1.4_f32,col)));}
+        }
+        SwIcon::Language => {
+            painter.circle_stroke(p(0.50,0.50),w*0.38,sblue);
+            painter.add(Shape::line(vec![p(0.50,0.12),p(0.32,0.30),p(0.28,0.50),p(0.32,0.70),p(0.50,0.88)],s1));
+            painter.add(Shape::line(vec![p(0.50,0.12),p(0.68,0.30),p(0.72,0.50),p(0.68,0.70),p(0.50,0.88)],s1));
+            painter.line_segment([p(0.12,0.50),p(0.88,0.50)],s1);
+        }
+        SwIcon::Units => {
+            painter.rect(Rect::from_min_max(p(0.08,0.30),p(0.92,0.70)),Rounding::same(1.),ICON_AMBER_LIGHT,sb);
+            for i in 1..6{let f=0.1+i as f32*0.12;painter.line_segment([p(f,0.31),p(f,if i%2==0{0.56}else{0.46})],s1);}
+        }
+        SwIcon::Grid|SwIcon::Snap|SwIcon::Ortho|SwIcon::Polar|SwIcon::CenterRect => {
+            match icon {
+                SwIcon::Grid=>{for v in [0.2,0.5,0.8]{painter.line_segment([p(v,0.12),p(v,0.88)],s1);painter.line_segment([p(0.12,v),p(0.88,v)],s1);}}
+                SwIcon::Snap=>{for a in [0.23,0.77]{for b in [0.23,0.77]{painter.circle_filled(p(a,b),w*0.04,ICON_GREY);}}painter.rect_stroke(Rect::from_center_size(p(0.50,0.50),Vec2::splat(w*0.32)),Rounding::ZERO,sblue);}
+                SwIcon::Ortho=>{painter.add(Shape::line(vec![p(0.2,0.2),p(0.2,0.8),p(0.8,0.8)],sblue));painter.rect_stroke(Rect::from_min_max(p(0.2,0.61),p(0.39,0.8)),Rounding::ZERO,s1);}
+                SwIcon::Polar=>{painter.add(Shape::line(vec![p(0.17,0.80),p(0.76,0.80)],s1));painter.line_segment([p(0.17,0.80),p(0.75,0.20)],sblue);painter.add(Shape::line(vec![p(0.44,0.80),p(0.42,0.66),p(0.35,0.56)],s1));}
+                _=>{painter.rect_stroke(Rect::from_min_max(p(0.13,0.24),p(0.87,0.76)),Rounding::ZERO,sblue);painter.line_segment([p(0.40,0.5),p(0.60,0.5)],s1);painter.line_segment([p(0.5,0.40),p(0.5,0.60)],s1);}
+            }
+        }
+        SwIcon::RoundPattern => {
+            painter.circle_stroke(p(0.5,0.5),w*0.28,s1);
+            for (a,b) in [(0.5,0.18),(0.82,0.5),(0.5,0.82),(0.18,0.5)]{painter.rect_filled(Rect::from_center_size(p(a,b),Vec2::splat(w*0.16)),Rounding::ZERO,ICON_BLUE);}
+            painter.circle_filled(p(0.5,0.5),w*0.055,ICON_AMBER);
+        }
+        SwIcon::SplitBody|SwIcon::MergeBody => {
+            for (a,b) in [(0.13,0.41),(0.59,0.87)]{painter.rect(Rect::from_min_max(p(a,0.24),p(b,0.76)),Rounding::ZERO,ICON_BLUE_LIGHT,sb);}
+            if icon==SwIcon::SplitBody{painter.line_segment([p(0.5,0.09),p(0.5,0.91)],Stroke::new(1.6_f32,ICON_RED));}
+            else{painter.line_segment([p(0.31,0.5),p(0.69,0.5)],Stroke::new(2.2_f32,ICON_GREEN));painter.circle_filled(p(0.5,0.5),w*0.10,ICON_GREEN);}
+        }
         // ===== STANDARD TOOLBAR =====
         SwIcon::WelcomeHome => {
             let roof = vec![p(0.12, 0.50), p(0.50, 0.14), p(0.88, 0.50)];
@@ -713,127 +759,66 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
     }
 }
 
-/// Borderless flat SolidWorks CommandManager large icon button (icon top + text bottom, soft sky-blue hover).
-pub fn sw_ribbon_btn(ui: &mut Ui, icon: SwIcon, label: &str, active: bool) -> egui::Response {
-    let label=super::localize::tr(ui.ctx(),label);let width=if super::localize::english(ui.ctx()){(label.chars().count() as f32*5.5+12.).max(56.)}else{56.};
-    let desired = Vec2::new(width,52.);
-    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
-    #[cfg(test)]
-    if ui.is_enabled() && ui.clip_rect().contains(rect.center()) {
-        super::toolbar_tests::record_button(label,rect.center(),resp.clicked());
-    }
-    let hovered = resp.hovered();
-    if active || hovered {
-        let fill = if active {
-            Color32::from_rgb(204, 228, 250)
-        } else {
-            Color32::from_rgb(225, 239, 252)
-        };
-        let stroke = Stroke::new(1.0_f32, Color32::from_rgb(122, 178, 232));
-        ui.painter().rect(rect, Rounding::same(2.0), fill, stroke);
-    }
-    let icon_rect = Rect::from_center_size(
-        Pos2::new(rect.center().x, rect.top() + 17.0),
-        Vec2::new(23.0, 23.0),
-    );
-    paint_icon(ui.painter(), icon_rect, icon);
-    ui.painter().text(
-        Pos2::new(rect.center().x, rect.bottom() - 10.0),
-        egui::Align2::CENTER_CENTER,
-        label,
-        egui::FontId::proportional(10.0),
-        Color32::from_rgb(32, 36, 42),
-    );
-    resp
+/// Shared icon-only action surface with semantic name, focus, disabled state
+/// and the two-level help. The original command handler owns validation.
+pub fn action_button(ui:&mut Ui,icon:SwIcon,key:&str,enabled:bool,active:bool)->egui::Response{
+    ui.add_enabled_ui(enabled,|ui|icon_control(ui,icon,key,Vec2::new(30.,27.),18.,active,false)).inner
 }
-
-/// Authentic SOLIDWORKS CommandManager Flyout Button (icon + text + crisp downward vector triangle ▼)
-/// that opens a popup dropdown submenu right below the ribbon button!
-pub fn sw_ribbon_flyout_btn(
-    ui: &mut Ui,
-    id_salt: &str,
-    icon: SwIcon,
-    label: &str,
-    active: bool,
-    force_open: bool,
-    add_contents: impl FnOnce(&mut Ui),
-) {
-    let popup_id = ui.make_persistent_id(id_salt);
-    if force_open {
-        ui.memory_mut(|m| m.open_popup(popup_id));
+fn icon_control(ui:&mut Ui,icon:SwIcon,key:&str,desired:Vec2,size:f32,active:bool,flyout:bool)->egui::Response{
+    let (rect,resp)=ui.allocate_exact_size(desired,Sense::click());
+    if active||resp.hovered()||resp.has_focus(){
+        let fill=if active{Color32::from_rgb(204,228,250)}else{Color32::from_rgb(225,239,252)};
+        let stroke=Stroke::new(if resp.has_focus(){1.8_f32}else{1.0_f32},Color32::from_rgb(97,155,213));
+        ui.painter().rect(rect,Rounding::same(3.),fill,stroke);
+    }else if !resp.enabled(){ui.painter().rect_stroke(rect,Rounding::same(3.),Stroke::new(1.0_f32,ICON_GREY_LIGHT));}
+    let center=rect.center()-Vec2::new(if flyout{3.}else{0.},0.);
+    paint_icon(ui.painter(),Rect::from_center_size(center,Vec2::splat(size)),icon);
+    if flyout{
+        let at=Pos2::new(rect.right()-5.,rect.center().y+6.);
+        ui.painter().add(Shape::convex_polygon(vec![at+Vec2::new(-3.,-2.),at+Vec2::new(3.,-2.),at+Vec2::new(0.,2.)],ICON_GREY,Stroke::NONE));
     }
-    let is_open = ui.memory(|m| m.is_popup_open(popup_id));
-    let label=super::localize::tr(ui.ctx(),label);let width=if super::localize::english(ui.ctx()){(label.chars().count() as f32*5.5+18.).max(60.)}else{60.};
-    let desired = Vec2::new(width,52.);
-    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
-    #[cfg(test)]
-    if ui.is_enabled() && ui.clip_rect().contains(rect.center()) {
-        super::toolbar_tests::record_button(label,rect.center(),resp.clicked());
-    }
-    if active || is_open || resp.hovered() {
-        let fill = if active || is_open {
-            Color32::from_rgb(204, 228, 250)
-        } else {
-            Color32::from_rgb(225, 239, 252)
-        };
-        let stroke = Stroke::new(1.0_f32, Color32::from_rgb(122, 178, 232));
-        ui.painter().rect(rect, Rounding::same(2.0), fill, stroke);
-    }
-    let icon_rect = Rect::from_center_size(
-        Pos2::new(rect.center().x - 2.0, rect.top() + 17.0),
-        Vec2::new(23.0, 23.0),
-    );
-    paint_icon(ui.painter(), icon_rect, icon);
-    ui.painter().text(
-        Pos2::new(rect.center().x - 3.0, rect.bottom() - 10.0),
-        egui::Align2::CENTER_CENTER,
-        label,
-        egui::FontId::proportional(10.0),
-        Color32::from_rgb(32, 36, 42),
-    );
-    // Crisp procedural SOLIDWORKS flyout chevron (▼) at bottom-right of button
-    let tx = rect.right() - 6.0;
-    let ty = rect.bottom() - 11.0;
-    ui.painter().add(Shape::convex_polygon(
-        vec![
-            Pos2::new(tx - 3.0, ty - 1.5),
-            Pos2::new(tx + 3.0, ty - 1.5),
-            Pos2::new(tx, ty + 2.5),
-        ],
-        Color32::from_rgb(70, 82, 98),
-        Stroke::NONE,
-    ));
-
-    if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-    }
-
-    egui::popup_below_widget(
-        ui,
-        popup_id,
-        &resp,
-        egui::PopupCloseBehavior::CloseOnClick,
-        |ui| {
-            ui.set_min_width(188.0);
-            add_contents(ui);
-        },
-    );
+    crate::action_help::attach(ui,resp,key)
 }
-
-/// Compact borderless icon button for Standard Toolbar, Manager Pane Tabs, Heads-Up Bar, and Task Pane Rail.
-pub fn sw_icon_btn(ui: &mut Ui, icon: SwIcon, size: f32, active: bool, tip: &str) -> egui::Response {
-    let desired = Vec2::new(size + 8.0, size + 6.0);
-    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
-    if active || resp.hovered() {
-        let fill = if active {
-            Color32::from_rgb(204, 228, 250)
-        } else {
-            Color32::from_rgb(225, 239, 252)
-        };
-        let stroke = Stroke::new(1.0_f32, Color32::from_rgb(122, 178, 232));
-        ui.painter().rect(rect, Rounding::same(2.0), fill, stroke);
+/// Covered Ribbon actions use only a vector icon. Unreviewed modules keep
+/// their original labels until their specific command-help batch is complete.
+pub fn sw_ribbon_btn(ui:&mut Ui,icon:SwIcon,key:&str,active:bool)->egui::Response{
+    let label=super::localize::tr(ui.ctx(),key);
+    if crate::action_help::lookup(key,false).is_some(){
+        let resp=icon_control(ui,icon,key,Vec2::new(42.,42.),27.,active,false);
+        #[cfg(test)]
+        if ui.is_enabled()&&ui.clip_rect().contains(resp.rect.center()){super::toolbar_tests::record_button(label,resp.rect.center(),resp.clicked());}
+        return resp;
     }
-    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(size));
-    paint_icon(ui.painter(), icon_rect, icon);
-    resp.on_hover_text(super::localize::tr(ui.ctx(),tip))
+    let width=if super::localize::english(ui.ctx()){(label.chars().count() as f32*5.5+12.).max(56.)}else{56.};
+    let (rect,resp)=ui.allocate_exact_size(Vec2::new(width,52.),Sense::click());
+    #[cfg(test)] if ui.is_enabled()&&ui.clip_rect().contains(rect.center()){super::toolbar_tests::record_button(label,rect.center(),resp.clicked());}
+    if active||resp.hovered(){ui.painter().rect(rect,Rounding::same(2.),Color32::from_rgb(225,239,252),Stroke::new(1_f32,Color32::from_rgb(122,178,232)));}
+    paint_icon(ui.painter(),Rect::from_center_size(Pos2::new(rect.center().x,rect.top()+17.),Vec2::splat(23.)),icon);
+    ui.painter().text(Pos2::new(rect.center().x,rect.bottom()-10.),egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(10.),Color32::from_rgb(32,36,42));
+    crate::action_help::attach(ui,resp,key)
+}
+pub fn sw_ribbon_flyout_btn(ui:&mut Ui,id_salt:&str,icon:SwIcon,key:&str,active:bool,force_open:bool,add_contents:impl FnOnce(&mut Ui)){
+    let popup_id=ui.make_persistent_id(id_salt);
+    if force_open{ui.memory_mut(|m|m.open_popup(popup_id));}
+    let open=ui.memory(|m|m.is_popup_open(popup_id));
+    let label=super::localize::tr(ui.ctx(),key);
+    let resp=if crate::action_help::lookup(key,false).is_some(){
+        icon_control(ui,icon,key,Vec2::new(46.,42.),26.,active||open,true)
+    }else{
+        let width=if super::localize::english(ui.ctx()){(label.chars().count() as f32*5.5+18.).max(60.)}else{60.};
+        let (r,resp)=ui.allocate_exact_size(Vec2::new(width,52.),Sense::click());
+        if active||open||resp.hovered(){ui.painter().rect(r,Rounding::same(2.),Color32::from_rgb(225,239,252),Stroke::new(1_f32,Color32::from_rgb(122,178,232)));}
+        paint_icon(ui.painter(),Rect::from_center_size(Pos2::new(r.center().x,r.top()+17.),Vec2::splat(23.)),icon);
+        ui.painter().text(Pos2::new(r.center().x-3.,r.bottom()-10.),egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(10.),Color32::from_rgb(32,36,42));
+        let at=Pos2::new(r.right()-6.,r.bottom()-11.);
+        ui.painter().add(Shape::convex_polygon(vec![at+Vec2::new(-3.,-2.),at+Vec2::new(3.,-2.),at+Vec2::new(0.,2.)],ICON_GREY,Stroke::NONE));
+        crate::action_help::attach(ui,resp,key)
+    };
+    #[cfg(test)] if ui.is_enabled()&&ui.clip_rect().contains(resp.rect.center()){super::toolbar_tests::record_button(label,resp.rect.center(),resp.clicked());}
+    if resp.clicked(){ui.memory_mut(|m|m.toggle_popup(popup_id));}
+    egui::popup_below_widget(ui,popup_id,&resp,egui::PopupCloseBehavior::CloseOnClick,|ui|{ui.set_min_width(188.);add_contents(ui);});
+}
+/// Compact icon controls shared by top bar, viewport HUD, panes and status.
+pub fn sw_icon_btn(ui:&mut Ui,icon:SwIcon,size:f32,active:bool,tip:&str)->egui::Response{
+    icon_control(ui,icon,tip,Vec2::new(size+8.,size+6.),size,active,false)
 }

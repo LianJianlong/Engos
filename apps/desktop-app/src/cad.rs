@@ -2775,7 +2775,7 @@ impl EngCraftDesktopApp {
             (Dim, SwIcon::SmartDimension, "智能尺寸"),
             (Line, SwIcon::SketchLine, "直线"),
             (Rect, SwIcon::SketchRect, "矩形"),
-            (Center, SwIcon::SketchRect, "中心矩形"),
+            (Center, SwIcon::CenterRect, "中心矩形"),
             (Circle, SwIcon::SketchCircle, "圆"),
             (Arc, SwIcon::SketchArc, "圆弧"),
             (Slot, SwIcon::SketchSlot, "直槽口"),
@@ -2791,7 +2791,6 @@ impl EngCraftDesktopApp {
                 title,
                 self.cad.editing && self.cad.pending_edit.is_none() && self.cad.tool == tool,
             )
-            .on_hover_text(tool.hint())
             .clicked()
             {
                 self.cad_open(tool);
@@ -2807,7 +2806,6 @@ impl EngCraftDesktopApp {
         });
         ui.separator();
         if sw_ribbon_btn(ui, SwIcon::SketchRelations, "几何关系", false)
-            .on_hover_text(crate::localize::tr(ui.ctx(),"选择对象，在左栏指定约束和参考对象"))
             .clicked()
         {
             self.cad_open(Pick);
@@ -2823,7 +2821,6 @@ impl EngCraftDesktopApp {
             (SwIcon::SketchPattern, "草图阵列"),
         ] {
             if sw_ribbon_btn(ui, icon, name, self.cad.pending_edit == Some(name))
-                .on_hover_text(crate::localize::tr(ui.ctx(),"点选草图对象，在左栏设置参数并确认"))
                 .clicked()
             {
                 self.cad_open(Pick);
@@ -2833,7 +2830,6 @@ impl EngCraftDesktopApp {
             }
         }
         if sw_ribbon_btn(ui, SwIcon::SketchConvert, "转换实体", false)
-            .on_hover_text(crate::localize::tr(ui.ctx(),"将当前实体顶面边界投影到 XY 草图"))
             .clicked()
         {
             self.cad_open(Pick);
@@ -2853,7 +2849,7 @@ impl EngCraftDesktopApp {
         if sw_ribbon_btn(ui, SwIcon::CheckOk, "应用草图", false).clicked() {
             self.apply_sketch();
         }
-        if sw_ribbon_btn(ui, SwIcon::CheckOk, "完成草图", false).clicked() {
+        if sw_ribbon_btn(ui, SwIcon::Complete, "完成草图", false).clicked() {
             self.mark_and_advance(eng_bundle::StepStatus::Done);
         }
         if sw_ribbon_btn(ui, SwIcon::ExtrudeBoss, "拉伸预览", false).clicked() {
@@ -2883,14 +2879,13 @@ impl EngCraftDesktopApp {
                 self.cad_feature(op);
             }
         }
-        if sw_ribbon_btn(ui, SwIcon::SketchRect, "编辑草图", false).on_hover_text(crate::localize::tr(ui.ctx(),"优先定位所选构件的可追溯来源；无来源记录时打开当前草图")).clicked() {
+        if sw_ribbon_btn(ui, SwIcon::SketchRect, "编辑草图", false).clicked() {
             if let Some(id)=self.selected_id.filter(|id|self.doc.entities.iter().any(|e|e.id==*id && e.property_overrides.contains_key("cad.source_sketch_id"))) {
                 self.edit_entity_source_sketch(id);
             } else { self.cad_open(Pick); }
         }
         for (redo, name) in [(false, "撤销特征"), (true, "重做特征")] {
-            if sw_ribbon_btn(ui, SwIcon::ClearX, name, false)
-                .on_hover_text(crate::localize::tr(ui.ctx(),"本次会话最多保留 20 步，构件已变更时停止覆盖"))
+            if sw_ribbon_btn(ui, if redo{SwIcon::Redo}else{SwIcon::Undo}, name, false)
                 .clicked()
             {
                 self.model_history(redo);
@@ -2898,10 +2893,10 @@ impl EngCraftDesktopApp {
         }
         for (op, icon) in [
             (Op::Pattern, SwIcon::LinearPattern),
-            (Op::CircularPattern, SwIcon::SketchCircle),
+            (Op::CircularPattern, SwIcon::RoundPattern),
             (Op::Mirror, SwIcon::MirrorFeature),
-            (Op::Split, SwIcon::RefPlane),
-            (Op::Merge, SwIcon::ExtrudeBoss),
+            (Op::Split, SwIcon::SplitBody),
+            (Op::Merge, SwIcon::MergeBody),
         ] {
             if sw_ribbon_btn(ui, icon, op.title(), self.cad.op == op).clicked() {
                 self.cad_feature(op);
@@ -3011,20 +3006,20 @@ impl EngCraftDesktopApp {
             crate::compact_ui::tree(ui,"草图",&nodes,&mut page);self.sidebar.pages[0]=page;
             ui.small(crate::localize::tr(ui.ctx(),if self.sketch_has_draft() { "未提交" } else { "已应用 / 空草图" }));
             ui.horizontal_wrapped(|ui| {
-                if ui.button(crate::localize::tr(ui.ctx(),"轮廓诊断")).clicked(){self.profile_report();}
-                if ui.button(crate::localize::tr(ui.ctx(),"应用草图")).clicked() {
+                if crate::icons::action_button(ui,SwIcon::ProbeSensor,"轮廓诊断",true,false).clicked(){self.profile_report();}
+                if crate::icons::action_button(ui,SwIcon::CheckOk,"应用草图",true,false).clicked() {
                     self.apply_sketch();
                 }
-                if ui.button(crate::localize::tr(ui.ctx(),"完成草图")).clicked() {
+                if crate::icons::action_button(ui,SwIcon::Complete,"完成草图",true,false).clicked() {
                     self.mark_and_advance(eng_bundle::StepStatus::Done);
                 }
-                if ui.button(crate::localize::tr(ui.ctx(),"拉伸")).clicked() {
+                if crate::icons::action_button(ui,SwIcon::ExtrudeBoss,"拉伸",true,false).clicked() {
                     self.cad_feature(Op::Boss);
                 }
-                if ui.button(crate::localize::tr(ui.ctx(),"切除")).clicked() {
+                if crate::icons::action_button(ui,SwIcon::ExtrudeCut,"切除",true,false).clicked() {
                     self.cad_feature(Op::Cut);
                 }
-                if ui.button(crate::localize::tr(ui.ctx(),"放弃本次草图")).clicked() {
+                if crate::icons::action_button(ui,SwIcon::ClearX,"放弃本次草图",true,false).clicked() {
                     self.discard_sketch();
                 }
             });
@@ -3272,18 +3267,14 @@ impl EngCraftDesktopApp {
                 }
             }
             let keys = !ui.ctx().wants_keyboard_input();
-            if ui
-                .add_enabled(
-                    preview_ready_before && self.cad.preview.is_some(),
-                    egui::Button::new(crate::localize::tr(ui.ctx(),"✓ 确认特征  Enter")),
-                )
+            if crate::icons::action_button(ui,SwIcon::CheckOk,"✓ 确认特征  Enter",preview_ready_before&&self.cad.preview.is_some(),false)
                 .clicked()
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
                 if !preview_ready_before && self.cad.preview.is_some(){self.notify("参数或输入已更新；请先查看新预览，再确认特征",true);}
                 else if let Err(e)=self.confirm_model_feature(key) { self.notify(e,true); }
             }
-            if ui.button(crate::localize::tr(ui.ctx(),"取消  Esc")).clicked()
+            if crate::icons::action_button(ui,SwIcon::ClearX,"取消  Esc",true,false).clicked()
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Escape))
             {
                 self.discard_feature();
@@ -3985,7 +3976,7 @@ mod sketch_acceptance {
                     }
                     _ => None,
                 })
-                .unwrap_or_else(|| panic!("missing {t}"));
+                .or_else(||crate::action_help::test_position(&ctx,t)).unwrap_or_else(|| panic!("missing {t}"));
             run(app, vec![egui::Event::PointerMoved(pos)]);
             for pressed in [true, false] {
                 run(

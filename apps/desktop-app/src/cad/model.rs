@@ -826,7 +826,7 @@ mod tests {
         a.select_committed_sketch(sk_a);
         let render=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1800.,1000.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.model_feature_history_ui(ui,None));});
         let out=render(&mut a,vec![]);assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("3 项持久特征记录"))));
-        let click=|a:&mut EngCraftDesktopApp,label:&str| {let _=render(a,vec![]);let out=render(a,vec![]);let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing history control {label}"));let _=render(a,vec![egui::Event::PointerMoved(pos)]);for pressed in [true,false]{let _=render(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}};
+        let click=|a:&mut EngCraftDesktopApp,label:&str| {let _=render(a,vec![]);let out=render(a,vec![]);let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing history control {label}"));let _=render(a,vec![egui::Event::PointerMoved(pos)]);for pressed in [true,false]{let _=render(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}};
         click(&mut a,&format!("{} · v{} · R{} · 待复核",cut.title,cut.version,cut.committed_revision));
         click(&mut a,"定位此特征来源草图");assert_eq!(a.cad.drawing.id,sk_b);
     }
@@ -876,7 +876,7 @@ mod tests {
                     }
                     _ => None,
                 })
-                .unwrap_or_else(|| panic!("missing {t}"));
+                .or_else(||crate::action_help::test_position(&ctx,t)).unwrap_or_else(|| panic!("missing {t}"));
             run(app, vec![egui::Event::PointerMoved(pos)]);
             for pressed in [true, false] {
                 run(

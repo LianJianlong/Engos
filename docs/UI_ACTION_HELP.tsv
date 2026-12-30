@@ -1,0 +1,135 @@
+欢迎对话框 / 新建 (Welcome)	Welcome / new project	打开欢迎工作区。	Open the welcome workspace.	点击主页图标，选择打开或创建工程。	Click Home; choose an existing or new project.	准备空工程后进入草图。	Start with a blank project.
+新建草图/拉伸特征 (E)	New sketch / feature	进入草图模块。	Enter the sketch workspace.	选择工作平面并绘制闭合轮廓，再执行拉伸。	Choose a workplane, draw a closed profile, then extrude.	绘制1000×500mm矩形。	Draw a 1000×500 mm rectangle.
+打开本地 .ecp 工程包	Open local .ecp project	读取当前本地ECP工程文件。	Load the current local ECP project.	先完成或取消候选；点击打开并检查工程修订。	Resolve candidates, then open and check the revision.	重开EPC01.ecp恢复已提交模型。	Reopen EPC01.ecp to recover committed geometry.
+保存 .ecp 工程包	Save .ecp project	保存当前已提交工程及历史。	Save the committed project and history.	完成或取消候选，再保存并检查提示。	Resolve candidates, save, and check the result.	保存已核模型Rev2的ECP。	Save the ECP at Rev 2.
+重建模型 (Ctrl+Q 红绿灯)	Refresh model (Ctrl+Q)	重算已验证模型、算量及已知造价。	Refresh validated geometry, QTO and known costs.	修改工程后点击重建，查看异常和新结果。	After changes click refresh and review warnings.	材料单价变化后重新汇总。	Refresh after a material rate change.
+导出 2D 工程图 DXF	Export drawing DXF	导出当前通过出图检查的纸面DXF。	Export the checked current drawing to DXF.	插入视图、复核尺寸、完成候选后导出。	Insert views, review dimensions and resolve candidates before export.	导出A3工程图；空纸面会被拒绝。	Export A3 drawing; a blank sheet is rejected.
+AI 助手	AI assistant	打开AI建模任务窗格。	Open the AI modelling task pane.	输入描述、检查候选，再明确确认。	Enter a request, inspect the candidate, then confirm.	生成一件示例构件，先核实尺寸。	Request a sample component and review its dimensions.
+完成本步	Complete step	请求将当前流程步标记完成。	Request completion of the current workflow step.	先确保对应业务证据通过，再点击；不自动运行计算。	Ensure the step evidence is valid, then click; no calculation is run automatically.	审核当前算量状态后标记完成。	Review current QTO before completing.
+完成并继续  ›	Complete & continue ›	请求完成本步并进入下一模块。	Request completion and advance to the next module.	先完成候选及业务检查；点击后若条件不足会阻断。	Resolve candidates and checks; unmet conditions block advancement.	应用有效草图后进入模型。	Apply a valid sketch before entering Model.
+跳过	Skip	保留已提交工程并标记跳过。	Keep committed data and mark the step skipped.	点击后遵循工作区候选保护；可稍后重开。	Click subject to candidate protection; reopen later if needed.	暂不进行工程分析。	Defer Analysis for later.
+上一步	Previous	返回上一流程模块。	Return to the previous workflow module.	点击图标，待确认候选仍受切换保护。	Click; pending candidates retain navigation protection.	从图纸返回模型。	Return from Drawings to Model.
+重开本步	Reopen	将已完成或跳过的步骤重置待办。	Set a completed or skipped step back to pending.	选中已处理步骤并点击重开。	Select a processed step and click reopen.	补充遗漏的图纸检查。	Complete a missing drawing check.
+保存工程	Save project	把工程数据保存为ECP。	Save project data to ECP.	完成工作候选，再点击并检查结果。	Resolve working candidates before saving.	保存完成后的工程版本。	Save a completed project version.
+草图绘制	Sketch	打开草图编辑与选择工具。	Open sketch editing and selection.	选择XY工作面，再选择绘图工具。	Choose an XY workplane, then select a drawing tool.	从空草图开始画基础轮廓。	Start an outline from a blank sketch.
+智能尺寸	Smart dimension	测量或约束草图尺寸；图纸中创建关联标注。	Dimension sketch geometry or create associative drawing annotations.	选择对象或纸面点，检查尺寸候选后确认。	Select geometry or drawing points; review and confirm the candidate.	为矩形设1000mm宽，或标注梁长。	Set a 1000 mm rectangle width or annotate beam length.
+直线	Line	绘制连续直线段。	Draw connected straight segments.	点击起点、后续点；返回起点闭合，右键结束。	Click start and following points; return to close, right-click to finish.	绘制四条边组成矩形。	Draw four edges of a rectangle.
+矩形	Rectangle	通过两个对角点绘制矩形。	Draw a rectangle using opposite corners.	点击第一角与对角，再核尺寸。	Click first and opposite corners, then check dimensions.	1000×500mm基础轮廓。	1000×500 mm base profile.
+中心矩形	Center rectangle	以中心和角点定义矩形。	Define a rectangle from its centre and corner.	点击中心，再点击角点。	Click centre, then a corner.	以原点为中心画对称底板。	Draw a symmetrical base plate around the origin.
+圆	Circle	绘制圆心与半径确定的圆。	Draw a centre-radius circle.	点击圆心，再点击圆周点。	Click centre, then a circumference point.	绘制半径100mm圆。	Draw a circle of radius 100 mm.
+圆弧	Arc	用三点定义圆弧。	Define an arc by three points.	依次点击起点、弧上点、终点。	Click start, on-arc point and end.	绘制弯曲轮廓的圆弧边。	Draw a curved profile edge.
+直槽口	Straight slot	绘制两圆端与直边槽口。	Draw a slot with round ends.	选两端圆心与槽宽控制点。	Select both end centres and slot-width point.	绘制宽20mm长槽。	Draw a 20 mm wide slot.
+多边形	Polygon	创建中心与首顶点定义的多边形。	Create a polygon from centre and first vertex.	选中心与首顶点，再检查边数。	Select centre and first vertex; check side count.	绘制规则六边形。	Draw a regular hexagon.
+样条曲线	Spline	绘制数值曲线草图。	Draw a numerical sketch curve.	依次选择起点、控制点和终点。	Pick start, control point and end.	绘制平滑过渡轮廓。	Draw a smooth transition outline.
+文字	Text	在草图放置文字对象。	Place a sketch text object.	选择文字工具并点击放置位置。	Select text and click its placement.	写入构件识别文字。	Add component identification text.
+参考点	Reference point	创建独立捕捉参考点，不参与面积。	Create a snap reference point, excluded from area.	选择后点击目标位置。	Select tool and click location.	定位后续轮廓的中心。	Locate the centre of a later profile.
+剪裁实体	Trim	按相邻交点剪去线段。	Trim a segment between neighbouring intersections.	点击需剪除的线段并检查轮廓。	Click the segment to trim and inspect the profile.	删除超出矩形边界的线段。	Trim a line beyond rectangle edges.
+高级曲线	Advanced curves	打开三点圆、椭圆和弧槽口菜单。	Open three-point circle, ellipse and arc-slot menu.	点击下拉图标，选对应曲线并按控制点绘制。	Open flyout, choose a curve and pick control points.	三点圆通过三个非共线点。	A circle through three non-collinear points.
+几何关系	Geometric relations	为选定对象设置局部约束。	Set local constraints for selected sketch objects.	选对象，在左栏指定约束与参考对象。	Select geometry, choose constraint and reference in the left pane.	设置两条线垂直。	Constrain two lines perpendicular.
+草图圆角	Sketch fillet	在草图边角创建圆弧过渡。	Create a rounded transition in a sketch.	选相邻对象，左栏输入半径并确认。	Select adjacent geometry, set radius and confirm.	圆角半径10mm。	Create a 10 mm radius fillet.
+草图倒角	Sketch chamfer	在草图拐角切出直线过渡。	Chamfer a sketch corner with a straight edge.	选角部对象，设置尺寸并确认。	Select corner geometry, set size and confirm.	给矩形角做10mm倒角。	Chamfer a rectangle corner by 10 mm.
+等距实体	Offset entities	创建草图对象等距线。	Create offset sketch geometry.	选对象，在左栏指定偏移距离和方向。	Select object, enter offset distance and direction.	向内偏10mm形成内轮廓。	Offset inward by 10 mm.
+延伸实体	Extend entities	延长支持的草图线段。	Extend a supported sketch line.	选线段与参数，再确认。	Select line, set parameters and confirm.	把不足长度的边延长。	Extend an undersized edge.
+分割实体	Split entities	将支持线段分为独立段。	Split a supported sketch segment.	选线段，指定分点与确认。	Select a segment, specify split point and confirm.	在中点分割1000mm直线。	Split a 1000 mm line at its midpoint.
+镜像实体	Mirror entities	镜像支持的草图对象。	Mirror supported sketch objects.	选择对象与镜像方向/轴，然后确认。	Select geometry, mirror axis/direction and confirm.	绘制对称轮廓另一侧。	Create the other side of a symmetrical profile.
+草图阵列	Sketch pattern	创建草图对象的阵列副本。	Create patterned sketch copies.	选对象、设间距及数量并确认。	Select geometry, enter spacing/count and confirm.	按100mm间距排列3项。	Array three objects at 100 mm spacing.
+转换实体	Convert entities	将所选实体顶面边界投影到XY草图。	Project the selected entity top boundary to an XY sketch.	先选有效实体，再点击转换并检查轮廓。	Select a valid entity, convert and inspect the profile.	复用现有顶面矩形边界。	Reuse an existing rectangular top boundary.
+应用草图	Apply sketch	将有效草图提交到工程。	Commit a valid sketch to the project.	先检查闭合轮廓，点击应用并核对记录。	Check closed profile, apply and review the saved record.	提交一个已验证矩形。	Commit a validated rectangle.
+完成草图	Finish sketch	请求结束草图步骤并推进流程。	Request completion of the sketch step.	先应用有效草图，点击完成；待确认条件会阻断。	Apply a valid sketch first; unresolved checks block completion.	完成基础轮廓后进入模型。	Advance after finishing the base profile.
+拉伸预览	Extrude preview	创建拉伸特征候选。	Create an extrusion feature candidate.	选择闭合草图，填写高度，查看预览再确认。	Choose a closed sketch, set height, inspect and confirm.	1000×500×200mm体。	1000×500×200 mm body.
+DXF转3D	DXF to 3D	打开DXF重建工具。	Open the DXF reconstruction tool.	导入DXF、检查图层和源，参照不足不当实体。	Import DXF, review layers and source; references are not solids.	从平面线框建立待复核参照。	Create a reference from plan linework.
+草图库	Sketch library	打开已提交草图列表。	Open the committed sketch library.	选择草图查看或编辑，不默默改历史。	Select a sketch for review or editing without silent history changes.	重新打开基础轮廓。	Reopen a base profile.
+特征历史	Feature history	查看稳定特征与来源版本。	Inspect stable feature and source revisions.	选择特征，预览参数修改或恢复后确认。	Select a feature, preview rebuild/restore and confirm.	查看一次切孔前后的变化。	Review geometry before and after a hole cut.
+拉伸凸台	Extrude boss	从闭合轮廓创建等截面层体候选。	Create a prismatic layer-body candidate from a closed profile.	选择草图、输入正高度，确认预览。	Select a sketch, enter positive height, confirm preview.	1000×500mm轮廓拉伸200mm。	Extrude 1000×500 mm by 200 mm.
+拉伸切除	Extrude cut	从支持的层体减去草图轮廓。	Subtract a sketch from a supported layer body.	选源实体、切除轮廓与深度，检查预览。	Select body, cut profile and depth; inspect preview.	从板体切出矩形孔。	Cut a rectangular opening in a plate.
+直孔	Hole	创建支持的圆形直孔候选。	Create a supported straight circular hole candidate.	选源实体，设置孔位置、直径和深度再确认。	Select body, set location, diameter and depth, then confirm.	在板上创建直径50mm孔。	Create a 50 mm diameter hole in a plate.
+圆角	Fillet	对支持的特征轮廓圆角。	Round supported feature contours.	选择目标、设置半径，核查结果后确认。	Select target, set radius, inspect and confirm.	将矩形层体角圆化。	Round corners of a rectangular layer body.
+倒角	Chamfer	对支持轮廓做直线倒角。	Chamfer supported contours.	选择目标、输入尺寸并预览。	Select target, enter size and preview.	10mm角部倒角。	10 mm corner chamfer.
+抽壳	Shell	为支持层体创建内轮廓。	Create an inner contour in a supported layer body.	选实体、输入壁厚，检查剩余净体。	Select body, set wall thickness and inspect material remaining.	20mm内偏壁厚示例。	Example of 20 mm offset thickness.
+拔模	Draft	按支持方向改变层截面。	Change layer sections along the supported direction.	选目标并输入角度，查看有效预览。	Select target, enter angle and inspect valid preview.	小角度截面变化。	Small-angle section change.
+旋转凸台	Revolve boss	按本工具支持的数值旋转方式创建候选。	Create a candidate using the supported numerical revolve method.	选择草图和旋转参数，检查约束后确认。	Select sketch and revolve parameters, then inspect before confirming.	旋转生成数值层体；非通用BRep。	Generate a numerical layer body; not general BRep.
+扫描	Sweep	在支持的路径上生成特征候选。	Create a feature along a supported path.	设置截面与路径参数，确认有效预览。	Set section and path inputs and confirm valid preview.	示例管线扫掠。	Example swept pipe geometry.
+放样	Loft	创建支持的截面变化数值层体。	Create a supported numerical body with varying sections.	设置轮廓与高度参数，检查预览。	Set profiles and height parameters; inspect preview.	截面尺寸变化的过渡体。	Transition with changing cross section.
+筋	Rib	创建支持的加筋特征。	Create a supported rib feature.	选择目标、输入几何参数再预览确认。	Select target, enter geometry parameters, preview and confirm.	添加一条加劲肋。	Add a stiffener rib.
+编辑草图	Edit sketch	定位所选构件可追溯草图来源。	Locate the traceable source sketch of the selected entity.	先选构件再点击；无来源时打开当前草图。	Select body, click; if no source exists open current sketch.	修改可追溯矩形轮廓。	Edit a traceable rectangular profile.
+撤销特征	Undo feature	撤回本会话最近特征操作。	Undo the latest feature operation in this session.	点击后核对目标修订；变化冲突停止覆盖。	Click and check target revision; conflicts prevent overwrite.	撤回刚刚提交的切除。	Undo the just-committed cut.
+重做特征	Redo feature	重做可恢复的特征操作。	Redo a recoverable feature operation.	先撤销特征，再点击重做并核对修订。	Undo a feature, then redo and review revision.	重新应用刚撤销的切除。	Reapply the cut just undone.
+线性阵列	Linear pattern	沿指定方向复制支持的实体。	Copy supported entities along a direction.	选择源，设置间距与数量并确认独立实例。	Select source, set spacing and count and confirm independent copies.	间距2m复制3件。	Create three copies spaced 2 m.
+圆周阵列	Circular pattern	绕世界Z按角步长复制实体。	Array entities around world Z at angular steps.	输入圆心、角度、数量与方向，核查相交后确认。	Enter centre, angle, count and direction; review overlaps and confirm.	4件按90°环绕。	Array four units at 90°.
+镜像	Mirror	按支持平面生成镜像候选。	Create a mirrored candidate using a supported plane.	选目标、镜像参数，检查新实例确认。	Select target and mirror parameters, inspect new instance before confirmation.	生成对称布置的独立构件。	Create an independent symmetrical component.
+水平分割实体	Horizontal split	在支持的水平高度分割层体。	Split a layer body at a supported horizontal elevation.	选源、指定Z并检查两部分的净量。	Select source, set Z and review both quantities.	在1000mm标高分割实体。	Split a body at 1000 mm elevation.
+合并实体	Merge bodies	将支持的层体合并为候选。	Merge supported layer bodies into a candidate.	选择两个合规目标，核查来源与体积再确认。	Select two eligible targets, inspect provenance and volume then confirm.	合并两个相接水平层体。	Merge two adjacent horizontal layer bodies.
+预设特征	Preset features	打开固定参数示例菜单。	Open fixed-parameter sample menu.	选择示例并复核其几何、材料和来源限制。	Choose a sample and review geometry/material/source limits.	查看管道示例；不代表真实设备认证。	Inspect pipe sample; not equipment certification.
+参考几何	Reference geometry	控制基准面、网格和原点显示。	Control reference planes, grid and origin display.	点击下拉，选择显示项。	Open flyout and choose visible references.	开启XY参考面辅助定位。	Show XY reference plane for alignment.
+草图曲线	Sketch curves	进入数值草图曲线绘制。	Enter numerical sketch curve drawing.	选起点、控制点和终点。	Choose start, control point and end.	绘制过渡曲线。	Draw a transition curve.
+方程式	Equations	打开参数方程式管理界面。	Open parametric equation management.	先完成候选，再在属性栏查看参数与表达式。	Resolve candidates, then inspect parameters and expressions in Properties.	查看长度表达式与单位。	Inspect a length expression and its units.
+导出模型	Export model	打开工程与模型交换格式菜单。	Open project and model exchange format options.	选格式，核查来源与适用范围再导出。	Select a format, verify source and limitations before exporting.	IFC已核实体或ECP工程保存。	Export validated IFC solids or save ECP.
+新建图纸	New sheet	打开空白图框新建确认菜单。	Open confirmation for a new blank drawing frame.	点击下拉，确认新建；现有活动图纸先保存。	Open flyout, confirm new sheet; save existing sheet first.	创建空白A3图框，不预填视图。	Create blank A3 frame without views.
+标准三视图	Standard views	显式插入标准三视图及自动比例。	Explicitly insert standard three views and automatic scale.	选择有效来源后点击并检查比例。	Select valid source, click and inspect scale.	把已核构件投影到A3。	Project a validated component onto A3.
+投影视图	Projection view	切换一角/三角投影设置。	Toggle first/third-angle projection.	点击切换，在调色板复核辅助投影。	Click toggle and review auxiliary projection in palette.	按项目要求改为第三角投影。	Use third-angle projection when required.
+剖面视图	Section view	在图纸中创建支持的水平剖面候选。	Create supported horizontal drawing section.	指定主视图取点或Z，复核来源与切面。	Pick the view point or Z, inspect source and section.	检查板洞口截面。	Inspect an opening in a slab section.
+局部视图	Detail view	在纸面创建局部视图。	Create a drawing detail view.	点击俯视图放大中心，设置范围。	Pick a top-view detail centre and set extent.	放大一个孔口周边。	Enlarge an opening detail.
+3D四视图	3D quad views	在模型四视图与单视图之间切换。	Switch between model quad and single view.	点击图标，保留当前图纸与来源。	Click icon; retain current drawing and source.	同时查看顶视、前视和等轴。	Review top, front and isometric views together.
+注释	Note	在图纸放置文字注释。	Place a text note on the sheet.	选择位置、输入内容，确认标注候选。	Choose location, enter text and confirm candidate.	标出施工复核事项。	Add a construction review note.
+零件序号	Balloon	在图纸上放置序号标注。	Place a numbered balloon annotation.	选择图纸对象/位置，核查编号。	Select drawing object/location and check number.	为构件标注序号1。	Annotate component number 1.
+形位公差	GD&T	添加项目指定形位公差标注。	Add a project-specified geometric tolerance annotation.	选择标注位置，填写公差及基准并确认。	Select annotation location, enter tolerance/datum, confirm.	按要求标注平面度。	Annotate specified flatness.
+基准特征	Datum	添加纸面基准标注。	Add a datum annotation.	选择基准位置、填写标识并确认。	Pick datum location, enter identifier and confirm.	标注基准A。	Mark datum A.
+中心线	Centerline	在图纸放置中心线。	Place a centreline on the drawing.	选择纸面点或目标，确认候选。	Pick drawing points or target and confirm.	标注孔位中心线。	Mark an opening centreline.
+表格	Tables	打开纸面表格与修订设置。	Open drawing tables and revision settings.	选择表格页，核对清单及修订。	Open table page and review quantities/revisions.	添加修订记录。	Add a revision record.
+视图调色板	View palette	打开或收起图纸设置。	Open or collapse drawing settings.	点击图标，在树形调色板选择页面。	Click icon, then select a page in the tree.	复核图框、视图、标注。	Review frame, views and annotations.
+导出DXF	Export DXF	导出通过检查的当前纸面DXF。	Export the checked current drawing DXF.	先复核标注和来源，再点击导出。	Review annotations and source before exporting.	导出A3纸面DXF。	Export A3 sheet DXF.
+返回3D	Return to 3D	返回模型模块并保留图纸。	Return to Model retaining the drawing.	先完成或取消候选，点击返回。	Resolve candidates and return.	从图纸检查回到实体模型。	Return from drawing review to geometry.
+整屏显示全图 / Home (F6 / 双击中键)	Fit / home	恢复等轴并使模型适配画面。	Restore isometric view and fit visible geometry.	点击或按F6；双击中键可适配。	Click or press F6; middle double-click fits view.	重新定位移出屏幕的构件。	Bring off-screen components back into view.
+剖面视图 (Section View)	Section view	切换模型剖切显示。	Toggle model section display.	点击后在剖切设置中输入Z/轴/角度。	Click, then set Z/axis/angle in section settings.	水平剖切检查实体层；斜剖仅包络。	Inspect horizontal layers; inclined sections are envelopes.
+四视图分屏 (Quad Viewports)	Quad viewports	切换四视图布局。	Toggle quad-view layout.	点击一次进入四视图，再点返回单视图。	Click to enter quad view, click again to return.	同时检查顶、前、右和等轴。	Review top, front, right and isometric together.
+显示样式: 带边线上色 / 线框	Display style	切换着色边线与线框。	Toggle shaded edges and wireframe.	点击图标循环显示，不修改模型。	Click to switch display without modifying model.	查看内部轮廓线。	Inspect internal outlines.
+隐藏/显示 网格与原点	Toggle grid	切换绘图网格显示。	Toggle drawing grid visibility.	点击图标或在显示设置中调整。	Click icon or adjust display settings.	显示网格辅助定位；不改变尺寸。	Show grid for alignment without changing dimensions.
+编辑外观与布景 (Edit Appearance)	Appearance	打开外观设置窗格。	Open appearance settings pane.	点击后在窗格调整显示参数。	Click, then adjust visual settings in pane.	查看构件颜色。	Review component colours.
+切换布景亮度 (3 Point Faded / 纯白 / 深灰)	Scene brightness	循环视口背景。	Cycle viewport background.	点击在经典、白色、深色之间切换。	Click to cycle classic, white and dark background.	选白底用于截图。	Choose white background for a capture.
+切换 2D 工程图图纸视图	Open drawing sheet	打开工程图纸面。	Open the drawing sheet view.	先完成或取消候选，再进入图纸。	Resolve candidates, then enter Drawings.	查看空白A3图框。	View the blank A3 frame.
+确认 (按 D 移至鼠标)	Confirm (D)	确认当前可提交的操作。	Confirm the current eligible operation.	核查预览和错误提示后点击；D可移动确认角。	Review preview and warnings before clicking; D moves confirmation corner.	确认拉伸候选。	Confirm an extrusion candidate.
+取消 (Esc)	Cancel (Esc)	取消当前未提交操作。	Cancel the current uncommitted operation.	点击×或按Esc，保留先前提交内容。	Click X or press Esc; committed data is retained.	取消错误尺寸候选。	Cancel a candidate with wrong dimensions.
+FeatureManager 设计树 (PBS)	Component tree (PBS)	显示工程构件分组树。	Show grouped component tree.	点击页签后展开分组，选择构件。	Click tab, expand group and choose component.	定位某楼层的柱。	Locate a column on a floor.
+PropertyManager 属性管理器	Property manager	显示当前属性或工具参数。	Show current properties or tool parameters.	点击页签并选择目标，修改前核查。	Click tab and select target; inspect before editing.	检查构件属性。	Review component properties.
+ConfigurationManager / CBS 造价配置	CBS cost configuration	显示CBS造价配置页。	Show CBS cost configuration.	点击后查看分类与已知费用。	Click and inspect classifications and known costs.	核对构件CBS编码。	Review component CBS code.
+DisplayManager 外观与显示	Display manager	显示模型外观与可视设置。	Show appearance and display settings.	点击页签后选择可视项。	Click tab and choose visual options.	核对显示色彩。	Review display colours.
+SOLIDWORKS 资源 / 欢迎主页	Welcome home	打开欢迎工作区。	Open welcome workspace.	点击切换欢迎窗格。	Click to toggle welcome pane.	选择新建工程入口。	Find the new project entry.
+项目导航树	Project tree	打开项目导航窗格。	Open project navigation pane.	点击图标，再选择导航对象。	Click then choose a navigation object.	查找工程构件。	Find a component.
+设计库 / 多物理场属性库 (Design Library)	Design library	打开设计及材料资料库。	Open design and material library.	点击后按属性类别查阅。	Click and browse by property category.	查看材料性能依据。	Review material property basis.
+视图调色板 (View Palette — 工程图/四视图)	View palette	打开视图设置或图纸调色板。	Open view settings or drawing palette.	在当前模块点击，选择视图选项。	Click in current module and choose a view setting.	进入图纸视图设置。	Open drawing view settings.
+外观、布景与背景亮度 (Appearances & Scenes)	Appearances and scenes	打开外观与背景控制。	Open appearance and background controls.	点击后查看布景选项。	Click and review scene options.	切换白色背景。	Switch to white background.
+AI 自然语言建模 (MCP)	AI modelling	打开AI建模界面。	Open AI modelling interface.	输入描述并复核候选，明确确认才提交。	Enter a description, review candidate and explicitly confirm.	要求生成矩形体并复核尺寸。	Request a rectangular body and review dimensions.
+2D DXF 矢量图转 3D	DXF to 3D	打开DXF重建工具。	Open DXF reconstruction tool.	提供DXF、核查来源及单位。	Provide DXF and check source and units.	重建待复核线框参照。	Reconstruct a reference pending review.
+帕累托寻优 & 万级空间索引	Pareto / spatial index	打开比选与空间索引窗格。	Open alternatives and spatial index pane.	选择合规算例后查看候选与边界。	Choose eligible case and review candidates and limits.	比较已验证材料方案。	Compare validated material options.
+切换界面语言	Interface language	切换中文或English显示，不翻译项目数据。	Switch Chinese/English UI without translating project data.	点击图标切换，再核对控件与提示。	Click to toggle and review controls and help.	英文界面保留客户构件名称。	English UI retains customer component names.
+切换单位制	Unit display system	切换显示单位制，底层纳米不变。	Cycle displayed units without changing stored nanometres.	点击循环MMGS/MKS/IPS，核对输入标签。	Click to cycle MMGS/MKS/IPS and review units.	英制显示不改变实体实际尺寸。	Imperial display does not change physical dimensions.
+极轴	Polar tracking	切换15°草图追踪。	Toggle 15° sketch tracking.	点击或F10，正交优先。	Click or F10; orthogonal mode takes precedence.	辅助画45°线段。	Assist a 45° line.
+对象捕捉	Object snap	切换草图控制点捕捉。	Toggle sketch control-point snapping.	点击或F3，绘制时靠近控制点。	Click or F3 and approach a control point during drawing.	捕捉线段端点。	Snap to a segment endpoint.
+正交	Ortho	切换草图直线正交限制。	Toggle orthogonal restriction for sketch lines.	点击或F8，再绘制直线。	Click or F8, then draw a line.	画水平基准边。	Draw a horizontal reference edge.
+捕捉	Grid snap	切换栅格捕捉模式。	Toggle grid snapping.	点击或Shift+F9后绘制。	Click or Shift+F9, then draw.	按网格定位起点。	Locate a start point on the grid.
+网格	Grid	切换视口绘图网格。	Toggle viewport grid.	点击或F7显示/隐藏网格。	Click or F7 to show/hide grid.	在轮廓绘制时打开网格。	Show grid during profile drawing.
+轮廓诊断	Profile check	检查草图闭合与面积。	Check profile closure and area.	绘制后点击诊断，阅读问题。	After drawing, click check and review issues.	开放线段不能作为实体轮廓。	An open line is not a solid profile.
+拉伸	Extrude	创建拉伸候选。	Create an extrusion candidate.	应用有效轮廓、输入高度、预览并确认。	Apply valid profile, enter height, preview and confirm.	将矩形拉伸200mm。	Extrude a rectangle by 200 mm.
+切除	Cut	创建目标层体切除候选。	Create a cut candidate in a target body.	选有效源与轮廓深度，再预览。	Select valid source and cut depth, then preview.	切出板洞口。	Cut a plate opening.
+放弃本次草图	Discard current sketch	放弃本次未提交草图。	Discard the current uncommitted sketch.	先检查未保存内容，再点击放弃。	Review unsaved content, then discard.	取消不合适的轮廓。	Discard an unsuitable profile.
+✓ 确认特征  Enter	✓ Confirm feature  Enter	提交当前有效的特征候选。	Commit the current valid feature candidate.	核查预览与尺寸；无有效候选时按钮禁用。	Inspect preview and dimensions; disabled without a valid candidate.	确认已验证拉伸。	Confirm a validated extrusion.
+取消  Esc	Cancel  Esc	丢弃当前特征候选。	Discard the current feature candidate.	点击取消或Esc；此前提交模型不变。	Click cancel or Esc; prior committed model remains unchanged.	放弃错误深度的切除。	Discard a cut with incorrect depth.
+预览尺寸复核	Preview dimension review	生成当前来源尺寸复核候选。	Generate a review candidate for the current source dimension.	选过期关联标注，预览新旧值。	Select stale association and preview old/new value.	复核长度4000→4800mm。	Review length 4000→4800 mm.
+确认复核尺寸	Confirm dimension review	确认当前有效的尺寸复核。	Confirm current valid dimension review.	检查原值、新值与来源；来源再变则阻断。	Check old/new values and source; further source change blocks.	确认新的4800mm尺寸。	Confirm new 4800 mm dimension.
+取消当前图纸候选	Cancel current drawing candidate	取消图纸未确认候选。	Cancel uncommitted drawing candidate.	点击取消，原图纸与历史不改。	Click cancel; retain original drawing and history.	放弃待确认的尺寸复核。	Discard a pending dimension review.
+出图检查	Check drawing	校验图纸及关联来源是否可导出。	Check drawing and source associations for export.	完成视图和标注后点击，处理报告问题。	After views/annotations click and address report issues.	空图框检查会拒绝发图。	Blank frame check blocks issue.
+导出 DXF	Export DXF	导出通过检查的当前纸面DXF。	Export the checked current sheet DXF.	完成候选并复核关联后导出。	Resolve candidates and review associations before export.	输出A3纸面DXF。	Export A3 sheet DXF.
+打印用 SVG	Print SVG	导出可打印纸面SVG。	Export printable sheet SVG.	通过出图检查后点击。	Click after drawing check passes.	查看A3纸面打印效果。	Inspect A3 print appearance.
+保存工程包	Save project bundle	保存已提交工程包。	Save committed project bundle.	先完成或取消待确认候选，再保存。	Resolve pending candidates before saving.	保存含当前图纸的ECP。	Save ECP containing current drawing.
+预览发图快照	Preview issue snapshot	生成冻结发图候选，不写历史记录。	Stage a frozen issue candidate without writing history.	填写用途，检查图纸和来源并点击预览。	Enter purpose, check drawing/source, click preview.	为内部复核准备发图。	Prepare an issue for internal review.
+确认冻结快照	Confirm frozen snapshot	确认当前有效发图候选，冻结保存。	Confirm current valid issue candidate and freeze it.	查看候选源SHA及修订，确认后历史不可覆盖。	Review source SHA and revision; confirmation freezes history.	冻结Rev2图纸记录。	Freeze Rev 2 drawing record.
+取消发图预览	Cancel issue preview	丢弃未确认的发图候选。	Discard uncommitted issue candidate.	点击取消，已冻结记录保持不变。	Click cancel; existing frozen records remain unchanged.	用途不正确时取消预览。	Cancel preview with incorrect purpose.
+导出冻结版	Export frozen issue	导出选定已冻结图纸版本。	Export selected frozen drawing issue.	选历史记录，确认目标文件未占用后导出。	Select historical record, export without overwriting destination.	导出已冻结Rev2的SVG/DXF。	Export frozen Rev 2 SVG/DXF.
+校验已导出快照	Verify exported snapshot	核对已导出文件与冻结记录。	Verify exported files against frozen record.	选历史版，执行校验并阅读结果。	Select historical issue and verify, then review result.	检测导出文件是否发生改变。	Detect whether exported files changed.
+行业库	Industry library	打开行业模块和固定参数示例菜单。	Open industry modules and fixed-parameter sample menu.	点击下拉后选择行业功能，复核来源与适用范围。	Open flyout, choose industry function and review source and scope.	查看结构墙体示例。	Inspect a structural wall sample.
+土方场平	Earthworks	进入场地规划草图并查看挖填平衡。	Enter site planning sketch and inspect cut/fill balance.	点击后查看当前场地模型与统计。	Click and inspect current site model and quantities.	查看当前挖填方汇总。	Review current cut/fill summary.
+柱网墙板	Column / wall / slab	打开建筑结构草图工作区。	Open building structure sketch workspace.	点击后选择轮廓工具并核对尺寸。	Click, choose a profile tool and review dimensions.	绘制墙板轮廓。	Draw a wall/slab outline.
+道路断面	Road section	打开道路草图工作区。	Open roadway sketch workspace.	点击后绘制道路相关草图。	Click and draw roadway-related sketches.	绘制路基示例轮廓。	Draw a sample roadbed outline.
+预应力箱梁	Bridge modelling	打开桥梁草图工作区。	Open bridge sketch workspace.	点击后复核模板几何，勿把包络当真实箱梁。	Open workspace and review template geometry; envelope is not a real box girder.	绘制桥梁构件轮廓。	Draw a bridge component outline.
+全专业协同	All disciplines	进入综合工程算价页面。	Open integrated project costing workspace.	点击后查看已知费用和完整性提示。	Click and review known costs and completeness warnings.	核查综合项目BOQ。	Review integrated BOQ.
+精密零件	Parts / assembly	进入制造业装配工作区。	Open manufacturing assembly workspace.	点击后选已有模型或独立装配实例。	Click and select existing geometry or independent assembly occurrence.	查看设备模块布置。	Review equipment module layout.

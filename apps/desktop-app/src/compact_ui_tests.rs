@@ -3,7 +3,10 @@ fn panel(a:&mut EngCraftDesktopApp,ui:&mut Ui){match a.active_module{
  ModuleId::Sketch=>a.cad_panel(ui),ModuleId::Features if a.cad_active()=>a.cad_panel(ui),ModuleId::Features=>a.manager_tree(ui),ModuleId::Drawing2D=>a.drawing_palette(ui),ModuleId::Props=>{a.props_dimension_editor(ui);a.props_legacy_assignment_panel(ui);},ModuleId::Simulation=>a.sim_panel(ui),ModuleId::Assembly=>a.assembly_panel(ui),ModuleId::Motion4D=>a.motion4d_panel(ui),ModuleId::Qto=>a.qto_panel(ui),ModuleId::Costing if a.left_tab==LeftTab::CbsCost=>a.cbs_cost_panel(ui),ModuleId::Costing=>a.cost_panel(ui),ModuleId::Audit=>a.audit_panel(ui),ModuleId::Phase4Vo=>a.vo_panel(ui),ModuleId::SyncOperation=>unreachable!(),
 }}
 fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Event>)->egui::FullOutput{
-    ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1440.,1100.))),events,..Default::default()},|ctx|{
+    full_frame_input(a,ctx,events,Default::default(),None)
+}
+fn full_frame_input(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Event>,modifiers:egui::Modifiers,time:Option<f64>)->egui::FullOutput{
+    ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1440.,1100.))),events,modifiers,time,..Default::default()},|ctx|{
         a.top_bar(ctx);
         if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::SidePanel::left("compact-panel").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|panel(a,ui));});}
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
@@ -29,7 +32,7 @@ pub(crate) fn click(a:&mut EngCraftDesktopApp,label:&str){
     let render=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(400.,1100.))),events,..Default::default()},|ctx|{if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::CentralPanel::default().show(ctx,|ui|panel(a,ui));}});
     for _ in 0..5{let _=render(a,vec![]);}let o=render(a,vec![]);
     fn find(shape:&egui::Shape,label:&str)->Option<egui::Pos2>{match shape{egui::Shape::Text(t) if t.galley.text()==label=>Some(t.pos+t.galley.rect.center().to_vec2()),egui::Shape::Vec(v)=>v.iter().find_map(|s|find(s,label)),_=>None}}
-    let p=o.shapes.iter().find_map(|s|find(&s.shape,label)).unwrap_or_else(||panic!("missing UI label {label}"));let _=render(a,vec![egui::Event::PointerMoved(p),egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed:true,modifiers:Default::default()}]);let _=render(a,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed:false,modifiers:Default::default()}]);
+    let p=o.shapes.iter().find_map(|s|find(&s.shape,label)).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing UI label {label}"));let _=render(a,vec![egui::Event::PointerMoved(p),egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed:true,modifiers:Default::default()}]);let _=render(a,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed:false,modifiers:Default::default()}]);
 }
 #[test]
 fn compact_drawing_tree_and_guide(){
@@ -56,7 +59,7 @@ pub(crate) fn full_right_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,labe
     for _ in 0..3{let _=full_frame(a,ctx,vec![]);}let out=full_frame(a,ctx,vec![]);let p=label_pos(&out,label).unwrap_or_else(||panic!("missing full-window context control {label}"));let _=full_frame(a,ctx,vec![egui::Event::PointerMoved(p)]);for pressed in [true,false]{let _=full_frame(a,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Secondary,pressed,modifiers:Default::default()}]);}
 }
 pub(crate) fn full_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
-    for _ in 0..3{let _=full_frame(a,ctx,vec![]);}let out=full_frame(a,ctx,vec![]);let p=label_pos(&out,label).unwrap_or_else(||panic!("missing full-window control {label}"));let _=full_frame(a,ctx,vec![egui::Event::PointerMoved(p)]);for pressed in [true,false]{let _=full_frame(a,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+    for _ in 0..3{let _=full_frame(a,ctx,vec![]);}let out=full_frame(a,ctx,vec![]);let p=crate::action_help::test_position(ctx,label).or_else(||label_pos(&out,label)).unwrap_or_else(||panic!("missing full-window control {label}"));let _=full_frame(a,ctx,vec![egui::Event::PointerMoved(p)]);for pressed in [true,false]{let _=full_frame(a,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
 }
 #[test]
 fn compact_global_guide_from_help_menu_both_languages(){
@@ -227,4 +230,47 @@ fn r13_invalid_float_inputs_and_reference_mesh_never_become_solid(){
     assert!(e.is_reference_geometry());assert!(!crate::exchange::valid_view_mesh(&e));assert!(eng_qto::measurement_trace(&e).is_err());
     let raw=serde_json::to_string(&e.dims).unwrap();let bad=raw.replacen(&e.dims.length.as_nm().to_string(),"NaN",1);
     assert!(serde_json::from_str::<eng_core::ExactDimension3D>(&bad).is_err());
+}
+
+#[test]
+fn ui04a_actual_hover_shift_option_and_click(){
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);let mut a=EngCraftDesktopApp::initial();a.switch_module(ModuleId::Sketch);
+    let mut time=0.0;
+    let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+    let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,mods:egui::Modifiers|{time+=0.7;full_frame_input(a,&ctx,events,mods,Some(time))};
+    for _ in 0..4{let _=step(&mut a,vec![],Default::default());}
+    let o=step(&mut a,vec![],Default::default());assert!(!labels(&o).iter().any(|t|t=="直线"));dump(&ctx,o,"UI04A_01_zh_idle");
+    let p=crate::action_help::test_position(&ctx,"直线").unwrap();let doc=serde_json::to_value(&a.doc).unwrap();
+    let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());
+    for _ in 0..3{let _=step(&mut a,vec![],Default::default());}
+    let o=step(&mut a,vec![],Default::default());let l=labels(&o);assert!(l.iter().any(|t|t=="直线"),"{l:?}");assert!(!l.iter().any(|t|t=="操作指南"));dump(&ctx,o,"UI04A_01_zh_hover");
+    let shift=egui::Modifiers{shift:true,..Default::default()};
+    for _ in 0..3{let _=step(&mut a,vec![],shift);}
+    let o=step(&mut a,vec![],shift);let l=labels(&o);for key in ["功能","操作指南","功能示例","绘制连续直线段。","点击起点、后续点；返回起点闭合，右键结束。","绘制四条边组成矩形。"]{assert!(l.iter().any(|t|t==key),"missing detail {key}: {l:?}");}dump(&ctx,o,"UI04A_01_zh_shift");
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc,"hover must not execute command");
+    // Release modifier; detailed content closes without click.
+    let o=step(&mut a,vec![],Default::default());assert!(!labels(&o).iter().any(|t|t=="操作指南"));
+    for pressed in [true,false]{let _=step(&mut a,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}],Default::default());}
+    assert!(a.cad_active());assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc,"opening tool only stages work");
+    // New independent model view for Option/Alt help.
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);let mut time=0.;
+    let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,mods:egui::Modifiers|{time+=0.7;full_frame_input(a,&ctx,events,mods,Some(time))};
+    let mut b=EngCraftDesktopApp::initial();b.switch_module(ModuleId::Features);b.ui_lang=UiLang::EnUs;
+    let _=step(&mut b,vec![egui::Event::PointerGone],Default::default());for _ in 0..4{let _=step(&mut b,vec![],Default::default());}
+    let o=step(&mut b,vec![],Default::default());dump(&ctx,o,"UI04A_02_en_idle");
+    let p=crate::action_help::test_position(&ctx,"拉伸凸台").unwrap();let doc=serde_json::to_value(&b.doc).unwrap();
+    let _=step(&mut b,vec![egui::Event::PointerMoved(p)],Default::default());for _ in 0..4{let _=step(&mut b,vec![],Default::default());}
+    let o=step(&mut b,vec![],Default::default());assert!(labels(&o).iter().any(|t|t=="Extrude boss"),"normal English help absent at {p:?}");
+    let alt=egui::Modifiers{alt:true,..Default::default()};
+    for _ in 0..4{let _=step(&mut b,vec![],alt);}
+    let o=step(&mut b,vec![],alt);let l=labels(&o);for key in ["Extrude boss","Function","How to use","Example","Create a prismatic layer-body candidate from a closed profile.","Select a sketch, enter positive height, confirm preview.","Extrude 1000×500 mm by 200 mm."]{assert!(l.iter().any(|t|t==key),"missing detail {key}: {l:?}");}dump(&ctx,o,"UI04A_02_en_option");
+    assert_eq!(serde_json::to_value(&b.doc).unwrap(),doc);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);let mut time=0.;
+    let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,mods:egui::Modifiers|{time+=0.7;full_frame_input(a,&ctx,events,mods,Some(time))};
+    let mut c=EngCraftDesktopApp::blank();c.ui_lang=UiLang::EnUs;c.switch_module(ModuleId::Drawing2D);
+    let _=step(&mut c,vec![egui::Event::PointerGone],Default::default());for _ in 0..4{let _=step(&mut c,vec![],Default::default());}
+    let o=step(&mut c,vec![],Default::default());dump(&ctx,o,"UI04A_03_en_idle");
+    let p=crate::action_help::test_position(&ctx,"新建图纸").unwrap();let doc=serde_json::to_value(&c.doc).unwrap();
+    let _=step(&mut c,vec![egui::Event::PointerMoved(p)],Default::default());for _ in 0..4{let _=step(&mut c,vec![],alt);}
+    let o=step(&mut c,vec![],alt);assert!(labels(&o).iter().any(|t|t=="New sheet"));assert!(labels(&o).iter().any(|t|t=="Create blank A3 frame without views."));dump(&ctx,o,"UI04A_03_en_option");assert_eq!(serde_json::to_value(&c.doc).unwrap(),doc);
 }

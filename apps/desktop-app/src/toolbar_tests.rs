@@ -7,8 +7,9 @@ fn frame(app: &mut EngCraftDesktopApp, ctx: &Context, events: Vec<Event>) -> Vec
         events,
         ..Default::default()
     };
+    BUTTONS.with(|buttons|buttons.borrow_mut().clear());
     let output = ctx.run(input, |ctx| app.top_bar(ctx));
-    output
+    let mut labels:Vec<(String,Pos2)>=output
         .shapes
         .into_iter()
         .filter_map(|s| {
@@ -20,17 +21,15 @@ fn frame(app: &mut EngCraftDesktopApp, ctx: &Context, events: Vec<Event>) -> Vec
             }
             None
         })
-        .collect()
+        .collect();
+    labels.extend(BUTTONS.with(|buttons|buttons.take()).into_iter().map(|(name,pos,_)|(name,pos)));
+    labels
 }
 
 fn click(app: &mut EngCraftDesktopApp, ctx: &Context, label: &str) {
     frame(app, ctx, vec![]);
     let labels = frame(app, ctx, vec![]);
-    let pos = labels
-        .iter()
-        .find(|(s, _)| s == label)
-        .unwrap_or_else(|| panic!("missing {label}: {labels:?}"))
-        .1;
+    let pos=crate::action_help::test_position(ctx,label).or_else(||labels.iter().find(|(s,_)|s==label).map(|(_,p)|*p)).unwrap_or_else(||panic!("missing {label}: {labels:?}"));
     frame(app, ctx, vec![Event::PointerMoved(pos)]);
     for pressed in [true, false] {
         frame(
@@ -340,4 +339,11 @@ fn enabled_ribbon_buttons_receive_clicks() {
         std::fs::remove_dir_all(dir).unwrap();
     }
     eprintln!("Verified {total} ribbon click targets");
+}
+
+#[test]
+fn ui04a_ribbon_action_has_no_persistent_text(){
+    let ctx=Context::default();install_solidworks_theme(&ctx);let mut a=EngCraftDesktopApp::initial();a.switch_module(ModuleId::Sketch);
+    let output=ctx.run(RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(1440.,1100.))),..Default::default()},|ctx|a.top_bar(ctx));
+    assert!(!output.shapes.iter().any(|s|matches!(&s.shape,Shape::Text(t) if t.galley.text()=="直线")),"real ribbon paints persistent Line action text");
 }

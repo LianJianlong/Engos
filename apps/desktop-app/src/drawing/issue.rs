@@ -92,7 +92,7 @@ impl Drawing{
         ui.label(crate::localize::tr(ui.ctx(),"发图目的 / 变更说明"));
         ui.add(egui::TextEdit::singleline(&mut self.issue_purpose).char_limit(120));
         ui.checkbox(&mut self.manual_ack,crate::localize::tr(ui.ctx(),"已人工核对所有手工尺寸"));
-        if ui.button(crate::localize::tr(ui.ctx(),"预览发图快照")).clicked(){return Some(Action::Preview);}
+        if crate::icons::action_button(ui,crate::icons::SwIcon::ProbeSensor,"预览发图快照",true,false).clicked(){return Some(Action::Preview);}
         if let Some(p)=&self.issue_preview{
             let m=&p.manifest;
             let current=m.source_sha256==current_source&&m.drawing_revision==self.issue_book.revision&&m.purpose==self.issue_purpose.trim()&&(m.manual_dimensions==0||self.manual_ack);
@@ -100,8 +100,8 @@ impl Drawing{
             ui.label(crate::localize::tr_message(ui.ctx(),format!("图号 {} · {} · {} 个来源",m.number,m.title,m.source_entities.len())));
             ui.small(format!("SVG SHA-256 {}…", &m.svg_sha256[..16]));
             ui.small(format!("DXF SHA-256 {}…", &m.dxf_sha256[..16]));
-            if ui.button(crate::localize::tr(ui.ctx(),"确认冻结快照")).clicked(){return Some(Action::Confirm);}
-            if ui.button(crate::localize::tr(ui.ctx(),"取消发图预览")).clicked(){return Some(Action::Cancel);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::CheckOk,"确认冻结快照",true,false).clicked(){return Some(Action::Confirm);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消发图预览",true,false).clicked(){return Some(Action::Cancel);}
         }
         ui.separator();ui.strong(crate::localize::tr(ui.ctx(),"不可由撤销、新建或模型修改覆盖的历史"));
         for (i,r) in self.issue_book.records.iter().enumerate().rev(){
@@ -111,8 +111,8 @@ impl Drawing{
         if let Some(r)=self.selected_issue.and_then(|i|self.issue_book.records.get(i)){
             ui.label(format!("{} · {}",r.manifest.purpose,r.manifest.created_at));
             ui.small(format!("SVG {}… / DXF {}…", &r.manifest.svg_sha256[..12],&r.manifest.dxf_sha256[..12]));
-            if ui.button(crate::localize::tr(ui.ctx(),"导出冻结版")).clicked(){return Some(Action::Export);}
-            if ui.button(crate::localize::tr(ui.ctx(),"校验已导出快照")).clicked(){return Some(Action::Verify);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出冻结版",true,false).clicked(){return Some(Action::Export);}
+            if crate::icons::action_button(ui,crate::icons::SwIcon::RuleBolt,"校验已导出快照",true,false).clicked(){return Some(Action::Verify);}
         }
         if !self.message.is_empty(){ui.label(crate::localize::tr_message(ui.ctx(),&self.message));}
         None

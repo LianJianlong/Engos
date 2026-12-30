@@ -709,7 +709,7 @@ mod guarded_acceptance{
   // named sidebar buttons can't intercept the simulated menu click.
   let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,app.ui_lang);
   let frame=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(480.,800.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.sync_menu(ui));});
-  for _ in 0..3{let _=frame(app,vec![]);}let o=frame(app,vec![]);let p=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label=>Some(t.pos+t.galley.rect.center().to_vec2()),_=>None}).unwrap_or_else(||panic!("missing menu control {label}"));
+  for _ in 0..3{let _=frame(app,vec![]);}let o=frame(app,vec![]);let p=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label=>Some(t.pos+t.galley.rect.center().to_vec2()),_=>None}).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing menu control {label}"));
   for pressed in [true,false]{let _=frame(app,vec![egui::Event::PointerMoved(p),egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
  }
  #[test]

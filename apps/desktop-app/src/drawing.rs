@@ -1456,10 +1456,8 @@ impl EngCraftDesktopApp {
         });
         if reset{self.new_blank_sheet();}
         let mut old=self.drawing.sheet.clone();
-        let mut btn = |i, title: &str, active, tip: &str| {
-            sw_ribbon_btn(ui, i, title, active)
-                .on_hover_text(tip)
-                .clicked()
+        let mut btn = |i, title: &str, active, _tip: &str| {
+            sw_ribbon_btn(ui, i, title, active).clicked()
         };
         if btn(
             SwIcon::DrawingSheet,
@@ -1813,10 +1811,10 @@ impl EngCraftDesktopApp {
                             ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"来源几何/剖切位置已变，须明确复核"));
                             if let Some(old)=Scene::stored_distance(&m){ui.label(crate::localize::tr_message(ui.ctx(),format!("原已确认尺寸 {old:.2} mm")));}
                             if let Some(current)=dimension_scene.exact_distance(&m){ui.label(crate::localize::tr_message(ui.ctx(),format!("当前候选尺寸 {current:.2} mm")));}
-                            if ui.button(crate::localize::tr(ui.ctx(),"预览尺寸复核")).clicked(){review_action=Some((i,false));}
+                            if crate::icons::action_button(ui,SwIcon::ProbeSensor,"预览尺寸复核",true,false).clicked(){review_action=Some((i,false));}
                             if let Some((old,new))=d.dimension_review_values(){
                                 ui.colored_label(SW_BLUE,crate::localize::tr_message(ui.ctx(),format!("确认候选：{old:.2} → {new:.2} mm")));
-                                if ui.button(crate::localize::tr(ui.ctx(),"确认复核尺寸")).clicked(){review_action=Some((i,true));}
+                                if crate::icons::action_button(ui,SwIcon::CheckOk,"确认复核尺寸",true,false).clicked(){review_action=Some((i,true));}
                             }
                         }
                         if ui.button(crate::localize::tr(ui.ctx(),"重新取点 · 保留原尺寸直到确认")).clicked(){
@@ -1900,14 +1898,14 @@ impl EngCraftDesktopApp {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            inspect=ui.button(crate::localize::tr(ui.ctx(),"出图检查")).clicked();
-            if ui.button(crate::localize::tr(ui.ctx(),"导出 DXF")).clicked() {
+            inspect=crate::icons::action_button(ui,SwIcon::RuleBolt,"出图检查",true,false).clicked();
+            if crate::icons::action_button(ui,SwIcon::ExportArrow,"导出 DXF",true,false).clicked() {
                 export = Some(false)
             }
-            if ui.button(crate::localize::tr(ui.ctx(),"打印用 SVG")).clicked() {
+            if crate::icons::action_button(ui,SwIcon::Print,"打印用 SVG",true,false).clicked() {
                 export = Some(true)
             }
-            if ui.button(crate::localize::tr(ui.ctx(),"保存工程包")).clicked() {
+            if crate::icons::action_button(ui,SwIcon::SaveDisk,"保存工程包",true,false).clicked() {
                 save = true;
             }
         });
@@ -1944,7 +1942,7 @@ impl EngCraftDesktopApp {
             ui.colored_label(SW_BLUE,crate::localize::tr_message(ui.ctx(),format!("确认候选：{old:.2} → {new:.2} mm")));
             let scene=self.drawing.scene(&self.doc,&self.hidden_ids,self.rollback_limit);
             if !self.drawing.dimension_review_current(&scene){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"尺寸候选已过期；原尺寸和候选保留"));}
-            if ui.button(crate::localize::tr(ui.ctx(),"确认复核尺寸")).clicked(){
+            if crate::icons::action_button(ui,SwIcon::CheckOk,"确认复核尺寸",true,false).clicked(){
                 let result=self.drawing.confirm_dimension_review(&scene,&mut self.doc);
                 if let Err(e)=result{self.drawing.message=e.into();self.notify(e,true);}
             }
@@ -1952,7 +1950,7 @@ impl EngCraftDesktopApp {
             ui.label(crate::localize::tr_message(ui.ctx(),format!("已选择 {} 个锚点",self.drawing.anchors.len())));
             ui.small(crate::localize::tr(ui.ctx(),"在图面继续取点或放置标注。"));
         }
-        if self.drawing.has_pending_edit()&&ui.button(crate::localize::tr(ui.ctx(),"取消当前图纸候选")).clicked(){self.drawing.cancel_tool();self.notify("已取消图纸候选；原图纸和历史不变",false);}
+        if self.drawing.has_pending_edit()&&crate::icons::action_button(ui,SwIcon::ClearX,"取消当前图纸候选",true,false).clicked(){self.drawing.cancel_tool();self.notify("已取消图纸候选；原图纸和历史不变",false);}
         if !self.drawing.message.is_empty(){ui.small(crate::localize::tr_message(ui.ctx(),&self.drawing.message));}
     }
     pub(super) fn drawing_canvas(&mut self, ui: &mut Ui) {
@@ -2216,7 +2214,7 @@ mod tests {
                     }
                     _ => None,
                 })
-                .unwrap_or_else(|| panic!("missing {t}"));
+                .or_else(||crate::action_help::test_position(&ctx,t)).unwrap_or_else(|| panic!("missing {t}"));
             run(app, vec![egui::Event::PointerMoved(pos)]);
             for pressed in [true, false] {
                 run(
