@@ -1,0 +1,101 @@
+直接费	Direct cost
+税额	Tax
+配置材料与截面比选	Configure material and section comparison
+已有比选对象；重置输入后才能切换	Comparison target already set; reset inputs before switching
+请选择比选目标	Select comparison target
+请选择支承	Select support
+请选择均布载荷单位	Select uniform load unit
+明确是否计入自重	Choose whether to include self-weight
+原比选构件不存在	Original comparison component missing
+先确认或取消当前几何/材料/计价候选	Confirm or cancel geometry/material/pricing candidates first
+候选解析筛查完成，未改源模型；非设计认证	Candidate screening completed; source unchanged, not design certification
+请先配置并运行有效比选	Configure and run a valid comparison first
+可排名候选按碳估算升序	Rankable candidates sorted by carbon estimate
+可排名候选按直接费升序	Rankable candidates sorted by direct cost
+比选输入或来源已变；重新筛查	Comparison input or source changed; screen again
+比选档案已达128份上限，旧记录保留	128 comparison archive limit; history retained
+比选档案超过8MiB；减少候选	Comparison archive exceeds 8 MiB; reduce candidates
+已冻结比选估算；未改源模型	Comparison estimate frozen; source unchanged
+候选数量	Candidate count
+比选参数	Comparison inputs
+候选结果	Candidate results
+比选档案	Comparison archive
+仅实心矩形单跨钢梁解析；非专业认证	Single-span solid steel beam screening; not certification
+配置当前构件	Configure current component
+重置比选输入	Reset comparison inputs
+简支	Simply supported
+悬臂	Cantilever
+两端固定	Fixed ends
+均布载荷	Uniform load
+集中力	Point load
+自重	Self-weight
+计入	Include
+不计入	Exclude
+挠度 L/n	Deflection L/n
+筛查系数	Screening factor
+支承与荷载依据	Support and load evidence
+候选高度（逗号分隔，mm）	Candidate depths (comma-separated, mm)
+截面高度	Section depth
+选择候选材料	Select candidate material
+加入候选材料	Add candidate material
+材料性能依据	Material property evidence
+价格来源	Price source
+报价日期 YYYY-MM-DD	Quote date YYYY-MM-DD
+碳因子依据	Carbon factor evidence
+移除候选材料	Remove candidate material
+直接费上限（可空）	Direct cost cap (optional)
+碳量上限（可空）	Carbon cap (optional)
+直接费上限	Direct cost cap
+碳量上限	Carbon cap
+目标限值依据	Limit evidence
+可排名候选	Rankable candidates
+成本优先候选	Lowest-cost candidate
+低碳优先候选	Lowest-carbon candidate
+非支配候选	Nondominated candidate
+可排名	Rankable
+待核/不满足	Review / fails
+物理质量	Physical mass
+碳估算	Carbon estimate
+解析筛查通过	Within analytical screening limits
+解析筛查未通过	Fails analytical screening
+弯曲应力	Bending stress
+剪应力	Shear stress
+最大挠度	Peak deflection
+只读候选预览，未改模型	Read-only candidate preview; source unchanged
+候选仅作显示，不写入原模型	Candidate display only; no source mutation
+冻结比选估算	Freeze comparison estimate
+导出冻结比选 JSON	Export frozen comparison JSON
+必须为明确十进制	Enter an explicit decimal
+比选目标ID与模型不一致	Comparison target ID differs from source
+选择1–8种材料及1–12个截面高度，最多64组候选	Select 1–8 materials, 1–12 depths, max 64 options
+材料或截面高度重复	Duplicate material or depth
+材料ID与依据格式无效	Invalid material ID or evidence
+候选高度20–5000mm，最多6位小数	Depth 20–5000 mm, up to 6 decimals
+载荷/挠度限值/筛查系数超出解析范围	Load/deflection limit/screening factor outside range
+填写1–500字支承与荷载依据	Enter support and load evidence (1–500 characters)
+目标限值须0–10^12，最多6位小数	Limit 0–10^12, up to 6 decimals
+填写1–500字目标限值依据	Enter limit evidence (1–500 characters)
+源几何存在开洞/圆管/参考网格或待复核依赖，不可比选矩形梁	Source opening/tube/mesh/stale dependency invalidates rectangular beam screening
+特征或方程式驱动截面不可直接改高度；本阶段仅可用原高度比选材料	Feature/equation-driven depth cannot be edited directly; compare materials at existing depth
+候选高度无法精确转换	Candidate depth cannot be converted exactly
+缺少材料性能依据，未筛查	Material evidence missing; not screened
+缺少受支持的解析结果	Supported analytical result missing
+载荷及自重均为零，不用于工程方案排名	Zero load and no self-weight; excluded from ranking
+未满足用户输入的应力/剪力/挠度或线性筛查限值	Fails entered stress/shear/deflection or linear screening limits
+源构件存在人工商业量覆盖；候选量价须单独复核	Source manual commercial quantity override; review candidate valuation separately
+缺少有效单项计量/CBS/材料依据	Valid single-item measurement/CBS/material basis missing
+价格依据、日期、非零费率或计价/汇率不完整；不排名	Price evidence, date, nonzero rate or pricing/FX incomplete; not ranked
+碳因子依据或非零碳估算不完整；不排名	Carbon factor evidence or nonzero estimate incomplete; not ranked
+超过或无法验证用户预算上限	Exceeds or cannot verify user budget cap
+超过或无法验证用户碳量上限	Exceeds or cannot verify user carbon cap
+最多8种候选材料	Maximum 8 candidate materials
+已保存已确认工程（未冻结比选估算未纳入）：{path}	Saved confirmed project (unfrozen comparison omitted): {0}
+已另存已提交工程；未冻结比选估算未纳入	Committed project saved; unfrozen comparison omitted
+当前为只读比选预览；退出预览后导出源模型	Read-only comparison preview; exit preview before source model export
+材料比选候选	Material comparison candidate
+比选估价币种已变；确认新币种后再运行	Comparison currency changed; confirm new currency before running
+采用当前币种并清空旧预算上限	Use current currency and clear old budget cap
+碳因子	Carbon factor
+自由端集中力	Free-tip point load
+跨中集中力	Midspan point load
+集中力（先选支承）	Point load (select support)

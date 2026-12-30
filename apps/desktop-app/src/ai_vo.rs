@@ -1,6 +1,8 @@
 use super::*;
 mod vo_review;
+mod ve_review;
 pub(super) use vo_review::VoUi;
+pub(super) use ve_review::VeUi;
 use rust_decimal_macros::dec;
 
 impl EngCraftDesktopApp {
@@ -201,28 +203,7 @@ impl EngCraftDesktopApp {
 
         if page==0{self.vo_review_panel(ui);}
 
-        if page==1{
-        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 帕累托性能-造价-碳排多目标优化"), |ui| {
-            if ui.small_button(crate::localize::tr(ui.ctx(),"运行帕累托材料比选 (选中构件)")).clicked() {
-                if let Some(id) = self.selected_id {
-                    self.run_pareto_for_entity(id);
-                } else {
-                    self.notify("请先选中一个构件", true);
-                }
-            }
-            if let Some(ref p) = self.pareto_report {
-                ui.label(
-                    RichText::new(crate::localize::tr_message(ui.ctx(),format!(
-                        "评估方案数: {} · 推荐: {}",
-                        p.candidates.len(),
-                        p.recommended_option_id.as_deref().unwrap_or("--")
-                    )))
-                    .size(10.0)
-                    .color(SW_OK),
-                );
-            }
-        });
-        }
+        if page==1{self.ve_panel(ui);}
 
         if page==2{
         Self::group_box(ui, crate::localize::tr(ui.ctx(),"3. 大场景精确空间索引统计"), |ui| {

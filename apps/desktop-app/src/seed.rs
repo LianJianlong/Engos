@@ -489,7 +489,7 @@ pub fn build_seed_project() -> ProjectDocument {
         recovery_cad_draft: Default::default(),
         drawing: Default::default(),
         workflow: Default::default(),
-        vo_baseline: None,vo_baseline_history:vec![],vo_records:vec![],
+        vo_baseline: None,vo_baseline_history:vec![],vo_records:vec![],ve_records:vec![],
         mates: Vec::new(),
         assembly_instances:Default::default(),
         activity_schedule:Default::default(),

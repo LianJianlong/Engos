@@ -50,7 +50,7 @@ use eng_interop::{
     export_dxf_plan, export_ifc43, export_solidcraft_script, export_step_ap242,
 };
 use eng_phase4::{
-    run_pareto_optimization, ExactSpatialIndex, LargeSceneSpatialStats,
+    ExactSpatialIndex, LargeSceneSpatialStats,
     ParetoOptimizationReport, VariationOrderReport,
 };
 use eng_qto::{run_qto, QtoReport};
@@ -354,6 +354,7 @@ struct EngCraftDesktopApp {
     vo_report: Option<VariationOrderReport>,
     vo_state:ai_vo::VoUi,
     pareto_report: Option<ParetoOptimizationReport>,
+    ve_state:ai_vo::VeUi,
     custom_fee_name: String,
     custom_fee_pct: String,
     guide_open: bool,
@@ -475,6 +476,7 @@ impl EngCraftDesktopApp {
             vo_report: None,
             vo_state:Default::default(),
             pareto_report: None,
+            ve_state:Default::default(),
             custom_fee_name: "BIM/Digital Twin Handover Fee".into(),
             custom_fee_pct: "1.5".into(),
             guide_open:false,sidebar:Default::default(), project_file,
@@ -732,6 +734,7 @@ impl EngCraftDesktopApp {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
             Ok(()) if filename.ends_with(".ecp") && self.price_basis_pending() => self.notify(format!("已保存已确认工程（未确认计价依据草稿未纳入）：{}",path.display()),true),
+            Ok(()) if filename.ends_with(".ecp") && self.ve_has_pending() => self.notify(format!("已保存已确认工程（未冻结比选估算未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.vo_has_pending() => self.notify(format!("已保存已确认工程（未确认VO基准未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.audit_rule_pending() => self.notify(format!("已保存已确认工程（未确认审计规则草稿未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.fee_pending() => self.notify(format!("已保存已确认工程（未确认费用规则草稿未纳入）：{}",path.display()),true),
@@ -746,6 +749,7 @@ impl EngCraftDesktopApp {
     }
 
     fn export_format(&mut self, fmt: &str) {
+        if self.ve_preview_active()&&fmt!="ecp"{self.notify("当前为只读比选预览；退出预览后导出源模型",true);return;}
         if self.external_mode()&&fmt=="4d-csv"{self.external_export_plan();return;}
         if self.external_mode()&&fmt=="mjcf"{self.notify("当前为施工位姿回放，未执行MuJoCo动力学",true);return;}
         if self.activity_mode()&&fmt=="4d-csv"{self.activity_export();return;}
@@ -818,6 +822,7 @@ impl EngCraftDesktopApp {
         self.vo_report = None;
         self.vo_state=Default::default();
         self.pareto_report = None;
+        self.ve_state=Default::default();
         self.playing_4d = false;
         self.active_day = None;
         self.active_command = ActiveCommand::None;
@@ -880,32 +885,12 @@ impl EngCraftDesktopApp {
         self.doc.entities.iter().filter(|e|baseline.get(&e.id).copied()!=Some(*e)).map(|e|e.id).collect()
     }
 
-    fn rank_options(&mut self, carbon: Option<bool>) {
-        let Some(id) = self.selected_id.filter(|id|self.doc.entities.iter().any(|e|e.id==*id)) else {
-            self.notify("请先在构件树中选择构件",true);
-            return;
-        };
-        self.run_pareto_for_entity(id);
-        if let (Some(carbon),Some(report))=(carbon,self.pareto_report.as_mut()){
-            report.candidates.sort_by_key(|c| (!c.feasible, if carbon {c.embodied_carbon_kgco2e} else {c.direct_cost}));
-            self.notify(if carbon {"可行方案按碳排升序排列"} else {"可行方案按成本升序排列"},false);
-        }
+    fn rank_options(&mut self,carbon:Option<bool>){
+        let Some(id)=self.selected_id.filter(|id|self.doc.entities.iter().any(|e|e.id==*id))else{self.notify("请先在构件树中选择构件",true);return;};
+        self.open_ve_input(id);
+        if let Some(carbon)=carbon{self.sort_ve_options(carbon);}
     }
-
-    fn run_pareto_for_entity(&mut self, id: Uuid) {
-        if let Some(ent) = self.doc.entities.iter().find(|e| e.id == id).cloned() {
-            self.pareto_report = Some(run_pareto_optimization(
-                &ent,
-                &self.doc.property_library,
-                &self.doc.costing_config,
-                &self.fx,
-                dec!(8.0),
-                dec!(1.5),
-            ));
-            self.task_tab = TaskTab::Pareto;
-            if self.pareto_report.as_ref().is_some_and(|r|r.candidates.is_empty()){self.notify("当前几何/材料不满足受支持的单跨矩形梁解析范围；无可用方案",true);}else{self.notify("示例载荷8 kN/m²、筛查系数1.5的候选比较完成；非设计认证",false);}
-        }
-    }
+    fn run_pareto_for_entity(&mut self,id:Uuid){self.open_ve_input(id);}
 
     fn assign_selected_template(&mut self) {self.preview_current_classification();}
 
@@ -2415,34 +2400,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 });
                             }
                             TaskTab::Pareto => {
-                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"帕累托价值工程 (Cost vs Carbon vs SF)"), |ui| {
-                                    if ui.button(crate::localize::tr(ui.ctx(),"★ 对选中构件运行帕累托寻优")).clicked() {
-                                        if let Some(id) = self.selected_id {
-                                            self.run_pareto_for_entity(id);
-                                        }
-                                    }
-                                    if let Some(ref rep) = self.pareto_report {
-                                        for c in rep.candidates.iter().take(10) {
-                                            let star = if c.is_pareto_optimal { format!(" {}",crate::localize::tr(ui.ctx(),"★最优")) } else { String::new() };
-                                            let col = if c.is_pareto_optimal { SW_OK } else { SW_MUTED };
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "{}{} | {} {}mm | {}:{} | {}:{}kg | SF:{}",
-                                                    c.option_id,
-                                                    star,
-                                                    c.material_id.replace("mat-", ""),
-                                                    c.section_height_mm,
-                                                    crate::localize::tr(ui.ctx(),"价"),c.direct_cost,
-                                                    crate::localize::tr(ui.ctx(),"碳"),c.embodied_carbon_kgco2e,
-                                                    c.safety_factor
-                                                ))
-                                                .monospace()
-                                                .size(10.0)
-                                                .color(col),
-                                            );
-                                        }
-                                    }
-                                });
+                                self.ve_task_summary(ui);
                                 Self::group_box(ui, crate::localize::tr(ui.ctx(),"i128 空间索引与实例化合批"), |ui| {
                                     ui.label(
                                         RichText::new(crate::localize::tr_message(ui.ctx(),format!(
@@ -2843,6 +2801,8 @@ impl eframe::App for EngCraftDesktopApp {
         // Independent instances never dispatch design source editing actions.
         if self.external_mode(){if let ViewportAction::SelectEntity(id)=vp_action{self.selected_id=Some(id);}return;}
         if self.instance_mode(){self.instance_dispatch(vp_action);return;}
+        // Hypothetical VE context is read-only and never dispatches source editing.
+        if self.ve_preview_active(){return;}
         // Dispatch SolidWorks + Autodesk Viewport Actions
         if self.unconfirmed_feature() {
             if let ViewportAction::SelectEntity(id)=vp_action{self.pick_model_target(id);}

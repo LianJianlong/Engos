@@ -10,7 +10,6 @@ use eng_core::{ExactBBox3D, FixedLength, FxRates};
 use eng_costing::{evaluate_costing, CostingConfig};
 use eng_props::PropertyLibrary;
 use eng_qto::run_qto;
-use eng_sim::{run_simulation, SimulationDomain, SimulationRequest};
 use rust_decimal::prelude::*;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -366,136 +365,8 @@ pub fn compare_vo_snapshots(
 // 3. Value Engineering Multi-Objective Pareto Optimizer (Cost vs Carbon vs SF)
 // ============================================================================
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParetoCandidate {
-    pub option_id: String,
-    pub material_id: String,
-    pub material_name: String,
-    pub section_height_mm: Decimal,
-    pub direct_cost: Decimal,
-    pub embodied_carbon_kgco2e: Decimal,
-    pub safety_factor: Decimal,
-    pub feasible: bool,
-    pub is_pareto_optimal: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParetoOptimizationReport {
-    pub target_entity_id: Uuid,
-    pub target_entity_name: String,
-    pub applied_load_kn_m2: Decimal,
-    pub min_required_sf: Decimal,
-    pub candidates: Vec<ParetoCandidate>,
-    pub recommended_option_id: Option<String>,
-}
-
-/// Evaluates section-depth & material combinations to find the Cost-vs-Carbon Pareto Frontier
-/// subject to structural Safety Factor >= `min_required_sf`.
-pub fn run_pareto_optimization(
-    entity: &EngineeringEntity,
-    prop_lib: &PropertyLibrary,
-    cost_cfg: &CostingConfig,
-    fx: &FxRates,
-    applied_load_kn_m2: Decimal,
-    min_required_sf: Decimal,
-) -> ParetoOptimizationReport {
-    let base_h_mm = entity.dims.height.to_decimal_mm();
-    let height_factors = [dec!(0.75), dec!(0.90), dec!(1.00), dec!(1.15), dec!(1.30)];
-    let candidate_mats = ["mat-steel-s355", "mat-concrete-c35", "mat-wall-pir"];
-
-    let mut candidates = Vec::new();
-    let mut idx = 1usize;
-
-    for mat_id in candidate_mats {
-        let Some(prof) = prop_lib.get(mat_id) else {
-            continue;
-        };
-        for factor in height_factors {
-            let h_mm = (base_h_mm * factor)
-                .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
-                .max(dec!(150));
-            let mut variant = entity.clone();
-            variant.dims.height = FixedLength::from_decimal_mm(h_mm).unwrap_or(entity.dims.height);
-            variant.property_id = Some(mat_id.to_string());
-
-            let Ok(sim) = run_simulation(
-                &variant,
-                prop_lib,
-                &SimulationRequest {
-                    entity_id: variant.id,
-                    domain: SimulationDomain::PhysicalStructural,
-                    load_param: applied_load_kn_m2,
-                    secondary_param: dec!(250),
-                    structural_load_kind:eng_sim::StructuralLoadKind::PressureKnm2,
-                    structural_point_kn:Decimal::ZERO,
-                    structural_screen_factor:min_required_sf.max(dec!(1.5)),
-                    plate:None,
-                },
-            )else{continue;};
-
-            let qto = run_qto(&[variant], prop_lib);
-            let cost = evaluate_costing(&qto, prop_lib, cost_cfg, fx);
-            let carbon_kg = (cost.total_embodied_carbon_tco2e * dec!(1000))
-                .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
-
-            let feasible = sim.safety_factor >= min_required_sf && sim.passed && cost.pricing_issues.is_empty() && qto.unclassified_draft_ids.is_empty();
-            candidates.push(ParetoCandidate {
-                option_id: format!("OPT-{:02}", idx),
-                material_id: mat_id.to_string(),
-                material_name: prof.name.clone(),
-                section_height_mm: h_mm,
-                direct_cost: cost.direct_cost_total,
-                embodied_carbon_kgco2e: carbon_kg,
-                safety_factor: sim.safety_factor,
-                feasible,
-                is_pareto_optimal: false,
-            });
-            idx += 1;
-        }
-    }
-
-    // Determine non-dominated Pareto Frontier among feasible solutions (minimize Cost & Carbon)
-    let len = candidates.len();
-    for i in 0..len {
-        if !candidates[i].feasible {
-            continue;
-        }
-        let mut dominated = false;
-        for j in 0..len {
-            if i == j || !candidates[j].feasible {
-                continue;
-            }
-            let better_or_eq_cost = candidates[j].direct_cost <= candidates[i].direct_cost;
-            let better_or_eq_carb =
-                candidates[j].embodied_carbon_kgco2e <= candidates[i].embodied_carbon_kgco2e;
-            let strictly_better = candidates[j].direct_cost < candidates[i].direct_cost
-                || candidates[j].embodied_carbon_kgco2e < candidates[i].embodied_carbon_kgco2e;
-            if better_or_eq_cost && better_or_eq_carb && strictly_better {
-                dominated = true;
-                break;
-            }
-        }
-        if !dominated {
-            candidates[i].is_pareto_optimal = true;
-        }
-    }
-
-    // Recommend lowest-cost Pareto-optimal feasible option
-    let recommended = candidates
-        .iter()
-        .filter(|c| c.is_pareto_optimal)
-        .min_by_key(|c| c.direct_cost)
-        .map(|c| c.option_id.clone());
-
-    ParetoOptimizationReport {
-        target_entity_id: entity.id,
-        target_entity_name: entity.name.clone(),
-        applied_load_kn_m2,
-        min_required_sf,
-        candidates,
-        recommended_option_id: recommended,
-    }
-}
+mod ve_screening;
+pub use ve_screening::{run_pareto_optimization,MaterialScreeningRequest,MaterialEvidence,ParetoCandidate,ParetoOptimizationReport,screening_variant};
 
 #[cfg(test)]
 mod tests {

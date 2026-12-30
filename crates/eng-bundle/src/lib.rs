@@ -205,6 +205,7 @@ pub struct ProjectDocument {
     pub vo_baseline: Option<VoBaseline>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] pub vo_baseline_history:Vec<VoBaseline>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] pub vo_records:Vec<serde_json::Value>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub ve_records:Vec<serde_json::Value>,
     pub entities: Vec<EngineeringEntity>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub model_features: Vec<ModelFeatureRecord>,

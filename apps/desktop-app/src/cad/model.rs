@@ -265,6 +265,7 @@ impl EngCraftDesktopApp {
         });
     }
     pub(crate) fn model_scene(&self) -> Option<Vec<EngineeringEntity>> {
+        if let Some(scene)=self.ve_scene(){return Some(scene);}
         let e = self.cad_preview()?;
         let mut items = if self.cad.model.context {
             self.doc
