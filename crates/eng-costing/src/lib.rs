@@ -482,6 +482,7 @@ pub fn evaluate_costing(
     let mut total_carbon_kg = Decimal::ZERO;
     let mut total_opex_30yr = Decimal::ZERO;
     let mut pricing_issues=qto.material_issues.clone();
+    pricing_issues.extend(qto.geometry_issues.clone());
 
     for q in &qto.lines {
         let profile=prop_lib.get(&q.property_id).filter(|p|p.validate().is_ok());
@@ -772,7 +773,8 @@ mod tests {
             color_hex: "#cbd5e1".into(),
         };
         let qto = run_qto(&[ent], &lib);
-        assert_eq!(qto.lines.len(), 3); // Concrete + Formwork + Rebar
+        assert_eq!(qto.lines.len(), 1); // Concrete main only; unverified composite assumptions are blocked
+        assert!(qto.geometry_issues.iter().any(|i|i.contains("composite recipe")));
 
         let fx = FxRates::default();
         let intl = evaluate_costing(

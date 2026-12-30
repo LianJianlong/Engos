@@ -363,9 +363,19 @@ impl ExactDimension3D {
     }
 }
 
+/// Explicit through-opening direction relative to native host axes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OpeningOrientation {
+    /// Rectangular X/Z face, fully through Y thickness.
+    WallXzThroughY,
+    /// Rectangular X/Y face, fully through Z thickness.
+    SlabXyThroughZ,
+}
 /// Exact opening / cutout on a wall or slab (stored in integer nm).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExactOpening {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub orientation:Option<OpeningOrientation>,
     pub id: String,
     pub label: String,
     pub width: FixedLength,

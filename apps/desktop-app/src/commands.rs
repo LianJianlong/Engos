@@ -553,20 +553,7 @@ impl EngCraftDesktopApp {
             if e.time.start_day < 1 || e.time.end_day < e.time.start_day {
                 errors.push(format!("{} · 排期无效", e.name));
             }
-            if e.openings.iter().any(|o| {
-                o.width.as_nm() <= 0
-                    || o.height.as_nm() <= 0
-                    || o.offset_x.as_nm() < 0
-                    || o.sill_height.as_nm() < 0
-                    || o.offset_x
-                        .checked_add(o.width)
-                        .map_or(true, |x| x > e.dims.length)
-                    || o.sill_height
-                        .checked_add(o.height)
-                        .map_or(true, |z| z > e.dims.height)
-            }) {
-                errors.push(format!("{} · 洞口越界或无效", e.name));
-            }
+            if !e.openings.is_empty(){if let Err(err)=eng_qto::opening::opening_measure(e){errors.push(format!("{} · 原生洞口：{err}",e.name));}}
         }
         self.show_report("工程完整性检查",format!("Rev {} · {} 件 · {} 项异常\n检查尺寸、包围盒、UUID、洞口与工期。未检查实体拓扑。\n{}",self.doc.revision,self.doc.entities.len(),errors.len(),errors.join("\n")));
     }
@@ -584,40 +571,24 @@ impl EngCraftDesktopApp {
             })
             .collect::<Vec<_>>();
         self.show_report(
-            "模板与钢筋估算",
+            "模板与钢筋待核",
             if rows.is_empty() {
-                "当前没有模板或钢筋子目，请检查混凝土构件的成对赋码。".into()
+                format!("模板/钢筋需独立可核工程量及明确单价，不默认套用135kg/m³或估算价格。\n{}",self.qto.geometry_issues.iter().filter(|i|i.contains("composite recipe")).cloned().collect::<Vec<_>>().join("\n"))
             } else {
                 rows.join("\n")
             },
         );
     }
     pub(super) fn opening_check(&mut self) {
-        let rows = self
-            .doc
-            .entities
-            .iter()
-            .filter(|e| !e.openings.is_empty())
-            .map(|e| {
-                let v = eng_qto::measure_entity_exact(e);
-                format!(
-                    "{} · {} 处 · 扣减 {} m² · 净量 {} m³",
-                    e.name,
-                    e.openings.len(),
-                    v.opening_deduction_m2,
-                    v.net_volume_m3
-                )
-            })
-            .collect::<Vec<_>>();
-        self.show_report(
-            "NRM2 洞口扣减",
-            format!(
-                "原生洞口阈值 {} m² · {} 件\n{}",
-                eng_qto::NRM2_OPENING_DEDUCTION_THRESHOLD_M2,
-                rows.len(),
-                rows.join("\n")
-            ),
-        );
+        let rows=self.doc.entities.iter().filter(|e|!e.openings.is_empty()).map(|e|{
+            match eng_qto::measurement_trace(e){
+                Ok(t)=>format!("{} · {}洞口 · 物理净量 {:?}m³ · 商业净量 {:?}m³ · 规则 {} v{} · {}",t.entity_name,t.openings.len(),t.physical_net_volume_m3,t.contractual_net_volume_m3,t.rule_id,t.rule_version,t.source),
+                Err(err)=>format!("{} · 待核、排除正式工程量：{err}",e.name)
+            }
+        }).collect::<Vec<_>>();
+        self.show_report("洞口计量与项目规则",format!("原生墙/板贯通矩形洞口；物理与商业净量分列。规则须项目依据确认，不声称通用NRM2阈值。
+{} 件
+{}",rows.len(),rows.join("\n")));
     }
     pub(super) fn rebuild_checked(&mut self) {
         let mut entities = self.doc.entities.clone();

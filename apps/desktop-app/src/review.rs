@@ -164,6 +164,8 @@ impl EngCraftDesktopApp {
         for id in &self.qto.unclassified_draft_ids {
             rows[7].push((Some(*id), "未赋码草稿未纳入计量".into()))
         }
+        for issue in self.qto.geometry_issues.iter().chain(self.qto.material_issues.iter()){rows[7].push((None,issue.clone()));}
+        for issue in &self.cost.pricing_issues{rows[8].push((None,issue.clone()));}
         let mut quantities = BTreeMap::new();
         for q in &self.qto.lines {
             if quantities.insert((q.entity_id, &q.line_id), q).is_some()

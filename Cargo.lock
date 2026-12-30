@@ -1217,6 +1217,7 @@ dependencies = [
  "eng-core",
  "eng-props",
  "eng-tags",
+ "geo",
  "rust_decimal",
  "rust_decimal_macros",
  "serde",

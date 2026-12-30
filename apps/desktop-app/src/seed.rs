@@ -254,7 +254,7 @@ pub fn build_seed_project() -> ProjectDocument {
             locked_by: None,
             color_hex: "#cbd5e1".into(),
         },
-        // 7. Building BIM: North Insulated Wall with 2 Openings (tests NRM2 0.50m2 rule!)
+        // 7. Building BIM: North Insulated Wall with 2 Openings (legacy wall 0.50m² provisional project assumption)
         EngineeringEntity {
             id: wall_n_id,
             name: "North PIR Insulated Envelope Wall".into(),
@@ -266,6 +266,7 @@ pub fn build_seed_project() -> ProjectDocument {
             cylinder: None,
             openings: vec![
                 ExactOpening {
+                    orientation:None,
                     id: "op-door-01".into(),
                     label: "Equipment Access Door (6.00 m2 - Deducted)".into(),
                     width: FixedLength::from_mm(2500),
@@ -274,8 +275,9 @@ pub fn build_seed_project() -> ProjectDocument {
                     sill_height: FixedLength::ZERO,
                 },
                 ExactOpening {
+                    orientation:None,
                     id: "op-louver-02".into(),
-                    label: "Small Pressure Relief Vent (0.36 m2 - NOT Deducted per NRM2)".into(),
+                    label: "Small Pressure Relief Vent (0.36 m2 - not commercially deducted under legacy project assumption)".into(),
                     width: FixedLength::from_mm(600),
                     height: FixedLength::from_mm(600),
                     offset_x: FixedLength::from_mm(9000),
@@ -291,7 +293,7 @@ pub fn build_seed_project() -> ProjectDocument {
             },
             classification: TagClassification::Classified {
                 pbs: PbsTag::new("EPC01", RibaStage::S4TechnicalDesign, "L01", "Ss_25_10_30", "ARC", 7, "North Wall").unwrap(),
-                cbs: CbsTag::new("rics-nrm-intl", "CBS-02.5.1", "NRM2-14.1.1", "PIR 150mm insulated cladding wall; openings >=0.50m2 deducted", "m2", None).unwrap(),
+                cbs: CbsTag::new("rics-nrm-intl", "CBS-02.5.1", "NRM2-14.1.1", "PIR 150mm insulated cladding wall; legacy wall assumption: openings >=0.50m2 commercially deducted (provisional)", "m2", None).unwrap(),
             },
             property_id: Some("mat-wall-pir".into()),
             property_overrides: BTreeMap::new(),
@@ -498,6 +500,7 @@ pub fn build_seed_project() -> ProjectDocument {
         earthworks: SiteEarthworksGrid::sample_site(),
         property_library: PropertyLibrary::default(),
         material_audit:vec![],
+        qto_audit:vec![],
         costing_config: CostingConfig::for_standard("rics-nrm-intl", Currency::USD, 165),
     }
 }

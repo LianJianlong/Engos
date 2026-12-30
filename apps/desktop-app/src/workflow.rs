@@ -58,7 +58,7 @@ impl EngCraftDesktopApp {
         if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}
         if i==5&&mark==Done{self.refresh_document();if let Err(e)=self.assembly_ready(){self.notify(e,true);return;}}
         if i==6&&mark==Done{let r=if self.external_mode()||!self.doc.imported_motion.is_empty(){self.external_completion_check()}else{self.activity_completion_check()};if let Err(e)=r{self.notify(e,true);return;}}
-        if i==7&&mark==Done&&!self.qto.material_issues.is_empty(){self.notify("材料与质量/算量不完整，先修复再完成",true);return;}
+        if i==7&&mark==Done&&(self.qto_rule_pending()||!self.qto.material_issues.is_empty()||!self.qto.geometry_issues.is_empty()){self.notify("材料与几何/算量不完整，先修复再完成",true);return;}
         if i==8&&mark==Done&&!self.cost.pricing_issues.is_empty(){self.notify("存在未计价项，不能标记完整算价",true);return;}
         self.doc.workflow.steps[i] = mark;
         self.doc.workflow.needs_review[i] = false;
@@ -196,7 +196,9 @@ mod tests {
             if skip_assembly{other.mark_and_advance(Done);assert_eq!(other.step_index(),5);}
             let skip_motion=j==6&&other.external_mode()&&other.external_completion_check().is_err();
             if skip_motion{other.mark_and_advance(Done);assert_eq!(other.step_index(),6);}
-            other.mark_and_advance(if j == 8||skip_assembly||skip_motion { Skipped } else { Done });
+            let skip_qto=j==7&&(!other.qto.geometry_issues.is_empty()||!other.qto.material_issues.is_empty());
+            if skip_qto{other.mark_and_advance(Done);assert_eq!(other.step_index(),7);}
+            other.mark_and_advance(if j == 8||skip_assembly||skip_motion||skip_qto { Skipped } else { Done });
         }
         assert!(other.doc.workflow.steps.iter().all(|m| *m != Pending));
         assert_eq!(other.step_index(), 11);
@@ -298,7 +300,9 @@ fn geometry_reopens_completed_checks_only() {
     assert!(a.doc.workflow.needs_review[7]);
     a.switch_module(ModuleId::Qto);
     a.mark_and_advance(Done);
-    assert!(!a.doc.workflow.needs_review[7]);
+    assert!(a.doc.workflow.needs_review[7]); // seed contains unresolved geometry/allowances; do not falsely close
+    assert_eq!(a.doc.workflow.steps[7],Pending);
+    a.mark_and_advance(Skipped);assert!(!a.doc.workflow.needs_review[7]);
 }
 
 #[test]

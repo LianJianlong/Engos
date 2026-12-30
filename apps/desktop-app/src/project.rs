@@ -204,6 +204,7 @@ pub(super) fn blank_document()->ProjectDocument{
         },
         property_library:Default::default(),
         material_audit:vec![],
+        qto_audit:vec![],
         costing_config,
     }
 }

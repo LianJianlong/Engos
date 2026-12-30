@@ -14,3 +14,4 @@ serde_json.workspace = true
 rust_decimal.workspace = true
 rust_decimal_macros.workspace = true
 uuid.workspace = true
+geo = {version="0.31", default-features=false, features=["earcutr","use-serde"]}

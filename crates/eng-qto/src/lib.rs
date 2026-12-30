@@ -1,11 +1,13 @@
 #![deny(clippy::float_arithmetic)]
 
-//! Exact Zero-Float Quantity Takeoff (QTO) Engine with NRM2 Measurement & Deduction Rules.
+//! Source-traced quantity takeoff: native Decimal measures and independently reconciled numerical CAD layers.
 //!
 //! Governance:
 //! - Strictly excludes `TagClassification::Draft` entities from official QTO & lists them
 //!   explicitly in `unclassified_draft_ids` so engineers can audit zero-omission compliance.
-//! - Computes every area, volume, mass, and deduction purely in `Decimal` with full formula trace.
+//! - Native lengths/deductions/mass use Decimal; horizontal CAD layer geometry is numerical.
+//! - Explicit category-bound project assumptions are not formal NRM2 certification. Unsupported
+//!   geometry, materials and composite quantities remain flagged, rather than fabricated.
 
 use eng_bim::{EngineeringEntity, EntityCategory};
 use eng_core::ExactMeasures;
@@ -16,8 +18,11 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+pub mod opening;
+mod layers;
+use opening::{opening_measure,OpeningTakeoff,OpeningRule};
 
-/// NRM2 opening deduction threshold: openings < 0.50 m2 are NOT deducted.
+/// Legacy native wall project assumption (not an across-category NRM2 rule).
 pub const NRM2_OPENING_DEDUCTION_THRESHOLD_M2: Decimal = dec!(0.50);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,13 +40,29 @@ pub struct QtoLineItem {
     pub wastage_pct: Decimal,
     pub billable_quantity: Decimal,
     pub mass_kg: Decimal,
+    #[serde(default)]
+    pub mass_known:bool,
+    #[serde(default)]
+    pub quantity_status:String,
     pub formula_audit: String,
     pub is_composite_subitem: bool,
     pub subitem_rate_override: Option<Decimal>,
 }
 
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MeasurementTrace{
+    pub entity_id:Uuid,pub entity_name:String,pub category:String,pub rule_id:String,pub rule_version:u32,
+    pub source:String,pub host_length_m:Decimal,pub host_width_m:Decimal,pub host_height_m:Decimal,
+    pub physical_gross_volume_m3:Option<Decimal>,pub physical_net_volume_m3:Option<Decimal>,
+    pub contractual_net_volume_m3:Option<Decimal>,pub contractual_net_area_m2:Option<Decimal>,
+    pub openings:Vec<OpeningTakeoff>,pub opening_rule:Option<OpeningRule>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QtoReport {
+    #[serde(default)]
+    pub measurement_traces:Vec<MeasurementTrace>,
+    #[serde(default)]
+    pub geometry_issues:Vec<String>,
     #[serde(default)]
     pub schedule_days: i32,
     pub total_classified_entities: usize,
@@ -89,12 +110,12 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
             .and_then(|v| v.parse::<Decimal>().ok())
             .filter(|v| *v >= Decimal::ZERO)
     };
-    let gross_vol = profile("cad.volume_m3").unwrap_or_else(|| entity.dims.volume_m3());
+    let gross_vol = profile("cad.volume_m3").unwrap_or(l*w*h);
     let gross_area = match entity.category {
-        EntityCategory::BimWall | EntityCategory::BimCurtainWall => entity.dims.elevation_area_m2(),
-        EntityCategory::BimSlab | EntityCategory::SiteEarthworks => entity.dims.footprint_area_m2(),
-        EntityCategory::MepDuct => entity.dims.lateral_area_m2(),
-        _ => entity.dims.footprint_area_m2(),
+        EntityCategory::BimWall | EntityCategory::BimCurtainWall => l*h,
+        EntityCategory::BimSlab | EntityCategory::SiteEarthworks => l*w,
+        EntityCategory::MepDuct => Decimal::from(2)*(w+h)*l,
+        _ => l*w,
     };
 
     let gross_area = match entity.category {
@@ -103,17 +124,11 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
         }
         _ => gross_area,
     };
-    // Apply NRM2 deduction rule: only deduct openings >= 0.50 m2
-    let mut deducted_area = Decimal::ZERO;
-    let mut deducted_vol = Decimal::ZERO;
-    for op in &entity.openings {
-        let a = op.area_m2();
-        if a >= NRM2_OPENING_DEDUCTION_THRESHOLD_M2 {
-            deducted_area += a;
-            deducted_vol +=
-                (a * w).round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero);
-        }
-    }
+    // Native opening rules are category-specific. Unsupported/invalid data
+    // are excluded by run_qto; this compatibility helper is not a validity gate.
+    let checked=if entity.openings.is_empty(){None}else{opening_measure(entity).ok()};
+    let deducted_area=checked.as_ref().map(|(_,ops)|ops.iter().map(|o|o.commercial_area_m2).sum()).unwrap_or(Decimal::ZERO);
+    let deducted_vol=checked.as_ref().map(|(_,ops)|ops.iter().map(|o|o.commercial_volume_m3).sum()).unwrap_or(Decimal::ZERO);
 
     let net_area = (gross_area - deducted_area).max(Decimal::ZERO);
     let net_vol = (gross_vol - deducted_vol).max(Decimal::ZERO);
@@ -146,13 +161,49 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
     }
 }
 
-/// Runs full QTO across all entities using NRM2 rules & composite recipes.
+/// Validated, source-traced measurement. CAD layer quantities are already net:
+/// never deduct native openings again. Imported reference meshes and invalid
+/// derived quantities do not become official takeoff from envelopes.
+pub fn measurement_trace(e:&EngineeringEntity)->Result<MeasurementTrace,String>{
+    if [e.dims.length,e.dims.width,e.dims.height].iter().any(|d|!(1..=10_000_000_000_000).contains(&d.as_nm())){
+        return Err("尺寸必须为正且不超过10km".into())
+    }
+    if e.property_overrides.contains_key("engos.reference.mesh"){return Err("参照网格未核定实体量".into())}
+    let has_profile=e.property_overrides.contains_key("engcraft.profile.v1");
+    let derived=["cad.volume_m3","cad.area_m2","cad.surface_m2"].iter().any(|k|e.property_overrides.contains_key(*k));
+    if derived&&!has_profile{return Err("有派生数量但缺少原始CAD轮廓".into())}
+    if has_profile{
+        if e.cylinder.is_some()||!e.openings.is_empty(){return Err("CAD净轮廓与原生洞口/圆柱混用，禁止重复扣减".into())}
+        layers::verify(e)?;
+    }
+    if let Some(cyl)=&e.cylinder{
+        if !e.openings.is_empty(){return Err("圆柱与原生洞口混用".into())}
+        if !(1..=10_000_000_000_000).contains(&cyl.outer_diameter.as_nm())||!(1..=10_000_000_000_000).contains(&cyl.length.as_nm())||cyl.wall_thickness.as_nm()<0||cyl.wall_thickness.as_nm()>cyl.outer_diameter.as_nm()/2{
+            return Err("圆柱尺寸或壁厚无效".into())
+        }
+    }
+    let (opening_rule,openings)=if e.openings.is_empty(){(None,vec![])}else{let (r,o)=opening_measure(e)?;(Some(r),o)};
+    let m=measure_entity_exact(e);
+    let solid_native=matches!(e.category,EntityCategory::BimColumn|EntityCategory::BimBeam|EntityCategory::BimSlab|EntityCategory::BimWall|EntityCategory::SiteEarthworks|EntityCategory::SketchExtrusion);
+    let known_volume=solid_native||has_profile||e.cylinder.is_some();
+    let physical=known_volume.then(||m.gross_volume_m3-openings.iter().map(|o|o.actual_volume_m3).sum::<Decimal>());
+    let area_supported=if has_profile{matches!(e.category,EntityCategory::SketchExtrusion|EntityCategory::BimSlab)}else{e.cylinder.is_some()||matches!(e.category,EntityCategory::BimWall|EntityCategory::BimCurtainWall|EntityCategory::BimSlab|EntityCategory::SiteEarthworks|EntityCategory::SketchExtrusion|EntityCategory::MepDuct)};
+    let (id,source)=if let Some(r)=&opening_rule{(r.id.clone(),r.source.clone())}else if has_profile{("cad-committed-net-v1".into(),"CAD original horizontal layers numerically reconciled; numerical geometry; already net, gross-before-cut unavailable".into())}else if e.cylinder.is_some(){("native-cylinder-v1".into(),"native analytic cylinder or pipe; exact stored dimensions and fixed pi; hollow material net".into())}else if solid_native{("native-rect-solid-v1".into(),"native rectangular solid prism, not a normative measurement standard".into())}else{("native-envelope-v1".into(),"native envelope only: physical material volume/mass unknown".into())};
+    Ok(MeasurementTrace{entity_id:e.id,entity_name:e.name.clone(),category:e.category.as_str().into(),rule_id:id,rule_version:1,source,host_length_m:m.length_m,host_width_m:m.width_m,host_height_m:m.height_m,
+        physical_gross_volume_m3:if has_profile||e.cylinder.is_some(){None}else{known_volume.then_some(m.gross_volume_m3)},physical_net_volume_m3:physical,contractual_net_volume_m3:known_volume.then_some(m.net_volume_m3),contractual_net_area_m2:area_supported.then_some(m.net_area_m2),openings,opening_rule})
+
+}
+
+/// Runs validated project-assumption QTO, with unsupported/unconfirmed quantities reported separately.
 pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> QtoReport {
     let mut lines = Vec::new();
     let mut unclassified_draft_ids = Vec::new();
     let mut unclassified_draft_names = Vec::new();
     let mut classified_count = 0usize;
     let mut material_issues=Vec::new();
+    let mut geometry_issues=Vec::new();let mut measurement_traces=Vec::new();
+    let mut seen=std::collections::BTreeSet::new();
+    let duplicates:std::collections::BTreeSet<_>=entities.iter().filter_map(|e|if !seen.insert(e.id){Some(e.id)}else{None}).collect();
     let mut total_concrete_m3 = Decimal::ZERO;
     let mut total_steel_kg = Decimal::ZERO;
     let mut total_mass_kg = Decimal::ZERO;
@@ -166,11 +217,12 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
                 continue;
             }
             TagClassification::Classified { pbs, cbs } => {
-                classified_count += 1;
                 (pbs, cbs)
             }
         };
 
+        if duplicates.contains(&ent.id){geometry_issues.push(format!("{} [{}]: duplicate entity UUID, excluded from takeoff",ent.name,ent.id));continue;}
+        let trace=match measurement_trace(ent){Ok(t)=>t,Err(e)=>{geometry_issues.push(format!("{} [{}]: {}",ent.name,ent.id,e));continue;}};
         let m = measure_entity_exact(ent);
         let prop_id = ent.property_id.clone().unwrap_or_default();
         let profile = prop_lib.get(&prop_id).filter(|p|p.validate().is_ok());
@@ -181,53 +233,54 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
         let wastage=profile.filter(|p|p.cost.unit==cbs.unit).map(|p|p.cost.wastage_pct).unwrap_or(Decimal::ZERO);
         if let Some(p)=profile{if p.cost.unit!=cbs.unit{material_issues.push(format!("{}: CBS unit {} vs material unit {}; billable waste basis unknown",ent.name,cbs.unit,p.cost.unit));}}
 
-        // Physical mass uses actual opening volume, not the NRM2 small-opening
-        // commercial deduction threshold. Native cylinder/profile data already
-        // account for internal holes; explicit wall openings are separate.
-        let physical_vol=if ent.cylinder.is_some(){m.gross_volume_m3}else{
-            (m.gross_volume_m3-ent.openings.iter().map(|o|o.area_m2()*m.width_m).sum::<Decimal>()).max(Decimal::ZERO)
-        };
-        let effective_vol = if ent.category==EntityCategory::MepSkidFrame{(physical_vol*dec!(0.18)).round_dp_with_strategy(6,RoundingStrategy::MidpointAwayFromZero)}else{physical_vol};
-        let mass_kg = (effective_vol * density).round_dp_with_strategy(3,RoundingStrategy::MidpointAwayFromZero);
-        total_mass_kg += mass_kg;
-        if cbs.unit=="kg" && profile.is_none(){continue;}
+        let display=|v:Option<Decimal>|v.map(|d|d.to_string()).unwrap_or("UNKNOWN".into());
+        let rule_detail=trace.opening_rule.as_ref().map(|r|format!("; opening area threshold={} m2; user basis confirmed={}",r.threshold_m2,r.confirmed)).unwrap_or_default();
+        let rule_summary=format!("rule={} v{}{}; {}; physical net={} m3; contractual net={} m3",trace.rule_id,trace.rule_version,rule_detail,trace.source,display(trace.physical_net_volume_m3),display(trace.contractual_net_volume_m3));
+        if trace.opening_rule.as_ref().is_some_and(|r|!r.confirmed){geometry_issues.push(format!("{}: opening measurement rule is an unconfirmed project assumption; commercial quantity provisional",ent.name));}
+        if trace.physical_net_volume_m3.is_none(){geometry_issues.push(format!("{}: physical material volume/mass unknown; envelope cannot be treated as solid",ent.name));}
+        measurement_traces.push(trace.clone());
+        let physical_vol=trace.physical_net_volume_m3;
+        let known_mass=physical_vol.zip(profile).map(|(v,p)|(v*p.physical.density_kg_m3).round_dp_with_strategy(3,RoundingStrategy::MidpointAwayFromZero));
+        let mass_kg=known_mass.unwrap_or(Decimal::ZERO);
+        total_mass_kg+=mass_kg;
+        if profile.is_some_and(|p|p.category=="Concrete"){total_concrete_m3+=physical_vol.unwrap_or_default();}
+        if profile.is_some_and(|p|p.category=="StructuralSteel"){total_steel_kg+=mass_kg;}
+        if cbs.unit=="kg" && known_mass.is_none(){continue;}
         if !matches!(cbs.unit.as_str(),"kg"|"m3"|"m2"|"m"|"nr"){
             material_issues.push(format!("{}: unsupported CBS unit {}",ent.name,cbs.unit));continue;
         }
+        if cbs.unit=="m3"&&trace.contractual_net_volume_m3.is_none()||cbs.unit=="m2"&&trace.contractual_net_area_m2.is_none(){
+            geometry_issues.push(format!("{}: category has no supported verified {} measurement rule",ent.name,cbs.unit));continue;
+        }
+        if cbs.unit=="m"&&!(ent.cylinder.is_some()||matches!(ent.category,EntityCategory::BimBeam|EntityCategory::BimColumn|EntityCategory::BimWall|EntityCategory::MepPipe|EntityCategory::MepDuct|EntityCategory::MepCableTray)){geometry_issues.push(format!("{}: unsupported native length rule",ent.name));continue;}
+        classified_count+=1;
         let (raw_qty, formula) = match cbs.unit.as_str() {
             "m3" => {
-                if ent.category == EntityCategory::BimColumn
-                    || ent.category == EntityCategory::BimSlab
-                    || ent.category == EntityCategory::BimBeam
-                {
-                    total_concrete_m3 += m.net_volume_m3;
-                }
                 (
                     m.net_volume_m3,
                     format!(
-                        "NetVol = {}m x {}m x {}m - ded({}m2) = {} m3",
-                        m.length_m, m.width_m, m.height_m, m.opening_deduction_m2, m.net_volume_m3
+                        "Commercial NetVol = measured base {} m3 - validated deduction {} m3 = {} m3",
+                        m.gross_volume_m3, m.gross_volume_m3-m.net_volume_m3, m.net_volume_m3
                     ),
                 )
             }
             "m2" => (
                 m.net_area_m2,
                 format!(
-                    "NetArea = Gross({} m2) - Openings>=0.50m2({} m2) = {} m2",
+                    "Commercial measured area = verified category face/exterior/projected base({} m2) - category rule deduction({} m2) = {} m2",
                     m.gross_area_m2, m.opening_deduction_m2, m.net_area_m2
                 ),
             ),
             "m" => (
-                m.length_m,
-                format!("CenterlineLen = {} m (OD={} m)", m.length_m, m.width_m),
+                if ent.category==EntityCategory::BimColumn&&ent.cylinder.is_none(){m.height_m}else{m.length_m},
+                format!("Native linear extent = {} m (not a routed centerline)", if ent.category==EntityCategory::BimColumn&&ent.cylinder.is_none(){m.height_m}else{m.length_m}),
             ),
             "kg" => {
-                total_steel_kg += mass_kg;
                 (
                     mass_kg,
                     format!(
-                        "Mass = EffVol({} m3) x Density({} kg/m3) = {} kg",
-                        effective_vol, density, mass_kg
+                        "Mass = verified physical net volume({} m3) x Density({} kg/m3) = {} kg",
+                        display(physical_vol), density, mass_kg
                     ),
                 )
             }
@@ -238,7 +291,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
 
         lines.push(QtoLineItem {
-            line_id: format!("QTO-{}-MAIN", &ent.id.to_string()[..8]),
+            line_id: format!("QTO-{}-MAIN", ent.id),
             entity_id: ent.id,
             entity_name: ent.name.clone(),
             pbs_code: pbs.full_code(),
@@ -251,110 +304,17 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             wastage_pct: wastage,
             billable_quantity: billable,
             mass_kg,
-            formula_audit:format!("{formula} | mass basis physical volume={} m3 x density={} kg/m3; {} | material source: {}",effective_vol,density,if profile.is_none(){"UNKNOWN mass; 0 placeholder"}else if ent.category==EntityCategory::MepSkidFrame{"ESTIMATED skid fill 0.18"}else{"all explicit openings deducted"},profile.map(|p|p.source_description()).unwrap_or("unassigned")),
+            mass_known:known_mass.is_some(),quantity_status:if trace.opening_rule.as_ref().is_some_and(|r|!r.confirmed){"PROVISIONAL project opening rule".into()}else{"Validated geometry / project measurement basis".into()},
+            formula_audit:format!("{formula} | {rule_summary} | mass basis physical volume={} m3 x density={} kg/m3; {} | material source: {}",display(physical_vol),density,if known_mass.is_none(){"UNKNOWN mass; 0 placeholder excluded from known mass subtotal"}else{"all validated openings deducted"},profile.map(|p|p.source_description()).unwrap_or("unassigned")),
             is_composite_subitem: false,
             subitem_rate_override: None,
         });
 
-        // Expand Composite CBS Recipes (1 atomic CBS tag -> N deterministic NRM2 sub-lines!)
-        if let Some(ref recipe) = cbs.composite_recipe {
-            match recipe.as_str() {
-                "rc_column_composite" | "rc_slab_composite" => {
-                    // Sub-item 1: Formwork (m2)
-                    if m.formwork_area_m2 > Decimal::ZERO {
-                        let fw_bill = (m.formwork_area_m2 * dec!(1.05))
-                            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
-                        lines.push(QtoLineItem {
-                            line_id: format!("QTO-{}-FW", &ent.id.to_string()[..8]),
-                            entity_id: ent.id,
-                            entity_name: format!("{} [Formwork]", ent.name),
-                            pbs_code: pbs.full_code(),
-                            cbs_code: format!("{}.FW", cbs.cbs_code),
-                            nrm_section: "NRM2-11.13.1".into(),
-                            description: format!("Sawn/plywood formwork to {}", ent.name),
-                            property_id: prop_id.clone(),
-                            unit: "m2".into(),
-                            raw_quantity: m
-                                .formwork_area_m2
-                                .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
-                            wastage_pct: dec!(5.0),
-                            billable_quantity: fw_bill,
-                            mass_kg: Decimal::ZERO,
-                            formula_audit: format!(
-                                "FormworkContactArea = {} m2 (+5% waste)",
-                                m.formwork_area_m2
-                            ),
-                            is_composite_subitem: true,
-                            subitem_rate_override: Some(dec!(48.50)),
-                        });
-                    }
-                    // Sub-item 2: B500B Reinforcement Steel (135 kg/m3)
-                    let rebar_ratio = dec!(135);
-                    let rebar_kg = (m.net_volume_m3 * rebar_ratio)
-                        .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
-                    let rebar_bill = (rebar_kg * dec!(1.04))
-                        .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
-                    total_steel_kg += rebar_kg;
-                    lines.push(QtoLineItem {
-                        line_id: format!("QTO-{}-RB", &ent.id.to_string()[..8]),
-                        entity_id: ent.id,
-                        entity_name: format!("{} [Rebar B500B]", ent.name),
-                        pbs_code: pbs.full_code(),
-                        cbs_code: format!("{}.RB", cbs.cbs_code),
-                        nrm_section: "NRM2-11.20.1".into(),
-                        description: format!(
-                            "High-tensile B500B bar reinforcement to {}",
-                            ent.name
-                        ),
-                        property_id: prop_id.clone(),
-                        unit: "kg".into(),
-                        raw_quantity: rebar_kg,
-                        wastage_pct: dec!(4.0),
-                        billable_quantity: rebar_bill,
-                        mass_kg: rebar_kg,
-                        formula_audit: format!(
-                            "Rebar = NetVol({} m3) x 135 kg/m3 = {} kg (+4% lap/waste)",
-                            m.net_volume_m3, rebar_kg
-                        ),
-                        is_composite_subitem: true,
-                        subitem_rate_override: Some(dec!(1.95)),
-                    });
-                }
-                "mep_pipe_insulated" => {
-                    // Sub-item: Thermal Insulation & Cladding Jacket (m2 outer area)
-                    let ins_bill = (m.surface_area_m2 * dec!(1.05))
-                        .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
-                    lines.push(QtoLineItem {
-                        line_id: format!("QTO-{}-INS", &ent.id.to_string()[..8]),
-                        entity_id: ent.id,
-                        entity_name: format!("{} [Thermal Insulation]", ent.name),
-                        pbs_code: pbs.full_code(),
-                        cbs_code: format!("{}.INS", cbs.cbs_code),
-                        nrm_section: "NRM2-38.9.1".into(),
-                        description: format!(
-                            "50mm elastomeric thermal insulation + Al cladding to {}",
-                            ent.name
-                        ),
-                        property_id: prop_id.clone(),
-                        unit: "m2".into(),
-                        raw_quantity: m
-                            .surface_area_m2
-                            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
-                        wastage_pct: dec!(5.0),
-                        billable_quantity: ins_bill,
-                        mass_kg: Decimal::ZERO,
-                        formula_audit: format!(
-                            "OuterPipeArea = PI x OD x L = {} m2 (+5% waste)",
-                            m.surface_area_m2
-                        ),
-                        is_composite_subitem: true,
-                        subitem_rate_override: Some(dec!(62.00)),
-                    });
-                }
-                _ => {}
-            }
+        if let Some(recipe)=&cbs.composite_recipe{
+            geometry_issues.push(format!("{}: composite recipe {} not separately quantified/priced; no assumed rebar ratio, waste, contact area or unit rate. Main item only; review inclusion before completion",ent.name,recipe));
         }
         if ent.property_overrides.get("cad.source_sketch_stale").is_some_and(|v| v == "true") || ent.property_overrides.get("cad.feature_dependency_stale").is_some_and(|v| v == "true") {
+            geometry_issues.push(format!("{}: committed geometry has stale source/feature dependencies; measured quantity requires review",ent.name));
             for line in &mut lines[line_start..] {
                 line.formula_audit.push_str(" | REVIEW: source sketch changed or model feature dependency requires review; quantity is committed model, not rebuilt geometry");
             }
@@ -362,6 +322,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
     }
 
     QtoReport {
+        measurement_traces,geometry_issues,
         schedule_days: eng_bim::schedule_days(entities),
         total_classified_entities: classified_count,
         material_issues,
@@ -398,6 +359,7 @@ mod tests {
             cylinder: None,
             openings: vec![
                 ExactOpening {
+                    orientation:None,
                     id: "op1".into(),
                     label: "Small Louver (0.36 m2 - NOT deducted)".into(),
                     width: FixedLength::from_mm(600),
@@ -406,6 +368,7 @@ mod tests {
                     sill_height: FixedLength::from_mm(2000),
                 },
                 ExactOpening {
+                    orientation:None,
                     id: "op2".into(),
                     label: "Double Door (4.00 m2 - DEDUCTED)".into(),
                     width: FixedLength::from_mm(2000),

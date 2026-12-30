@@ -461,6 +461,13 @@ fn traces(e: &EngineeringEntity, v: View, z: f32) -> Vec<Trace> {
     }
     let mut paths = vec![outline(b)];
     for op in &e.openings {
+        if e.category==eng_bim::EntityCategory::BimSlab{
+            if op.orientation==Some(eng_core::OpeningOrientation::SlabXyThroughZ)&&v.plan()&&(v!=View::Section||z>=z0&&z<z0+h){
+                let x=org.x+mm(op.offset_x);let y=org.y+mm(op.sill_height);
+                paths.push(outline(Rect::from_two_pos(v.project(x,y,z0),v.project(x+mm(op.width),y+mm(op.height),z0))));
+            }
+            continue;
+        }
         let x = org.x + mm(op.offset_x);
         let zz = z0 + mm(op.sill_height);
         let width = mm(op.width);

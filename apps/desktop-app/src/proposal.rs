@@ -250,7 +250,9 @@ mod tests {
         let proposed = a.proposals.pending.as_ref().unwrap().items.clone();
         a.accept_proposal();
         assert!(a.doc.entities.ends_with(&proposed));
-        assert_ne!(a.cost.grand_total_incl_tax, initial.2);
+        // The new skid envelope is not a measured steel mass; no inferred price.
+        assert_eq!(a.cost.grand_total_incl_tax, initial.2);
+        assert!(a.qto.geometry_issues.iter().any(|i|i.contains("physical material volume/mass unknown")));
         a.undo_proposal();
         assert_eq!(
             (a.doc.entities, a.selected_id, a.cost.grand_total_incl_tax),

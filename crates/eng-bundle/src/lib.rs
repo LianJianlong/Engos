@@ -196,6 +196,8 @@ pub struct ProjectDocument {
     pub property_library: PropertyLibrary,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub material_audit:Vec<serde_json::Value>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub qto_audit:Vec<serde_json::Value>,
     pub costing_config: CostingConfig,
 }
 

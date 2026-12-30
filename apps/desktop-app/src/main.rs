@@ -738,6 +738,7 @@ impl EngCraftDesktopApp {
         match recovery::write_complete(&path, bytes) {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
+            Ok(()) if filename.ends_with(".ecp") && self.qto_rule_pending() => self.notify(format!("已保存已确认工程（未确认计量规则预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.external_pending() => self.notify(format!("已保存已提交工程（未确认4D场景预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.activity_has_pending() => self.notify(format!("已保存已提交工程（未确认活动计划预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.instance_has_pending_preview() => self.notify(format!("已保存已提交工程（未确认的实例事务预览未纳入）：{}",path.display()),true),
@@ -796,6 +797,7 @@ impl EngCraftDesktopApp {
         self.sim_state=Default::default();
         self.sim_state.restore_cases(&doc);
         self.props_state=Default::default();
+        self.qto_cost_state=Default::default();
         self.assembly_state=Default::default();
         self.assembly_state.instances.mode=!doc.assembly_instances.layout.is_empty();
         self.motion4d_state=Default::default();
@@ -969,19 +971,13 @@ impl EngCraftDesktopApp {
             self.notify("拉伸切除/开洞: 请先选中一个构件", true);
             return;
         };
-        if let Some(ent) = self.doc.entities.iter_mut().find(|e| e.id == sel_id) {
-            let cut_idx = ent.openings.len() + 1;
-            ent.openings.push(eng_core::ExactOpening {
-                id: format!("cut-{cut_idx}"),
-                label: format!("Cut-Extrude-{cut_idx}"),
-                width: FixedLength::from_mm(1200),
-                height: FixedLength::from_mm(1000),
-                offset_x: FixedLength::from_mm(800),
-                sill_height: FixedLength::from_mm(900),
-            });
-            self.recompute_all();
-            self.notify("拉伸切除完成: 已新增 1200×1000mm 精确洞口 (1.20 m² ≥ 0.50 m² 自动触发 NRM2 扣减)", false);
-        }
+        let Some(src)=self.doc.entities.iter().find(|e|e.id==sel_id).cloned()else{return};
+        if src.category!=EntityCategory::BimWall||src.locked_by.is_some(){self.notify("旧原生洞口入口仅支持未锁定墙体；楼板/实体切除请使用明确CAD特征或计量复核方向",true);return;}
+        let mut candidate=src.clone();let id=Uuid::new_v4().to_string();
+        candidate.openings.push(eng_core::ExactOpening{orientation:Some(eng_core::OpeningOrientation::WallXzThroughY),id,label:"旧入口1200×1000矩形贯通洞口".into(),width:FixedLength::from_mm(1200),height:FixedLength::from_mm(1000),offset_x:FixedLength::from_mm(800),sill_height:FixedLength::from_mm(900)});
+        if let Err(e)=eng_qto::opening::opening_measure(&candidate){self.notify(format!("洞口未提交：{e}"),true);return;}
+        if let Some(ent)=self.doc.entities.iter_mut().find(|e|e.id==sel_id){*ent=candidate;}
+        self.recompute_all();self.notify("已记录原生墙贯通洞口（商业计量按项目规则，待核）；非CAD布尔实体切除",false);
     }
 
     fn create_swept_pipe_feature(&mut self) {
@@ -1271,7 +1267,7 @@ impl EngCraftDesktopApp {
                             }
                             if sw_icon_btn(ui, SwIcon::RebuildTrafficLight, 15.0, false, "重建模型 (Ctrl+Q 红绿灯)").clicked() {
                                 self.refresh_document();
-                                self.notify("Ctrl+Q: 已重建零浮点模型、算量与造价", false);
+                                self.notify("Ctrl+Q: 已更新模型、经验证算量与已知造价", false);
                             }
                             if sw_icon_btn(ui, SwIcon::Print, 15.0, false, "导出 2D 工程图 DXF").clicked() {
                                 self.export_sheet(false);
@@ -1461,7 +1457,7 @@ impl EngCraftDesktopApp {
                                                             if ui.button("生成 C40 核心剪力墙 (6000×300×4500)").clicked() { self.spawn_industry_preset("bim_shear_wall"); }
                                                             if ui.button("生成 13.6m 跨框架主梁 (400×750)").clicked() { self.spawn_industry_preset("bim_beam"); }
                                                             if ui.button("生成单元式玻璃幕墙立面").clicked() { self.spawn_industry_preset("bim_curtain_wall"); }
-                                                            if ui.button("当前墙体开洞 1200×1000 (NRM2扣减)").clicked() { self.add_opening_cut_selected(); }
+                                                            if ui.button("当前墙体原生贯通洞口 1200×1000（待计量复核）").clicked() { self.add_opening_cut_selected(); }
                                                         }
                                                         IndustrySector::Roadway => {
                                                             if ui.button("生成 7.5m 双向沥青路基结构层").clicked() { self.spawn_industry_preset("road_subgrade"); }
@@ -1511,7 +1507,7 @@ impl EngCraftDesktopApp {
                                                     if sw_ribbon_btn(ui, SwIcon::MassScale, "质量属性", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Qto;
-                                                        self.notify(format!("质量与解析算量: 共 {} 条算量子目，总质量 {} kg", self.qto.lines.len(),self.qto.total_mass_kg), false);
+                                                        self.notify(format!("已知质量与计量: 共 {} 条子目，已知物理质量 {} kg", self.qto.lines.len(),self.qto.total_mass_kg), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::SectionCut, "截面属性", self.vp.section_view_enabled).clicked() {
                                                         self.vp.section_view_enabled = !self.vp.section_view_enabled;
@@ -1526,7 +1522,7 @@ impl EngCraftDesktopApp {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Qto;
                                                     }
-                                                    if sw_ribbon_btn(ui, SwIcon::ExtrudeCut, "NRM2扣减", false).clicked() {
+                                                    if sw_ribbon_btn(ui, SwIcon::ExtrudeCut, "洞口计量", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Qto;
                                                         self.opening_check();
@@ -1558,7 +1554,7 @@ impl EngCraftDesktopApp {
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::RebuildTrafficLight, "重算量", false).clicked() {
                                                         self.refresh_document();
-                                                        self.notify("已刷新零浮点 NRM2 解析算量", false);
+                                                        self.notify("已刷新工程量、来源校验与项目计量规则", false);
                                                     }
                                                 }
                                                 ModuleId::Costing => {

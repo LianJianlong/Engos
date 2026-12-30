@@ -1,10 +1,12 @@
 use super::*;
 use rust_decimal::Decimal;
 use std::str::FromStr;
+mod opening_review;
 
 #[derive(Debug, Clone)]
 pub(super) struct QtoCostState {
     pub(super) qto_filter: String,
+    opening:opening_review::OpeningUi,
     pub(super) new_fee_code: String,
     pub(super) new_fee_name: String,
     pub(super) new_fee_pct: String,
@@ -14,6 +16,7 @@ impl Default for QtoCostState {
     fn default() -> Self {
         Self {
             qto_filter: String::new(),
+            opening:Default::default(),
             new_fee_code: "FEE-CUSTOM".into(),
             new_fee_name: "专项措施费".into(),
             new_fee_pct: "3.5".into(),
@@ -24,11 +27,12 @@ impl Default for QtoCostState {
 impl QtoCostState {
     pub(super) fn export_qto_csv(qto: &QtoReport) -> String {
         let mut out = String::from(
-            "LineID,Entity,PBS,CBS,Section,Description,Unit,RawQty,WastagePct,BillableQty,MassKg,Formula\n",
+            "LineID,Entity,PBS,CBS,Section,Description,Unit,RawQty,WastagePct,BillableQty,MassKg,Formula,EntityUUID,RuleID,RuleVersion,PhysicalNetM3,ContractualNetM3,MassKnown,MeasurementStatus\n",
         );
         for l in &qto.lines {
+            let trace=qto.measurement_traces.iter().find(|t|t.entity_id==l.entity_id);
             out.push_str(&format!(
-                "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{},{},{},{},\"{}\"\n",
+                "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{},{},{},{},\"{}\"",
                 l.line_id,
                 l.entity_name.replace('"', "'"),
                 l.pbs_code,
@@ -42,8 +46,10 @@ impl QtoCostState {
                 l.mass_kg,
                 l.formula_audit.replace('"', "'"),
             ));
+            let opt=|v:Option<Decimal>|v.map(|d|d.to_string()).unwrap_or("UNKNOWN".into());
+            out+=&format!(",{},{},{},{},{},{},\"{}\"\n",l.entity_id,trace.map(|t|t.rule_id.as_str()).unwrap_or("UNKNOWN"),trace.map(|t|t.rule_version).unwrap_or(0),opt(trace.and_then(|t|t.physical_net_volume_m3)),opt(trace.and_then(|t|t.contractual_net_volume_m3)),l.mass_known,l.quantity_status.replace('"',"'"));
         }
-        for issue in &qto.material_issues{out.push_str(&format!("\"INCOMPLETE\",\"{}\"\n",issue.replace('"',"'")));}
+        for issue in qto.material_issues.iter().chain(qto.geometry_issues.iter()){out.push_str(&format!("\"INCOMPLETE\",\"{}\"\n",issue.replace('"',"'")));}
         out
     }
 
@@ -70,16 +76,16 @@ impl EngCraftDesktopApp {
                         .clicked()
                     {
                         self.recompute_all();
-                        self.notify("已完成零浮点 i128 精确工程量重算", false);
+                        self.notify("已完成工程量复算（CAD层体为数值复核；无效/未知项单列）", false);
                     }
-                    ui.label(RichText::new("QTO 精准算量").strong().size(11.5));
+                    ui.label(RichText::new("QTO 工程计量").strong().size(11.5));
                 });
             });
         ui.add_space(4.0);
         let stale = self.doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).count();
         if stale > 0 { ui.colored_label(SW_ERR, format!("{stale} 件实体的草图来源或特征依赖待复核：当前工程量仅对应已提交实体，不是重新生成量。")); }
 
-        Self::group_box(ui, "1. 工程量汇总 (Zero-Float Exact)", |ui| {
+        Self::group_box(ui, "1. 工程量汇总（已知/待核区分）", |ui| {
             ui.label(
                 RichText::new(format!(
                     "已计入构件: {}  ·  清单条数: {}",
@@ -91,7 +97,7 @@ impl EngCraftDesktopApp {
             );
             ui.label(
                 RichText::new(format!(
-                    "混凝土净体积: {} m³\n结构钢材总重: {} kg\n全模型总质量: {} kg",
+                    "已知混凝土物理净体积: {} m³\n已知结构钢材重: {} kg\n已知模型质量: {} kg",
                     self.qto.total_concrete_m3,
                     self.qto.total_steel_kg,
                     self.qto.total_mass_kg
@@ -100,6 +106,7 @@ impl EngCraftDesktopApp {
                 .size(10.0)
                 .color(SW_BLUE),
             );
+            if !self.qto.geometry_issues.is_empty(){ui.colored_label(SW_ERR,format!("几何/计量规则待核 {} 项（不可作为完整工程量）",self.qto.geometry_issues.len()));for issue in self.qto.geometry_issues.iter().take(6){ui.small(issue);}}
             if !self.qto.material_issues.is_empty(){
                 ui.colored_label(SW_ERR,"质量/算量不完整：缺失或无效材料，零值不是已核定质量。");
                 for issue in self.qto.material_issues.iter().take(6){ui.small(issue);}
@@ -122,7 +129,13 @@ impl EngCraftDesktopApp {
             }
         });
 
-        Self::group_box(ui, "2. 清单检索与 3D 联动定位", |ui| {
+        if let Some(e)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)).filter(|e|e.openings.is_empty()).cloned(){
+            Self::group_box(ui,"所选构件计量溯源",|ui|{
+                match eng_qto::measurement_trace(&e){Ok(t)=>opening_review::draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,err);}}
+            });
+        }
+        self.qto_opening_panel(ui);
+        Self::group_box(ui, "3. 清单检索与 3D 联动定位", |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("筛选:").size(10.0));
                 ui.add(
