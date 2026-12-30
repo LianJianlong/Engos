@@ -593,3 +593,14 @@ DXF 图层参照包络（单位/高度待核）	DXF layer reference envelope (un
 DXF仅图层外包；坐标假定mm，高度待核，非实体、无正式工程量	Layer envelope only; assumed mm, unverified height, not a solid or formal quantity
 旧OBJ/DXF疑似参照，禁止改名改组直至来源复核 / Legacy OBJ/DXF reference requires review before editing	Suspected legacy OBJ/DXF reference; source review required before renaming/grouping
 主视口显示不等于DXF截面；请在CAD中查看各独立层。	Main viewport is not the DXF section; inspect each layer in CAD.
+当前为核验轮廓；不提供通用隐藏线或构件间遮挡求解	Verified outlines only; no general hidden-line/inter-object occlusion solver
+世界Z高度，层区间为下含上不含；修改来源后须重新生成	World Z; lower inclusive, upper exclusive. Regenerate after source change.
+{0} 个来源几何未核验，已省略；禁止正式出图	{0} unverified source geometries omitted; formal drawing blocked
+剖切位置或来源已变化；须重新生成剖面	Section location/source changed; regenerate section
+当前剖切位置无已核截面，禁止正式出图	No verified section at current cut elevation; formal drawing blocked
+图纸几何或剖切来源未核验，不能标记完成	Drawing geometry or section source unverified; cannot complete
+本批工程图不支持圆柱/圆管真实投影或剖切	Cylinder/pipe projection and cut unsupported in this paper scope
+CAD轮廓读取失败，禁止外包替代	CAD profile unreadable; envelope substitution prohibited
+纸面切片与已核源材料体积不一致	Paper sections do not reconcile with verified source material volume
+世界坐标超出纸面数值精度；请使用局部模型坐标	World coordinates exceed paper numeric resolution; use local model coordinates
+真实轮廓边低于当前纸面数值分辨能力	Actual outline edge below current paper numeric resolution

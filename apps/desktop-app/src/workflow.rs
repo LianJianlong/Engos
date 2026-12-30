@@ -52,6 +52,7 @@ impl EngCraftDesktopApp {
             return;
         }
         if i==2 && mark==Done && !self.has_visible_drawing_geometry(){self.notify("空白图框尚无可见模型视图，不能标记工程图完成",true);return;}
+        if i==2&&mark==Done&&!self.drawing_geometry_ready(){self.notify("图纸几何或剖切来源未核验，不能标记完成",true);return;}
         if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}
         if i==4&&mark==Done{self.invalidate_case();if let Err(e)=self.analysis_completion_check(){self.notify(e,true);return;}}
         if i==5&&mark==Done{self.refresh_document();if let Err(e)=self.assembly_ready(){self.notify(e,true);return;}}
@@ -192,6 +193,8 @@ mod tests {
         for j in 1..12 {
             assert_eq!(other.step_index(), j);
             if j==2{assert!(other.insert_standard_views());}
+            let skip_drawing=j==2&&!other.drawing_geometry_ready();
+            if skip_drawing{other.mark_and_advance(Done);assert_eq!(other.step_index(),2);}
             let skip_analysis=j==4&&other.analysis_completion_check().is_err();
             if skip_analysis{other.mark_and_advance(Done);assert_eq!(other.step_index(),4);}
             let skip_assembly=j==5&&other.assembly_ready().is_err();
@@ -203,7 +206,7 @@ mod tests {
             let skip_vo=j==10&&other.vo_completion_check().is_err();if skip_vo{other.mark_and_advance(Done);assert_eq!(other.step_index(),10);}
             let skip_audit=j==9&&other.audit_completion_check().is_err();
             if skip_audit{other.mark_and_advance(Done);assert_eq!(other.step_index(),9);}
-            other.mark_and_advance(if j == 8||skip_analysis||skip_assembly||skip_motion||skip_qto||skip_audit||skip_vo { Skipped } else { Done });
+            other.mark_and_advance(if j == 8||skip_drawing||skip_analysis||skip_assembly||skip_motion||skip_qto||skip_audit||skip_vo { Skipped } else { Done });
         }
         assert!(other.doc.workflow.steps.iter().all(|m| *m != Pending));
         assert_eq!(other.step_index(), 11);

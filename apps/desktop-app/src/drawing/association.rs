@@ -567,13 +567,10 @@ mod tests{
         assert!(scene(&a).svg().contains("旧式近似尺寸"));
     }
     fn with_hole(e:&mut EngineeringEntity,offset:f64){
-        use geo::{Coord,LineString,Polygon,MultiPolygon};
-        let ring=|x:f64,y:f64,w:f64,h:f64|LineString(vec![Coord{x,y},Coord{x:x+w,y},Coord{x:x+w,y:y+h},Coord{x,y:y+h},Coord{x,y}]);
-        let region=MultiPolygon(vec![Polygon::new(ring(0.,0.,1000.,600.),vec![ring(offset,200.,200.,200.)])]);
+        // Use the real profile storage path; the former fixture omitted the
+        // required surface evidence and no longer qualifies as verified geometry.
         e.name="B · 带方孔轮廓".into();e.origin=FixedPoint3D::ORIGIN;e.dims=ExactDimension3D::from_mm(1000,600,100);
-        e.property_overrides.insert(cad::KEY.into(),serde_json::json!([{"lo":0.0,"hi":100.0,"area":region}]).to_string());
-        e.property_overrides.insert("cad.volume_m3".into(),"0.056".into());
-        e.property_overrides.insert("cad.area_m2".into(),"0.56".into());
+        cad::load_dxf_profile(e,vec![[0.,0.],[1000.,0.],[1000.,600.],[0.,600.],[0.,0.]],vec![vec![[offset,200.],[offset,400.],[offset+200.,400.],[offset+200.,200.],[offset,200.]]],100.).unwrap();
     }
     #[test]
     fn section_hole_vertices_and_lost_topology_require_repick(){

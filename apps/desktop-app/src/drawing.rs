@@ -2,6 +2,8 @@
 use super::*;
 mod association;
 mod issue;
+mod geometry;
+use geometry::PaperModel;
 use issue::{IssueBook,IssueRecord};
 pub(crate) use issue::has_live_entity_reference;
 use association::{BoundVertex,ExactHit,ReviewDraft};
@@ -137,6 +139,11 @@ struct Mark {
 enum FrameStyle{LegacyA3,ProfessionalA3}
 fn legacy_frame_style()->FrameStyle{FrameStyle::LegacyA3}
 fn legacy_views_inserted()->bool{true}
+#[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
+struct SectionBasis{model_revision:u32,world_z_mm:f32,sources:Vec<(Uuid,String)>}
+fn source_basis(list:&[&EngineeringEntity])->Vec<(Uuid,String)>{
+    let mut ids=list.iter().map(|e|(e.id,eng_bundle::model_geometry_sha256(e))).collect::<Vec<_>>();ids.sort_by_key(|x|x.0);ids
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Sheet {
@@ -155,6 +162,8 @@ struct Sheet {
     magnify: f32,
     local: bool,
     level: f32,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    section_basis:Option<SectionBasis>,
     scale: f32,
     scope: Option<Uuid>,
     table: usize,
@@ -180,6 +189,7 @@ impl Default for Sheet {
             magnify: 3.,
             local: false,
             level: 2800.,
+            section_basis:None,
             scale: 0.,
             scope: None,
             table: 3,
@@ -232,6 +242,12 @@ struct Item {
     layer: &'static str,
     ink: Ink,
 }
+#[derive(Clone,Debug,Serialize)]
+struct PaperEvidence{
+    source_uuid:Uuid,source_sha256:String,model_revision:u32,view:String,basis:String,
+    world_z_mm:Option<f32>,uncropped_section_area_mm2:Option<f64>,paper_scale_denominator:f32,
+    paper_window_mm:[f32;4],paper_center_mm:[f32;2],projected_center_world_mm:[f32;2],local_crop:bool,
+}
 #[derive(Default)]
 struct Scene {
     items: Vec<Item>,
@@ -242,6 +258,10 @@ struct Scene {
     cropped: bool,
     source_revision:u32,
     stale_dimensions:Vec<usize>,
+    geometry_issues:Vec<String>,
+    section_stale:bool,
+    source_basis:Vec<(Uuid,String)>,
+    evidence:Vec<PaperEvidence>,
 }
 struct Hit {
     view: View,
@@ -307,187 +327,6 @@ fn outline(b: Rect) -> Vec<Pos2> {
         b.left_top(),
     ]
 }
-fn ellipse(b: Rect) -> Vec<Pos2> {
-    (0..=64)
-        .map(|i| {
-            let a = i as f32 * std::f32::consts::TAU / 64.;
-            b.center() + vec2(b.width() * a.cos(), b.height() * a.sin()) * 0.5
-        })
-        .collect()
-}
-struct Trace {
-    paths: Vec<Vec<Pos2>>,
-    dashed: bool,
-}
-fn traces(e: &EngineeringEntity, v: View, z: f32) -> Vec<Trace> {
-    let org = pos2(mm(e.origin.x), mm(e.origin.y));
-    let z0 = mm(e.origin.z);
-    let h = mm(e.dims.height);
-    let w = mm(e.dims.width);
-    let l = mm(e.dims.length);
-    if v == View::Section && (z < z0 || z >= z0 + h) {
-        return vec![];
-    }
-    let mut out = vec![];
-    let mut add = |paths: Vec<Vec<Pos2>>, dashed| out.push(Trace { paths, dashed });
-    if let Some(layers) = crate::cad::drawing_layers(e) {
-        if v.plan() {
-            let mut covered = geo::MultiPolygon(vec![]);
-            use geo::BooleanOps;
-            for i in 0..layers.len() {
-                let (lo, hi, area) = &layers[if v == View::Bottom {
-                    i
-                } else {
-                    layers.len() - 1 - i
-                }];
-                if v == View::Section && !(z >= z0 + lo && z < z0 + hi) {
-                    continue;
-                }
-                for poly in &area.0 {
-                    let paths = std::iter::once(poly.exterior())
-                        .chain(poly.interiors())
-                        .map(|r| {
-                            r.0.iter()
-                                .map(|p| v.project(org.x + p.x as f32, org.y + p.y as f32, 0.))
-                                .collect()
-                        })
-                        .collect();
-                    if i == 0 || v == View::Section {
-                        add(paths, false);
-                    } else {
-                        for part in &geo::MultiPolygon(vec![poly.clone()]).difference(&covered).0 {
-                            add(
-                                std::iter::once(part.exterior())
-                                    .chain(part.interiors())
-                                    .map(|r| {
-                                        r.0.iter()
-                                            .map(|p| {
-                                                v.project(
-                                                    org.x + p.x as f32,
-                                                    org.y + p.y as f32,
-                                                    0.,
-                                                )
-                                            })
-                                            .collect()
-                                    })
-                                    .collect(),
-                                false,
-                            );
-                        }
-                        for hole in poly.interiors() {
-                            add(
-                                vec![hole
-                                    .0
-                                    .iter()
-                                    .map(|p| v.project(org.x + p.x as f32, org.y + p.y as f32, 0.))
-                                    .collect()],
-                                true,
-                            );
-                        }
-                    }
-                }
-                covered = covered.union(area);
-            }
-        } else {
-            for (lo, hi, area) in layers {
-                for poly in &area.0 {
-                    for (i, r) in std::iter::once(poly.exterior())
-                        .chain(poly.interiors())
-                        .enumerate()
-                    {
-                        let mut range = Rect::NOTHING;
-                        for a in &r.0 {
-                            for zz in [lo, hi] {
-                                range.extend_with(v.project(
-                                    org.x + a.x as f32,
-                                    org.y + a.y as f32,
-                                    z0 + zz,
-                                ));
-                            }
-                        }
-                        add(vec![outline(range)], i > 0);
-                    }
-                }
-            }
-        }
-        return out;
-    }
-    let b = bounds(e, v);
-    if let Some(cyl) = &e.cylinder {
-        let axis = if h >= w && h >= l {
-            2
-        } else if w >= l {
-            1
-        } else {
-            0
-        };
-        let end = if v.plan() {
-            axis == 2
-        } else if matches!(v, View::Left | View::Right) {
-            axis == 0
-        } else {
-            axis == 1
-        };
-        let t = mm(cyl.wall_thickness);
-        if end {
-            let mut paths = vec![ellipse(b)];
-            if t > 0. && b.shrink(t).is_positive() {
-                paths.push(ellipse(b.shrink(t)));
-            }
-            add(paths, false);
-        } else if v == View::Section {
-            let r = mm(cyl.outer_diameter) * 0.5;
-            let dz = (z - z0 - r).abs();
-            let d = |rad: f32| (rad * rad - dz * dz).max(0.).sqrt();
-            let band = |half: f32| {
-                Rect::from_center_size(
-                    b.center(),
-                    if axis == 0 {
-                        vec2(l, 2. * half)
-                    } else {
-                        vec2(2. * half, w)
-                    },
-                )
-            };
-            let mut paths = vec![outline(band(d(r)))];
-            if t > 0. && r - t > dz {
-                paths.push(outline(band(d(r - t))));
-            }
-            add(paths, false);
-        } else {
-            add(vec![outline(b)], false);
-            if t > 0. && b.shrink(t).is_positive() {
-                add(vec![outline(b.shrink(t))], true);
-            }
-        }
-        return out;
-    }
-    let mut paths = vec![outline(b)];
-    for op in &e.openings {
-        if e.category==eng_bim::EntityCategory::BimSlab{
-            if op.orientation==Some(eng_core::OpeningOrientation::SlabXyThroughZ)&&v.plan()&&(v!=View::Section||z>=z0&&z<z0+h){
-                let x=org.x+mm(op.offset_x);let y=org.y+mm(op.sill_height);
-                paths.push(outline(Rect::from_two_pos(v.project(x,y,z0),v.project(x+mm(op.width),y+mm(op.height),z0))));
-            }
-            continue;
-        }
-        let x = org.x + mm(op.offset_x);
-        let zz = z0 + mm(op.sill_height);
-        let width = mm(op.width);
-        let height = mm(op.height);
-        if matches!(v, View::Front | View::Back) {
-            paths.push(outline(Rect::from_two_pos(
-                v.project(x, 0., zz),
-                v.project(x + width, 0., zz + height),
-            )));
-        }
-        if v == View::Section && z >= zz && z < zz + height {
-            paths.push(outline(rect(x, b.top(), width, b.height())));
-        }
-    }
-    add(paths, false);
-    out
-}
 
 impl Scene {
     fn line(&mut self, layer: &'static str, a: Pos2, b: Pos2) {
@@ -548,45 +387,25 @@ impl Scene {
             k += 3.6;
         }
     }
-    fn part(&mut self, frame: FrameView, e: &EngineeringEntity, s: &Sheet) {
-        let v = frame.kind;
-        let win = frame.window;
-        let mut lines = vec![];
-        let b = bounds(e, v);
-        for trace in traces(e, v, s.level) {
-            if trace.dashed && !s.hidden {
-                continue;
-            }
-            let paths: Vec<Vec<_>> = trace
-                .paths
-                .iter()
-                .map(|path| path.iter().map(|&q| frame.paper(q)).collect())
-                .collect();
-            if v == View::Section {
-                self.hatch(win, &paths);
-            }
-            for path in paths {
-                for w in path.windows(2) {
-                    if let Some([a, b]) = clip(win, w[0], w[1]) {
-                        if trace.dashed {
-                            self.dash(HIDDEN, a, b)
-                        } else {
-                            self.line(if v == View::Section { CUT } else { PEN }, a, b);
-                        }
-                        lines.push([a, b]);
-                    }
+    fn part(&mut self, frame: FrameView, e: &EngineeringEntity, model:&PaperModel, s: &Sheet) {
+        let v=frame.kind;let win=frame.window;let b=bounds(e,v);
+        let trace=model.trace(v,s.level);let mut lines=vec![];
+        let paths=trace.paths.iter().map(|path|path.iter().map(|&q|frame.paper(q)).collect::<Vec<_>>()).collect::<Vec<_>>();
+        if v==View::Section{self.hatch(win,&paths);}
+        let mut unique=HashSet::new();
+        for path in paths{
+            for w in path.windows(2){
+                if let Some([a,b])=clip(win,w[0],w[1]){
+                    // Deduplicate coincident layer boundary edges on the sheet.
+                    let mut key=[(a.x.to_bits(),a.y.to_bits()),(b.x.to_bits(),b.y.to_bits())];key.sort();
+                    if unique.insert(key){self.line(if v==View::Section{CUT}else{PEN},a,b);lines.push([a,b]);}
                 }
             }
         }
-        if !lines.is_empty() {
+        if !lines.is_empty(){
+            self.evidence.push(PaperEvidence{source_uuid:e.id,source_sha256:eng_bundle::model_geometry_sha256(e),model_revision:self.source_revision,view:format!("{v:?}"),basis:model.basis().into(),world_z_mm:(v==View::Section).then_some(s.level),uncropped_section_area_mm2:trace.section_area_mm2,paper_scale_denominator:1./frame.k,paper_window_mm:[win.min.x,win.min.y,win.max.x,win.max.y],paper_center_mm:frame.window.center().into(),projected_center_world_mm:frame.mid.into(),local_crop:v==View::Detail||(v==View::Section&&s.local)});
             let exact=ExactHit::build(e,frame,&lines,s);
-            self.hits.push(Hit {
-                view: v,
-                id: e.id,
-                box_mm: b,
-                lines,
-                exact,
-            });
+            self.hits.push(Hit{view:v,id:e.id,box_mm:b,lines,exact});
         }
     }
     fn frame(&self, v: View) -> Option<FrameView> {
@@ -837,7 +656,7 @@ impl Scene {
                     self.text(TABLE, pos2(x + 33., cy), 2.45, head);
                 }
                 let val = if s.table == 1 {
-                    if e.is_reference_geometry(){"REF / 未核".into()}else{format!("{:.5}", eng_qto::measure_entity_exact(e).net_volume_m3)}
+                    eng_qto::measurement_trace(e).ok().and_then(|v|v.physical_net_volume_m3).map(|v|format!("{v:.5}")).unwrap_or("REF / 未核".into())
                 } else {
                     short(e.property_id.as_deref().unwrap_or("未分配"), 20)
                 };
@@ -874,7 +693,7 @@ impl Scene {
         self.title_cell(357.,275.,410.,287.,"页次 / SHEET","1 / 1 · mm",26);
     }
     fn build(s: &Sheet, list: &[&EngineeringEntity], project: &str, rev: u32) -> Self {
-        let mut scene = Self{source_revision:rev,..Default::default()};
+        let mut scene = Self{source_revision:rev,source_basis:source_basis(list),..Default::default()};
         let a = &mut scene;
         let professional=s.frame_style==FrameStyle::ProfessionalA3;
         let (xmin,ymin,xright,ybottom)=if professional{
@@ -895,10 +714,17 @@ impl Scene {
             if s.first{[View::Blank,View::Blank,s.extra,View::Blank]}else{[View::Blank,s.extra,View::Blank,View::Blank]}
         }else if s.first{[View::Right,View::Front,s.extra,View::Top]}
         else{[View::Top,s.extra,View::Front,View::Right]};
-        let bounds_for = |v: View| {
-            list.iter()
-                .fold(Rect::NOTHING, |r, e| r.union(bounds(e, v)))
-        };
+        let mut models=vec![];
+        if cells.iter().any(|v|*v!=View::Blank){
+            for e in list{
+                match PaperModel::prepare(e){
+                    Ok(m)=>models.push((*e,m)),
+                    Err(err)=>a.geometry_issues.push(format!("{} [{}]: {err}",e.name,e.id)),
+                }
+            }
+        }
+        a.section_stale=s.extra==View::Section&&(!s.level.is_finite()||s.section_basis.as_ref()!=Some(&SectionBasis{model_revision:rev,world_z_mm:s.level,sources:a.source_basis.clone()}));
+        let bounds_for=|v:View|models.iter().fold(Rect::NOTHING,|r,(e,_)|r.union(bounds(e,v)));
         let mut denom = 1.0_f32;
         for &v in &cells {
             if v != View::Blank {
@@ -946,23 +772,20 @@ impl Scene {
                 a.cropped = true;
             }
             a.views.push(f);
-            let extra = if v == View::Section {
-                format!("   Z={:.2} mm", s.level)
-            } else {
-                String::new()
-            };
+            let extra=if v==View::Section{format!("   Z={:.2} mm",s.level)}else{String::new()};
+            let label=match v{View::Top=>"俯视 / TOP",View::Front=>"主视 / FRONT",View::Right=>"右视 / RIGHT",View::Left=>"左视 / LEFT",View::Back=>"后视 / BACK",View::Bottom=>"仰视 / BOTTOM",View::Section=>"水平剖视 / SECTION A-A",View::Detail=>"局部 / DETAIL B",View::Blank=>""};
             a.text(
                 TEXT,
                 pos2(x + w / 2., y + h - 7.),
                 3.1,
-                format!("{}{}   1:{:.2}", v.label(), extra, 1. / k),
+                format!("{}{}   1:{:.2}", label, extra, 1. / k),
             );
             let before = a.hits.len();
-            for e in list {
-                a.part(f, e, s);
-            }
+            for (e,m) in &models{a.part(f,e,m,s);}
+            if !a.geometry_issues.is_empty(){a.text(TEXT,pos2(win.center().x,win.top()+3.),2.6,"未核几何省略 / Unsupported omitted");}
+            if v==View::Section&&a.section_stale{a.text(TEXT,pos2(win.center().x,win.top()+7.),2.6,"剖面待复核 / Section review required");}
             if a.hits.len() == before {
-                a.text(TEXT, win.center(), 3., "此范围没有可见轮廓");
+                a.text(TEXT, win.center(), 3., "无可见轮廓 / No verified outline");
             }
         }
         if s.extra == View::Section {
@@ -1146,6 +969,7 @@ impl Scene {
         let mut s = String::from(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297"><rect width="420" height="297" fill="white"/>"#,
         );
+        if !self.evidence.is_empty(){write!(s,"<metadata id=\"engos-paper-source\">{}</metadata>",xml(&serde_json::to_string(&self.evidence).unwrap())).unwrap();}
         for item in &self.items {
             let c = color(item.layer);
             let col = format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
@@ -1171,6 +995,7 @@ impl Scene {
             writeln!(s, "0\nLAYER\n5\n{handle:X}\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\n{l}\n70\n0\n62\n7\n6\nCONTINUOUS").unwrap();
         }
         s.push_str("0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
+        for ev in &self.evidence{writeln!(s,"999\nENGOS_PAPER_SOURCE {}",serde_json::to_string(ev).unwrap()).unwrap();}
         for (i, item) in self.items.iter().enumerate() {
             let handle = 256 + i;
             let layer = item.layer;
@@ -1319,11 +1144,8 @@ impl Drawing {
                 self.sheet.detail = f.model(p).into();
             }
             self.sheet.local = self.tool == Tool::Local;
-            self.sheet.extra = if self.tool == Tool::Detail {
-                View::Detail
-            } else {
-                View::Section
-            };
+            self.sheet.extra=if self.tool==Tool::Detail{View::Detail}else{View::Section};
+            if self.sheet.extra==View::Section{self.sheet.section_basis=Some(SectionBasis{model_revision:scene.source_revision,world_z_mm:self.sheet.level,sources:scene.source_basis.clone()});}
             self.set_tool(Tool::Select);
             return Ok(None);
         }
@@ -1447,6 +1269,8 @@ impl Drawing {
             self.tool.hint().to_string()
         };
         ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),hint)).color(SW_BLUE).size(12.));
+        if !scene.geometry_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("{} 个来源几何未核验，已省略；禁止正式出图",scene.geometry_issues.len())));}
+        if scene.section_stale{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"剖切位置或来源已变化；须重新生成剖面"));}
         if !scene.stale_dimensions.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("{} 条关联尺寸来源变更 · 当前为复核预览，禁止正式出图",scene.stale_dimensions.len())));}
         if scene.cropped || scene.missing > 0 {
             let msg=if crate::localize::english(ui.ctx()){format!("{}{} annotations outside views or missing references",if scene.cropped{"Drawing exceeds sheet frame; adjust scale · "}else{""},scene.missing)}else{format!("{}{} 条标注超出视图或缺少参照",if scene.cropped{"图形超出图框，请调整比例 · "}else{""},scene.missing)};ui.colored_label(SW_ERR,msg);
@@ -1600,6 +1424,7 @@ impl EngCraftDesktopApp {
         self.sheet_edit(0,Tool::Select);
         self.drawing.sheet.views_inserted=true;
         self.drawing.sheet.extra=View::Blank;
+        self.drawing.sheet.section_basis=None;
         self.drawing.sheet.scale=0.;
         self.drawing.reset_camera();
         self.drawing.save_change(old,&mut self.doc);
@@ -1843,7 +1668,7 @@ impl EngCraftDesktopApp {
                     );
                 });
 
-                ui.checkbox(&mut d.sheet.hidden, crate::localize::tr(ui.ctx(),"显示内部轮廓虚线"));
+                ui.small(crate::localize::tr(ui.ctx(),"当前为核验轮廓；不提供通用隐藏线或构件间遮挡求解"));
                 ui.label(crate::localize::tr(ui.ctx(),"辅助投影"));
                 let visible_model=!d.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty();
                 ui.horizontal_wrapped(|ui| {
@@ -1857,6 +1682,7 @@ impl EngCraftDesktopApp {
                 let visible_model=!d.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty();
                 let has_top=d.sheet.views_inserted&&visible_model;
                 ui.strong(crate::localize::tr(ui.ctx(),"水平剖视 A-A"));
+                ui.small(crate::localize::tr(ui.ctx(),"世界Z高度，层区间为下含上不含；修改来源后须重新生成"));
                 ui.horizontal(|ui| {
                     ui.label("Z / mm");
                     ui.add(egui::DragValue::new(&mut d.sheet.level).speed(5.));
@@ -1864,6 +1690,7 @@ impl EngCraftDesktopApp {
                 ui.horizontal_wrapped(|ui| {
                     if ui.add_enabled(visible_model,egui::Button::new(crate::localize::tr(ui.ctx(),"按高度生成"))).clicked() {
                         d.sheet.extra = View::Section;
+                        d.sheet.section_basis=Some(SectionBasis{model_revision:self.doc.revision,world_z_mm:d.sheet.level,sources:source_basis(&d.list(&self.doc,&self.hidden_ids,self.rollback_limit))});
                         d.sheet.local = false;
                         d.set_tool(Tool::Select);
                     }
@@ -2148,6 +1975,12 @@ mod tests {
     }
     fn app() -> EngCraftDesktopApp {
         let mut a = EngCraftDesktopApp::initial();
+        // These interaction tests require actual rectangular source geometry,
+        // never the seed's unsupported site/MEP envelopes.
+        a.doc.entities[0].category=EntityCategory::BimSlab;
+        a.doc.entities[0].name="Synthetic rectangular drawing fixture".into();
+        a.doc.entities.retain(|e|PaperModel::prepare(e).is_ok());
+        a.recompute_all();
         a.switch_module(ModuleId::Drawing2D);
         assert!(a.insert_standard_views());
         a.drawing.sheet.number="GA-001".into();
@@ -2155,6 +1988,99 @@ mod tests {
         a.drawing.sheet.table=0;
         a.drawing.sync(&mut a.doc);
         a
+    }
+    fn r11_wall()->EngCraftDesktopApp{
+        let mut a=EngCraftDesktopApp::blank();let mut e=seed::build_seed_project().entities[1].clone();e.id=Uuid::from_u128(11);e.name="Native wall through opening".into();e.category=EntityCategory::BimWall;e.origin=FixedPoint3D::from_mm(1000,2000,0);e.dims=ExactDimension3D::from_mm(4000,300,3000);e.cylinder=None;e.property_overrides.clear();e.openings=vec![eng_core::ExactOpening{id:"opening-1".into(),label:"Opening".into(),orientation:Some(eng_core::OpeningOrientation::WallXzThroughY),width:FixedLength::from_mm(1000),height:FixedLength::from_mm(2000),offset_x:FixedLength::from_mm(500),sill_height:FixedLength::from_mm(500)}];a.doc.entities=vec![e];a.recompute_all();a.switch_module(ModuleId::Drawing2D);a
+    }
+    #[test]
+    fn r11_actual_paper_button_cannot_draw_material_edge_across_wall_void(){
+        let mut a=r11_wall();let ctx=egui::Context::default();install_solidworks_theme(&ctx);use crate::compact_ui_tests::full_click;
+        full_click(&mut a,&ctx,"标准三视图");full_click(&mut a,&ctx,"剖面 / 局部");a.drawing.sheet.level=1500.;full_click(&mut a,&ctx,"按高度生成");
+        let s=scene(&a);let f=s.frame(View::Section).unwrap();let hit=s.hits.iter().find(|h|h.view==View::Section).unwrap();
+        let crossing=hit.lines.iter().any(|line|{let [p,q]=line.map(|p|f.model(p));(p.y-q.y).abs()<0.05&&p.x.min(q.x)<1499.&&p.x.max(q.x)>2501.});
+        assert!(!crossing,"actual paper section drew material edge across the entire through void");
+    }
+    #[test]
+    fn r11_actual_paper_reference_not_formal(){
+        let mut a=r11_wall();a.doc.entities[0].assembly_group="2D-DXF-Reconstructed".into();let ctx=egui::Context::default();install_solidworks_theme(&ctx);use crate::compact_ui_tests::full_click;
+        full_click(&mut a,&ctx,"标准三视图");a.drawing.sheet.number="REF-1".into();
+        let dir=std::env::temp_dir().join(format!("engos-r11-ref-{}",Uuid::new_v4()));a.export_dir=dir.clone();full_click(&mut a,&ctx,"导出DXF");
+        assert!(!dir.join("drawing_A3.dxf").exists(),"reference envelope wrongly exported as paper entity");
+    }
+    fn r11_generate(a:&mut EngCraftDesktopApp,ctx:&egui::Context,z:f32){
+        use crate::compact_ui_tests::full_click;
+        if !a.drawing.sheet.views_inserted{full_click(a,ctx,"标准三视图");}
+        full_click(a,ctx,"剖面 / 局部");a.drawing.sheet.level=z;full_click(a,ctx,"按高度生成");
+        assert!(!scene(a).section_stale);
+    }
+    fn r11_output(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
+        use crate::compact_ui_tests::full_click;full_click(a,ctx,"文件");full_click(a,ctx,"导出");full_click(a,ctx,label);
+    }
+    #[test]
+    fn r11_actual_paper_wall_frozen_source_and_export_roundtrip(){
+        let mut a=r11_wall();let ctx=egui::Context::default();install_solidworks_theme(&ctx);use crate::compact_ui_tests::{full_click,capture_context};
+        assert!(a.drawing.is_blank_sheet());capture_context(&mut a,&ctx,"R11_zh_blank");
+        r11_generate(&mut a,&ctx,1500.);
+        a.drawing.sheet.number="R11-WALL-01".into();a.drawing.sheet.title="Synthetic wall section".into();a.drawing.sheet.author="QA".into();a.drawing.sync(&mut a.doc);
+        let s=scene(&a);let f=s.frame(View::Section).unwrap();let ev=s.evidence.iter().find(|e|e.view=="Section").unwrap();
+        assert_eq!(ev.uncropped_section_area_mm2,Some(900000.));assert_eq!(ev.world_z_mm,Some(1500.));assert_eq!(ev.source_uuid,a.doc.entities[0].id);assert_eq!(ev.source_sha256,eng_bundle::model_geometry_sha256(&a.doc.entities[0]));assert_eq!(ev.model_revision,a.doc.revision);
+        assert!(s.items.iter().any(|i|i.layer==HATCH));for i in &s.items{if i.layer==HATCH{if let Ink::Line(p,q)=i.ink{let m=f.model(p.lerp(q,0.5));assert!(!(m.x>1500.05&&m.x<2499.95&&m.y< -2000.05&&m.y> -2299.95),"hatch falsely crosses void");}}}
+        let front=s.frame(View::Front).unwrap();let h=s.hits.iter().find(|h|h.view==View::Front).unwrap();assert!(h.lines.iter().any(|l|{let [p,q]=l.map(|p|front.model(p));(p.x-1500.).abs()<0.1&&(q.x-1500.).abs()<0.1&&(p.y-q.y).abs()>1999.}));
+        capture_context(&mut a,&ctx,"R11_zh_wall_section");a.ui_lang=UiLang::EnUs;capture_context(&mut a,&ctx,"R11_en_wall_section");a.ui_lang=UiLang::ZhCn;
+        let dir=std::env::temp_dir().join(format!("engos-r11-wall-{}",Uuid::new_v4()));a.export_dir=dir.clone();
+        r11_output(&mut a,&ctx,"工程图 A3 SVG");r11_output(&mut a,&ctx,"工程图 DXF");
+        let svg=std::fs::read(dir.join("drawing_A3.svg")).unwrap();let dxf=std::fs::read(dir.join("drawing_A3.dxf")).unwrap();
+        if let Some(output)=std::env::var_os("ENGOS_PAPER_TEST_OUTPUT"){let d=PathBuf::from(output);std::fs::create_dir_all(&d).unwrap();std::fs::write(d.join("R11_wall.svg"),&svg).unwrap();std::fs::write(d.join("R11_wall.dxf"),&dxf).unwrap();}
+        full_click(&mut a,&ctx,"发图记录");a.drawing.issue_purpose="Synthetic boundary review".into();full_click(&mut a,&ctx,"预览发图快照");assert!(a.drawing.issue_preview.is_some());full_click(&mut a,&ctx,"确认冻结快照");assert_eq!(a.drawing.issue_book.records.len(),1);let frozen=serde_json::to_value(&a.drawing.issue_book.records[0]).unwrap();
+        // Direct source change without revision must still invalidate section binding.
+        let rev=a.doc.revision;a.doc.entities[0].openings[0].width=FixedLength::from_mm(500);
+        assert_eq!(a.doc.revision,rev);assert!(scene(&a).section_stale);assert!(!a.drawing_geometry_ready());
+        capture_context(&mut a,&ctx,"R11_zh_section_stale");full_click(&mut a,&ctx,"完成并继续  ›");assert_ne!(a.doc.workflow.steps[2],eng_bundle::StepStatus::Done);
+        r11_output(&mut a,&ctx,"工程图 DXF");assert_eq!(std::fs::read(dir.join("drawing_A3.dxf")).unwrap(),dxf);a.manager.report=None;
+        r11_generate(&mut a,&ctx,1500.);assert_eq!(scene(&a).evidence.iter().find(|e|e.view=="Section").unwrap().uncropped_section_area_mm2,Some(1050000.));
+        assert_eq!(serde_json::to_value(&a.drawing.issue_book.records[0]).unwrap(),frozen);
+        capture_context(&mut a,&ctx,"R11_zh_wall_regenerated");
+        let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
+        assert!(!scene(&a).section_stale);assert_eq!(serde_json::to_value(&a.drawing.issue_book.records[0]).unwrap(),frozen);
+        let mut d=unpack_ecp_bundle(&bytes).unwrap().1;d.drawing.as_object_mut().unwrap().remove("section_basis");a.replace_document(d);
+        assert!(scene(&a).section_stale);assert_eq!(serde_json::to_value(&a.drawing.issue_book.records[0]).unwrap(),frozen);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn r11_actual_layered_section_slab_hole_and_nonrectangular_outline(){
+        let mut a=r11_wall();let mut e=a.doc.entities[0].clone();e.id=Uuid::from_u128(12);e.name="Eccentric hole layers".into();e.category=EntityCategory::SketchExtrusion;e.origin=FixedPoint3D::from_mm(-2000,1000,2000);e.dims=ExactDimension3D::from_mm(1000,600,200);e.openings.clear();
+        e.property_overrides.insert("engcraft.profile.v1".into(),r#"[{"lo":0,"hi":100,"area":[{"exterior":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":600},{"x":0,"y":600},{"x":0,"y":0}],"interiors":[]}]},{"lo":100,"hi":200,"area":[{"exterior":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":600},{"x":0,"y":600},{"x":0,"y":0}],"interiors":[[{"x":100,"y":100},{"x":100,"y":300},{"x":300,"y":300},{"x":300,"y":100},{"x":100,"y":100}]]}]}]"#.into());
+        for(k,v)in [("cad.volume_m3","0.116"),("cad.area_m2","0.6"),("cad.surface_m2","1.92")]{e.property_overrides.insert(k.into(),v.into());}
+        a.doc.entities=vec![e.clone()];a.recompute_all();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        r11_generate(&mut a,&ctx,2050.);assert_eq!(scene(&a).evidence.iter().find(|e|e.view=="Section").unwrap().uncropped_section_area_mm2,Some(600000.));
+        r11_generate(&mut a,&ctx,2150.);let s=scene(&a);assert_eq!(s.evidence.iter().find(|e|e.view=="Section").unwrap().uncropped_section_area_mm2,Some(560000.));
+        let f=s.frame(View::Section).unwrap();for i in &s.items{if i.layer==HATCH{if let Ink::Line(p,q)=i.ink{let m=f.model(p.lerp(q,0.5));assert!(!(m.x> -1899.95&&m.x< -1700.05&&m.y< -1100.05&&m.y> -1299.95));}}}
+        crate::compact_ui_tests::capture_context(&mut a,&ctx,"R11_zh_layer_section");a.ui_lang=UiLang::EnUs;crate::compact_ui_tests::capture_context(&mut a,&ctx,"R11_en_layer_section");a.ui_lang=UiLang::ZhCn;
+        let dir=std::env::temp_dir().join(format!("engos-r11-layers-{}",Uuid::new_v4()));a.export_dir=dir.clone();a.drawing.sheet.number="R11-LAYER".into();
+        r11_output(&mut a,&ctx,"工程图 A3 SVG");r11_output(&mut a,&ctx,"工程图 DXF");
+        if let Some(output)=std::env::var_os("ENGOS_PAPER_TEST_OUTPUT"){let d=PathBuf::from(output);std::fs::create_dir_all(&d).unwrap();for ext in ["svg","dxf"]{std::fs::copy(dir.join(format!("drawing_A3.{ext}")),d.join(format!("R11_layers.{ext}"))).unwrap();}}
+        let mut l=e.clone();l.id=Uuid::from_u128(13);l.name="L-shaped profile".into();l.property_overrides.clear();
+        cad::load_dxf_profile(&mut l,vec![[0.,0.],[1000.,0.],[1000.,300.],[300.,300.],[300.,600.],[0.,600.],[0.,0.]],vec![],200.).unwrap();
+        a.doc.entities=vec![l];a.selected_id=None;a.recompute_all();r11_generate(&mut a,&ctx,2150.);
+        let s=scene(&a);assert_eq!(s.evidence.iter().find(|e|e.view=="Section").unwrap().uncropped_section_area_mm2,Some(390000.));let f=s.frame(View::Top).unwrap();let hit=s.hits.iter().find(|h|h.view==View::Top).unwrap();assert!(hit.lines.iter().any(|l|{let [p,q]=l.map(|p|f.model(p));(p.x+1700.).abs()<0.1&&(q.x+1700.).abs()<0.1&&(p.y-q.y).abs()>299.}));
+        crate::compact_ui_tests::capture_context(&mut a,&ctx,"R11_zh_L_outline");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn r11_actual_native_slab_cut_top_hole_scale_and_invalid_direction(){
+        let mut a=r11_wall();let e=&mut a.doc.entities[0];e.category=EntityCategory::BimSlab;e.name="Native slab through opening".into();e.origin=FixedPoint3D::from_mm(7000,2000,4000);e.dims=ExactDimension3D::from_mm(4000,3000,250);
+        let op=&mut e.openings[0];op.orientation=Some(eng_core::OpeningOrientation::SlabXyThroughZ);op.width=FixedLength::from_mm(1000);op.height=FixedLength::from_mm(500);op.offset_x=FixedLength::from_mm(1000);op.sill_height=FixedLength::from_mm(500);
+        a.recompute_all();let ctx=egui::Context::default();install_solidworks_theme(&ctx);r11_generate(&mut a,&ctx,4125.);
+        a.drawing.sheet.number="R11-SLAB".into();a.drawing.sheet.scale=50.;
+        let s=scene(&a);let ev=s.evidence.iter().find(|e|e.view=="Section").unwrap();assert_eq!(ev.uncropped_section_area_mm2,Some(11500000.));assert_eq!(ev.paper_scale_denominator,50.);
+        let f=s.frame(View::Section).unwrap();for i in &s.items{if i.layer==HATCH{if let Ink::Line(p,q)=i.ink{let m=f.model(p.lerp(q,0.5));assert!(!(m.x>8000.05&&m.x<8999.95&&m.y< -2500.05&&m.y> -2999.95));}}}
+        let f=s.frame(View::Top).unwrap();let hit=s.hits.iter().find(|h|h.view==View::Top).unwrap();assert!(hit.lines.iter().any(|l|{let [p,q]=l.map(|p|f.model(p));(p.x-8000.).abs()<0.1&&(q.x-8000.).abs()<0.1&&(p.y-q.y).abs()>499.}));
+        crate::compact_ui_tests::capture_context(&mut a,&ctx,"R11_zh_slab_cut");
+        a.drawing.sheet.scale=100.;let s=scene(&a);assert_eq!(s.evidence.iter().find(|e|e.view=="Section").unwrap().paper_scale_denominator,100.);
+        let dir=std::env::temp_dir().join(format!("engos-r11-slab-{}",Uuid::new_v4()));a.export_dir=dir.clone();r11_output(&mut a,&ctx,"工程图 A3 SVG");r11_output(&mut a,&ctx,"工程图 DXF");
+        if let Some(output)=std::env::var_os("ENGOS_PAPER_TEST_OUTPUT"){let d=PathBuf::from(output);std::fs::create_dir_all(&d).unwrap();for ext in ["svg","dxf"]{std::fs::copy(dir.join(format!("drawing_A3.{ext}")),d.join(format!("R11_slab.{ext}"))).unwrap();}}
+        let raw=std::fs::read(dir.join("drawing_A3.dxf")).unwrap();a.doc.entities[0].openings[0].orientation=None;assert!(!a.drawing_geometry_ready());r11_output(&mut a,&ctx,"工程图 DXF");assert_eq!(std::fs::read(dir.join("drawing_A3.dxf")).unwrap(),raw);
+        crate::compact_ui_tests::capture_context(&mut a,&ctx,"R11_zh_slab_invalid_direction");std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn view_conventions_and_cut_planes() {
@@ -2339,6 +2265,7 @@ mod tests {
         let mut a = app();
         a.drawing.sheet.extra = View::Section;
         a.drawing.sheet.level = 2200.;
+        a.drawing.sheet.section_basis=Some(SectionBasis{model_revision:a.doc.revision,world_z_mm:2200.,sources:source_basis(&a.drawing.list(&a.doc,&a.hidden_ids,a.rollback_limit))});
         a.drawing.sheet.auto = true;
         a.drawing.sheet.author = "EngCraft OS".into();
         a.drawing.sheet.title = "模块化工程 · 总装布置图".into();
@@ -2425,6 +2352,9 @@ impl EngCraftDesktopApp {
         }else if visible.is_empty()||scene.hits.is_empty(){
             notes.push("图纸未包含可见构件轮廓，请检查图纸范围、隐藏状态和剖切位置".into());
         }
+        notes.extend(scene.geometry_issues.iter().cloned());
+        if scene.section_stale{notes.push("剖切位置或来源已变化；须重新生成剖面".into());}
+        if scene.frame(View::Section).is_some()&&!scene.hits.iter().any(|h|h.view==View::Section){notes.push("当前剖切位置无已核截面，禁止正式出图".into());}
         if scene.cropped { notes.push("投影视图超出图框，请切换自动比例或缩小比例".into()); }
         for i in &scene.stale_dimensions{notes.push(format!("第 {} 条关联尺寸来源几何或剖切位置已变化，请复核或重新取点",i+1));}
         for e in &visible{if ["cad.feature_dependency_stale","cad.source_sketch_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true")){notes.push(format!("{} · 来源特征待复核，禁止正式出图",e.name));}}
@@ -2459,6 +2389,10 @@ impl EngCraftDesktopApp {
         ))
     }
     pub(super) fn has_visible_drawing_geometry(&self)->bool{!self.drawing.scene(&self.doc,&self.hidden_ids,self.rollback_limit).hits.is_empty()}
+    pub(super) fn drawing_geometry_ready(&self)->bool{
+        let scene=self.drawing.scene(&self.doc,&self.hidden_ids,self.rollback_limit);
+        scene.geometry_issues.is_empty()&&!scene.section_stale&&(scene.frame(View::Section).is_none()||scene.hits.iter().any(|h|h.view==View::Section))
+    }
     pub(super) fn has_stale_drawing_dimensions(&self)->bool{!self.drawing.scene(&self.doc,&self.hidden_ids,self.rollback_limit).stale_dimensions.is_empty()}
     pub(super) fn inspect_sheet(&mut self) {
         let notes = self.sheet_issues();
@@ -2523,6 +2457,8 @@ impl EngCraftDesktopApp {
 #[test]
 fn repair_and_undo_orphan_dimension() {
     let mut a = EngCraftDesktopApp::initial();
+    a.doc.entities[0].category=EntityCategory::BimSlab;
+    a.doc.entities[0].name="Synthetic rectangular relink fixture".into();a.recompute_all();
     let old = Uuid::new_v4();
     let new = a.doc.entities[0].id;
     a.drawing.sheet.views_inserted=true;

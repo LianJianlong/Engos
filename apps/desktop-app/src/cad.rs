@@ -3849,22 +3849,6 @@ pub(super) fn drawing_layers_exact(e:&EngineeringEntity)->Option<Vec<(f64,f64,ge
     Some(Body::load(e).ok()?.0.into_iter().map(|l|(l.lo,l.hi,l.area)).collect())
 }
 
-pub(super) fn drawing_layers(
-    e: &EngineeringEntity,
-) -> Option<Vec<(f32, f32, geo::MultiPolygon<f64>)>> {
-    if !e.property_overrides.contains_key(KEY) {
-        return None;
-    }
-    Some(
-        Body::load(e)
-            .ok()?
-            .0
-            .into_iter()
-            .map(|l| (l.lo as f32, l.hi as f32, l.area))
-            .collect(),
-    )
-}
-
 pub(super) fn exchange_layers(e: &EngineeringEntity) -> Result<serde_json::Value, String> {
     if !e.property_overrides.contains_key(KEY) {
         return Ok(serde_json::Value::Null);
