@@ -53,6 +53,8 @@ pub(super) struct PropsState {
     // Editable material drafts (zero-float string buffers parsed to Decimal)
     pub(super) mat_name: String,
     pub(super) mat_category: String,
+    pub(super) source_reference:String,
+    preview:Option<MaterialPreview>,
     // Physical
     pub(super) density: String,
     pub(super) youngs: String,
@@ -106,6 +108,8 @@ impl Default for PropsState {
             riba_stage: RibaStage::S4TechnicalDesign,
             mat_name: String::new(),
             mat_category: String::new(),
+            source_reference:String::new(),
+            preview:None,
             density: "7850".into(),
             youngs: "210000".into(),
             poisson: "0.30".into(),
@@ -133,8 +137,8 @@ impl Default for PropsState {
             embodied_carbon: "1.55".into(),
             design_life: "50".into(),
             annual_maint_pct: "1.2".into(),
-            new_custom_key: "供应商".into(),
-            new_custom_val: "EngCraft Certified".into(),
+            new_custom_key: String::new(),
+            new_custom_val: String::new(),
             new_mat_name: String::new(),
             new_rule_name: "新建批量材料规则".into(),
             new_rule_cat: String::new(),
@@ -148,6 +152,8 @@ impl Default for PropsState {
 impl PropsState {
     pub(super) fn load_from_profile(&mut self, prof: &PropertyProfile) {
         self.loaded_profile_id = Some(prof.id.clone());
+        self.preview=None;
+        self.source_reference=prof.custom.get("engos.source.reference").cloned().unwrap_or_default();
         self.mat_name = prof.name.clone();
         self.mat_category = prof.category.clone();
         self.density = prof.physical.density_kg_m3.to_string();
@@ -189,7 +195,7 @@ impl PropsState {
             .trim()
             .parse()
             .map_err(|_| format!("设计寿命必须为正整数: '{}'", self.design_life))?;
-        let profile = PropertyProfile {
+        let mut profile = PropertyProfile {
             id: base.id.clone(),
             name: if self.mat_name.trim().is_empty() {
                 base.name.clone()
@@ -244,45 +250,40 @@ impl PropsState {
             },
             custom: base.custom.clone(),
         };
-        let p = &profile.physical;
-        let c = &profile.cost;
-        let chem = &profile.chemical;
-        if p.density_kg_m3 <= dec!(0)
-            || p.youngs_modulus_mpa < dec!(0)
-            || p.poisson_ratio <= dec!(-1)
-            || p.poisson_ratio >= dec!(0.5)
-            || p.yield_strength_mpa < dec!(0)
-            || p.thermal_conductivity_w_mk < dec!(0)
-            || p.specific_heat_j_kgk < dec!(0)
-        {
-            return Err(
-                "密度须为正，泊松比须在 (-1, 0.5) 内，模量、强度、导热率和比热不得为负".into(),
-            );
-        }
-        if chem.ph_min < dec!(0)
-            || chem.ph_max > dec!(14)
-            || chem.ph_min > chem.ph_max
-            || chem.corrosion_rate_mm_yr < dec!(0)
-        {
-            return Err("请检查 pH 上下限（0–14）及非负腐蚀速率".into());
-        }
-        if design_life == 0
-            || c.unit.is_empty()
-            || [
-                c.labor_rate,
-                c.material_rate,
-                c.plant_rate,
-                c.subcontract_rate,
-                c.wastage_pct,
-                profile.carbon.annual_maintenance_pct,
-                profile.electromagnetic.electrical_conductivity_s_m,
-            ]
-            .iter()
-            .any(|v| *v < Decimal::ZERO)
-        {
-            return Err("请填写计价单位和正设计寿命，单价、费率和电导率不得为负".into());
-        }
+        if !self.source_reference.trim().is_empty(){profile.custom.insert("engos.source.reference".into(),self.source_reference.trim().into());}
+        profile.validate()?;
         Ok(profile)
+    }
+}
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+struct MaterialPreview{
+    revision:u32,selected:Option<Uuid>,before:PropertyProfile,after:PropertyProfile,targets:Vec<Uuid>,
+    fingerprint:String, old_totals:[Decimal;3],new_totals:[Decimal;3],issues:Vec<String>
+}
+impl EngCraftDesktopApp {
+    fn material_summary(q:&QtoReport,c:&CostSummaryReport)->[Decimal;3]{[q.total_mass_kg,c.direct_cost_total,c.total_embodied_carbon_tco2e]}
+    fn material_preview(&self)->Result<MaterialPreview,String>{
+        let pid=self.props_state.loaded_profile_id.as_ref().ok_or("当前构件未分配材料")?;
+        let base=self.doc.property_library.get(pid).ok_or("材料不存在")?;
+        let updated=self.props_state.build_profile(base)?;
+        if base==&updated{return Err("材料参数未改变".into());}
+        if self.props_state.source_reference.trim().is_empty(){return Err("填写来源文档/假设说明，不得将库内示例当作已核证数据".into());}
+        let targets=self.doc.entities.iter().filter(|e|e.property_id.as_ref()==Some(pid)).collect::<Vec<_>>();
+        if targets.iter().any(|e|e.locked_by.is_some()){return Err("共享材料关联锁定构件，请为当前未锁定构件克隆材料".into());}
+        let mut lib=self.doc.property_library.clone();lib.upsert(updated.clone());
+        let q=run_qto(&self.doc.entities,&lib);let c=evaluate_costing(&q,&lib,&self.doc.costing_config,&self.fx);
+        let fingerprint=eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value((&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx)).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?);
+        Ok(MaterialPreview{revision:self.doc.revision,selected:self.selected_id,before:base.clone(),after:updated,targets:targets.iter().map(|e|e.id).collect(),fingerprint,old_totals:Self::material_summary(&self.qto,&self.cost),new_totals:Self::material_summary(&q,&c),issues:c.pricing_issues})
+    }
+    fn material_changed(&mut self,operation:&str,before:serde_json::Value,after:serde_json::Value,targets:Vec<Uuid>){
+        let rev_before=self.doc.revision;
+        let old=Self::material_summary(&self.qto,&self.cost);
+        for i in [2,3,4,7,8,9,10]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}
+        self.recompute_all();
+        let new=Self::material_summary(&self.qto,&self.cost);
+        self.doc.material_audit.push(serde_json::json!({"id":Uuid::new_v4(),"operation":operation,"at":Utc::now(),"revision_before":rev_before,"revision_after":self.doc.revision,"targets":targets,"before":before,"after":after,"old_summary_mass_kg_direct_cost_carbon_t":old,"new_summary_mass_kg_direct_cost_carbon_t":new,"pricing_issues":self.cost.pricing_issues}));
+        self.props_state.preview=None;
     }
 }
 
@@ -384,34 +385,21 @@ impl EngCraftDesktopApp {
         }
     }
 
+    pub(super) fn props_cancel_material_edits(&mut self){
+        if let Some(p)=self.props_state.loaded_profile_id.as_ref().and_then(|id|self.doc.property_library.get(id)).cloned(){self.props_state.load_from_profile(&p);}
+        else{self.props_state.preview=None;}
+        self.notify("已取消未提交的材料修改；工程未改变",false);
+    }
     pub(super) fn props_apply_material_edits(&mut self) -> Result<String, String> {
-        let Some(pid) = self.props_state.loaded_profile_id.clone() else {
-            return Err("当前构件尚未分配材料属性包".into());
-        };
-        let Some(base) = self.doc.property_library.get(&pid).cloned() else {
-            return Err(format!("属性库中未找到材料 {pid}"));
-        };
-        let updated = self.props_state.build_profile(&base)?;
-        if base == updated {
-            return Ok("材料参数未改变".into());
-        }
-        if self
-            .doc
-            .entities
-            .iter()
-            .any(|e| e.property_id.as_ref() == Some(&pid) && e.locked_by.is_some())
-        {
-            return Err("共享材料关联锁定构件，请为当前未锁定构件克隆材料".into());
-        }
-        let name = updated.name.clone();
-        self.doc
-            .property_library
-            .profiles
-            .insert(pid.clone(), updated);
-        self.recompute_all();
-        Ok(format!(
-            "已更新六维材料属性 [{name}] 并同步重算 QTO/造价/碳排"
-        ))
+        let preview=self.props_state.preview.clone().ok_or("请先预览材料修改")?;
+        let current=self.material_preview()?;
+        if preview!=current{return Err("材料预览已过期：输入、工程、范围或锁定发生变化，请重新预览".into());}
+        let name=current.after.name.clone();
+        let before=serde_json::to_value(current.before).map_err(|e|e.to_string())?;
+        let after=serde_json::to_value(&current.after).map_err(|e|e.to_string())?;
+        self.doc.property_library.upsert(current.after);
+        self.material_changed("shared_profile_update",before,after,current.targets);
+        Ok(format!("已确认材料 [{name}]；重算并记录审计"))
     }
 
     pub(super) fn props_clone_as_custom_material(
@@ -427,7 +415,6 @@ impl EngCraftDesktopApp {
             .loaded_profile_id
             .as_deref()
             .and_then(|pid| self.doc.property_library.get(pid))
-            .or_else(|| self.doc.property_library.profiles.values().next())
             .cloned()
             .ok_or_else(|| "属性库为空，无法克隆".to_string())?;
         let selected = self
@@ -439,7 +426,11 @@ impl EngCraftDesktopApp {
         if selected.locked_by.is_some() {
             return Err("当前构件已锁定".into());
         }
+        if selected.property_id.as_deref()!=Some(base.id.as_str()){return Err("当前构件的材料来源已变化，请重新选择".into());}
         let mut prof = self.props_state.build_profile(&base)?;
+        if self.props_state.source_reference.trim().is_empty(){return Err("填写来源文档或假设说明".into());}
+        let selected_id=selected.id;
+        let previous=selected.property_id.clone();
         let new_id = format!("mat-custom-{}", Uuid::new_v4());
         prof.id = new_id.clone();
         prof.name = trimmed.to_string();
@@ -453,7 +444,7 @@ impl EngCraftDesktopApp {
             }
         }
         self.props_state.load_from_profile(&prof);
-        self.recompute_all();
+        self.material_changed("clone_and_assign",serde_json::json!({"property_id":previous}),serde_json::to_value(&prof).unwrap(),vec![selected_id]);
         Ok(format!(
             "已新建自定义材料 [{trimmed}] ({new_id}) 并赋予当前构件"
         ))
@@ -692,9 +683,40 @@ impl EngCraftDesktopApp {
                 });
             });
         ui.add_space(4.0);
-
+        if !self.cost.pricing_issues.is_empty(){ui.colored_label(SW_ERR,format!("材料、计价完整性异常 {} 项；总额仅为已计部分",self.cost.pricing_issues.len()));}
+        if self.props_state.loaded_profile_id.is_none()&&!matches!(self.props_state.active_tab,PropDimTab::Overview|PropDimTab::BatchRules){
+            ui.small("先选择已分配材料的构件；没有材料时不显示默认示例参数。");return;
+        }
         match self.props_state.active_tab {
-            PropDimTab::Overview => {}
+            PropDimTab::Overview => {
+                if let Some(id)=self.selected_id{
+                    if let Some(e)=self.doc.entities.iter().find(|e|e.id==id){
+                        ui.strong(&e.name);
+                        let m=eng_qto::measure_entity_exact(e);
+                        ui.label(format!("计量净体积 {} m³（NRM口径）",m.net_volume_m3));
+                        if let Some(p)=e.property_id.as_ref().and_then(|k|self.doc.property_library.get(k)){
+                            ui.label(format!("材料：{} · {} kg/m³",p.name,p.physical.density_kg_m3));
+                            ui.small(format!("参数依据：{}（未独立核证）",p.source_description()));
+                        }else{ui.colored_label(SW_ERR,"未绑定有效材料");}
+                        if let Some(l)=self.qto.lines.iter().find(|l|l.entity_id==id&&!l.is_composite_subitem){
+                            ui.label(format!("计量质量：{} kg",l.mass_kg));
+                            ui.label(format!("含损耗计价数量：{} {}",l.billable_quantity,l.unit));
+                            ui.collapsing("计算依据",|ui|{ui.small(&l.formula_audit);});
+                        }else{ui.small("尚无正式QTO行；草稿或材料/计量单位异常。");}
+                        if let Some(l)=self.cost.boq_lines.iter().find(|l|l.entity_id==id&&l.line_id.ends_with("-MAIN")){
+                            ui.label(format!("直接费 {} {} · 隐含碳 {} kgCO₂e",l.line_total,self.cost.currency.code(),l.embodied_carbon_kgco2e));
+                        }else{ui.colored_label(SW_ERR,"尚无有效计价行");}
+                        ui.collapsing(format!("工程材料审计记录 {} 条",self.doc.material_audit.len()),|ui|{
+                            for entry in self.doc.material_audit.iter().rev().take(12){
+                                let rev=entry["revision_after"].as_u64().unwrap_or_default();
+                                ui.label(format!("R{} · {} · {}",rev,entry["operation"].as_str().unwrap_or("历史记录"),entry["at"].as_str().unwrap_or("")));
+                                if let (Some(b),Some(a))=(entry["before"]["physical"]["density_kg_m3"].as_str(),entry["after"]["physical"]["density_kg_m3"].as_str()){ui.small(format!("密度 {b} → {a} kg/m³"));}
+                                ui.small(format!("已计质量/直接费/碳排：{} → {}",entry["old_summary_mass_kg_direct_cost_carbon_t"],entry["new_summary_mass_kg_direct_cost_carbon_t"]));
+                            }
+                        });
+                    }
+                }
+            }
             PropDimTab::Physical => {
                 Self::group_box(ui, "1D 物理力学与热工属性 (Exact Decimal)", |ui| {
                     Self::prop_row(ui, "密度 ρ (kg/m³):", &mut self.props_state.density);
@@ -825,7 +847,7 @@ impl EngCraftDesktopApp {
                                     ui.label(
                                         RichText::new(format!("{k}: {v}")).monospace().size(10.5),
                                     );
-                                    if ui.add_enabled(!blocked, egui::Button::new("×")).clicked() {
+                                    if ui.add_enabled(!blocked&&!k.starts_with("engos.source."), egui::Button::new("×")).clicked() {
                                         remove_key = Some(k.clone());
                                     }
                                 });
@@ -833,12 +855,15 @@ impl EngCraftDesktopApp {
                         }
                         if let Some(k) = remove_key {
                             if let Some(prof) = self.doc.property_library.profiles.get_mut(&pid) {
-                                prof.custom.remove(&k);
-                                self.recompute_all();
+                                let before=prof.custom.remove(&k);
+                                let targets=self.doc.entities.iter().filter(|e|e.property_id.as_ref()==Some(&pid)).map(|e|e.id).collect();
+                                self.material_changed("remove_custom_property",serde_json::json!({"property_id":pid,"key":k,"value":before}),serde_json::json!({"property_id":pid,"key":k,"value":null}),targets);
                                 self.notify(format!("已删除自定义属性 {k}"), false);
                             }
                         }
                         ui.separator();
+                        ui.small("来源文档/假设说明（供克隆时填写）");
+                        ui.add(egui::TextEdit::singleline(&mut self.props_state.source_reference));
                         ui.horizontal(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.props_state.new_custom_key)
@@ -856,12 +881,14 @@ impl EngCraftDesktopApp {
                             {
                                 let k = self.props_state.new_custom_key.trim().to_string();
                                 let v = self.props_state.new_custom_val.trim().to_string();
-                                if !k.is_empty() {
+                                if k.starts_with("engos.source."){self.notify("来源字段须通过材料预览及确认修改",true);}
+                                else if !k.is_empty() {
                                     if let Some(prof) =
                                         self.doc.property_library.profiles.get_mut(&pid)
                                     {
-                                        prof.custom.insert(k.clone(), v);
-                                        self.recompute_all();
+                                        let before=prof.custom.insert(k.clone(),v.clone());
+                                        let targets=self.doc.entities.iter().filter(|e|e.property_id.as_ref()==Some(&pid)).map(|e|e.id).collect();
+                                        self.material_changed("upsert_custom_property",serde_json::json!({"property_id":pid,"key":k,"value":before}),serde_json::json!({"property_id":pid,"key":k,"value":v}),targets);
                                         self.notify(format!("已添加自定义属性 {k}"), false);
                                     }
                                 }
@@ -997,6 +1024,9 @@ impl EngCraftDesktopApp {
     }
 
     fn props_apply_bar(&mut self, ui: &mut Ui) {
+        ui.small("来源文档/假设说明（输入依据，不代表软件认证）");
+        ui.add(egui::TextEdit::singleline(&mut self.props_state.source_reference).hint_text("例：试算假设/产品数据表编号"));
+
         if let Some(pid) = &self.props_state.loaded_profile_id {
             let count = self
                 .doc
@@ -1008,9 +1038,21 @@ impl EngCraftDesktopApp {
                 "共享修改影响 {count} 个构件。仅改当前构件请使用克隆。"
             ));
         }
+        if ui.button("预览材料修改").clicked(){
+            self.props_state.preview=None;
+            match self.material_preview(){Ok(p)=>self.props_state.preview=Some(p),Err(e)=>self.notify(e,true)}
+        }
+        if let Some(p)=&self.props_state.preview{
+            ui.label(format!("影响 {} 个构件 · R{}",p.targets.len(),p.revision));
+            ui.label(format!("计量质量 {} → {} kg",p.old_totals[0],p.new_totals[0]));
+            ui.label(format!("已计直接费 {} → {} {}",p.old_totals[1],p.new_totals[1],self.cost.currency.code()));
+            ui.label(format!("已计隐含碳 {} → {} tCO₂e",p.old_totals[2],p.new_totals[2]));
+            if !p.issues.is_empty(){ui.colored_label(SW_ERR,format!("仍有 {} 项未计价/材料异常",p.issues.len()));}
+        }
         ui.horizontal(|ui| {
+            if ui.add_enabled(self.props_state.preview.is_some(),egui::Button::new("取消预览")).clicked(){self.props_state.preview=None;}
             if ui
-                .button(RichText::new("✓ 应用六维属性修改").color(SW_OK).strong())
+                .add_enabled(self.props_state.preview.is_some(),egui::Button::new(RichText::new("✓ 应用六维属性修改").color(SW_OK).strong()))
                 .clicked()
             {
                 match self.props_apply_material_edits() {
@@ -1134,7 +1176,7 @@ impl EngCraftDesktopApp {
             let status = if e.locked_by.is_some() {
                 plan.locked += 1;
                 "锁定跳过"
-            } else if self.doc.property_library.get(pid).is_none() {
+            } else if self.doc.property_library.get(pid).is_none_or(|p|p.validate().is_err()) {
                 plan.missing += 1;
                 "材料不存在"
             } else if e.property_id.as_ref() == Some(pid) {
@@ -1319,10 +1361,9 @@ fn invalid_clones_do_not_mutate_library() {
 
 impl EngCraftDesktopApp {
     pub(super) fn assign_material(&mut self, id: Uuid, pid: String) {
-        if self.doc.property_library.get(&pid).is_none() {
-            self.notify("目标材料不存在", true);
-            return;
-        }
+        let Some(profile)=self.doc.property_library.get(&pid)else{self.notify("目标材料不存在",true);return;};
+        if let Err(e)=profile.validate(){self.notify(e,true);return;}
+        let profile=profile.clone();
         let Some(e) = self.doc.entities.iter_mut().find(|e| e.id == id) else {
             self.notify("构件已删除", true);
             return;
@@ -1335,9 +1376,133 @@ impl EngCraftDesktopApp {
             self.notify("材料未改变", false);
             return;
         }
+        let before=e.property_id.clone();
+        let before_profile=before.as_ref().and_then(|id|self.doc.property_library.get(id)).cloned();
         e.property_id = Some(pid.clone());
-        self.recompute_all();
+        self.material_changed("assign_material",serde_json::json!({"property_id":before,"profile":before_profile}),serde_json::to_value(&profile).unwrap(),vec![id]);
         self.props_sync_selected_profile();
         self.notify(format!("已绑定材料 {pid}"), false);
+    }
+}
+
+#[cfg(test)]
+mod material_acceptance{
+    use super::*;
+    fn app()->EngCraftDesktopApp{
+        let mut a=EngCraftDesktopApp::blank();
+        let mut e=seed::build_seed_project().entities[1].clone();
+        e.id=Uuid::new_v4();e.name="试算矩形构件".into();e.origin=FixedPoint3D::ORIGIN;
+        e.dims=ExactDimension3D::from_mm(4000,2000,300);e.openings.clear();e.cylinder=None;
+        e.property_overrides.clear();e.param_bindings=Default::default();
+        let pid="test-material-04a".to_string();
+        let mut mat=a.doc.property_library.get("mat-steel-s355").unwrap().clone();
+        mat.id=pid.clone();mat.name="试算材料（非产品数据）".into();
+        mat.physical.density_kg_m3=dec!(2000);
+        mat.cost.unit="kg".into();mat.cost.currency=Currency::USD;
+        mat.cost.material_rate=dec!(2);mat.cost.labor_rate=Decimal::ZERO;mat.cost.plant_rate=Decimal::ZERO;mat.cost.subcontract_rate=Decimal::ZERO;
+        mat.cost.wastage_pct=dec!(5);mat.carbon.embodied_carbon_kgco2e_per_unit=dec!(0.4);
+        mat.custom.insert("engos.source.reference".into(),"合成验收算例（非产品或EPD）".into());
+        a.doc.property_library.upsert(mat);e.property_id=Some(pid);
+        let pbs=e.classification.pbs().unwrap().clone();
+        e.classification=TagClassification::Classified{pbs,cbs:CbsTag::new("rics-nrm-intl","CBS-TEST-04A","TEST","Synthetic test","kg",None).unwrap()};
+        let id=e.id;a.doc.entities.push(e);a.selected_id=Some(id);a.recompute_all();a.switch_module(ModuleId::Props);a.props_sync_selected_profile();
+        a.props_state.active_tab=PropDimTab::Physical;a
+    }
+    fn click(a:&mut EngCraftDesktopApp,label:&str){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1000.,900.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.props_dimension_editor(ui));});
+        let _=run(a,vec![]);let out=run(a,vec![]);
+        let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+    }
+    fn capture(a:&mut EngCraftDesktopApp,name:&str){
+        let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE")else{return};
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);ctx.set_pixels_per_point(1.);
+        let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1600.,1000.))),..Default::default()},|ctx|{
+            a.top_bar(ctx);
+            egui::SidePanel::left("property-capture").exact_width(465.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.props_dimension_editor(ui));});
+            egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
+                show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,&a.doc.entities,&a.hidden_ids,&a.transparent_ids,a.rollback_limit,a.selected_id,None,None,None,None,true);
+            });
+        });
+        let _=render(a);let _=render(a);let out=render(a);
+        let mesh=ctx.tessellate(out.shapes,out.pixels_per_point);let font=ctx.fonts(|f|f.image());
+        let pixels:Vec<u8>=font.srgba_pixels(None).flat_map(|c|c.to_array()).collect();
+        let meshes:Vec<_>=mesh.into_iter().map(|m|{
+            let egui::epaint::Primitive::Mesh(v)=m.primitive else{panic!("capture requires vector mesh");};
+            assert_eq!(v.texture_id,egui::TextureId::Managed(0));
+            let vertices:Vec<_>=v.vertices.iter().map(|v|serde_json::json!([v.pos.x,v.pos.y,v.uv.x,v.uv.y,v.color.to_array()])).collect();
+            serde_json::json!({"clip":[m.clip_rect.min.x,m.clip_rect.min.y,m.clip_rect.max.x,m.clip_rect.max.y],"vertices":vertices,"indices":v.indices})
+        }).collect();let dir=std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();
+        std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1600,1000],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+    }
+    #[test]
+    fn locked_shared_source_can_be_cloned_for_unlocked_entity_only(){
+        let mut a=app();
+        let selected=a.selected_id.unwrap();
+        let pid=a.doc.entities[0].property_id.clone().unwrap();
+        let mut other=a.doc.entities[0].clone();other.id=Uuid::new_v4();other.name="锁定共享构件".into();other.locked_by=Some("reviewer".into());
+        if let TagClassification::Classified{ref mut pbs,..}=other.classification{pbs.sequence+=1;}
+        a.doc.entities.push(other.clone());a.recompute_all();
+        a.props_state.density="2500".into();
+        assert!(a.material_preview().is_err());
+        let count=a.doc.property_library.profiles.len();
+        a.props_clone_as_custom_material("试算孤立克隆").unwrap();
+        assert_eq!(a.doc.property_library.profiles.len(),count+1);
+        assert_eq!(a.doc.entities[1],other);assert_eq!(a.doc.property_library.get(&pid).unwrap().physical.density_kg_m3,dec!(2000));
+        let new=a.doc.entities[0].property_id.clone().unwrap();assert_ne!(new,pid);
+        assert_eq!(a.doc.property_library.get(&new).unwrap().physical.density_kg_m3,dec!(2500));
+        assert_eq!(a.qto.total_mass_kg,dec!(10800));assert_eq!(a.doc.material_audit.len(),1);
+        let rev=a.doc.revision;a.assign_material(other.id,new.clone());assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.entities[1],other);
+        a.assign_material(selected,pid.clone());assert_eq!(a.doc.entities[0].property_id.as_deref(),Some(pid.as_str()));assert_eq!(a.doc.material_audit.len(),2);
+    }
+    #[test]
+    fn exact_material_preview_confirm_audit_persist_and_invalid_guards(){
+        let mut a=app();let pid=a.doc.entities[0].property_id.clone().unwrap();
+        assert_eq!(a.qto.total_mass_kg,dec!(4800));
+        assert_eq!(a.cost.direct_cost_total,dec!(10080));
+        assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(2.016));
+        assert!(a.cost.pricing_issues.is_empty(),"{:?}",a.cost.pricing_issues);
+        let old_rev=a.doc.revision;
+        a.props_state.density="2500".into();
+        click(&mut a,"预览材料修改");
+        let p=a.props_state.preview.clone().unwrap();
+        assert_eq!(p.old_totals,[dec!(4800),dec!(10080),dec!(2.016)]);
+        assert_eq!(p.new_totals,[dec!(6000),dec!(12600),dec!(2.520)]);
+        assert_eq!(a.doc.revision,old_rev);assert!(a.doc.material_audit.is_empty());
+        capture(&mut a,"04A_material_preview");
+        click(&mut a,"取消预览");assert!(a.props_state.preview.is_none());assert_eq!(a.doc.revision,old_rev);
+        click(&mut a,"预览材料修改");
+        a.props_state.density="2600".into();
+        assert!(a.props_apply_material_edits().is_err());
+        assert_eq!(a.doc.revision,old_rev);
+        a.props_state.density="2500".into();
+        a.doc.entities[0].locked_by=Some("locked".into());
+        assert!(a.props_apply_material_edits().is_err());
+        a.doc.entities[0].locked_by=None;
+        click(&mut a,"预览材料修改");click(&mut a,"✓ 应用六维属性修改");
+        assert_eq!(a.doc.revision,old_rev+1);assert_eq!(a.qto.total_mass_kg,dec!(6000));
+        assert_eq!(a.qto.lines[0].billable_quantity,dec!(6300));assert_eq!(a.cost.direct_cost_total,dec!(12600));
+        assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(2.520));
+        assert_eq!(a.doc.material_audit.len(),1);assert!(a.doc.material_audit[0]["after"]["custom"]["engos.source.reference"].is_string());
+        assert!(a.qto.lines[0].formula_audit.contains("合成验收算例"));
+        a.props_state.active_tab=PropDimTab::Overview;capture(&mut a,"04A_material_committed");
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();
+        a.replace_document(doc);assert_eq!(a.doc.material_audit.len(),1);assert_eq!(a.cost.direct_cost_total,dec!(12600));
+        a.props_state.active_tab=PropDimTab::Physical;a.props_sync_selected_profile();
+        a.props_state.density="-1".into();assert!(a.material_preview().is_err());
+        a.props_state.density="2500".into();a.props_state.cost_unit="box".into();assert!(a.material_preview().is_err());
+        a.props_state.cost_unit="m3".into();
+        let p=a.material_preview().unwrap();assert_eq!(p.new_totals[1],Decimal::ZERO);assert!(!p.issues.is_empty());
+        a.props_state.preview=Some(p);a.props_apply_material_edits().unwrap();
+        assert!(a.cost.boq_lines.is_empty());assert!(!a.cost.pricing_issues.is_empty());assert!(!a.qto.material_issues.is_empty());assert_eq!(a.qto.lines[0].billable_quantity,dec!(6000));
+        a.props_state.active_tab=PropDimTab::Overview;capture(&mut a,"04A_unit_mismatch");
+        assert!(a.constraints.checks.iter().filter(|c|c.id=="rule-budget"||c.id=="rule-carbon").all(|c|!c.passed));
+        let rev=a.doc.revision;a.assign_material(a.doc.entities[0].id,"missing".into());assert_eq!(a.doc.revision,rev);
+        a.doc.entities[0].property_id=None;a.recompute_all();assert_eq!(a.qto.total_mass_kg,Decimal::ZERO);assert!(a.qto.lines.is_empty());assert!(!a.qto.material_issues.is_empty());
+        assert!(!a.cost.pricing_issues.is_empty());assert_eq!(a.doc.property_library.get(&pid).unwrap().cost.unit,"m3");
     }
 }

@@ -77,6 +77,23 @@ pub struct PropertyProfile {
     pub custom: BTreeMap<String, String>,
 }
 
+impl PropertyProfile {
+    /// Profiles are engineering inputs, never automatically certified product/EPD records.
+    pub fn source_description(&self)->&str {
+        self.custom.get("engos.source.reference").map(String::as_str).filter(|s|!s.trim().is_empty()).unwrap_or("Unverified library assumption")
+    }
+    pub fn validate(&self)->Result<(),String>{
+        let p=&self.physical;let c=&self.cost;let ch=&self.chemical;let em=&self.electromagnetic;let ca=&self.carbon;
+        if self.id.trim().is_empty()||self.name.trim().is_empty(){return Err("材料身份和名称必填".into());}
+        if p.density_kg_m3<=Decimal::ZERO||p.density_kg_m3>dec!(100000)||p.poisson_ratio<=dec!(-1)||p.poisson_ratio>=dec!(0.5)||[p.youngs_modulus_mpa,p.yield_strength_mpa,p.thermal_conductivity_w_mk,p.specific_heat_j_kgk].iter().any(|v|*v<Decimal::ZERO){return Err("物理属性超出支持范围：密度(0,100000] kg/m³、泊松比(-1,0.5)、模量/强度/导热/比热非负".into());}
+        if ch.ph_min<Decimal::ZERO||ch.ph_max>dec!(14)||ch.ph_min>ch.ph_max||ch.corrosion_rate_mm_yr<Decimal::ZERO{return Err("pH须在0–14且下限≤上限，腐蚀速率非负".into());}
+        if em.electrical_conductivity_s_m<Decimal::ZERO||em.relative_permeability<=Decimal::ZERO||em.relative_permittivity<=Decimal::ZERO||em.loss_tangent<Decimal::ZERO||em.shielding_effectiveness_db<Decimal::ZERO{return Err("电磁属性超出支持范围：导电率、损耗、屏蔽非负，磁导率/介电常数为正".into());}
+        if !matches!(c.unit.as_str(),"kg"|"m3"|"m2"|"m"|"nr"){return Err("计价单位仅支持 kg / m3 / m2 / m / nr".into());}
+        if [c.labor_rate,c.material_rate,c.plant_rate,c.subcontract_rate,ca.embodied_carbon_kgco2e_per_unit].iter().any(|v|*v<Decimal::ZERO||*v>dec!(1000000000))||c.wastage_pct<Decimal::ZERO||c.wastage_pct>dec!(100)||ca.annual_maintenance_pct<Decimal::ZERO||ca.annual_maintenance_pct>dec!(100)||ca.design_life_years==0{return Err("单价/碳因子须在0–10⁹，损耗/年维护率0–100%，寿命为正。本阶段不支持负碳因子".into());}
+        Ok(())
+    }
+}
+
 /// Declarative Rule for Tree-Linked Batch Assignment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BatchAssignmentRule {

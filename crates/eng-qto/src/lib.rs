@@ -51,6 +51,9 @@ pub struct QtoReport {
     pub total_concrete_m3: Decimal,
     pub total_steel_kg: Decimal,
     pub total_mass_kg: Decimal,
+    /// Missing/invalid material data prevents complete material quantity or valuation.
+    #[serde(default)]
+    pub material_issues: Vec<String>,
 }
 
 /// Computes exact zero-float analytical geometry measures for an entity.
@@ -149,6 +152,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
     let mut unclassified_draft_ids = Vec::new();
     let mut unclassified_draft_names = Vec::new();
     let mut classified_count = 0usize;
+    let mut material_issues=Vec::new();
     let mut total_concrete_m3 = Decimal::ZERO;
     let mut total_steel_kg = Decimal::ZERO;
     let mut total_mass_kg = Decimal::ZERO;
@@ -168,27 +172,28 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
         };
 
         let m = measure_entity_exact(ent);
-        let prop_id = ent
-            .property_id
-            .as_deref()
-            .unwrap_or("mat-steel-s355")
-            .to_string();
-        let profile = prop_lib.get(&prop_id);
-        let density = profile
-            .map(|p| p.physical.density_kg_m3)
-            .unwrap_or(dec!(7850));
-        let wastage = profile.map(|p| p.cost.wastage_pct).unwrap_or(dec!(5.0));
+        let prop_id = ent.property_id.clone().unwrap_or_default();
+        let profile = prop_lib.get(&prop_id).filter(|p|p.validate().is_ok());
+        if profile.is_none(){
+            material_issues.push(format!("{} [{}]: missing or invalid material; mass unknown, pricing incomplete",ent.name,ent.id));
+        }
+        let density=profile.map(|p|p.physical.density_kg_m3).unwrap_or(Decimal::ZERO);
+        let wastage=profile.filter(|p|p.cost.unit==cbs.unit).map(|p|p.cost.wastage_pct).unwrap_or(Decimal::ZERO);
+        if let Some(p)=profile{if p.cost.unit!=cbs.unit{material_issues.push(format!("{}: CBS unit {} vs material unit {}; billable waste basis unknown",ent.name,cbs.unit,p.cost.unit));}}
 
-        // For hollow steel frames/skids, apply realistic section fill factor (0.18) if MepSkidFrame
-        let effective_vol = match ent.category {
-            EntityCategory::MepSkidFrame => (m.net_volume_m3 * dec!(0.18))
-                .round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero),
-            _ => m.net_volume_m3,
+        // Physical mass uses actual opening volume, not the NRM2 small-opening
+        // commercial deduction threshold. Native cylinder/profile data already
+        // account for internal holes; explicit wall openings are separate.
+        let physical_vol=if ent.cylinder.is_some(){m.gross_volume_m3}else{
+            (m.gross_volume_m3-ent.openings.iter().map(|o|o.area_m2()*m.width_m).sum::<Decimal>()).max(Decimal::ZERO)
         };
-        let mass_kg = (effective_vol * density)
-            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+        let effective_vol = if ent.category==EntityCategory::MepSkidFrame{(physical_vol*dec!(0.18)).round_dp_with_strategy(6,RoundingStrategy::MidpointAwayFromZero)}else{physical_vol};
+        let mass_kg = (effective_vol * density).round_dp_with_strategy(3,RoundingStrategy::MidpointAwayFromZero);
         total_mass_kg += mass_kg;
-
+        if cbs.unit=="kg" && profile.is_none(){continue;}
+        if !matches!(cbs.unit.as_str(),"kg"|"m3"|"m2"|"m"|"nr"){
+            material_issues.push(format!("{}: unsupported CBS unit {}",ent.name,cbs.unit));continue;
+        }
         let (raw_qty, formula) = match cbs.unit.as_str() {
             "m3" => {
                 if ent.category == EntityCategory::BimColumn
@@ -246,7 +251,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             wastage_pct: wastage,
             billable_quantity: billable,
             mass_kg,
-            formula_audit: formula,
+            formula_audit:format!("{formula} | mass basis physical volume={} m3 x density={} kg/m3; {} | material source: {}",effective_vol,density,if profile.is_none(){"UNKNOWN mass; 0 placeholder"}else if ent.category==EntityCategory::MepSkidFrame{"ESTIMATED skid fill 0.18"}else{"all explicit openings deducted"},profile.map(|p|p.source_description()).unwrap_or("unassigned")),
             is_composite_subitem: false,
             subitem_rate_override: None,
         });
@@ -359,6 +364,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
     QtoReport {
         schedule_days: eng_bim::schedule_days(entities),
         total_classified_entities: classified_count,
+        material_issues,
         unclassified_draft_ids,
         unclassified_draft_names,
         lines,
@@ -441,6 +447,9 @@ mod tests {
         assert_eq!(m.opening_deduction_m2, dec!(4)); // 0.36 m2 ignored!
         assert_eq!(m.net_area_m2, dec!(36));
         let baseline = run_qto(&[wall.clone()], &PropertyLibrary::default());
+        // 8m³ gross less both 0.36m² and 4m² physical openings × 0.2m = 7.128m³.
+        assert_eq!(baseline.total_mass_kg,dec!(1283.04));
+        assert_eq!(baseline.lines[0].raw_quantity,dec!(36)); // commercial area unchanged
         let mut stale = wall;
         stale.property_overrides.insert("cad.source_sketch_stale".into(), "true".into());
         let reviewed = run_qto(&[stale.clone()], &PropertyLibrary::default());

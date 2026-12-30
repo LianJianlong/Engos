@@ -462,6 +462,8 @@ pub struct CostSummaryReport {
     pub total_embodied_carbon_tco2e: Decimal,
     pub total_nrm3_30yr_opex: Decimal,
     pub whole_life_cost_30yr: Decimal,
+    #[serde(default)]
+    pub pricing_issues: Vec<String>,
 }
 
 pub fn evaluate_costing(
@@ -479,41 +481,20 @@ pub fn evaluate_costing(
     let mut direct_total = Decimal::ZERO;
     let mut total_carbon_kg = Decimal::ZERO;
     let mut total_opex_30yr = Decimal::ZERO;
+    let mut pricing_issues=qto.material_issues.clone();
 
     for q in &qto.lines {
-        let profile = prop_lib.get(&q.property_id);
-        let (l_r, m_r, p_r, s_r, src_cur, carbon_factor, opex_pct) =
-            if let Some(ov) = q.subitem_rate_override {
-                (
-                    (ov * dec!(0.40)),
-                    (ov * dec!(0.40)),
-                    (ov * dec!(0.10)),
-                    (ov * dec!(0.10)),
-                    Currency::USD,
-                    dec!(12.0),
-                    dec!(0.5),
-                )
-            } else if let Some(prof) = profile {
-                (
-                    prof.cost.labor_rate,
-                    prof.cost.material_rate,
-                    prof.cost.plant_rate,
-                    prof.cost.subcontract_rate,
-                    prof.cost.currency,
-                    prof.carbon.embodied_carbon_kgco2e_per_unit,
-                    prof.carbon.annual_maintenance_pct,
-                )
-            } else {
-                (
-                    dec!(25),
-                    dec!(50),
-                    dec!(10),
-                    dec!(15),
-                    Currency::USD,
-                    dec!(10.0),
-                    dec!(1.0),
-                )
-            };
+        let profile=prop_lib.get(&q.property_id).filter(|p|p.validate().is_ok());
+        let Some(prof)=profile else{
+            pricing_issues.push(format!("{} / {}: missing or invalid material, excluded from priced subtotal",q.entity_name,q.line_id));continue;
+        };
+        if q.subitem_rate_override.is_none() && prof.cost.unit!=q.unit{
+            pricing_issues.push(format!("{} / {}: CBS unit {} vs material rate/carbon unit {}, not priced",q.entity_name,q.line_id,q.unit,prof.cost.unit));continue;
+        }
+        let (l_r,m_r,p_r,s_r,src_cur,carbon_factor,opex_pct)=
+        if let Some(ov)=q.subitem_rate_override {
+            (ov*dec!(0.40),ov*dec!(0.40),ov*dec!(0.10),ov*dec!(0.10),Currency::USD,dec!(12.0),dec!(0.5))
+        }else{(prof.cost.labor_rate,prof.cost.material_rate,prof.cost.plant_rate,prof.cost.subcontract_rate,prof.cost.currency,prof.carbon.embodied_carbon_kgco2e_per_unit,prof.carbon.annual_maintenance_pct)};
 
         let labor = fx.convert(l_r * mult, src_cur, cur);
         let mat = fx.convert(m_r * mult, src_cur, cur);
@@ -562,7 +543,7 @@ pub fn evaluate_costing(
             line_total,
             embodied_carbon_kgco2e: carbon_kg,
             nrm3_30yr_opex: opex_30,
-            formula_audit: q.formula_audit.clone(),
+            formula_audit: format!("{} | cost/carbon basis: {} {} x rate {} {} / {} x regional/FX; factor {} kgCO2e/{}; {}",q.formula_audit,q.billable_quantity,q.unit, l_r+m_r+p_r+s_r,src_cur.code(),q.unit,carbon_factor,q.unit,if q.subitem_rate_override.is_some(){"ESTIMATED composite recipe assumption, not product EPD"}else{prof.source_description()}),
         });
     }
 
@@ -660,6 +641,7 @@ pub fn evaluate_costing(
         total_embodied_carbon_tco2e: carbon_tco2e,
         total_nrm3_30yr_opex: total_opex_30yr
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
+        pricing_issues,
         whole_life_cost_30yr: (grand_incl + total_opex_30yr)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
     }
@@ -715,7 +697,8 @@ pub fn export_boq_csv_with_notes(
         out.push('\n');
     }
     out.push_str(&format!(
-        "\n\"SUMMARY\",\"\",\"\",\"DIRECT BOQ TOTAL\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},\"\",\"\",\"\",,,,,\n",
+        "\n\"SUMMARY\",\"\",\"\",\"{}\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},\"\",\"\",\"\",,,,,\n",
+        if report.pricing_issues.is_empty(){"DIRECT BOQ TOTAL"}else{"DIRECT BOQ SUBTOTAL - INCOMPLETE"},
         report.currency.code(),
         report.direct_cost_total
     ));
@@ -726,7 +709,8 @@ pub fn export_boq_csv_with_notes(
         ));
     }
     out.push_str(&format!(
-        "\"GRAND_TOTAL\",\"\",\"\",\"TOTAL INCL TAX\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},{},{},\"P80={} / P90={}\",,,,,\n",
+        "\"GRAND_TOTAL\",\"\",\"\",\"{}\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},{},{},\"P80={} / P90={}\",,,,,\n",
+        if report.pricing_issues.is_empty(){"TOTAL INCL TAX"}else{"PARTIAL TOTAL INCL TAX - INCOMPLETE"},
         report.currency.code(),
         report.grand_total_incl_tax,
         report.total_embodied_carbon_tco2e,
@@ -734,6 +718,7 @@ pub fn export_boq_csv_with_notes(
         report.risk_band.p80_estimate,
         report.risk_band.p90_estimate
     ));
+    for issue in &report.pricing_issues {out.push_str(&format!("\n\"INCOMPLETE\",\"{}\"\n",issue.replace('"',"'")));}
     out
 }
 

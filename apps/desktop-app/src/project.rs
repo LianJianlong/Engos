@@ -200,6 +200,7 @@ pub(super) fn blank_document()->ProjectDocument{
             target_formation_elevation:FixedLength::ZERO,
         },
         property_library:Default::default(),
+        material_audit:vec![],
         costing_config,
     }
 }

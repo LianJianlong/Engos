@@ -2016,12 +2016,14 @@ impl eframe::App for EngCraftDesktopApp {
                                             if ui.button(RichText::new("✓ 确定").strong().color(SW_OK)).clicked() {
                                                 if self.active_command != ActiveCommand::None {
                                                     self.confirm_active_command();
+                                                } else if self.active_module==ModuleId::Props {
+                                                    match self.props_apply_material_edits(){Ok(msg)=>self.notify(msg,false),Err(err)=>self.notify(err,true)}
                                                 } else {
-                                                    self.notify("属性修改已确认", false);
+                                                    self.notify("当前无待确认命令", false);
                                                 }
                                             }
                                             if ui.button(RichText::new("× 取消").color(SW_ERR)).clicked() {
-                                                self.cancel_active_command();
+                                                if self.active_module==ModuleId::Props&&self.active_command==ActiveCommand::None{self.props_cancel_material_edits();}else{self.cancel_active_command();}
                                             }
                                             ui.label(RichText::new("PropertyManager").strong().size(11.5));
                                         });
@@ -2589,7 +2591,7 @@ impl eframe::App for EngCraftDesktopApp {
                                     egui::vec2(left_w, ui.available_height()),
                                     egui::Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        ui.label(RichText::new("BOQ 工程量清单明细").strong());
+                                        ui.label(RichText::new(if self.cost.pricing_issues.is_empty(){"BOQ 工程量清单明细"}else{"BOQ 已计价明细（存在未计价项，非完整预算）"}).strong());
                                         ScrollArea::both().id_salt("boq_left_scroll").show(ui, |ui| {
                                             egui::Grid::new("boq_grid").striped(true).spacing([8.0, 3.0]).show(ui, |ui| {
                                                 for h in ["序号","构件","分部","PBS","CBS","描述","单位","数量","单价","合价","损耗率%","备品备件","标签","自定义"]{ui.strong(h);}

@@ -43,6 +43,7 @@ impl QtoCostState {
                 l.formula_audit.replace('"', "'"),
             ));
         }
+        for issue in &qto.material_issues{out.push_str(&format!("\"INCOMPLETE\",\"{}\"\n",issue.replace('"',"'")));}
         out
     }
 
@@ -99,6 +100,10 @@ impl EngCraftDesktopApp {
                 .size(10.0)
                 .color(SW_BLUE),
             );
+            if !self.qto.material_issues.is_empty(){
+                ui.colored_label(SW_ERR,"质量/算量不完整：缺失或无效材料，零值不是已核定质量。");
+                for issue in self.qto.material_issues.iter().take(6){ui.small(issue);}
+            }
             if !self.qto.unclassified_draft_ids.is_empty() {
                 ui.separator();
                 ui.label(
@@ -172,6 +177,10 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn cost_panel(&mut self, ui: &mut Ui) {
+        if !self.cost.pricing_issues.is_empty(){
+            ui.colored_label(SW_ERR,"未计价项存在：所有总价/碳排为已计部分，不可作为完整预算。");
+            for issue in self.cost.pricing_issues.iter().take(8){ui.small(issue);}
+        }
         let cfg=&mut self.doc.costing_config;
         let mut changed=ui.checkbox(&mut cfg.follow_schedule,"按 4D 工期计算每日费用").changed();
         if !cfg.follow_schedule {

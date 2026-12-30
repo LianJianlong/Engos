@@ -494,6 +494,7 @@ pub fn build_seed_project() -> ProjectDocument {
         model_features: Vec::new(),
         earthworks: SiteEarthworksGrid::sample_site(),
         property_library: PropertyLibrary::default(),
+        material_audit:vec![],
         costing_config: CostingConfig::for_standard("rics-nrm-intl", Currency::USD, 165),
     }
 }

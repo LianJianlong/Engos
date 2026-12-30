@@ -38,10 +38,7 @@ impl EngCraftDesktopApp {
             ModuleId::Assembly => format!("{} 对包围盒相交", self.constraints.clashes.len()),
             ModuleId::Motion4D => format!("工期 {} 天", self.constraints.total_schedule_days),
             ModuleId::Qto => format!("{} 条清单", self.qto.lines.len()),
-            ModuleId::Costing => format!(
-                "{}{} 含税",
-                self.cost.currency_symbol, self.cost.grand_total_incl_tax
-            ),
+            ModuleId::Costing => format!("{}{} 含税{}",self.cost.currency_symbol,self.cost.grand_total_incl_tax,if self.cost.pricing_issues.is_empty(){""}else{"（不完整）"}),
             ModuleId::Audit => format!(
                 "{} 项规则待复核",
                 self.constraints.checks.iter().filter(|c| !c.passed).count()
@@ -59,6 +56,8 @@ impl EngCraftDesktopApp {
         }
         if i==2 && mark==Done && !self.has_visible_drawing_geometry(){self.notify("空白图框尚无可见模型视图，不能标记工程图完成",true);return;}
         if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}
+        if i==7&&mark==Done&&!self.qto.material_issues.is_empty(){self.notify("材料与质量/算量不完整，先修复再完成",true);return;}
+        if i==8&&mark==Done&&!self.cost.pricing_issues.is_empty(){self.notify("存在未计价项，不能标记完整算价",true);return;}
         self.doc.workflow.steps[i] = mark;
         self.doc.workflow.needs_review[i] = false;
         self.doc.updated_at = Utc::now();
