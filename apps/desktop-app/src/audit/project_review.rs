@@ -61,7 +61,7 @@ impl EngCraftDesktopApp{
   sha(&v)
  }
  pub(crate) fn audit_pending_edits(&self)->bool{
-  self.audit_rule_pending()||self.fee_pending()||self.price_basis_pending()||self.qto_rule_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature()||self.external_pending()||self.activity_has_pending()||self.instance_has_pending_preview()
+  self.vo_has_pending()||self.audit_rule_pending()||self.fee_pending()||self.price_basis_pending()||self.qto_rule_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature()||self.external_pending()||self.activity_has_pending()||self.instance_has_pending_preview()
  }
  pub(crate) fn audit_payload(&self)->serde_json::Value{
   let source=self.audit_source_digest();
@@ -89,7 +89,7 @@ impl EngCraftDesktopApp{
   fs.push(finding("carbon",8,if !cost.carbon_issues.is_empty()||cost.carbon_lines.is_empty()||!q.unclassified_draft_ids.is_empty(){"REVIEW"}else{"PASS"},"独立碳估算依据",serde_json::json!({"known_estimate_kg":carbon_sum,"issues":cost.carbon_issues,"scope":"Estimate against original material quantity, not verified product EPD"})));
   let rules=check.checks.iter().filter(|c|c.kind.starts_with("CUSTOM")).collect::<Vec<_>>();
   fs.push(finding("project_rules",9,if rules.is_empty(){"NOT_CHECKED"}else if rules.iter().any(|r|!r.passed){"REVIEW"}else{"PASS"},"项目自定义阈值",serde_json::json!({"checks":rules,"rules":self.doc.audit_rules,"scope":"Project-defined thresholds, not statutory/RIBA compliance"})));
-  fs.push(finding("vo",10,if self.vo_report.as_ref().is_some_and(|r|r.revised_revision==self.doc.revision&&r.baseline_revision==self.baseline.revision&&r.pricing_issues.is_empty()&&r.carbon_issues.is_empty()){"PASS"}else{"NOT_CHECKED"},"当前修订变更核算",serde_json::json!({"baseline_revision":self.baseline.revision,"current_result":self.vo_report.as_ref().map(|r|r.revised_revision)})));
+  fs.push(finding("vo",10,if self.baseline.formal_for(&self.doc.project_id)&&self.vo_report_current()&&self.vo_report.as_ref().is_some_and(|r|r.reconciliation.pricing_complete&&r.reconciliation.carbon_complete&&r.revised_revision==self.doc.revision&&r.baseline_revision==self.baseline.revision&&r.pricing_issues.is_empty()&&r.carbon_issues.is_empty()){"PASS"}else{"NOT_CHECKED"},"当前修订变更核算",serde_json::json!({"baseline_revision":self.baseline.revision,"current_result":self.vo_report.as_ref().map(|r|r.revised_revision)})));
   serde_json::json!({"project_id":self.doc.project_id,"project_code":self.doc.project_code,"revision":self.doc.revision,"source_sha256":source,"findings":fs,"constraint_checks":check.checks,"scope":"Internal bounded evidence review; not a legal or professional compliance certificate"})
  }
  fn snapshot_current(&self)->bool{

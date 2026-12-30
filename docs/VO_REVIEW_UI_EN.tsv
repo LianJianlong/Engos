@@ -1,0 +1,49 @@
+变更估算，非商务批准	Variation estimate, not approval
+基准档案摘要一致	Baseline archive digest verified
+旧版基准缺少正式来源；只可预览	Legacy baseline lacks formal evidence; preview only
+基准候选	Baseline candidate
+基准依据	Baseline evidence
+确认基准	Confirm baseline
+取消基准候选	Cancel baseline candidate
+历史基准	Historical baselines
+当前锁定基准	Latest locked baseline
+冻结变更估算	Freeze variation estimate
+比较汇率依据	Comparison FX basis
+含税估算	Estimate incl. tax
+已计价部分	Priced subtotal only
+总差复核残差	Total reconciliation residual
+计量明细	Quantity details
+本侧不存在	Absent on this side
+未计价	Unpriced
+数量待核	Quantity under review
+已计价估算	Priced estimate
+基准侧	Baseline side
+当前侧	Current side
+商业量	Commercial qty
+源费率	Source rate
+量差	Quantity effect
+价差	Rate effect
+舍入	Rounding
+费用与税差	Fees and tax changes
+冻结估算档案	Frozen estimate archive
+导出冻结估算 JSON	Export frozen estimate JSON
+空模型不能锁定变更基准	Cannot lock a baseline for an empty model
+先预览新基准	Preview a new baseline first
+基准候选已过期；重新预览	Baseline candidate stale; preview again
+请填写1–500字基准依据	Enter baseline evidence (1–500 characters)
+基准档案已达64份上限，旧基准保留	64 baseline archive limit; history retained
+变更基准已冻结；旧基准保留	Baseline frozen; history retained
+请先预览并确认变更基准；临时基准不能作为正式VO	Preview and confirm a baseline; temporary baseline is not formal VO
+变更基准源摘要异常	Variation baseline digest mismatch
+变更估算已预览；未冻结、未商务批准	Variation estimate previewed; not frozen or approved
+变更候选已过期；重新核算	Variation preview stale; calculate again
+变更档案已达128份上限，旧记录保留	128 variation archive limit; history retained
+变更档案超过8MiB；缩小审查范围	Variation archive exceeds 8 MiB; narrow scope
+变更估算已冻结；未经商务批准	Variation estimate frozen; not approved
+先冻结当前变更估算证据	Freeze current variation estimate evidence first
+变更档案摘要异常	Variation archive digest mismatch
+历史变更估算不是当前来源；重新核算	Historical estimate differs from current source; recalculate
+变更估算仍有待核项	Variation estimate has unresolved review items
+已保存已确认工程（未确认VO基准未纳入）：{path}	Saved confirmed project (draft VO baseline omitted): {0}
+已另存已提交工程；未确认VO基准未纳入	Committed project saved; draft VO baseline omitted
+实测量	Measured qty

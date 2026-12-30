@@ -32,7 +32,7 @@ impl EngCraftDesktopApp {
                         self.project_file = file.clone();
                         if self.sketch_has_draft() {
                             self.notify("已另存已提交工程；未提交草图未纳入，请先应用草图再保存", true);
-                        } else if self.audit_rule_pending(){self.notify("已另存已提交工程；未确认审计规则草稿未纳入",true);} else if self.price_basis_pending(){self.notify("已另存已提交工程；未确认计价依据草稿未纳入",true);} else if self.fee_pending(){self.notify("已另存已提交工程；未确认费用规则草稿未纳入",true);} else if self.unconfirmed_feature(){self.notify("已另存已提交工程；未确认特征/重建预览未纳入",true);} else { self.notify("已另存为新工程文件", false); }
+                        } else if self.vo_has_pending(){self.notify("已另存已提交工程；未确认VO基准未纳入",true);} else if self.audit_rule_pending(){self.notify("已另存已提交工程；未确认审计规则草稿未纳入",true);} else if self.price_basis_pending(){self.notify("已另存已提交工程；未确认计价依据草稿未纳入",true);} else if self.fee_pending(){self.notify("已另存已提交工程；未确认费用规则草稿未纳入",true);} else if self.unconfirmed_feature(){self.notify("已另存已提交工程；未确认特征/重建预览未纳入",true);} else { self.notify("已另存为新工程文件", false); }
                     }
                     Err(e) => self.notify(e, true),
                 }

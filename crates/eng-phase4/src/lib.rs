@@ -17,6 +17,8 @@ use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
+mod vo_reconcile;
+pub use vo_reconcile::{VoReconciliation,VoLineReconciliation,VoLineSide,VoFeeReconciliation};
 
 // ============================================================================
 // 1. Large-Scene Exact i128 Spatial Index & GPU Instancing Batcher
@@ -156,26 +158,31 @@ pub struct VoDiffItem {
     pub entity_name: String,
     pub change_kind: VoChangeKind,
     pub geometry_delta_summary: String,
-    pub baseline_cost: Decimal,
-    pub revised_cost: Decimal,
-    pub cost_delta: Decimal,
-    pub carbon_delta_kgco2e: Decimal,
+    pub baseline_cost: Option<Decimal>,
+    pub revised_cost: Option<Decimal>,
+    pub cost_delta: Option<Decimal>,
+    pub carbon_delta_kgco2e: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VariationOrderReport {
+    #[serde(default)] pub reconciliation:VoReconciliation,
     pub vo_number: String,
     pub baseline_revision: u32,
     pub revised_revision: u32,
     pub currency_code: String,
-    pub baseline_grand_total: Decimal,
-    pub revised_grand_total: Decimal,
+    pub baseline_grand_total: Option<Decimal>,
+    pub revised_grand_total: Option<Decimal>,
+    #[serde(default)] pub baseline_priced_subtotal:Decimal,
+    #[serde(default)] pub current_priced_subtotal:Decimal,
+    #[serde(default)] pub priced_subtotal_difference:Decimal,
+    #[serde(default)] pub known_carbon_subtotal_difference_tco2e:Decimal,
     #[serde(default)]
     pub baseline_days: i32,
     #[serde(default)]
     pub revised_days: i32,
-    pub net_vo_cost_delta: Decimal,
-    pub net_vo_carbon_delta_tco2e: Decimal,
+    pub net_vo_cost_delta: Option<Decimal>,
+    pub net_vo_carbon_delta_tco2e: Option<Decimal>,
     pub added_count: usize,
     pub removed_count: usize,
     pub modified_count: usize,
@@ -263,10 +270,10 @@ pub fn compare_vo_snapshots(
                         r.dims.width.to_decimal_mm(),
                         r.dims.height.to_decimal_mm()
                     ),
-                    baseline_cost: Decimal::ZERO,
-                    revised_cost: rc,
-                    cost_delta: rc,
-                    carbon_delta_kgco2e: rcarb,
+                    baseline_cost: Some(Decimal::ZERO),
+                    revised_cost: Some(rc),
+                    cost_delta: Some(rc),
+                    carbon_delta_kgco2e: Some(rcarb),
                 });
             }
             Some(b) => {
@@ -294,10 +301,10 @@ pub fn compare_vo_snapshots(
                             if changes.is_empty() { changes.push("构件属性".into()); }
                             changes.join(" · ")
                         },
-                        baseline_cost: bc,
-                        revised_cost: rc,
-                        cost_delta: rc - bc,
-                        carbon_delta_kgco2e: rcarb - bcarb,
+                        baseline_cost: Some(bc),
+                        revised_cost: Some(rc),
+                        cost_delta: Some(rc - bc),
+                        carbon_delta_kgco2e: Some(rcarb - bcarb),
                     });
                 }
             }
@@ -318,32 +325,40 @@ pub fn compare_vo_snapshots(
                     b.dims.width.to_decimal_mm(),
                     b.dims.height.to_decimal_mm()
                 ),
-                baseline_cost: bc,
-                revised_cost: Decimal::ZERO,
-                cost_delta: -bc,
-                carbon_delta_kgco2e: -bcarb,
+                baseline_cost: Some(bc),
+                revised_cost: Some(Decimal::ZERO),
+                cost_delta: Some(-bc),
+                carbon_delta_kgco2e: Some(-bcarb),
             });
         }
     }
 
     items.sort_by_key(|item| item.entity_id);
+    let reconciliation=vo_reconcile::reconcile(baseline_entities,revised_entities,&q_base,&q_rev,&c_base,&c_rev,baseline_cfg);
+    if !reconciliation.pricing_complete{for i in &mut items{i.baseline_cost=None;i.revised_cost=None;i.cost_delta=None;}}
+    if !reconciliation.carbon_complete{for i in &mut items{i.carbon_delta_kgco2e=None;}}
     VariationOrderReport {
+        reconciliation:reconciliation.clone(),
         vo_number: vo_number.to_string(),
         baseline_revision: baseline_rev,
         revised_revision: revised_rev,
         currency_code: c_rev.currency.code().to_string(),
-        baseline_grand_total: c_base.grand_total_incl_tax,
-        revised_grand_total: c_rev.grand_total_incl_tax,
+        baseline_grand_total: reconciliation.pricing_complete.then_some(c_base.grand_total_incl_tax),
+        baseline_priced_subtotal:c_base.grand_total_incl_tax,
+        current_priced_subtotal:c_rev.grand_total_incl_tax,
+        priced_subtotal_difference:c_rev.grand_total_incl_tax-c_base.grand_total_incl_tax,
+        known_carbon_subtotal_difference_tco2e:c_rev.total_embodied_carbon_tco2e-c_base.total_embodied_carbon_tco2e,
+        revised_grand_total: reconciliation.pricing_complete.then_some(c_rev.grand_total_incl_tax),
         baseline_days: q_base.schedule_days,
         revised_days: q_rev.schedule_days,
-        net_vo_cost_delta: c_rev.grand_total_incl_tax - c_base.grand_total_incl_tax,
-        net_vo_carbon_delta_tco2e: c_rev.total_embodied_carbon_tco2e - c_base.total_embodied_carbon_tco2e,
+        net_vo_cost_delta: reconciliation.pricing_complete.then_some(c_rev.grand_total_incl_tax - c_base.grand_total_incl_tax),
+        net_vo_carbon_delta_tco2e: reconciliation.carbon_complete.then_some(c_rev.total_embodied_carbon_tco2e - c_base.total_embodied_carbon_tco2e),
         added_count: added,
         removed_count: removed,
         modified_count: modified,
         items,
-        pricing_issues:c_base.pricing_issues.iter().map(|s|format!("Baseline: {s}")).chain(c_rev.pricing_issues.iter().map(|s|format!("Current: {s}"))).collect(),
-        carbon_issues:c_base.carbon_issues.iter().map(|s|format!("Baseline: {s}")).chain(c_rev.carbon_issues.iter().map(|s|format!("Current: {s}"))).collect(),
+        pricing_issues:c_base.pricing_issues.iter().map(|s|format!("Baseline: {s}")).chain(c_rev.pricing_issues.iter().map(|s|format!("Current: {s}"))).chain(reconciliation.issues.iter().cloned()).chain(reconciliation.pricing_reconciliation_issues.iter().cloned()).collect(),
+        carbon_issues:c_base.carbon_issues.iter().map(|s|format!("Baseline: {s}")).chain(c_rev.carbon_issues.iter().map(|s|format!("Current: {s}"))).chain(reconciliation.issues.iter().cloned()).collect(),
     }
 }
 

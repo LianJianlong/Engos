@@ -1,4 +1,6 @@
 use super::*;
+mod vo_review;
+pub(super) use vo_review::VoUi;
 use rust_decimal_macros::dec;
 
 impl EngCraftDesktopApp {
@@ -103,56 +105,9 @@ impl EngCraftDesktopApp {
         );
     }
 
-    pub(super) fn lock_vo_baseline(&mut self) {
-        if self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature() {
-            self.notify("请先确认或取消当前编辑", true);
-            return;
-        }
-        self.baseline = eng_bundle::VoBaseline::capture(&self.doc);
-        self.doc.vo_baseline = Some(self.baseline.clone());
-        self.doc.updated_at = Utc::now();
-        self.vp.changes = None;
-        self.vo_report = None;
-        self.notify(
-            format!(
-                "已锁定 R{} 的构件和计价配置，保存工程后保留",
-                self.baseline.revision
-            ),
-            false,
-        );
-    }
-
-    pub(super) fn export_vo(&mut self) {
-        self.vo_compute_now();
-        if let Some(vo) = &self.vo_report {
-            let file = format!("{}.json", vo.vo_number);
-            match serde_json::to_vec_pretty(vo) {
-                Ok(bytes) => self.save_export_file(&file, &bytes),
-                Err(err) => self.notify(format!("变更单导出失败 {err}"), true),
-            }
-        }
-    }
-
-    pub(super) fn vo_compute_now(&mut self) {
-        let vo_num = format!("VO-R{}-to-R{}", self.baseline.revision, self.doc.revision);
-        let rep = eng_phase4::compare_vo_snapshots(
-            &vo_num,
-            self.baseline.revision,
-            &self.baseline.entities,
-            &self.baseline.property_library,
-            &self.baseline.costing_config,
-            self.doc.revision,
-            &self.doc.entities,
-            &self.doc.property_library,
-            &self.doc.costing_config,
-            &self.fx,
-        );
-        let incomplete=!rep.pricing_issues.is_empty()||!rep.carbon_issues.is_empty();
-        self.vo_report = Some(rep);
-        self.drawer_open = true;
-        self.drawer_mode = DrawerMode::Vo;
-        if incomplete{self.notify("变更核算不完整，价格/碳量须复核。",true);}else{self.notify(format!("已完成工程变更核算单 {vo_num}"), false);}
-    }
+    pub(super) fn lock_vo_baseline(&mut self) {self.preview_vo_baseline();}
+    pub(super) fn export_vo(&mut self) {self.export_vo_preview();}
+    pub(super) fn vo_compute_now(&mut self) {self.calculate_vo_preview();}
 
     pub(super) fn ai_panel(&mut self, ui: &mut Ui) {
         self.proposal_controls(ui);
@@ -244,53 +199,7 @@ impl EngCraftDesktopApp {
             });
         ui.add_space(4.0);
 
-        if page==0{
-        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 基准锁定与 VO 工程变更单"), |ui| {
-            ui.label(
-                RichText::new(crate::localize::tr_message(ui.ctx(),format!(
-                    "基准版本: Rev {} ({} 构件)  →  当前: Rev {} ({} 构件)",
-                    self.baseline.revision,
-                    self.baseline.entities.len(),
-                    self.doc.revision,
-                    self.doc.entities.len()
-                )))
-                .monospace()
-                .size(9.8),
-            );
-            ui.horizontal(|ui| {
-                if ui.small_button(crate::localize::tr(ui.ctx(),"锁定当前为基准")).clicked() {
-                    self.lock_vo_baseline();
-                }
-                if ui.small_button(crate::localize::tr(ui.ctx(),"升版 Rev+1")).clicked() {
-                    self.recompute_all();
-                    self.notify(format!("工程已升版至 Rev {}", self.doc.revision), false);
-                }
-            });
-            ui.small(crate::localize::tr(ui.ctx(),if self.doc.vo_baseline.is_some() {
-                "基准已锁定"
-            } else {
-                "未锁定 · 临时基准"
-            }));
-            if ui.small_button(crate::localize::tr(ui.ctx(),"重新核算并导出 VO JSON")).clicked() {
-                self.export_vo();
-            }
-            if let Some(ref vo) = self.vo_report {
-                if !vo.pricing_issues.is_empty()||!vo.carbon_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"变更核算不完整，价格/碳量须复核。"));}
-                ui.label(crate::localize::tr_message(ui.ctx(),format!(
-                    "工期 {} → {} 天（{:+} 天）",
-                    vo.baseline_days,
-                    vo.revised_days,
-                    vo.revised_days - vo.baseline_days
-                )));
-                ui.separator();
-                ui.label(format!("{}: {}",crate::localize::tr(ui.ctx(),"变更单号"),vo.vo_number));
-                ui.label(format!("{}: {}{}",crate::localize::tr(ui.ctx(),"净造价变化"),self.cost.currency_symbol,vo.net_vo_cost_delta));
-                ui.label(format!("{}: {} tCO2e",crate::localize::tr(ui.ctx(),"净碳排变化"),vo.net_vo_carbon_delta_tco2e));
-                ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} / 删除 {} / 修改 {}",vo.added_count,vo.removed_count,vo.modified_count)));
-
-            }
-        });
-        }
+        if page==0{self.vo_review_panel(ui);}
 
         if page==1{
         Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 帕累托性能-造价-碳排多目标优化"), |ui| {
@@ -390,7 +299,7 @@ fn baseline_survives_reopen_with_rates_and_schedule() {
     let mut a = EngCraftDesktopApp::initial();
     let old = a.cost.grand_total_incl_tax;
     let rev = a.doc.revision;
-    a.lock_vo_baseline();
+    a.lock_vo_baseline();a.confirm_test_vo_baseline();
     for p in a.doc.property_library.profiles.values_mut() {
         p.cost.material_rate += dec!(10);
     }
@@ -402,15 +311,15 @@ fn baseline_survives_reopen_with_rates_and_schedule() {
     b.vo_compute_now();
     let v = b.vo_report.as_ref().unwrap();
     assert_eq!(v.baseline_revision, rev);
-    assert_eq!(v.baseline_grand_total, old);
+    assert_eq!(v.baseline_priced_subtotal, old);
     assert_eq!(v.revised_days - v.baseline_days, 10);
-    assert_eq!(v.net_vo_cost_delta, a.cost.grand_total_incl_tax - old);
-    assert_ne!(v.net_vo_cost_delta, Decimal::ZERO);
+    assert_eq!(v.priced_subtotal_difference, a.cost.grand_total_incl_tax - old);
+    assert_ne!(v.priced_subtotal_difference, Decimal::ZERO);
     assert!(v
         .items
         .iter()
         .any(|i| i.geometry_delta_summary.contains("时序")));
-    b.lock_vo_baseline();
+    b.lock_vo_baseline();b.confirm_test_vo_baseline();
     assert!(b.vo_report.is_none());
     b.vo_compute_now();
     assert_eq!(b.vo_report.unwrap().modified_count, 0);
@@ -426,9 +335,9 @@ fn bilingual_vo_actual_lock_compare_and_roundtrip(){
  e.property_id=Some(mat.id.clone());a.doc.property_library.profiles.insert(mat.id.clone(),mat);
  if let TagClassification::Classified{ref mut cbs,..}=e.classification{cbs.unit="m3".into();cbs.composite_recipe=None;}
  a.doc.entities=vec![e.clone()];a.doc.costing_config.fee_items.clear();a.recompute_all();a.switch_module(ModuleId::Phase4Vo);a.ui_lang=UiLang::EnUs;
- click(&mut a,"Lock current as baseline");assert!(a.doc.vo_baseline.is_some());assert_eq!(a.baseline.entities[0].dims,e.dims);
+ click(&mut a,"Lock current as baseline");assert!(a.doc.vo_baseline.is_none());a.confirm_test_vo_baseline();assert!(a.doc.vo_baseline.is_some());assert_eq!(a.baseline.entities[0].dims,e.dims);
  a.doc.entities[0].dims=ExactDimension3D::from_mm(2000,1000,1000);a.recompute_all();click(&mut a,"⚡ Calculate VO");
- let v=a.vo_report.as_ref().unwrap();assert_eq!(v.baseline_grand_total,dec!(100));assert_eq!(v.revised_grand_total,dec!(200));assert_eq!(v.net_vo_cost_delta,dec!(100));assert_eq!(v.modified_count,1);assert_eq!(v.items[0].entity_name,e.name);
+ let v=a.vo_report.as_ref().unwrap();assert_eq!(v.baseline_grand_total,Some(dec!(100)));assert_eq!(v.revised_grand_total,Some(dec!(200)));assert_eq!(v.net_vo_cost_delta,Some(dec!(100)));assert_eq!(v.modified_count,1);assert_eq!(v.items[0].entity_name,e.name);
  capture(&mut a,"UI02E_11_en_vo");let before=serde_json::to_value(&a.doc).unwrap();a.ui_lang=UiLang::ZhCn;capture(&mut a,"UI02E_11_zh_vo");assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
- let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);b.vo_compute_now();assert_eq!(b.vo_report.unwrap().net_vo_cost_delta,dec!(100));
+ let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);b.vo_compute_now();assert_eq!(b.vo_report.unwrap().net_vo_cost_delta,Some(dec!(100)));
 }

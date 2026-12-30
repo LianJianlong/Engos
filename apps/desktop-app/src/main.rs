@@ -352,6 +352,7 @@ struct EngCraftDesktopApp {
     ai_prompt: String,
     dxf_text: String,
     vo_report: Option<VariationOrderReport>,
+    vo_state:ai_vo::VoUi,
     pareto_report: Option<ParetoOptimizationReport>,
     custom_fee_name: String,
     custom_fee_pct: String,
@@ -472,6 +473,7 @@ impl EngCraftDesktopApp {
             ai_prompt: String::new(),
             dxf_text: String::new(),
             vo_report: None,
+            vo_state:Default::default(),
             pareto_report: None,
             custom_fee_name: "BIM/Digital Twin Handover Fee".into(),
             custom_fee_pct: "1.5".into(),
@@ -730,6 +732,7 @@ impl EngCraftDesktopApp {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
             Ok(()) if filename.ends_with(".ecp") && self.price_basis_pending() => self.notify(format!("已保存已确认工程（未确认计价依据草稿未纳入）：{}",path.display()),true),
+            Ok(()) if filename.ends_with(".ecp") && self.vo_has_pending() => self.notify(format!("已保存已确认工程（未确认VO基准未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.audit_rule_pending() => self.notify(format!("已保存已确认工程（未确认审计规则草稿未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.fee_pending() => self.notify(format!("已保存已确认工程（未确认费用规则草稿未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.qto_rule_pending() => self.notify(format!("已保存已确认工程（未确认计量规则预览未纳入）：{}",path.display()),true),
@@ -813,6 +816,7 @@ impl EngCraftDesktopApp {
         self.transparent_ids.clear();
         self.sim_result = None;
         self.vo_report = None;
+        self.vo_state=Default::default();
         self.pareto_report = None;
         self.playing_4d = false;
         self.active_day = None;
@@ -2703,32 +2707,13 @@ impl eframe::App for EngCraftDesktopApp {
                                 if let Some(ref vo) = self.vo_report {
                                     if !vo.pricing_issues.is_empty()||!vo.carbon_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"变更核算不完整，价格/碳量须复核。"));}
                                     ui.label(
-                                        RichText::new(crate::localize::tr_message(ui.ctx(),format!(
-                                            "{} (Rev {} → Rev {}) | 净造价变更: {} {} | Δ碳排 {} tCO₂e | +{}新增 ~{}修改 -{}删除",
-                                            vo.vo_number,
-                                            vo.baseline_revision,
-                                            vo.revised_revision,
-                                            vo.currency_code,
-                                            vo.net_vo_cost_delta,
-                                            vo.net_vo_carbon_delta_tco2e,
-                                            vo.added_count,
-                                            vo.modified_count,
-                                            vo.removed_count
-                                        )))
-                                        .strong()
-                                        .monospace()
-                                        .color(SW_WARN),
+                                        RichText::new(format!("{} (R{} → R{}) · {}: {} {} · ΔCO₂e {} t",vo.vo_number,vo.baseline_revision,vo.revised_revision,crate::localize::tr(ui.ctx(),"净造价变化"),vo.currency_code,vo.net_vo_cost_delta.map(|v|v.to_string()).unwrap_or_else(||crate::localize::tr(ui.ctx(),"待核").to_string()),vo.net_vo_carbon_delta_tco2e.map(|v|v.to_string()).unwrap_or_else(||crate::localize::tr(ui.ctx(),"待核").to_string()))).strong().monospace().color(SW_WARN)
                                     );
-                                    for it in &vo.items {
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "[{:?}] {} | {} | Δ={}",
-                                                it.change_kind, it.entity_name, it.geometry_delta_summary, it.cost_delta
-                                            ))
-                                            .monospace()
-                                            .size(10.5),
-                                        );
+                                    for row in &vo.reconciliation.lines{
+                                        let money=|v:Option<Decimal>|v.map(|d|d.normalize().to_string()).unwrap_or_else(||crate::localize::tr(ui.ctx(),"待核").to_owned());
+                                        ui.label(format!("{} · {} | {} {} → {} | Δ {}",row.entity_name,row.cbs_code,money(row.baseline.commercial_quantity),row.unit,money(row.current.commercial_quantity),money(row.amount_delta)));
                                     }
+                                    for fee in &vo.reconciliation.fees{ui.label(format!("{} · {} | Δ {}",crate::localize::tr(ui.ctx(),if fee.tax{"税额"}else{"非税费用"}),fee.id,fee.amount_delta.map(|v|v.to_string()).unwrap_or_else(||crate::localize::tr(ui.ctx(),"待核").to_string())));}
                                 } else {
                                     ui.label(crate::localize::tr(ui.ctx(),"请选择模块11变更并执行变更核算。"));
                                 }

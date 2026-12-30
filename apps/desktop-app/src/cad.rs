@@ -4953,7 +4953,7 @@ fn fusion_blank_to_model_to_schedule_assembly_simulation_vo_and_review_roundtrip
     a.selected_id=Some(source);a.sim_state.gravity_enabled=false;a.sim_state.load_input="10".into();
     a.sim_run_with_state(SimulationDomain::PhysicalStructural);
     assert!(a.sim_result.is_some());assert_eq!(a.doc.simulation_cases.len(),1);
-    a.lock_vo_baseline();assert_eq!(a.doc.vo_baseline.as_ref().unwrap().entities.len(),2);
+    a.lock_vo_baseline();a.confirm_test_vo_baseline();assert_eq!(a.doc.vo_baseline.as_ref().unwrap().entities.len(),2);
     a.doc.workflow.steps=[eng_bundle::StepStatus::Done;12];
     a.cad_open(Pick);let mut changed=a.cad.drawing.clone();changed.curves[0].resize(4500.);a.cad.change(changed).unwrap();a.apply_sketch();
     assert_eq!(a.doc.entities[0].id,source);assert_eq!(a.doc.entities[1].id,next);

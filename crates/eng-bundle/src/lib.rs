@@ -57,6 +57,11 @@ pub struct Workflow {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoBaseline {
+    #[serde(default)] pub id:Option<uuid::Uuid>,
+    #[serde(default)] pub project_id:String,
+    #[serde(default)] pub recorded_at:Option<DateTime<Utc>>,
+    #[serde(default)] pub reason:String,
+    #[serde(default)] pub source_sha256:String,
     pub revision: u32,
     pub entities: Vec<EngineeringEntity>,
     pub property_library: PropertyLibrary,
@@ -66,11 +71,20 @@ pub struct VoBaseline {
 impl VoBaseline {
     pub fn capture(doc: &ProjectDocument) -> Self {
         Self {
+            id:None,project_id:doc.project_id.clone(),recorded_at:None,reason:String::new(),source_sha256:String::new(),
             revision: doc.revision,
             entities: doc.entities.clone(),
             property_library: doc.property_library.clone(),
             costing_config: doc.costing_config.clone(),
         }
+    }
+    pub fn digest(&self)->String{
+        let mut v=serde_json::to_value(self).expect("serializable VO baseline");
+        if let Some(m)=v.as_object_mut(){m.remove("source_sha256");}
+        sha256_bytes(&serde_json::to_vec(&v).expect("serializable VO baseline"))
+    }
+    pub fn formal_for(&self,project:&str)->bool{
+        self.id.is_some()&&self.project_id==project&&self.recorded_at.is_some()&&!self.reason.trim().is_empty()&&self.source_sha256==self.digest()
     }
 }
 
@@ -189,6 +203,8 @@ pub struct ProjectDocument {
     pub simulation_cases: Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vo_baseline: Option<VoBaseline>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub vo_baseline_history:Vec<VoBaseline>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub vo_records:Vec<serde_json::Value>,
     pub entities: Vec<EngineeringEntity>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub model_features: Vec<ModelFeatureRecord>,

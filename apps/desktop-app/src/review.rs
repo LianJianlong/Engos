@@ -230,11 +230,7 @@ impl EngCraftDesktopApp {
                 ))
             }
         }
-        if !self.vo_report.as_ref().is_some_and(|v| {
-            v.baseline_revision == self.baseline.revision && v.revised_revision == self.doc.revision
-        }) {
-            rows[10].push((None, "请按当前基准与修订执行变更核算".into()))
-        }
+        if let Err(e)=self.vo_completion_check(){rows[10].push((None,e));}
         if let Some(s) = self.sync.review_version(&self.doc.project_id) {
             rows[11].push((None, s))
         }
