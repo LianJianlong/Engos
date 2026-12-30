@@ -1,6 +1,7 @@
 use super::*;
 mod rebuild;
 mod body_transaction;
+mod circular_pattern;
 
 #[derive(Default)]
 pub(super) struct Model {
@@ -42,12 +43,12 @@ struct Change {
 }
 impl Op {
     pub(super) fn copies(self) -> bool {
-        matches!(self, Op::Pattern | Op::Mirror)
+        matches!(self, Op::Pattern | Op::CircularPattern | Op::Mirror)
     }
 }
 impl Op {
     fn code(self)->&'static str { match self {
-        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::Mirror=>"mirror",Self::Split=>"split_body_horizontal",Self::Merge=>"merge_bodies",
+        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::CircularPattern=>"circular_pattern_z",Self::Mirror=>"mirror",Self::Split=>"split_body_horizontal",Self::Merge=>"merge_bodies",
     }}
     fn uses_sketch(self)->bool {matches!(self,Self::Boss|Self::Revolve|Self::Sweep|Self::Loft|Self::Rib|Self::Cut)}
 }
@@ -70,6 +71,7 @@ impl Cad {
             Op::Shell|Op::Fillet|Op::Chamfer if !pos(self.size)=>return Err("壁厚、圆角或倒角尺寸须为有效正值"),
             Op::Draft if !self.size.is_finite()||!(0.01..80.).contains(&self.size)=>return Err("拔模角须大于零且小于80°"),
             Op::Pattern if self.model.axis>2||!(2..=64).contains(&self.count)||!pos(self.spacing)=>return Err("阵列轴、数量或间距无效"),
+            Op::CircularPattern if !(2..=64).contains(&self.count)||!coord(self.hole.x)||!coord(self.hole.y)||!self.model.angle.is_finite()||self.model.angle<0.01||self.model.angle*(self.count.saturating_sub(1) as f64)>=360.=>return Err("圆周阵列数量、中心或角度无效；最后一件必须小于整圈"),
             Op::Mirror if self.model.axis>2||!coord(self.elevation)=>return Err("镜像轴或平面坐标无效"),
             _=>{}
         }
@@ -91,6 +93,7 @@ impl Cad {
             Op::Chamfer=>json!({"distance_mm":self.size}),
             Op::Draft=>json!({"angle_deg":self.size,"outward":self.reverse}),
             Op::Pattern=>json!({"axis":axis,"spacing_mm":self.spacing,"count_including_source":self.count,"reverse":self.reverse}),
+            Op::CircularPattern=>json!({"axis":"world_Z","center_xy_mm":[self.hole.x,self.hole.y],"step_angle_deg":self.model.angle,"count_including_source":self.count,"clockwise":self.reverse,"require_non_interfering_members":true}),
             Op::Mirror=>json!({"normal_axis":axis,"plane_coordinate_mm":self.elevation}),
             Op::Split=>json!({"world_z_mm":self.elevation,"retain_lower_id":true}),
             Op::Merge=>json!({"secondary_entity_id":self.model.merge_target,"retain_primary_id":true,"union":"layered_boolean"}),
@@ -134,6 +137,7 @@ impl Cad {
     pub(super) fn copies(&self, source: Option<&EngineeringEntity>) -> Res<Vec<EngineeringEntity>> {
         self.validate_feature_parameters()?;
         let src = source.ok_or("请选择要复制的构件")?;
+        if self.op==Op::CircularPattern{return self.circular_copies(src);}
         if src.param_bindings!=Default::default(){return Err("构件有外部几何参数绑定，暂不支持阵列/镜像");}
         let axis = self.model.axis;
         let mirror = self.op == Op::Mirror;
@@ -190,6 +194,16 @@ impl Cad {
         Ok(result)
     }
     pub(super) fn copy_controls(&mut self, ui: &mut Ui) {
+        if self.op==Op::CircularPattern {
+            ui.label(crate::localize::tr(ui.ctx(),"旋转轴：世界 Z"));
+            number(ui,"中心 X mm",&mut self.hole.x,-1e7);
+            number(ui,"中心 Y mm",&mut self.hole.y,-1e7);
+            number(ui,"步进角 °",&mut self.model.angle,0.01);
+            ui.add(egui::Slider::new(&mut self.count,2..=64).text(crate::localize::tr(ui.ctx(),"总数（含原件）")));
+            ui.checkbox(&mut self.reverse,crate::localize::tr(ui.ctx(),"顺时针"));
+            ui.small(crate::localize::tr(ui.ctx(),"实际旋转水平实体；保留原件，新副本独立赋码。"));
+            return;
+        }
         ui.horizontal(|ui| {
             ui.label(crate::localize::tr(ui.ctx(),if self.op == Op::Pattern {
                 "方向"
@@ -303,6 +317,12 @@ impl EngCraftDesktopApp {
         let mut outputs=vec![preview]; if copies {outputs.extend(self.cad.model.copies.iter().cloned());}
         let previous=self.selected_id;
         let target=if adds {None}else{Some(self.doc.entities.iter().find(|e|Some(e.id)==previous).ok_or("请选择有效目标构件")?.clone())};
+        if op==Op::CircularPattern {
+            let expected=self.cad.circular_copies(target.as_ref().ok_or("请选择有效目标构件")?).map_err(str::to_string)?;
+            if expected.len()!=outputs.len()||expected.iter().zip(&outputs).any(|(a,b)|{
+                let mut a=a.clone();a.id=b.id;a!=*b
+            }){return Err("圆周阵列来源或预览已变；请重新预览".into());}
+        }
         let mut predecessors=Vec::new();
         if let Some(t)=&target {
             if !copies && (outputs.len()!=1||outputs[0].id!=t.id){return Err("预览目标身份已变化，禁止覆盖".into());}
@@ -367,7 +387,8 @@ impl EngCraftDesktopApp {
         }
         // Only recorded outputs need a geometry digest; ordinary large projects
         // without feature history pay no per-entity serialization cost.
-        let current:HashMap<_,_>=self.doc.entities.iter().filter(|e|latest.contains_key(&e.id)).map(|e|(e.id,(eng_bundle::model_geometry_sha256(e),e.property_overrides.get("cad.latest_feature_id").cloned()))).collect();
+        let circular_sources:HashSet<_>=self.doc.model_features.iter().filter(|f|f.applied&&f.operation=="circular_pattern_z").flat_map(|f|f.inputs.iter().map(|i|i.entity_id)).collect();
+        let current:HashMap<_,_>=self.doc.entities.iter().filter(|e|latest.contains_key(&e.id)||circular_sources.contains(&e.id)).map(|e|(e.id,(eng_bundle::model_geometry_sha256(e),e.property_overrides.get("cad.latest_feature_id").cloned()))).collect();
         let mut prior:HashMap<Uuid,(bool,Option<String>,Vec<eng_bundle::ModelFeatureGeometry>,u64)>=HashMap::new();
         for f in &mut self.doc.model_features {
             let mut reason=if duplicate.contains(&f.id){Some("特征ID重复，历史不可信".into())}else{None};
@@ -385,6 +406,7 @@ impl EngCraftDesktopApp {
                     }
                 }
             }}
+            if f.applied&&reason.is_none()&&f.operation=="circular_pattern_z"&&f.inputs.iter().any(|i|current.get(&i.entity_id).is_none_or(|(digest,_)|digest!=&i.geometry_sha256)){reason=Some("圆周阵列原件几何已变化或缺失；副本须重新复核".into());}
             if f.applied&&reason.is_none()&&f.operation=="merge_bodies"&&self.doc.entities.iter().any(|e|consumed.get(&e.id)==Some(&f.id)){reason=Some("已消耗的合并输入被重新引入".into());}
             if f.applied&&reason.is_none(){for o in &f.outputs{
                 if latest.get(&o.entity_id)!=Some(&f.id){continue;}
@@ -872,6 +894,7 @@ mod tests {
             Op::Loft,
             Op::Rib,
             Op::Pattern,
+            Op::CircularPattern,
             Op::Mirror,
             Op::Split,
             Op::Merge,

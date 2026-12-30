@@ -883,6 +883,7 @@ enum Op {
     Chamfer,
     Draft,
     Pattern,
+    CircularPattern,
     Mirror,
     Split,
     Merge,
@@ -903,6 +904,7 @@ impl Op {
             Op::Chamfer => "倒角",
             Op::Draft => "拔模",
             Op::Pattern => "线性阵列",
+            Op::CircularPattern => "圆周阵列",
             Op::Mirror => "镜像",
             Op::Split => "水平分割实体",
             Op::Merge => "合并实体",
@@ -1374,7 +1376,7 @@ impl Cad {
                 }
                 body = Body(layers);
             }
-            Op::None | Op::Mirror | Op::Pattern | Op::Split | Op::Merge => return Err("请选择特征"),
+            Op::None | Op::Mirror | Op::Pattern | Op::CircularPattern | Op::Split | Op::Merge => return Err("请选择特征"),
         }
         body.store(&mut e)?;
         if self.adds_body() && matches!(self.op, Op::Boss | Op::Revolve | Op::Sweep | Op::Loft | Op::Rib) {
@@ -2714,6 +2716,7 @@ impl EngCraftDesktopApp {
             _ => 10.,
         };
         self.cad.reverse = false;
+        if op == Op::CircularPattern {self.cad.hole=p(0.,0.);self.cad.model.angle=90.;self.cad.count=4;}
         if let Some(e) = self
             .doc
             .entities
@@ -2722,6 +2725,9 @@ impl EngCraftDesktopApp {
         {
             self.cad.hole = p(mm(e.dims.length) / 2., mm(e.dims.width) / 2.);
             if op == Op::Split { self.cad.elevation=mm(e.origin.z)+mm(e.dims.height)*0.5; }
+            if op == Op::CircularPattern {
+                self.cad.hole = p(0.,0.); self.cad.model.angle = 90.; self.cad.count = 4;
+            }
             if op == Op::Pattern {
                 self.cad.spacing = mm(e.dims.length) + 1200.;
                 self.cad.count = 2;
@@ -2857,6 +2863,7 @@ impl EngCraftDesktopApp {
         }
         for (op, icon) in [
             (Op::Pattern, SwIcon::LinearPattern),
+            (Op::CircularPattern, SwIcon::SketchCircle),
             (Op::Mirror, SwIcon::MirrorFeature),
             (Op::Split, SwIcon::RefPlane),
             (Op::Merge, SwIcon::ExtrudeBoss),
@@ -2987,7 +2994,7 @@ impl EngCraftDesktopApp {
         } else if self.cad.op != Op::None {
             let op = self.cad.op;
             ui.heading(crate::localize::tr(ui.ctx(),op.title()));
-            ui.label(crate::localize::tr_message(ui.ctx(),format!("预览 · 毫米 · 当前草图 {} v{} / XY {:.3}mm",self.cad.drawing.name,self.cad.drawing.version,self.cad.drawing.z)));
+            if op==Op::CircularPattern {ui.label(crate::localize::tr(ui.ctx(),"实体预览 · 世界坐标 mm"));}else{ui.label(crate::localize::tr_message(ui.ctx(),format!("预览 · 毫米 · 当前草图 {} v{} / XY {:.3}mm",self.cad.drawing.name,self.cad.drawing.version,self.cad.drawing.z)));}
             if ui
                 .checkbox(&mut self.cad.model.context, crate::localize::tr(ui.ctx(),"同时显示周围构件"))
                 .changed()
@@ -3017,7 +3024,7 @@ impl EngCraftDesktopApp {
                                 .selectable_value(&mut self.selected_id, Some(e.id), &e.name)
                                 .clicked()
                             {
-                                self.cad.hole = p(mm(e.dims.length) / 2., mm(e.dims.width) / 2.);
+                                if op!=Op::CircularPattern {self.cad.hole = p(mm(e.dims.length) / 2., mm(e.dims.width) / 2.);}
                                 self.vp.fit_next = true;
                             }
                         }
@@ -3053,7 +3060,7 @@ impl EngCraftDesktopApp {
                     number(ui, "截面间距", &mut self.cad.depth, 0.01);
                     ui.checkbox(&mut self.cad.reverse, crate::localize::tr(ui.ctx(),"互换底部和顶部截面"));
                 }
-                Op::Mirror | Op::Pattern => self.cad.copy_controls(ui),
+                Op::Mirror | Op::Pattern | Op::CircularPattern => self.cad.copy_controls(ui),
                 Op::Split => { number(ui,"分割世界 Z 标高 mm",&mut self.cad.elevation,-1e7);ui.small(crate::localize::tr(ui.ctx(),"上部新ID · 待赋码")); }
                 Op::Merge => {
                     let label=self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target).map_or("选择第二实体",|e|e.name.as_str());
@@ -3140,7 +3147,7 @@ impl EngCraftDesktopApp {
                     }
                 }
             }
-            if ui.button(crate::localize::tr(ui.ctx(),"取消特征预览并返回编辑草图")).clicked() {
+            if op!=Op::CircularPattern && ui.button(crate::localize::tr(ui.ctx(),"取消特征预览并返回编辑草图")).clicked() {
                 self.discard_feature();
                 self.cad_open(Pick);
                 return;
@@ -3211,6 +3218,13 @@ impl EngCraftDesktopApp {
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("两件净量合计  {:.9} m³",v1+v2)));
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("扣除交叠  {:.9} m³",v1+v2-union)));
                     ui.colored_label(SW_OK,crate::localize::tr_message(ui.ctx(),format!("并集净量  {union:.9} m³ · 保留第一实体ID")));
+                }
+                if op == Op::CircularPattern {
+                    let source_volume=target.map(|t|eng_qto::measure_entity_exact(t).net_volume_m3).unwrap_or_default();
+                    let copies_volume=eng_qto::measure_entity_exact(e).net_volume_m3+m.copies.iter().map(|t|eng_qto::measure_entity_exact(t).net_volume_m3).sum::<rust_decimal::Decimal>();
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("原件净量 {source_volume:.9} m³")));
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("副本净量合计 {copies_volume:.9} m³")));
+                    ui.small(crate::localize::tr(ui.ctx(),"仅检查阵列成员相交，不含全模型碰撞。"));
                 }
                 if op.copies() {
                     ui.colored_label(SW_OK, crate::localize::tr_message(ui.ctx(),format!("新增 {} 件", 1 + m.copies.len())));
@@ -4735,7 +4749,7 @@ impl EngCraftDesktopApp{
         }
     }
     pub(super) fn feature_menu(&mut self,ui:&mut Ui){
-        for op in [Op::Boss,Op::Cut,Op::Hole,Op::Fillet,Op::Chamfer,Op::Shell,Op::Draft,Op::Revolve,Op::Sweep,Op::Loft,Op::Rib,Op::Pattern,Op::Mirror,Op::Split,Op::Merge]{
+        for op in [Op::Boss,Op::Cut,Op::Hole,Op::Fillet,Op::Chamfer,Op::Shell,Op::Draft,Op::Revolve,Op::Sweep,Op::Loft,Op::Rib,Op::Pattern,Op::CircularPattern,Op::Mirror,Op::Split,Op::Merge]{
             if ui.button(crate::localize::tr(ui.ctx(),op.title())).clicked(){self.cad_feature(op);ui.close_menu();}
         }
     }

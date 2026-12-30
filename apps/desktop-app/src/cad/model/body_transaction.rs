@@ -3,7 +3,7 @@
 //! geometry rather than silently dropping bindings, native openings or solids.
 use super::*;
 
-fn checked_body(e: &EngineeringEntity) -> Res<Body> {
+pub(super) fn checked_body(e: &EngineeringEntity) -> Res<Body> {
     if e.locked_by.is_some() { return Err("构件已锁定"); }
     if e.param_bindings != Default::default() { return Err("构件存在外部几何参数绑定，须先解除后操作"); }
     if e.cylinder.is_some() || !e.openings.is_empty() || e.property_overrides.contains_key(exchange::MESH) {

@@ -836,3 +836,25 @@ PBS/CBS 成对赋码	Assign paired PBS/CBS codes
 长度 {:.1} mm · 单击终点完成 · Esc 取消	Length {0} mm · click endpoint to finish · Esc Cancel
 单击完成轮廓 · Esc 取消	Click to finish profile · Esc Cancel
 长宽至少 100 mm	Width and height at least 100 mm
+圆周阵列	Circular pattern
+旋转轴：世界 Z	Rotation axis: world Z
+中心 X mm	Center X mm
+中心 Y mm	Center Y mm
+步进角 °	Angular step °
+顺时针	Clockwise
+实际旋转水平实体；保留原件，新副本独立赋码。	Rotate actual horizontal bodies; keep source and classify independent copies.
+圆周阵列数量、中心或角度无效；最后一件必须小于整圈	Invalid circular count, center or angle; last member must be before one revolution
+圆周阵列仅支持常规实体、柱或板；其他专业构件方向语义待实现	Circular pattern supports generic bodies, columns or slabs only; other discipline orientation semantics unsupported
+来源草图待复核，禁止生成圆周阵列	Source sketch requires review; circular pattern blocked
+圆周阵列层体复杂度超过支持范围	Circular pattern layered geometry exceeds supported complexity
+圆周阵列坐标或尺寸超出支持范围	Circular pattern coordinates or dimensions exceed supported range
+圆周阵列旋转参数无效	Invalid circular rotation parameters
+圆周阵列旋转后轮廓无效	Invalid contour after circular rotation
+圆周阵列旋转后净体积不守恒	Net volume not preserved by circular rotation
+圆周阵列成员存在实际层体体积重叠；请扩大半径或调整角度	Circular members have actual volumetric interference; increase radius or adjust angle
+圆周阵列来源或预览已变；请重新预览	Circular source or preview changed; preview again
+圆周阵列原件几何已变化或缺失；副本须重新复核	Circular pattern source geometry changed or missing; copies require review
+原件净量 {} m³	Source net volume {0} m³
+副本净量合计 {} m³	Total copy net volume {0} m³
+仅检查阵列成员相交，不含全模型碰撞。	Pattern-member interference only, not whole-model clashes.
+实体预览 · 世界坐标 mm	Body preview · world coordinates mm
