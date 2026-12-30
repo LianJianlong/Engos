@@ -1,0 +1,22 @@
+当前编辑命令	Active edit command
+CAD交换后台任务	CAD exchange background task
+工作区保护	Workspace protection
+操作已阻止，当前工程未替换	Action blocked; current project retained
+存在未确认工作候选，操作已阻止	Unconfirmed work exists; action blocked
+当前工程保护失败，操作已阻止	Project protection failed; action blocked
+无法创建已验证恢复副本	Could not create verified recovery copy
+请返回相应模块确认或取消工作候选，再重试。	Confirm or cancel candidates in the relevant module, then retry.
+普通保存仅保存已确认工程；表单候选可能不在恢复副本内。	Normal save includes committed work only; form candidates may be absent from recovery.
+返回工作区	Return to workspace
+保存范围	Save scope
+已保存已确认工程；仍有候选未保存	Committed project saved; pending candidates not saved
+请确认或取消工作候选，再保存。	Confirm or cancel candidates, then save again.
+新建工程	New project
+打开工程	Open project
+打开恢复副本	Open recovery copy
+关闭软件	Close application
+恢复副本写入后字节不一致	Recovery copy byte mismatch after write
+确认后保护当前已确认工程；未确认候选将阻止操作。	Protect current committed project; pending candidates block this action.
+确认保护并关闭	Confirm protection and close
+恢复将建立独立工程；先确认候选并创建当前工程恢复副本。	Recovery creates an independent project after protecting current committed work.
+恢复副本仅包含已确认工程及可恢复工作草图；其他未确认候选不包含	Recovery includes committed work and recoverable sketch only; other candidates are excluded

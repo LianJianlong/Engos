@@ -19,20 +19,15 @@ impl EngCraftDesktopApp {
                 .clicked()
             {
                 let result = (|| -> Result<(), String> {
-                    use std::io::Write;
                     let bytes =
                         pack_ecp_bundle(&self.export_snapshot()).map_err(|e| e.to_string())?;
                     std::fs::create_dir_all(&self.export_dir).map_err(|e| e.to_string())?;
-                    std::fs::File::create_new(self.export_dir.join(&file))
-                        .and_then(|mut f| f.write_all(&bytes))
-                        .map_err(|e| e.to_string())
+                    recovery::write_new(&self.export_dir.join(&file),&bytes).map_err(|e|e.to_string())
                 })();
                 match result {
                     Ok(()) => {
                         self.project_file = file.clone();
-                        if self.sketch_has_draft() {
-                            self.notify("已另存已提交工程；未提交草图未纳入，请先应用草图再保存", true);
-                        } else if self.ve_has_pending(){self.notify("已另存已提交工程；未冻结比选估算未纳入",true);} else if self.vo_has_pending(){self.notify("已另存已提交工程；未确认VO基准未纳入",true);} else if self.audit_rule_pending(){self.notify("已另存已提交工程；未确认审计规则草稿未纳入",true);} else if self.price_basis_pending(){self.notify("已另存已提交工程；未确认计价依据草稿未纳入",true);} else if self.fee_pending(){self.notify("已另存已提交工程；未确认费用规则草稿未纳入",true);} else if self.unconfirmed_feature(){self.notify("已另存已提交工程；未确认特征/重建预览未纳入",true);} else { self.notify("已另存为新工程文件", false); }
+                        if !self.show_save_omissions(){self.notify("已另存为新工程文件",false);}
                     }
                     Err(e) => self.notify(e, true),
                 }
@@ -113,7 +108,7 @@ impl EngCraftDesktopApp {
             ui.menu_button(crate::localize::tr(ui.ctx(),"新建"), |ui| {
                 action!(ui, "欢迎对话框", self.welcome_open = true);
                 ui.menu_button(crate::localize::tr(ui.ctx(),"新建空白工程"), |ui| {
-                    ui.label(crate::localize::tr(ui.ctx(),"当前工程将被替换，请先保存。"));
+                    ui.label(crate::localize::tr(ui.ctx(),"确认后保护当前已确认工程；未确认候选将阻止操作。"));
                     action!(ui, "确认新建", self.start_project());
                 });
             });
@@ -135,7 +130,7 @@ impl EngCraftDesktopApp {
                     for entry in files {
                         let name = entry.file_name().to_string_lossy().to_string();
                         ui.menu_button(&name, |ui| {
-                            ui.label(crate::localize::tr(ui.ctx(),"将替换当前工程"));
+                            ui.label(crate::localize::tr(ui.ctx(),"确认后保护当前已确认工程；未确认候选将阻止操作。"));
                             action!(ui, "确认打开", self.open_project(name.clone()));
                         });
                     }
@@ -178,11 +173,11 @@ impl EngCraftDesktopApp {
             });
             action!(ui, "语言 · 中文 / English", self.toggle_ui_language(ui.ctx()));
             ui.menu_button(crate::localize::tr(ui.ctx(),"退出"), |ui| {
-                ui.label(crate::localize::tr(ui.ctx(),"未保存的更改将丢失"));
+                ui.label(crate::localize::tr(ui.ctx(),"确认后保护当前已确认工程；未确认候选将阻止操作。"));
                 action!(
                     ui,
                     "确认退出",
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close)
+                    self.request_workspace_close(ui.ctx())
                 );
             });
         });
@@ -326,8 +321,8 @@ impl EngCraftDesktopApp {
             ui.menu_button(crate::localize::tr(ui.ctx(),"关闭当前窗口"), |ui| {
                 action!(
                     ui,
-                    "确认关闭（不保存）",
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close)
+                    "确认保护并关闭",
+                    self.request_workspace_close(ui.ctx())
                 );
             });
         });

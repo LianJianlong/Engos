@@ -280,6 +280,7 @@ mod tests {
         a.undo_proposal();
         assert_eq!(a.doc.entities.len(), count);
         a.ai_run_prompt();
+        a.start_project();assert!(a.proposals.pending.is_some());a.cancel_preview();
         a.start_project();
         assert!(a.proposals.pending.is_none() && a.proposals.undo.is_empty());
     }

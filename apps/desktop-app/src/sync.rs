@@ -353,8 +353,10 @@ impl EngCraftDesktopApp {
     /// Authoritative guard shared by all entry points. Treat incomplete working
     /// transactions and edited existing parameters/materials as local work,
     /// never silently omit them from a published or replacement snapshot.
-    fn collaboration_pending(&self)->Vec<&'static str>{
+    pub(super) fn collaboration_pending(&self)->Vec<&'static str>{
         let mut out=Vec::new();
+        if self.active_command==ActiveCommand::ExtrudeBoss{out.push("当前编辑命令");}
+        if self.cad_job.is_some(){out.push("CAD交换后台任务");}
         if self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){out.push("草图或特征候选");}
         if self.doc.params.defs.iter().any(|(k,v)|self.param_drafts.get(k).is_some_and(|s|s!=&v.expression)){out.push("未应用方程式");}
         if self.drawing.has_pending_edit(){out.push("工程图候选");}

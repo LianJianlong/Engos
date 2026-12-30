@@ -372,7 +372,7 @@ impl EngCraftDesktopApp {
     }
 
     fn blank() -> Self {
-        Self::from_document(project::blank_document())
+        {let mut a=Self::from_document(project::blank_document());a.remember_pristine_blank();a}
     }
 
     // Existing integration tests exercise populated models explicitly.
@@ -731,18 +731,7 @@ impl EngCraftDesktopApp {
         }
         let path = self.export_dir.join(filename);
         match recovery::write_complete(&path, bytes) {
-            Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
-                format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
-            Ok(()) if filename.ends_with(".ecp") && self.price_basis_pending() => self.notify(format!("已保存已确认工程（未确认计价依据草稿未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.ve_has_pending() => self.notify(format!("已保存已确认工程（未冻结比选估算未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.vo_has_pending() => self.notify(format!("已保存已确认工程（未确认VO基准未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.audit_rule_pending() => self.notify(format!("已保存已确认工程（未确认审计规则草稿未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.fee_pending() => self.notify(format!("已保存已确认工程（未确认费用规则草稿未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.qto_rule_pending() => self.notify(format!("已保存已确认工程（未确认计量规则预览未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.external_pending() => self.notify(format!("已保存已提交工程（未确认4D场景预览未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.activity_has_pending() => self.notify(format!("已保存已提交工程（未确认活动计划预览未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.instance_has_pending_preview() => self.notify(format!("已保存已提交工程（未确认的实例事务预览未纳入）：{}",path.display()),true),
-            Ok(()) if filename.ends_with(".ecp") && self.unconfirmed_feature() => self.notify(format!("已保存已提交工程（未确认特征/重建预览未纳入）：{}",path.display()),true),
+            Ok(()) if filename.ends_with(".ecp")=>{if !self.show_save_omissions(){self.notify(format!("已成功导出至本地文件: {}",path.display()),false);}},
             Ok(()) => self.notify(format!("已成功导出至本地文件: {}", path.display()), false),
             Err(e) => self.notify(format!("写入文件失败: {e}"), true),
         }
@@ -792,6 +781,7 @@ impl EngCraftDesktopApp {
     }
 
     fn replace_document(&mut self, doc: ProjectDocument) {
+        self.clear_workspace_blank_marker();
         self.vp.end_rectangle();
         self.vp.fit_next = true;
         self.manager.clear_project();
@@ -834,7 +824,6 @@ impl EngCraftDesktopApp {
         self.open_project(self.project_file.clone());
     }
     fn open_project(&mut self,file:String){
-        if !self.can_leave_cad() { return; }
         let path = self.export_dir.join(&file);
         match std::fs::read(&path) {
             Ok(bytes) => match unpack_ecp_bundle(&bytes) {
@@ -843,6 +832,7 @@ impl EngCraftDesktopApp {
                         self.notify("该文件包含恢复草稿，请通过自动备份与恢复菜单打开为独立副本", true);
                         return;
                     }
+                    if let Err(e)=self.prepare_workspace_transition("打开工程"){self.notify(e,true);return;}
                     self.sync.detach();
                     self.replace_document(loaded_doc);
                     self.project_file=file;
@@ -1679,6 +1669,7 @@ impl EngCraftDesktopApp {
 impl eframe::App for EngCraftDesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         localize::set_context(ctx,self.ui_lang);
+        if self.handle_workspace_close_event(ctx){return;}
         self.invalidate_case();
         self.recovery_tick(ctx);
         if ctx.input_mut(|i|i.consume_key(egui::Modifiers::COMMAND,egui::Key::S)){self.export_format("ecp");}
@@ -1743,8 +1734,10 @@ impl eframe::App for EngCraftDesktopApp {
         self.user_guide_window(ctx);
         self.invalidate_case();
         self.top_bar(ctx);
+        if self.workspace_close_approved(){return;}
         self.invalidate_case();
         self.manager_windows(ctx);
+        self.workspace_guard_window(ctx);
         self.review_window(ctx);
         self.proposal_window(ctx);
         self.poll_exchange(ctx);
@@ -2762,7 +2755,7 @@ impl eframe::App for EngCraftDesktopApp {
                 .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .show(ctx, |ui| {
                     ui.menu_button(crate::localize::tr(ui.ctx(),"新建空白工程"),|ui|{
-                        ui.label(crate::localize::tr(ui.ctx(),"将替换当前工作区，请先保存未保存的修改。"));
+                        ui.label(crate::localize::tr(ui.ctx(),"确认后保护当前已确认工程；未确认候选将阻止操作。"));
                         if ui.button(crate::localize::tr(ui.ctx(),"确认新建空白工程")).clicked(){self.start_project();ui.close_menu();}
                     });
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"选择文档与工程视图模式 (零浮点 i128 nm 内核):")).strong());

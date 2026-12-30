@@ -159,7 +159,7 @@ impl EngCraftDesktopApp {
 
 impl EngCraftDesktopApp {
     pub(super) fn start_project(&mut self) {
-        if !self.can_leave_cad() { return; }
+        if let Err(e)=self.prepare_workspace_transition("新建工程"){self.notify(e,true);return;}
         let doc=blank_document();
         self.project_file=format!("{}.ecp",doc.project_code);
         self.sync.detach();
@@ -171,6 +171,7 @@ impl EngCraftDesktopApp {
         self.task_pinned=false;
         self.task_tab=TaskTab::None;
         self.replace_document(doc);
+        self.remember_pristine_blank();
         self.welcome_open=false;
         self.notify("已新建空白工程",false);
     }

@@ -4454,7 +4454,8 @@ mod sketch_acceptance {
         let dir=std::env::temp_dir().join(Uuid::new_v4().to_string());
         recovery::backup(&dir,backup.clone()).unwrap();
         let path=std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
-        let old_project=app.doc.project_id.clone();
+        let old_project=app.doc.project_id.clone();app.export_dir=dir.join("protected-source");
+        assert!(app.recover(&path).is_err());assert!(app.sketch_has_draft());app.discard_sketch();
         assert!(app.recover(&path).unwrap());
         assert_ne!(app.doc.project_id,old_project);
         assert_eq!(app.doc.revision,rev);
@@ -4617,6 +4618,7 @@ mod sketch_acceptance {
         assert!(!recovered.recovery_cad_draft.is_null());
         recovery::backup(&dir.join(".engos-recovery"), recovered).unwrap();
         let path = std::fs::read_dir(dir.join(".engos-recovery")).unwrap().next().unwrap().unwrap().path();
+        assert!(app.recover(&path).is_err());assert!(app.sketch_has_draft());app.discard_sketch();
         assert!(app.recover(&path).unwrap());
         assert_eq!(app.doc.revision, rev);
         assert!(app.sketch_has_draft());
