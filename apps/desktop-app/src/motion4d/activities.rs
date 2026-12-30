@@ -285,7 +285,7 @@ impl EngCraftDesktopApp{
         let lines=p.data.conflicts.iter().map(|c|format!("D{}–D{} {} ↔ {} · {} · {} m³",c.first_day,c.last_day,c.a_name,c.b_name,c.basis,c.overlap_volume_m3)).collect::<Vec<_>>();
         self.show_report("活动施工时段干涉",format!("已链接范围{}对同时存在候选。永久实体自开工持续存在；临时设施完工日后撤除。未分配{}项。\\n{}",lines.len(),p.data.unassigned_entities.len(),lines.join("\n")));
     }
-    fn text_field(ui:&mut Ui,label:&str,value:&mut String){ui.horizontal(|ui|{ui.label(label);ui.add(egui::TextEdit::singleline(value).desired_width(115.));});}
+    fn text_field(ui:&mut Ui,label:&str,value:&mut String){ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),label));ui.add(egui::TextEdit::singleline(value).desired_width(115.));});}
 }
 
 impl EngCraftDesktopApp{
@@ -310,37 +310,37 @@ impl EngCraftDesktopApp{
         let preview=self.motion4d_state.activities.preview.clone();
         let preview_valid=self.activity_preview_current();
         let max=self.activity_horizon();
-        ui.label("设计源活动排程 · 每日均为日历日（不排除周末/假日）· D1起，FS+0为前项完工后次日。独立装配实例不自动纳入。");
-        if let Err(e)=validate_book(&d){ui.colored_label(SW_ERR,e);}
-        if d.current.is_some()&&current.is_none(){ui.colored_label(SW_ERR,"原计划来源过期/摘要异常；历史保留，当前4D不显示旧结果，请重排并确认。");}
+        ui.label(crate::localize::tr(ui.ctx(),"设计源活动排程 · 每日均为日历日（不排除周末/假日）· D1起，FS+0为前项完工后次日。独立装配实例不自动纳入。"));
+        if let Err(e)=validate_book(&d){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}
+        if d.current.is_some()&&current.is_none(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"原计划来源过期/摘要异常；历史保留，当前4D不显示旧结果，请重排并确认。"));}
         let mut replan=false;let mut freeze=false;let mut export=false;let mut historical=None;
-        Self::group_box(ui,"1. 计划、锁定基准与甘特图",|ui|{
-            ui.label(format!("活动台账 R{} · 当前计划 {} · 基准 {}",d.revision,d.current.as_ref().map(|p|format!("R{}",p.data.schedule_revision)).unwrap_or("未提交".into()),d.baseline.as_ref().map(|p|format!("R{}",p.data.schedule_revision)).unwrap_or("未锁定".into())));
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"1. 计划、锁定基准与甘特图"),|ui|{
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("活动台账 R{} · 当前计划 {} · 基准 {}",d.revision,d.current.as_ref().map(|p|format!("R{}",p.data.schedule_revision)).unwrap_or_else(||crate::localize::tr(ui.ctx(),"未提交").into()),d.baseline.as_ref().map(|p|format!("R{}",p.data.schedule_revision)).unwrap_or_else(||crate::localize::tr(ui.ctx(),"未锁定").into()))));
             ui.horizontal_wrapped(|ui|{
-                if ui.button("新建活动").clicked(){let s=&mut self.motion4d_state.activities;s.selected=None;s.draft=Draft::default();s.preview=None;s.error=None;}
-                replan=ui.button("预览重排已提交活动").clicked();freeze=ui.add_enabled(d.baseline.is_none()&&current.is_some()&&preview.is_none(),egui::Button::new("锁定当前计划为基准")).clicked();
-                export=ui.button("导出活动计划 CSV/JSON").clicked();
+                if ui.button(crate::localize::tr(ui.ctx(),"新建活动")).clicked(){let s=&mut self.motion4d_state.activities;s.selected=None;s.draft=Draft::default();s.preview=None;s.error=None;}
+                replan=ui.button(crate::localize::tr(ui.ctx(),"预览重排已提交活动")).clicked();freeze=ui.add_enabled(d.baseline.is_none()&&current.is_some()&&preview.is_none(),egui::Button::new(crate::localize::tr(ui.ctx(),"锁定当前计划为基准"))).clicked();
+                export=ui.button(crate::localize::tr(ui.ctx(),"导出活动计划 CSV/JSON")).clicked();
             });
-            if !d.prior_plans.is_empty(){ui.collapsing("历史计划（完整结果保留，复算为新版本）",|ui|for p in d.prior_plans.iter().rev(){
-                if ui.button(format!("预览历史定义 R{} · D{}",p.data.schedule_revision,p.data.finish_day)).clicked(){historical=Some(p.data.id);}
+            if !d.prior_plans.is_empty(){ui.collapsing(crate::localize::tr(ui.ctx(),"历史计划（完整结果保留，复算为新版本）"),|ui|for p in d.prior_plans.iter().rev(){
+                if ui.button(crate::localize::tr_message(ui.ctx(),format!("预览历史定义 R{} · D{}",p.data.schedule_revision,p.data.finish_day))).clicked(){historical=Some(p.data.id);}
             });}
             ui.horizontal(|ui|{
                 let s=&mut self.motion4d_state.activities;
                 let old=s.actual_view;
-                ui.selectable_value(&mut s.actual_view,false,"计划回放");
-                ui.add_enabled_ui(preview.is_none(),|ui|{ui.selectable_value(&mut s.actual_view,true,"实际记录回看");});
+                ui.selectable_value(&mut s.actual_view,false,crate::localize::tr(ui.ctx(),"计划回放"));
+                ui.add_enabled_ui(preview.is_none(),|ui|{ui.selectable_value(&mut s.actual_view,true,crate::localize::tr(ui.ctx(),"实际记录回看"));});
                 if old!=s.actual_view{self.playing_4d=false;self.active_day=None;self.vp.fit_next=true;}
             });
             let mut day=self.active_day.unwrap_or(max).clamp(1,max);
             if ui.add(egui::Slider::new(&mut day,1..=max).prefix("D").text(format!("/ D{max}"))).changed(){self.active_day=Some(day);self.playing_4d=false;}
             ui.horizontal(|ui|{
-                if ui.button("前一天").clicked(){self.active_day=Some((day-1).max(1));self.playing_4d=false;}
-                if ui.button("后一天").clicked(){self.active_day=Some((day+1).min(max));self.playing_4d=false;}
-                if ui.button(if self.playing_4d{"暂停"}else{"播放"}).clicked(){self.playing_4d=!self.playing_4d;self.active_day=Some(if day==max{1}else{day});}
+                if ui.button(crate::localize::tr(ui.ctx(),"前一天")).clicked(){self.active_day=Some((day-1).max(1));self.playing_4d=false;}
+                if ui.button(crate::localize::tr(ui.ctx(),"后一天")).clicked(){self.active_day=Some((day+1).min(max));self.playing_4d=false;}
+                if ui.button(crate::localize::tr(ui.ctx(),if self.playing_4d{"暂停"}else{"播放"})).clicked(){self.playing_4d=!self.playing_4d;self.active_day=Some(if day==max{1}else{day});}
             });
-            ui.small(if self.motion4d_state.activities.actual_view{"实际回看：只显示截至所选数据日已记录开工的构件；完整模型可见不等于已实物完成。"}else{"计划回放：开工后显示完整模型；永久保留，临时设施完工日后撤除。状态为所选日结束时的计划状态，不是实际验收。"});
+            ui.small(crate::localize::tr(ui.ctx(),if self.motion4d_state.activities.actual_view{"实际回看：只显示截至所选数据日已记录开工的构件；完整模型可见不等于已实物完成。"}else{"计划回放：开工后显示完整模型；永久保留，临时设施完工日后撤除。状态为所选日结束时的计划状态，不是实际验收。"}));
             if let Some(p)=&proposed{
-                ui.strong(format!("{} D{} 完工 · 零总时差受依赖与限制约束",if preview_valid{"候选计划（未提交）"}else{"已提交计划"},p.data.finish_day));
+                ui.strong(crate::localize::tr_message(ui.ctx(),format!("{} D{} 完工 · 零总时差受依赖与限制约束",crate::localize::tr(ui.ctx(),if preview_valid{"候选计划（未提交）"}else{"已提交计划"}),p.data.finish_day)));
                 let span=p.data.finish_day.max(1);
                 for r in &p.data.rows{
                     ui.horizontal(|ui|{
@@ -354,14 +354,14 @@ impl EngCraftDesktopApp{
                     let x1=to_x(r.timing.early_start-1);let x2=to_x(r.timing.early_finish);
                     painter.rect_filled(egui::Rect::from_min_max(egui::pos2(x1,rect.top()+1.),egui::pos2(x2,rect.bottom()-1.)),2.,if r.timing.total_float==0{SW_ERR}else{SW_BLUE});
                     painter.line_segment([egui::pos2(to_x(day),rect.top()),egui::pos2(to_x(day),rect.bottom())],Stroke::new(1_f32,SW_MUTED));
-                    if let Some(b)=d.baseline.as_ref().and_then(|b|b.data.rows.iter().find(|b|b.task.id==r.task.id)){ui.small(format!("基准 D{}–{} → 当前完工偏差 {:+}日",b.timing.early_start,b.timing.early_finish,r.timing.early_finish-b.timing.early_finish));}
+                    if let Some(b)=d.baseline.as_ref().and_then(|b|b.data.rows.iter().find(|b|b.task.id==r.task.id)){ui.small(crate::localize::tr_message(ui.ctx(),format!("基准 D{}–{} → 当前完工偏差 {:+}日",b.timing.early_start,b.timing.early_finish,r.timing.early_finish-b.timing.early_finish)));}
                     let status=if self.motion4d_state.activities.actual_view{self.progress_at(r.task.id,day).map(|p|format!("记录 D{} · {}% · 实开偏差 {} · 实完偏差 {}",p.data_day,p.percent,p.actual_start.map(|v|format!("{:+}日",v-r.timing.early_start)).unwrap_or("未开工".into()),p.actual_finish.map(|v|format!("{:+}日",v-r.timing.early_finish)).unwrap_or("未完工".into()))).unwrap_or("无该日以前实际记录".into())}
                     else if day<r.timing.early_start{"计划未开始".into()}else if day<r.timing.early_finish{"计划施工中".into()}else if r.task.temporary&&day>r.timing.early_finish{"计划撤除".into()}else{"计划完工".into()};
-                    ui.small(status);
+                    ui.small(crate::localize::tr_message(ui.ctx(),status));
                 }
-                if let Some(b)=&d.baseline{let missing=b.data.rows.iter().filter(|b|!p.data.rows.iter().any(|r|r.task.id==b.task.id)).count();if missing>0{ui.colored_label(SW_ERR,format!("{missing}项基准活动已不在当前计划，历史仍保留"));}}
+                if let Some(b)=&d.baseline{let missing=b.data.rows.iter().filter(|b|!p.data.rows.iter().any(|r|r.task.id==b.task.id)).count();if missing>0{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("{missing}项基准活动已不在当前计划，历史仍保留")));}}
             }else{
-                ui.label("无可用当前计划。新建活动，或重新预览历史活动。");
+                ui.label(crate::localize::tr(ui.ctx(),"无可用当前计划。新建活动，或重新预览历史活动。"));
                 for row in d.current.iter().flat_map(|p|p.data.rows.iter()){if ui.selectable_label(self.motion4d_state.activities.selected==Some(row.task.id),format!("历史 · {}",row.task.name)).clicked(){self.draft_from_task(row.task.id);}}
             }
         });
@@ -370,78 +370,78 @@ impl EngCraftDesktopApp{
         if freeze{if let Err(e)=self.freeze_activity_baseline(){self.motion4d_state.activities.error=Some(e);}}
         if export{self.activity_export();}
         let mut edit=false;let mut delete=false;
-        Self::group_box(ui,"2. 活动编辑（只修改草稿）",|ui|{
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"2. 活动编辑（只修改草稿）"),|ui|{
             let s=&mut self.motion4d_state.activities;
-            ui.small(format!("活动 UUID {:.8}",s.draft.id.to_string()));
+            ui.small(crate::localize::tr_message(ui.ctx(),format!("活动 UUID {:.8}",s.draft.id.to_string())));
             Self::text_field(ui,"活动名称",&mut s.draft.name);Self::text_field(ui,"阶段",&mut s.draft.phase);
-            ui.menu_button(format!("链接设计构件（{}）",s.draft.entities.len()),|ui|{
+            ui.menu_button(crate::localize::tr_message(ui.ctx(),format!("链接设计构件（{}）",s.draft.entities.len())),|ui|{
                 for e in &self.doc.entities{
                     let mut selected=s.draft.entities.contains(&e.id);if ui.checkbox(&mut selected,format!("{} · {:.8}",e.name,e.id.to_string())).changed(){if selected{s.draft.entities.push(e.id);}else{s.draft.entities.retain(|id|*id!=e.id);}}
                 }
             });
-            ui.horizontal(|ui|{ui.selectable_value(&mut s.draft.rate_mode,false,"指定日历工期");ui.selectable_value(&mut s.draft.rate_mode,true,"QTO原量 ÷ 生产率");});
+            ui.horizontal(|ui|{ui.selectable_value(&mut s.draft.rate_mode,false,crate::localize::tr(ui.ctx(),"指定日历工期"));ui.selectable_value(&mut s.draft.rate_mode,true,crate::localize::tr(ui.ctx(),"QTO原量 ÷ 生产率"));});
             if s.draft.rate_mode{
                 egui::ComboBox::from_id_salt("activity_unit").selected_text(&s.draft.unit).show_ui(ui,|ui|for u in ["m3","m2","m","kg","nr"]{ui.selectable_value(&mut s.draft.unit,u.into(),u);});
                 Self::text_field(ui,"生产率（单位/日）",&mut s.draft.rate);
-                ui.small("只取每个链接构件的正式同单位QTO主项raw原量；不计损耗和组合子项，向上取整到日。");
+                ui.small(crate::localize::tr(ui.ctx(),"只取每个链接构件的正式同单位QTO主项raw原量；不计损耗和组合子项，向上取整到日。"));
             }else{Self::text_field(ui,"工期（日历日）",&mut s.draft.days);}
             Self::text_field(ui,"最早开工D",&mut s.draft.not_before);Self::text_field(ui,"固定开工D（可空）",&mut s.draft.fixed);Self::text_field(ui,"最迟完工D（可空）",&mut s.draft.deadline);
-            Self::text_field(ui,"独占资源（可空）",&mut s.draft.resource);ui.small("同名资源容量1，重叠拒绝，不自动资源平衡；留空不作资源能力证明。");
-            ui.checkbox(&mut s.draft.temporary,"临时设施（完工日后拆除）");
-            ui.separator();ui.label("前置依赖：每条关系独立类型和滞后");
-            egui::ComboBox::from_id_salt("activity_pred").selected_text(tasks(&d).iter().find(|t|Some(t.id)==s.draft.new_pred).map(|t|t.name.as_str()).unwrap_or("请选择前置活动")).show_ui(ui,|ui|for t in tasks(&d){if t.id!=s.draft.id{ui.selectable_value(&mut s.draft.new_pred,Some(t.id),format!("{} · {:.8}",t.name,t.id.to_string()));}});
+            Self::text_field(ui,"独占资源（可空）",&mut s.draft.resource);ui.small(crate::localize::tr(ui.ctx(),"同名资源容量1，重叠拒绝，不自动资源平衡；留空不作资源能力证明。"));
+            ui.checkbox(&mut s.draft.temporary,crate::localize::tr(ui.ctx(),"临时设施（完工日后拆除）"));
+            ui.separator();ui.label(crate::localize::tr(ui.ctx(),"前置依赖：每条关系独立类型和滞后"));
+            egui::ComboBox::from_id_salt("activity_pred").selected_text(tasks(&d).iter().find(|t|Some(t.id)==s.draft.new_pred).map(|t|t.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"请选择前置活动"))).show_ui(ui,|ui|for t in tasks(&d){if t.id!=s.draft.id{ui.selectable_value(&mut s.draft.new_pred,Some(t.id),format!("{} · {:.8}",t.name,t.id.to_string()));}});
             ui.horizontal(|ui|{
                 for k in [ActivityDependencyKind::FS,ActivityDependencyKind::SS,ActivityDependencyKind::FF,ActivityDependencyKind::SF]{ui.selectable_value(&mut s.draft.kind,k,format!("{k:?}"));}
             });
             Self::text_field(ui,"滞后/提前（±日）",&mut s.draft.lag);
-            if ui.button("添加到前置草稿").clicked(){
+            if ui.button(crate::localize::tr(ui.ctx(),"添加到前置草稿")).clicked(){
                 if let (Some(id),Ok(lag))=(s.draft.new_pred,s.draft.lag.trim().parse::<i32>()){
                     if s.draft.pred.iter().any(|p|p.predecessor==id&&p.kind==s.draft.kind){s.error=Some("同一前置/类型已存在".into());}else{s.draft.pred.push(ActivityDependency{predecessor:id,kind:s.draft.kind,lag_days:lag});}
                 }else{s.error=Some("请选择前置并输入整数滞后".into());}
             }
-            let mut rem=None;for(i,p)in s.draft.pred.iter().enumerate(){ui.horizontal(|ui|{ui.small(format!("前置 {:.8} {:?} {:+}日",p.predecessor.to_string(),p.kind,p.lag_days));if ui.small_button("×").clicked(){rem=Some(i);}});}if let Some(i)=rem{s.draft.pred.remove(i);}
-            ui.horizontal(|ui|{edit=ui.button("预览活动编辑").clicked();delete=ui.add_enabled(s.selected.is_some(),egui::Button::new("预览删除活动")).clicked();});
+            let mut rem=None;for(i,p)in s.draft.pred.iter().enumerate(){ui.horizontal(|ui|{ui.small(crate::localize::tr_message(ui.ctx(),format!("前置 {:.8} {:?} {:+}日",p.predecessor.to_string(),p.kind,p.lag_days)));if ui.small_button("×").clicked(){rem=Some(i);}});}if let Some(i)=rem{s.draft.pred.remove(i);}
+            ui.horizontal(|ui|{edit=ui.button(crate::localize::tr(ui.ctx(),"预览活动编辑")).clicked();delete=ui.add_enabled(s.selected.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),"预览删除活动"))).clicked();});
         });
         if edit||delete{self.preview_activity(edit,delete);}
         let mut confirm=false;let mut cancel=false;
         if let Some(p)=self.motion4d_state.activities.preview.clone(){
             let valid=self.activity_preview_current();
-            Self::group_box(ui,"3. 事务预览（尚未提交）",|ui|{
-                ui.label(format!("最早完工 D{} / 旧 D{} · 活动 {} · 未分配构件 {}",p.record.data.finish_day,d.current.as_ref().map(|r|r.data.finish_day).unwrap_or(0),p.record.data.rows.len(),p.record.data.unassigned_entities.len()));
-                ui.small(format!("输入SHA {}…",&p.record.data.input_sha256[..12]));
-                for r in &p.record.data.rows{if r.quantity.is_some(){ui.label(format!("{}：{} {} → {}日",r.task.name,r.quantity.unwrap(),r.quantity_unit.as_deref().unwrap_or(""),r.timing.duration_days));}}
-                if !valid{ui.colored_label(SW_ERR,"输入/来源/修订变化，须重新预览");}
-                ui.horizontal(|ui|{confirm=ui.add_enabled(valid,egui::Button::new("确认活动计划")).clicked();cancel=ui.button("取消计划预览").clicked();});
+            Self::group_box(ui,crate::localize::tr(ui.ctx(),"3. 事务预览（尚未提交）"),|ui|{
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("最早完工 D{} / 旧 D{} · 活动 {} · 未分配构件 {}",p.record.data.finish_day,d.current.as_ref().map(|r|r.data.finish_day).unwrap_or(0),p.record.data.rows.len(),p.record.data.unassigned_entities.len())));
+                ui.small(crate::localize::tr_message(ui.ctx(),format!("输入SHA {}…",&p.record.data.input_sha256[..12])));
+                for r in &p.record.data.rows{if r.quantity.is_some(){ui.label(crate::localize::tr_message(ui.ctx(),format!("{}：{} {} → {}日",r.task.name,r.quantity.unwrap(),r.quantity_unit.as_deref().unwrap_or(""),r.timing.duration_days)));}}
+                if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"输入/来源/修订变化，须重新预览"));}
+                ui.horizontal(|ui|{confirm=ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认活动计划"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消计划预览")).clicked();});
             });
         }
         if confirm{if let Err(e)=self.commit_activity_plan(){self.motion4d_state.activities.error=Some(e);}}
         if cancel{self.motion4d_state.activities.preview=None;self.motion4d_state.activities.error=None;self.active_day=None;self.vp.fit_next=true;}
-        if let Some(e)=&self.motion4d_state.activities.error{ui.colored_label(SW_ERR,e);}
+        if let Some(e)=&self.motion4d_state.activities.error{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}
         let mut progress=false;let mut key=false;
-        Self::group_box(ui,"4. 实际记录与施工书签（追加、不覆盖计划）",|ui|{
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"4. 实际记录与施工书签（追加、不覆盖计划）"),|ui|{
             let s=&mut self.motion4d_state.activities;
-            ui.small(format!("活动：{}",tasks(&d).iter().find(|t|Some(t.id)==s.selected).map(|t|t.name.as_str()).unwrap_or("请选择已提交活动")));
+            ui.small(crate::localize::tr_message(ui.ctx(),format!("活动：{}",tasks(&d).iter().find(|t|Some(t.id)==s.selected).map(|t|t.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"请选择已提交活动")))));
             Self::text_field(ui,"数据日D",&mut s.data_day);Self::text_field(ui,"实际开工D（可空）",&mut s.actual_start);Self::text_field(ui,"实际完工D（可空）",&mut s.actual_finish);Self::text_field(ui,"实际完成 %",&mut s.percent);Self::text_field(ui,"事实依据",&mut s.note);
-            progress=ui.button("追加实际进度").clicked();
-            for p in d.progress.iter().filter(|p|Some(p.task_id)==s.selected).rev().take(3){ui.small(format!("D{} · {}% · 开工 {:?} · 完工 {:?}",p.data_day,p.percent,p.actual_start,p.actual_finish));}
-            Self::text_field(ui,"施工节点说明",&mut s.key_note);key=ui.button("保存当前施工书签").clicked();
+            progress=ui.button(crate::localize::tr(ui.ctx(),"追加实际进度")).clicked();
+            for p in d.progress.iter().filter(|p|Some(p.task_id)==s.selected).rev().take(3){ui.small(crate::localize::tr_message(ui.ctx(),format!("D{} · {}% · 开工 {:?} · 完工 {:?}",p.data_day,p.percent,p.actual_start,p.actual_finish)));}
+            Self::text_field(ui,"施工节点说明",&mut s.key_note);key=ui.button(crate::localize::tr(ui.ctx(),"保存当前施工书签")).clicked();
             let current_id=current.as_ref().map(|p|p.data.id);
             for k in &d.keyframes{
                 let enabled=Some(k.plan_id)==current_id&&k.actual==s.actual_view;
-                if ui.add_enabled(enabled,egui::Button::new(format!("D{} {} · {}",k.day,k.note,if enabled{"当前"}else{"历史"}))).clicked(){self.active_day=Some(k.day);self.playing_4d=false;}
+                if ui.add_enabled(enabled,egui::Button::new(format!("D{} {} · {}",k.day,k.note,crate::localize::tr(ui.ctx(),if enabled{"当前"}else{"历史"})))).clicked(){self.active_day=Some(k.day);self.playing_4d=false;}
             }
         });
         if progress{if let Err(e)=self.record_progress(){self.motion4d_state.activities.error=Some(e);}}
         if key{if let Err(e)=self.add_activity_keyframe(){self.motion4d_state.activities.error=Some(e);}}
-        Self::group_box(ui,"5. 计划直费曲线及施工时段检查",|ui|{
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"5. 计划直费曲线及施工时段检查"),|ui|{
             if let Some(p)=&proposed{
                 let missing=p.data.rows.iter().map(|r|r.unpriced_entities.len()).sum::<usize>();
-                ui.label(format!("关联已计价直接成本 {} {} · 未完整计价 {} 构件 · 未分配 {} 构件",p.data.currency,p.data.linked_direct_cost,missing,p.data.unassigned_entities.len()));
-                ui.small("按活动日历工期均摊，累计舍入差额保全；仅已计价直费，不含税费、间接费或实际支付，不替代项目5D。");
-                for c in p.data.cash.iter().take(4){ui.label(format!("D{}–{} · 本期 {} · 累计 {}",c.start_day,c.end_day,c.direct_cost,c.cumulative));}
-                ui.label(format!("同时存在干涉/未证实候选 {} 对",p.data.conflicts.len()));
-                for c in p.data.conflicts.iter().take(6){ui.colored_label(SW_ERR,format!("D{}–{} · {} ↔ {} · {}",c.first_day,c.last_day,c.a_name,c.b_name,c.basis));}
-            }else{ui.small("无有效当前/候选计划，不展示伪现金流或碰撞结果。");}
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("关联已计价直接成本 {} {} · 未完整计价 {} 构件 · 未分配 {} 构件",p.data.currency,p.data.linked_direct_cost,missing,p.data.unassigned_entities.len())));
+                ui.small(crate::localize::tr(ui.ctx(),"按活动日历工期均摊，累计舍入差额保全；仅已计价直费，不含税费、间接费或实际支付，不替代项目5D。"));
+                for c in p.data.cash.iter().take(4){ui.label(crate::localize::tr_message(ui.ctx(),format!("D{}–{} · 本期 {} · 累计 {}",c.start_day,c.end_day,c.direct_cost,c.cumulative)));}
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("同时存在干涉/未证实候选 {} 对",p.data.conflicts.len())));
+                for c in p.data.conflicts.iter().take(6){ui.colored_label(SW_ERR,format!("D{}–{} · {} ↔ {} · {}",c.first_day,c.last_day,c.a_name,c.b_name,crate::localize::tr(ui.ctx(),&c.basis)));}
+            }else{ui.small(crate::localize::tr(ui.ctx(),"无有效当前/候选计划，不展示伪现金流或碰撞结果。"));}
         });
     }
 }

@@ -55,20 +55,28 @@ fn path_parse(raw:&str)->Result<Vec<MotionWaypoint>,String>{
     }
     validate_path(&points)?;Ok(points)
 }
+/// Import errors can carry a source task code before a known diagnostic.
+/// Keep the code opaque; translate only the app-owned suffix.
+fn external_error_ui(ctx:&egui::Context,s:&str)->String{
+    let translated=crate::localize::tr_message(ctx,s);
+    if translated!=s||!crate::localize::english(ctx){return translated;}
+    if let Some((code,reason))=s.rsplit_once(": "){let v=crate::localize::tr_message(ctx,reason);if v!=reason{return format!("{code}: {v}");}}
+    translated
+}
 fn waypoint_boxes(ui:&mut Ui,raw:&mut String){
     let mut rows=raw.lines().map(|line|{
         let cells=line.split(',').map(str::trim).collect::<Vec<_>>();
         std::array::from_fn::<String,4,_>(|i|cells.get(i).copied().unwrap_or("").into())
     }).collect::<Vec<_>>();
     let mut changed=false;let mut remove=None;
-    ui.horizontal(|ui|{ui.spacing_mut().item_spacing.x=3.;let w=((ui.available_width()-44.)/4.).max(25.);for label in ["时刻 %","X mm","Y mm","Z mm"]{ui.add_sized([w,17.],egui::Label::new(label));}});
+    ui.horizontal(|ui|{ui.spacing_mut().item_spacing.x=3.;let w=((ui.available_width()-44.)/4.).max(25.);for label in ["时刻 %","X mm","Y mm","Z mm"]{ui.add_sized([w,17.],egui::Label::new(crate::localize::tr(ui.ctx(),label)));}});
     for (i,row) in rows.iter_mut().enumerate(){ui.horizontal(|ui|{
         ui.spacing_mut().item_spacing.x=3.;let w=((ui.available_width()-44.)/4.).max(25.);
         for v in row.iter_mut(){changed|=ui.add_sized([w,20.],egui::TextEdit::singleline(v).desired_width((w-10.).max(10.))).changed();}
-        if ui.small_button("×").on_hover_text("删除路径点").clicked(){remove=Some(i);}
+        if ui.small_button("×").on_hover_text(crate::localize::tr(ui.ctx(),"删除路径点")).clicked(){remove=Some(i);}
     });}
     if let Some(i)=remove{rows.remove(i);changed=true;}
-    if ui.button("添加路径点").clicked()&&rows.len()<64{rows.push(std::array::from_fn(|_|String::new()));changed=true;}
+    if ui.button(crate::localize::tr(ui.ctx(),"添加路径点")).clicked()&&rows.len()<64{rows.push(std::array::from_fn(|_|String::new()));changed=true;}
     if changed{*raw=rows.iter().map(|r|r.join(",")).collect::<Vec<_>>().join("\n");}
 }
 fn validate_path(points:&[MotionWaypoint])->Result<(),String>{
@@ -307,19 +315,19 @@ impl EngCraftDesktopApp{
         self.save_export_file("imported-motion-source-dates.csv",out.as_bytes());
     }
     pub(crate) fn external_drawer(&mut self,ui:&mut Ui){
-        ui.strong("导入活动时间表（只读）");
+        ui.strong(crate::localize::tr(ui.ctx(),"导入活动时间表（只读）"));
         if let Some(r)=self.motion_display().cloned(){
             let t=self.motion_time(&r.scenario);
-            ui.label(format!("{} · 当前模拟时点 {}",r.scenario.import.format,clock_label(t)));
+            ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · 当前模拟时点 {}",r.scenario.import.format,clock_label(t))));
             egui::ScrollArea::both().id_salt("imported_motion_readonly").show(ui,|ui|{
                 egui::Grid::new("imported_motion_dates").striped(true).show(ui,|ui|{
-                    for h in ["活动编号 / 名称","WBS","外部开始","外部完成","动作数"]{ui.strong(h);}ui.end_row();
+                    for h in ["活动编号 / 名称","WBS","外部开始","外部完成","动作数"]{ui.strong(crate::localize::tr(ui.ctx(),h));}ui.end_row();
                     for task in &r.scenario.import.tasks{
                         ui.label(format!("{} {}",task.code,task.name));ui.label(&task.wbs);ui.label(clock_label(task.start_second));ui.label(clock_label(task.finish_second));ui.label(r.scenario.actions.iter().filter(|a|a.task_key==task.key).count().to_string());ui.end_row();
                     }
                 });
             });
-        }else{ui.small("导入并确认P6/Project计划后显示源日期；不编辑或重排。");}
+        }else{ui.small(crate::localize::tr(ui.ctx(),"导入并确认P6/Project计划后显示源日期；不编辑或重排。"));}
     }
     pub(crate) fn external_ribbon(&mut self,ui:&mut Ui){
         if sw_ribbon_btn(ui,SwIcon::Motion4D,"施工模拟",!self.motion4d_state.external.collision_tab).clicked(){self.motion4d_state.external.collision_tab=false;self.sidebar.pages[6]=0;}
@@ -335,25 +343,25 @@ impl EngCraftDesktopApp{
     }
     fn motion_timeline(&mut self,ui:&mut Ui,r:&MotionScenarioRecord){
         let s=&r.scenario;let (a,b)=bounds(s);let t=self.motion_time(s);
-        ui.strong(format!("{}  ·  {}",if self.imported_preview_valid(){"候选场景（未提交）"}else{"已提交场景"},clock_label(t)));
-        ui.small(format!("开始 {}  /  完工 {}",clock_label(a),clock_label(b)));
-        let mut offset=t-a;if ui.add(egui::Slider::new(&mut offset,-1..=(b-a)).text("计划秒偏移")).changed(){self.motion4d_state.external.instant=Some(a+offset);self.playing_4d=false;}
+        ui.strong(format!("{}  ·  {}",crate::localize::tr(ui.ctx(),if self.imported_preview_valid(){"候选场景（未提交）"}else{"已提交场景"}),clock_label(t)));
+        ui.small(crate::localize::tr_message(ui.ctx(),format!("开始 {}  /  完工 {}",clock_label(a),clock_label(b))));
+        let mut offset=t-a;if ui.add(egui::Slider::new(&mut offset,-1..=(b-a)).text(crate::localize::tr(ui.ctx(),"计划秒偏移"))).changed(){self.motion4d_state.external.instant=Some(a+offset);self.playing_4d=false;}
         ui.horizontal_wrapped(|ui|{
-            if ui.button("开始前").clicked(){self.motion4d_state.external.instant=Some(a-1);self.playing_4d=false;}
-            if ui.button("开始").clicked(){self.motion4d_state.external.instant=Some(a);self.playing_4d=false;}
-            if ui.button(if self.playing_4d{"暂停"}else{"播放"}).clicked(){if t>=b{self.motion4d_state.external.instant=Some(a);}self.playing_4d=!self.playing_4d;}
+            if ui.button(crate::localize::tr(ui.ctx(),"开始前")).clicked(){self.motion4d_state.external.instant=Some(a-1);self.playing_4d=false;}
+            if ui.button(crate::localize::tr(ui.ctx(),"开始")).clicked(){self.motion4d_state.external.instant=Some(a);self.playing_4d=false;}
+            if ui.button(crate::localize::tr(ui.ctx(),if self.playing_4d{"暂停"}else{"播放"})).clicked(){if t>=b{self.motion4d_state.external.instant=Some(a);}self.playing_4d=!self.playing_4d;}
             if ui.button(crate::localize::tr(ui.ctx(),"后一步")).clicked(){self.imported_tick();self.playing_4d=false;}
-            if ui.button("结束").clicked(){self.motion4d_state.external.instant=Some(b);self.playing_4d=false;}
+            if ui.button(crate::localize::tr(ui.ctx(),"结束")).clicked(){self.motion4d_state.external.instant=Some(b);self.playing_4d=false;}
         });
         let mut goto=false;ui.horizontal(|ui|{
-            ui.label("定位");let w=(ui.available_width()-55.).max(60.);ui.add_sized([w,21.],egui::TextEdit::singleline(&mut self.motion4d_state.external.seek).desired_width(w-10.).hint_text("日期 时:分:秒"));goto=ui.button("跳转").clicked();
+            ui.label(crate::localize::tr(ui.ctx(),"定位"));let w=(ui.available_width()-55.).max(60.);ui.add_sized([w,21.],egui::TextEdit::singleline(&mut self.motion4d_state.external.seek).desired_width(w-10.).hint_text(crate::localize::tr(ui.ctx(),"日期 时:分:秒")));goto=ui.button(crate::localize::tr(ui.ctx(),"跳转")).clicked();
         });
         if goto{match clock(&self.motion4d_state.external.seek){Ok(t) if (a-1..=b).contains(&t)=>{self.motion4d_state.external.instant=Some(t);self.playing_4d=false;},_=>self.motion4d_state.external.error=Some("定位时点格式错误或超出导入计划范围".into())}}
-        ui.horizontal(|ui|{ui.label("播放/采样步长（秒）");ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.step_seconds).desired_width(75.));});
-        ui.small("按外部日期回放");
+        ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"播放/采样步长（秒）"));ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.step_seconds).desired_width(75.));});
+        ui.small(crate::localize::tr(ui.ctx(),"按外部日期回放"));
         if let Ok(es)=self.motion_source(s.space){if let Ok(posed)=pose_scene(s,&es,t){
             for e in posed.iter().filter(|e|s.actions.iter().any(|a|a.target_id==e.id)).take(8){
-                ui.label(format!("{} · 当前原点 {}",e.name,point_text(e.origin)));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · 当前原点 {}",e.name,point_text(e.origin))));
             }
         }}
     }
@@ -363,95 +371,95 @@ impl EngCraftDesktopApp{
         self.motion4d_state.external.collision_tab=matches!(page,3|4|5);self.motion4d_state.external.dynamic_tab=page==5;
         ui.separator();
         let current=self.motion_record().cloned();let displayed=self.motion_display().cloned();let pending=self.external_pending();
-        if self.doc.imported_motion.current.is_some()&&current.is_none(){ui.colored_label(SW_ERR,"场景来源过期/摘要异常。原档案保留，禁止使用旧运动结果；请重新导入/复核。");}
-        if self.motion4d_state.external.collision_tab&&current.is_none()&&!pending{ui.horizontal(|ui|{let u=&mut self.motion4d_state.external;ui.selectable_value(&mut u.space,MotionSpace::Design,"源设计模型");ui.selectable_value(&mut u.space,MotionSpace::Assembly,"独立装配实例");});}
+        if self.doc.imported_motion.current.is_some()&&current.is_none(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"场景来源过期/摘要异常。原档案保留，禁止使用旧运动结果；请重新导入/复核。"));}
+        if self.motion4d_state.external.collision_tab&&current.is_none()&&!pending{ui.horizontal(|ui|{let u=&mut self.motion4d_state.external;ui.selectable_value(&mut u.space,MotionSpace::Design,crate::localize::tr(ui.ctx(),"源设计模型"));ui.selectable_value(&mut u.space,MotionSpace::Assembly,crate::localize::tr(ui.ctx(),"独立装配实例"));});}
         if self.motion4d_state.external.collision_tab{
 
             if let Some(r)=&displayed{self.motion_timeline(ui,r);}
             if !self.motion4d_state.external.dynamic_tab{
-                ui.strong("静态碰撞检测 · 当前时点/模型");
-                ui.small("当前位姿 / 原模型");
-                if ui.button("运行静态碰撞检测").clicked(){let r=self.external_static();self.external_error(r);}
+                ui.strong(crate::localize::tr(ui.ctx(),"静态碰撞检测 · 当前时点/模型"));
+                ui.small(crate::localize::tr(ui.ctx(),"当前位姿 / 原模型"));
+                if ui.button(crate::localize::tr(ui.ctx(),"运行静态碰撞检测")).clicked(){let r=self.external_static();self.external_error(r);}
                 let sig=if let Some(r)=&displayed{sha(&(&r.scenario,self.motion_time(&r.scenario)))}else{self.motion_source(self.motion4d_state.external.space).map(|e|scene_sha(&e)).unwrap_or_default()};
-                if let Some(scan)=self.motion4d_state.external.static_result.clone(){if scan.signature==sig{self.show_motion_findings(ui,&scan);}else{ui.colored_label(SW_ERR,"静态检测结果已过期，请重新运行。");}}
+                if let Some(scan)=self.motion4d_state.external.static_result.clone(){if scan.signature==sig{self.show_motion_findings(ui,&scan);}else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"静态检测结果已过期，请重新运行。"));}}
             }else{
-                ui.strong("动态碰撞检测 · 施工动作路径采样");
-                ui.colored_label(SW_MUTED,"采样检测 ≠ 连续安全证明");
-                ui.horizontal(|ui|{ui.label("时间步长（秒）");ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.step_seconds).desired_width(80.));});
-                if ui.button("运行动态路径碰撞扫描").clicked(){let r=self.external_dynamic();self.external_error(r);}
-                if let Some(scan)=self.motion4d_state.external.dynamic.clone(){if current.as_ref().is_some_and(|r|scan.signature==sha(&r.scenario)){if scan.interval_seconds!=self.motion4d_state.external.step_seconds.parse::<i64>().ok(){ui.colored_label(SW_ERR,"步长已编辑；以下为上次检测结果，须重新扫描新步长。");}self.show_motion_findings(ui,&scan);}else{ui.colored_label(SW_ERR,"动态扫描已过期，须重新计算。");}}
+                ui.strong(crate::localize::tr(ui.ctx(),"动态碰撞检测 · 施工动作路径采样"));
+                ui.colored_label(SW_MUTED,crate::localize::tr(ui.ctx(),"采样检测 ≠ 连续安全证明"));
+                ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"时间步长（秒）"));ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.step_seconds).desired_width(80.));});
+                if ui.button(crate::localize::tr(ui.ctx(),"运行动态路径碰撞扫描")).clicked(){let r=self.external_dynamic();self.external_error(r);}
+                if let Some(scan)=self.motion4d_state.external.dynamic.clone(){if current.as_ref().is_some_and(|r|scan.signature==sha(&r.scenario)){if scan.interval_seconds!=self.motion4d_state.external.step_seconds.parse::<i64>().ok(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"步长已编辑；以下为上次检测结果，须重新扫描新步长。"));}self.show_motion_findings(ui,&scan);}else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"动态扫描已过期，须重新计算。"));}}
             }
         }else{
             ui.strong(crate::localize::tr(ui.ctx(),"施工模拟"));
             let mut import_clicked=false;
-            if matches!(page,0|10){Self::group_box(ui,"导入计划",|ui|{
-                ui.horizontal(|ui|{let u=&mut self.motion4d_state.external;ui.label("新导入场景空间");ui.selectable_value(&mut u.space,MotionSpace::Design,"源设计模型");ui.selectable_value(&mut u.space,MotionSpace::Assembly,"独立装配实例");});
-                ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.path).hint_text("本地 .xer / .xml 完整路径").desired_width(ui.available_width()));
+            if matches!(page,0|10){Self::group_box(ui,crate::localize::tr(ui.ctx(),"导入计划"),|ui|{
+                ui.horizontal_wrapped(|ui|{let u=&mut self.motion4d_state.external;ui.label(crate::localize::tr(ui.ctx(),"新导入场景空间"));ui.selectable_value(&mut u.space,MotionSpace::Design,crate::localize::tr(ui.ctx(),"源设计模型"));ui.selectable_value(&mut u.space,MotionSpace::Assembly,crate::localize::tr(ui.ctx(),"独立装配实例"));});
+                ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.path).hint_text(crate::localize::tr(ui.ctx(),"本地 .xer / .xml 完整路径")).desired_width(ui.available_width()));
                 ui.small("P6 XER / Project XML · UTF-8");
-                if current.is_some(){ui.small("新导入保留旧版");}
-                import_clicked=ui.button("预览导入计划").clicked();
+                if current.is_some(){ui.small(crate::localize::tr(ui.ctx(),"新导入保留旧版"));}
+                import_clicked=ui.button(crate::localize::tr(ui.ctx(),"预览导入计划")).clicked();
             });}
             if import_clicked{let r=self.preview_import_file();self.external_error(r);}
             if let Some(r)=&displayed{
                 let s=&r.scenario;
-                if page==1{Self::group_box(ui,"活动链接",|ui|{
-                    ui.strong(format!("{} · {} 项明细 · 忽略汇总 {}",s.import.format,s.import.tasks.len(),s.import.ignored_summary_count));
-                    ui.small(format!("{}  ·  源SHA {}…",s.import.source_name,&s.import.source_sha256[..12]));
-                    ui.small(if s.import.format=="P6-XER"{"P6计划起止"}else{"Project计划起止"}).on_hover_text(&s.import.date_basis);
+                if page==1{Self::group_box(ui,crate::localize::tr(ui.ctx(),"活动链接"),|ui|{
+                    ui.strong(crate::localize::tr_message(ui.ctx(),format!("{} · {} 项明细 · 忽略汇总 {}",s.import.format,s.import.tasks.len(),s.import.ignored_summary_count)));
+                    ui.small(crate::localize::tr_message(ui.ctx(),format!("{}  ·  源SHA {}…",s.import.source_name,&s.import.source_sha256[..12])));
+                    ui.small(crate::localize::tr(ui.ctx(),if s.import.format=="P6-XER"{"P6计划起止"}else{"Project计划起止"})).on_hover_text(if crate::localize::english(ui.ctx()){s.import.date_basis.as_str()}else if s.import.format=="P6-XER"{"P6 TASK.target_start_date / target_end_date（计划日期）"}else{"Microsoft Project Task.Start / Finish（排定日期）"});
                     let u=&mut self.motion4d_state.external;
-                    egui::ComboBox::from_id_salt("imported_tasks").selected_text(u.selected_task.as_ref().and_then(|k|s.import.tasks.iter().find(|t|t.key==*k)).map(|t|format!("{} {}",t.code,t.name)).unwrap_or("选择外部活动".into())).show_ui(ui,|ui|{
+                    egui::ComboBox::from_id_salt("imported_tasks").selected_text(u.selected_task.as_ref().and_then(|k|s.import.tasks.iter().find(|t|t.key==*k)).map(|t|format!("{} {}",t.code,t.name)).unwrap_or_else(||crate::localize::tr(ui.ctx(),"选择外部活动").into())).show_ui(ui,|ui|{
                         for t in &s.import.tasks{ui.selectable_value(&mut u.selected_task,Some(t.key.clone()),format!("{} {} · {}",t.code,t.name,t.wbs));}
                     });
                     if let Some(t)=u.selected_task.as_ref().and_then(|key|s.import.tasks.iter().find(|t|t.key==*key)){ui.small(format!("UID {} · WBS {}\n{} → {}",t.key,t.wbs,clock_label(t.start_second),clock_label(t.finish_second)));}
                 });
                 let es=self.motion_source(s.space).unwrap_or_default();
                 let mut edit=false;let mut delete=false;
-                Self::group_box(ui,"模型动作 / 路径 mm",|ui|{
+                Self::group_box(ui,crate::localize::tr(ui.ctx(),"模型动作 / 路径 mm"),|ui|{
                     let u=&mut self.motion4d_state.external;
-                    ui.small(if s.space==MotionSpace::Design{"源设计模型"}else{"独立装配实例"});
-                    if ui.button("新建动作").clicked(){u.selected_action=None;u.waypoints.clear();u.target=None;}
-                    egui::ComboBox::from_id_salt("motion_targets").selected_text(u.target.and_then(|id|es.iter().find(|e|e.id==id)).map(|e|e.name.as_str()).unwrap_or("选择构件/实例")).show_ui(ui,|ui|for e in &es{ui.selectable_value(&mut u.target,Some(e.id),format!("{} · {:.8}",e.name,e.id.to_string()));});
-                    ui.horizontal(|ui|{ui.selectable_value(&mut u.move_path,true,"路径移动");ui.selectable_value(&mut u.move_path,false,"安装完工显示");});
+                    ui.small(crate::localize::tr(ui.ctx(),if s.space==MotionSpace::Design{"源设计模型"}else{"独立装配实例"}));
+                    if ui.button(crate::localize::tr(ui.ctx(),"新建动作")).clicked(){u.selected_action=None;u.waypoints.clear();u.target=None;}
+                    egui::ComboBox::from_id_salt("motion_targets").selected_text(u.target.and_then(|id|es.iter().find(|e|e.id==id)).map(|e|e.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"选择构件/实例"))).show_ui(ui,|ui|for e in &es{ui.selectable_value(&mut u.target,Some(e.id),format!("{} · {:.8}",e.name,e.id.to_string()));});
+                    ui.horizontal_wrapped(|ui|{ui.selectable_value(&mut u.move_path,true,crate::localize::tr(ui.ctx(),"路径移动"));ui.selectable_value(&mut u.move_path,false,crate::localize::tr(ui.ctx(),"安装完工显示"));});
                     if u.move_path{
-                        ui.small("世界原点 mm");
-                        if let Some(e)=u.target.and_then(|id|es.iter().find(|e|e.id==id)){if ui.button("读取模型原点为首末点").clicked(){let p=e.origin;let xyz=format!("{},{},{}",p.x.to_decimal_mm(),p.y.to_decimal_mm(),p.z.to_decimal_mm());u.waypoints=format!("0,{xyz}\n100,{xyz}");}}
+                        ui.small(crate::localize::tr(ui.ctx(),"世界原点 mm"));
+                        if let Some(e)=u.target.and_then(|id|es.iter().find(|e|e.id==id)){if ui.button(crate::localize::tr(ui.ctx(),"读取模型原点为首末点")).clicked(){let p=e.origin;let xyz=format!("{},{},{}",p.x.to_decimal_mm(),p.y.to_decimal_mm(),p.z.to_decimal_mm());u.waypoints=format!("0,{xyz}\n100,{xyz}");}}
                         waypoint_boxes(ui,&mut u.waypoints);
-                    }else{ui.small("完工显示");}
-                    ui.horizontal(|ui|{edit=ui.add_enabled(!pending,egui::Button::new("预览动作与路径")).clicked();delete=ui.add_enabled(!pending&&u.selected_action.is_some(),egui::Button::new("预览删除动作")).clicked();});
-                    ui.label(format!("已配置动作 {}；未链接活动 {}",s.actions.len(),s.import.tasks.iter().filter(|t|!s.actions.iter().any(|a|a.task_key==t.key)).count()));
+                    }else{ui.small(crate::localize::tr(ui.ctx(),"完工显示"));}
+                    ui.horizontal_wrapped(|ui|{edit=ui.add_enabled(!pending,egui::Button::new(crate::localize::tr(ui.ctx(),"预览动作与路径"))).clicked();delete=ui.add_enabled(!pending&&u.selected_action.is_some(),egui::Button::new(crate::localize::tr(ui.ctx(),"预览删除动作"))).clicked();});
+                    ui.label(crate::localize::tr_message(ui.ctx(),format!("已配置动作 {}；未链接活动 {}",s.actions.len(),s.import.tasks.iter().filter(|t|!s.actions.iter().any(|a|a.task_key==t.key)).count())));
                     for a in &s.actions{
-                        let target=es.iter().find(|v|v.id==a.target_id).map(|e|e.name.as_str()).unwrap_or("目标过期");
-                        let code=task(s,&a.task_key).map(|t|t.code.as_str()).unwrap_or("活动缺失");
-                        if ui.selectable_label(u.selected_action==Some(a.id),format!("{code} → {target} · {}",if matches!(a.kind,ImportedMotionKind::InstallAtFinish){"安装显示"}else{"路径移动"})).clicked(){
+                        let target=es.iter().find(|v|v.id==a.target_id).map(|e|e.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"目标过期"));
+                        let code=task(s,&a.task_key).map(|t|t.code.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"活动缺失"));
+                        if ui.selectable_label(u.selected_action==Some(a.id),format!("{code} → {target} · {}",crate::localize::tr(ui.ctx(),if matches!(a.kind,ImportedMotionKind::InstallAtFinish){"安装显示"}else{"路径移动"}))).clicked(){
                             u.selected_action=Some(a.id);u.target=Some(a.target_id);u.selected_task=Some(a.task_key.clone());
                             match &a.kind{ImportedMotionKind::InstallAtFinish=>u.move_path=false,ImportedMotionKind::TranslatePath{waypoints}=>{u.move_path=true;u.waypoints=waypoints.iter().map(|w|format!("{},{},{},{}",Decimal::from(w.progress_ppm)/dec!(10000),w.origin.x.to_decimal_mm(),w.origin.y.to_decimal_mm(),w.origin.z.to_decimal_mm())).collect::<Vec<_>>().join("\n");}}
                         }
                     }
                 });
                 if edit||delete{let r=self.preview_motion_action(delete);self.external_error(r);}}
-                if page==2{Self::group_box(ui,"时间轴",|ui|self.motion_timeline(ui,r));}
-            }else{ui.small("未导入计划");}
-            if current.is_some()&&ui.button("导出已提交4D场景 JSON").clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.imported_motion){self.save_export_file("imported-motion-scenario.json",&bytes);}}
-            if self.external_pending(){ui.separator();ui.colored_label(SW_BLUE,"候选 · 未确认");
-                let valid=self.imported_preview_valid();if !valid{ui.colored_label(SW_ERR,"预览输入/来源已变，重新预览");}
-                ui.horizontal(|ui|{if ui.add_enabled(valid,egui::Button::new("确认4D场景")).clicked(){let r=self.commit_motion();self.external_error(r);}if ui.button("取消4D预览").clicked(){self.motion4d_state.external.preview=None;self.playing_4d=false;}});
+                if page==2{Self::group_box(ui,crate::localize::tr(ui.ctx(),"时间轴"),|ui|self.motion_timeline(ui,r));}
+            }else{ui.small(crate::localize::tr(ui.ctx(),"未导入计划"));}
+            if current.is_some()&&ui.button(crate::localize::tr(ui.ctx(),"导出已提交4D场景 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.imported_motion){self.save_export_file("imported-motion-scenario.json",&bytes);}}
+            if self.external_pending(){ui.separator();ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"候选 · 未确认"));
+                let valid=self.imported_preview_valid();if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"预览输入/来源已变，重新预览"));}
+                ui.horizontal_wrapped(|ui|{if ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认4D场景"))).clicked(){let r=self.commit_motion();self.external_error(r);}if ui.button(crate::localize::tr(ui.ctx(),"取消4D预览")).clicked(){self.motion4d_state.external.preview=None;self.playing_4d=false;}});
             }
-            ui.collapsing("旧版兼容",|ui|{if ui.button("进入旧计划兼容模式").clicked(){self.motion4d_state.external.mode=false;self.playing_4d=false;self.active_day=None;self.vp.fit_next=true;}});
+            ui.collapsing(crate::localize::tr(ui.ctx(),"旧版兼容"),|ui|{if ui.button(crate::localize::tr(ui.ctx(),"进入旧计划兼容模式")).clicked(){self.motion4d_state.external.mode=false;self.playing_4d=false;self.active_day=None;self.vp.fit_next=true;}});
         }
-        if let Some(e)=&self.motion4d_state.external.error{ui.colored_label(SW_ERR,e);}
+        if let Some(e)=&self.motion4d_state.external.error{ui.colored_label(SW_ERR,external_error_ui(ui.ctx(),e));}
     }
     fn show_motion_findings(&mut self,ui:&mut Ui,scan:&Scan){
-        if let Some(step)=scan.interval_seconds{ui.label(format!("本次检测采样间隔 {} 秒，另含活动/路径边界",step));}
-        ui.label(format!("{} 时点 · {} 对 · {} 冲突/候选 · {} 未证实",scan.frames,scan.pairs,scan.findings.len(),scan.unknown_pairs));
-        if let Some(n)=&scan.nearest{ui.small(format!("最小净距/下界 {} mm",n.clearance_mm)).on_hover_text(format!("{} ↔ {} · {}",n.a_name,n.b_name,n.basis.label()));}
-        if scan.truncated{ui.colored_label(SW_ERR,"结果只保存前1000条，已截断，不表示全部。");}
-        if scan.findings.is_empty(){ui.small(if scan.sampled{"本次采样未检出重叠；采样间仍可能发生。"}else{"本时点未检出重叠；不证明连续路径安全。"});}
+        if let Some(step)=scan.interval_seconds{ui.label(crate::localize::tr_message(ui.ctx(),format!("本次检测采样间隔 {} 秒，另含活动/路径边界",step)));}
+        ui.label(crate::localize::tr_message(ui.ctx(),format!("{} 时点 · {} 对 · {} 冲突/候选 · {} 未证实",scan.frames,scan.pairs,scan.findings.len(),scan.unknown_pairs)));
+        if let Some(n)=&scan.nearest{ui.small(crate::localize::tr_message(ui.ctx(),format!("最小净距/下界 {} mm",n.clearance_mm))).on_hover_text(format!("{} ↔ {} · {}",n.a_name,n.b_name,crate::localize::tr(ui.ctx(),n.basis.label())));}
+        if scan.truncated{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"结果只保存前1000条，已截断，不表示全部。"));}
+        if scan.findings.is_empty(){ui.small(crate::localize::tr(ui.ctx(),if scan.sampled{"本次采样未检出重叠；采样间仍可能发生。"}else{"本时点未检出重叠；不证明连续路径安全。"}));}
         for f in scan.findings.iter().take(40){
-            ui.colored_label(SW_ERR,format!("{} ↔ {}",f.a_name,f.b_name));ui.colored_label(SW_ERR,format!("重叠 {} m³",f.overlap_m3)).on_hover_text(f.basis.label());ui.small(f.basis.label());
-            ui.small(format!("{} · 活动 {} / {} · 交叠外包中心 ({}, {}, {}) mm",if f.second==0{"原模型".into()}else{clock_label(f.second)},f.task_a,f.task_b,f.location_mm[0],f.location_mm[1],f.location_mm[2]));
-            if f.second!=0&&ui.small_button("跳转碰撞时点").clicked(){self.motion4d_state.external.instant=Some(f.second);self.playing_4d=false;}
+            ui.colored_label(SW_ERR,format!("{} ↔ {}",f.a_name,f.b_name));ui.colored_label(SW_ERR,format!("{} {} m³",crate::localize::tr(ui.ctx(),if f.basis==eng_constraints::SpatialBasis::BoundsOnly{"重叠体积上界"}else{"体积相交"}),f.overlap_m3)).on_hover_text(crate::localize::tr(ui.ctx(),f.basis.label()));ui.small(crate::localize::tr(ui.ctx(),f.basis.label()));
+            ui.small(crate::localize::tr_message(ui.ctx(),format!("{} · 活动 {} / {} · 交叠外包中心 ({}, {}, {}) mm",if f.second==0{crate::localize::tr(ui.ctx(),"原模型").into()}else{clock_label(f.second)},f.task_a,f.task_b,f.location_mm[0],f.location_mm[1],f.location_mm[2])));
+            if f.second!=0&&ui.small_button(crate::localize::tr(ui.ctx(),"跳转碰撞时点")).clicked(){self.motion4d_state.external.instant=Some(f.second);self.playing_4d=false;}
         }
-        if ui.button("导出碰撞检测 JSON").clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(scan){self.save_export_file(if scan.sampled{"motion-dynamic-sampled.json"}else{"motion-static-snapshot.json"},&bytes);}}
+        if ui.button(crate::localize::tr(ui.ctx(),"导出碰撞检测 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(scan){self.save_export_file(if scan.sampled{"motion-dynamic-sampled.json"}else{"motion-static-snapshot.json"},&bytes);}}
     }
 }
 
@@ -465,7 +473,7 @@ mod tests{
         a.recompute_all();a.switch_module(ModuleId::Motion4D);a
     }
     fn click(a:&mut EngCraftDesktopApp,label:&str){
-        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,2150.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.motion4d_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
         let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
@@ -479,7 +487,7 @@ mod tests{
             a.top_bar(ctx);egui::SidePanel::left("motion-capture").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.motion4d_panel(ui));});
             egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
                 let items=a.external_scene().unwrap_or_default();let (paths,markers,fit)=a.motion_overlays();a.vp.motion_paths=paths;a.vp.motion_markers=markers;a.vp.motion_fit_points=fit;
-                ui.colored_label(SW_BLUE,"施工模拟 · 当前计算位姿（红色为重叠/候选）");
+                ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"施工模拟 · 当前计算位姿（红色为重叠/候选）"));
                 show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,&items,&a.hidden_ids,&a.transparent_ids,items.len(),None,None,None,None,None,true);
             });
         });
@@ -494,6 +502,42 @@ mod tests{
         let render=|raw:&mut String,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(235.,380.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|waypoint_boxes(ui,raw));});
         let hit=|raw:&mut String,label:&str|{let _=render(raw,vec![]);let o=render(raw,vec![]);let pos=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos+t.galley.size()*0.5)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("clipped/missing {label}"));let _=render(raw,vec![egui::Event::PointerMoved(pos)]);for pressed in [true,false]{let _=render(raw,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}};
         hit(&mut raw,"添加路径点");assert_eq!(raw.lines().count(),3);hit(&mut raw,"×");assert_eq!(raw.lines().count(),2);assert_eq!(raw.lines().next(),Some("100,4000,0,0"));
+    }
+    #[test]
+    fn motion_import_diagnostic_retains_original_code(){
+        let ctx=egui::Context::default();crate::localize::set_context(&ctx,UiLang::EnUs);
+        let input="活动原编号-A: 日期时间缺失/不支持：T 原始值；需明确本地 YYYY-MM-DD HH:MM[:SS]，不推断时区";
+        assert_eq!(external_error_ui(&ctx,input),"活动原编号-A: Missing/unsupported date-time: T 原始值; specify local YYYY-MM-DD HH:MM[:SS], no timezone inference");
+    }
+    #[test]
+    fn motion_i18n_actual_external_import_move_and_collision(){
+        let mut a=fixture();let es=a.doc.entities.clone();let qty=a.qto.lines.clone();let moving=es[0].id;
+        let p=std::env::temp_dir().join(format!("ui02c-{}.xer",Uuid::new_v4()));
+        let bytes=super::super::imported_schedule::tests::xer().into_bytes();std::fs::write(&p,&bytes).unwrap();
+        a.motion4d_state.external.path=p.display().to_string();click(&mut a,"预览导入计划");
+        assert!(a.imported_preview_valid());capture(&mut a,"UI02C_07_zh_import");
+        let before=serde_json::to_value(&a.doc).unwrap();a.ui_lang=UiLang::EnUs;assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
+        capture(&mut a,"UI02C_07_en_import");click(&mut a,"Confirm 4D scene");
+        let imported=a.motion_record().unwrap().scenario.import.clone();assert_eq!(imported.tasks[0].name,"移动模块");assert_eq!(imported.source_sha256,eng_bundle::sha256_bytes(&bytes));
+        let t=imported.tasks[0].start_second;let end=imported.tasks[0].finish_second;
+        let u=&mut a.motion4d_state.external;u.selected_task=Some("101".into());u.target=Some(moving);u.waypoints="0,0,0,0\n100,4000,0,0".into();u.move_path=true;
+        click(&mut a,"Preview action & path");assert!(a.imported_preview_valid());capture(&mut a,"UI02C_07_en_path");
+        click(&mut a,"Confirm 4D scene");a.motion4d_state.external.step_seconds="3600".into();
+        click(&mut a,"Start");click(&mut a,"Next step");click(&mut a,"Next step");
+        assert_eq!(a.external_scene().unwrap().iter().find(|e|e.id==moving).unwrap().origin.x.to_decimal_mm(),dec!(2000));
+        capture(&mut a,"UI02C_07_en_midpoint");
+        click(&mut a,"Collision detection");click(&mut a,"Run static collision check");
+        assert_eq!(a.motion4d_state.external.static_result.as_ref().unwrap().findings[0].overlap_m3,dec!(1));capture(&mut a,"UI02C_07_en_static");
+        click(&mut a,"Dynamic");click(&mut a,"Run dynamic path scan");
+        let scan=a.motion4d_state.external.dynamic.as_ref().unwrap();assert_eq!(scan.findings.len(),1);assert_eq!(scan.findings[0].second,t+7200);assert_eq!(scan.findings[0].overlap_m3,dec!(1));
+        a.motion4d_state.external.instant=Some(end);click(&mut a,"Go to collision time");assert_eq!(a.motion4d_state.external.instant,Some(t+7200));capture(&mut a,"UI02C_07_en_dynamic");
+        assert_eq!(a.doc.entities,es);assert_eq!(a.qto.lines,qty);assert_eq!(a.motion_record().unwrap().scenario.import,imported);assert_eq!(std::fs::read(&p).unwrap(),bytes);
+        std::fs::remove_file(p).unwrap();
+        let mut b=fixture();b.ui_lang=UiLang::EnUs;
+        let p=std::env::temp_dir().join(format!("ui02c-{}.xml",Uuid::new_v4()));let bytes=super::super::imported_schedule::tests::XML.as_bytes();std::fs::write(&p,bytes).unwrap();
+        b.motion4d_state.external.path=p.display().to_string();click(&mut b,"Preview schedule import");assert!(b.imported_preview_valid());click(&mut b,"Confirm 4D scene");
+        let ms=&b.motion_record().unwrap().scenario.import;assert_eq!(ms.format,"MS-Project-XML");assert_eq!(ms.tasks[0].start_second,t);assert_eq!(ms.tasks[0].finish_second,end);assert_eq!(ms.tasks[0].name,"移动模块");assert_eq!(ms.ignored_summary_count,1);
+        capture(&mut b,"UI02C_07_en_msp");std::fs::remove_file(p).unwrap();
     }
     #[test]
     fn actual_xer_import_path_playback_static_dynamic_and_ecp(){

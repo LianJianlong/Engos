@@ -284,14 +284,14 @@ impl EngCraftDesktopApp {
 
     pub(super) fn motion4d_panel(&mut self, ui: &mut Ui) {
         if self.external_mode(){self.external_panel(ui);return;}
-        if ui.button("返回施工模拟 / 碰撞检测").clicked(){self.motion4d_state.external.mode=true;self.motion4d_state.activities.mode=false;self.playing_4d=false;return;}
+        if ui.button(crate::localize::tr(ui.ctx(),"返回施工模拟 / 碰撞检测")).clicked(){self.motion4d_state.external.mode=true;self.motion4d_state.activities.mode=false;self.playing_4d=false;return;}
         let was=self.motion4d_state.activities.mode;
-        ui.horizontal(|ui|{ui.selectable_value(&mut self.motion4d_state.activities.mode,false,"旧构件时段");ui.selectable_value(&mut self.motion4d_state.activities.mode,true,"独立活动排程");});
+        ui.horizontal(|ui|{ui.selectable_value(&mut self.motion4d_state.activities.mode,false,crate::localize::tr(ui.ctx(),"旧构件时段"));ui.selectable_value(&mut self.motion4d_state.activities.mode,true,crate::localize::tr(ui.ctx(),"独立活动排程"));});
         if was!=self.motion4d_state.activities.mode{self.active_day=None;self.playing_4d=false;self.vp.fit_next=true;}
         if self.activity_mode(){self.activity_panel(ui);return;}
-        ui.small("旧构件时段保留原同日交接逻辑；独立活动计划另使用载明的日历日定义。设备动作仅参数记录，未执行动力学。");
+        ui.small(crate::localize::tr(ui.ctx(),"旧构件时段保留原同日交接逻辑；独立活动计划另使用载明的日历日定义。设备动作仅参数记录，未执行动力学。"));
 
-        ui.collapsing("施工时段实体干涉与候选", |ui| {
+        ui.collapsing(crate::localize::tr(ui.ctx(),"施工时段实体干涉与候选"), |ui| {
             let mut count = 0;
             for c in self
                 .constraints
@@ -300,7 +300,7 @@ impl EngCraftDesktopApp {
                 .filter(|c| c.severity == "HARD_CLASH")
             {
                 count += 1;
-                ui.label(format!("{} · 重叠或上界 {} m³",c.basis.label(),c.overlap_volume_m3));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · 重叠或上界 {} m³",crate::localize::tr(ui.ctx(),c.basis.label()),c.overlap_volume_m3)));
                 for (id, name) in [
                     (c.entity_a_id, &c.entity_a_name),
                     (c.entity_b_id, &c.entity_b_name),
@@ -317,7 +317,7 @@ impl EngCraftDesktopApp {
                 }
             }
             if count == 0 {
-                ui.label("未检测到干涉/候选");
+                ui.label(crate::localize::tr(ui.ctx(),"未检测到干涉/候选"));
             }
         });
         self.motion4d_sync_selected();
@@ -331,11 +331,11 @@ impl EngCraftDesktopApp {
                 ui.horizontal(|ui| {
                     if ui
                         .button(
-                            RichText::new(if self.playing_4d {
+                            RichText::new(crate::localize::tr(ui.ctx(),if self.playing_4d {
                                 "‖ 暂停"
                             } else {
                                 "▶ 播放"
-                            })
+                            }))
                             .strong()
                             .color(SW_OK),
                         )
@@ -346,22 +346,22 @@ impl EngCraftDesktopApp {
                         }
                         self.playing_4d = !self.playing_4d;
                     }
-                    if ui.button("全周期").clicked() {
+                    if ui.button(crate::localize::tr(ui.ctx(),"全周期")).clicked() {
                         self.playing_4d = false;
                         self.active_day = None;
                     }
-                    ui.label(RichText::new("4D 动作与进度").strong().size(11.5));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"4D 动作与进度")).strong().size(11.5));
                 });
             });
         ui.add_space(4.0);
 
         // 1. Timeline Scrubber & Mini Gantt Chart
-        Self::group_box(ui, "1. 时间轴与甘特图 (Gantt Playback)", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 时间轴与甘特图 (Gantt Playback)"), |ui| {
             let mut cur = self.active_day.unwrap_or(max_day);
             let resp = ui.add(
                 egui::Slider::new(&mut cur, 1..=max_day)
                     .prefix("Day ")
-                    .text(format!("/ {max_day} 天")),
+                    .text(crate::localize::tr_message(ui.ctx(),format!("/ {max_day} 天"))),
             );
             if resp.changed() {
                 self.active_day = Some(cur);
@@ -369,7 +369,7 @@ impl EngCraftDesktopApp {
             }
 
             ui.horizontal_wrapped(|ui| {
-                ui.label("关键帧");
+                ui.label(crate::localize::tr(ui.ctx(),"关键帧"));
                 for (day, note) in &self.motion4d_state.keyframes {
                     if *day <= max_day
                         && ui
@@ -386,7 +386,7 @@ impl EngCraftDesktopApp {
                 for (label, step) in [("前一天", -1), ("后一天", 1)] {
                     let next = cur.saturating_add(step).clamp(1, max_day);
                     if ui
-                        .add_enabled(cur != next, egui::Button::new(label))
+                        .add_enabled(cur != next, egui::Button::new(crate::localize::tr(ui.ctx(),label)))
                         .clicked()
                     {
                         self.active_day = Some(next);
@@ -464,16 +464,16 @@ impl EngCraftDesktopApp {
                 self.motion4d_sync_selected();
             }
             ui.horizontal(|ui| {
-                if ui.small_button("导出甘特计划 CSV").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"导出甘特计划 CSV")).clicked() {
                     let csv = Motion4DState::export_schedule_csv(&self.doc.entities);
                     self.save_export_file("schedule_4d_gantt.csv", csv.as_bytes());
                 }
-                if ui.small_button("预览关键路径").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"预览关键路径")).clicked() {
                     self.schedule_action(false);
                 }
                 if ui
                     .small_button("按依赖重排全部工期")
-                    .on_hover_text("保留各任务时长，独立任务从第 1 天并行开始")
+                    .on_hover_text(crate::localize::tr(ui.ctx(),"保留各任务时长，独立任务从第 1 天并行开始"))
                     .clicked()
                 {
                     self.schedule_action(true);
@@ -482,31 +482,31 @@ impl EngCraftDesktopApp {
         });
 
         // 2. Construction Sequence Editor for Selected Entity
-        Self::group_box(ui, "2. 施工时序编排 (选中构件)", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 施工时序编排 (选中构件)"), |ui| {
             let sel_name = self
                 .selected_id
                 .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
                 .map(|e| e.name.clone())
-                .unwrap_or_else(|| "未选中构件".into());
+                .unwrap_or_else(|| crate::localize::tr(ui.ctx(),"未选中构件").into());
             ui.label(
-                RichText::new(format!("构件: {sel_name}"))
+                RichText::new(crate::localize::tr_message(ui.ctx(),format!("构件: {sel_name}")))
                     .strong()
                     .size(10.5),
             );
             ui.horizontal(|ui| {
-                ui.label(RichText::new("开工 Day:").size(10.0));
+                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"开工 Day:")).size(10.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.motion4d_state.draft_start_day)
                         .desired_width(45.0),
                 );
-                ui.label(RichText::new("完工 Day:").size(10.0));
+                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"完工 Day:")).size(10.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.motion4d_state.draft_end_day)
                         .desired_width(45.0),
                 );
             });
             ui.horizontal(|ui| {
-                ui.label(RichText::new("阶段标签:").size(10.0));
+                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"阶段标签:")).size(10.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.motion4d_state.draft_phase)
                         .desired_width(135.0),
@@ -514,13 +514,13 @@ impl EngCraftDesktopApp {
             });
             ui.checkbox(
                 &mut self.motion4d_state.draft_is_temp,
-                "临时设施（完工日自动拆除）",
+                crate::localize::tr(ui.ctx(),"临时设施（完工日自动拆除）"),
             );
             let draft = &mut self.motion4d_state;
             ui.menu_button(
-                format!("前置任务（{}）", draft.draft_pred.len()),
+                crate::localize::tr_message(ui.ctx(),format!("前置任务（{}）", draft.draft_pred.len())),
                 |ui| {
-                    if ui.button("清空前置任务").clicked() {
+                    if ui.button(crate::localize::tr(ui.ctx(),"清空前置任务")).clicked() {
                         draft.draft_pred.clear();
                     }
                     egui::ScrollArea::vertical()
@@ -554,11 +554,11 @@ impl EngCraftDesktopApp {
                 },
             );
             ui.horizontal(|ui| {
-                ui.label("交接滞后（天）");
+                ui.label(crate::localize::tr(ui.ctx(),"交接滞后（天）"));
                 ui.add(egui::DragValue::new(&mut draft.draft_lag))
-                    .on_hover_text("0 为同日交接，1 为次日，负数允许搭接");
+                    .on_hover_text(crate::localize::tr(ui.ctx(),"0 为同日交接，1 为次日，负数允许搭接"));
             });
-            if ui.small_button("✓ 应用工期并重算 5D").clicked() {
+            if ui.small_button(crate::localize::tr(ui.ctx(),"✓ 应用工期并重算 5D")).clicked() {
                 match self.commit_task() {
                     Ok(text) => self.notify(text, false),
                     Err(err) => self.notify(err, true),
@@ -567,28 +567,28 @@ impl EngCraftDesktopApp {
         });
 
         // 3. Manufacturing Equipment Motion Actuators
-        Self::group_box(ui, "3. 设备动作参数记录（未运行外部动力学）", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"3. 设备动作参数记录（未运行外部动力学）"), |ui| {
             egui::ComboBox::from_id_salt("m4d_act_kind_cb")
                 .width(235.0)
-                .selected_text(self.motion4d_state.draft_kind.label())
+                .selected_text(crate::localize::tr(ui.ctx(),self.motion4d_state.draft_kind.label()))
                 .show_ui(ui, |ui| {
                     for k in ActuatorKind::ALL {
-                        ui.selectable_value(&mut self.motion4d_state.draft_kind, k, k.label());
+                        ui.selectable_value(&mut self.motion4d_state.draft_kind, k, crate::localize::tr(ui.ctx(),k.label()));
                     }
                 });
             ui.horizontal(|ui| {
-                ui.label(RichText::new("速度:").size(10.0));
+                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"速度:")).size(10.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.motion4d_state.draft_speed)
                         .desired_width(68.0),
                 );
-                ui.label(RichText::new("行程:").size(10.0));
+                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"行程:")).size(10.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.motion4d_state.draft_stroke)
                         .desired_width(68.0),
                 );
             });
-            if ui.small_button("+ 为选中设备添加动作驱动").clicked() {
+            if ui.small_button(crate::localize::tr(ui.ctx(),"+ 为选中设备添加动作驱动")).clicked() {
                 let target = self
                     .selected_id
                     .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))

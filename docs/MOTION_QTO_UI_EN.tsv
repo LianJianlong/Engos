@@ -1,0 +1,468 @@
+垂直吊装提升 (Lift/Hoist)	Vertical lift/hoist
+直线导轨往复 (Linear)	Linear reciprocation
+旋转马达驱动 (Rotary)	Rotary motor
+摆动/开合机构 (Oscillate)	Oscillate/open-close
+开工日必须为整数: '{start_raw}'	Start day must be an integer: '{0}'
+完工日必须为整数: '{end_raw}'	Finish day must be an integer: '{0}'
+工期必须满足 1 <= 开工日 <= 完工日	Dates must satisfy 1 ≤ start day ≤ finish day
+Day {d} 施工与动作节点	Day {0} construction/action marker
+旧构件时段会话书签: 已记录 Day {d} 节点快照	Legacy timing bookmark saved: Day {0}
+已为 [{target}] 添加设备动作驱动 ({})	Added equipment action for [{0}] ({1})
+参数记录（未求解）： k={} kN/m 隔振器	Parameter record (not solved): isolator k={0} kN/m
+未执行动力学模板的重力开关 (g=-9.81 m/s²): {}	Unexecuted dynamics template gravity (g=-9.81 m/s²): {0}
+返回施工模拟 / 碰撞检测	Return to construction/collision
+独立活动排程	Legacy activity schedule
+旧构件时段保留原同日交接逻辑；独立活动计划另使用载明的日历日定义。设备动作仅参数记录，未执行动力学。	Legacy component timing retains same-day handoff; activity plans use stated calendar-day definition. Equipment actions are parameters only; no dynamics solved.
+施工时段实体干涉与候选	Construction timing interference & candidates
+{} · 重叠或上界 {} m³	{0} · Overlap or upper bound {1} m³
+未检测到干涉/候选	No interference/candidate detected
+‖ 暂停	‖ Pause
+▶ 播放	▶ Play
+4D 动作与进度	4D actions & progress
+1. 时间轴与甘特图 (Gantt Playback)	1. Timeline & Gantt playback
+/ {max_day} 天	/ {0} days
+前一天	Previous day
+导出甘特计划 CSV	Export Gantt CSV
+预览关键路径	Preview critical path
+按依赖重排全部工期	Recalculate by dependencies
+保留各任务时长，独立任务从第 1 天并行开始	Retain task durations; independent tasks start in parallel on Day 1
+2. 施工时序编排 (选中构件)	2. Construction timing (selected component)
+构件: {sel_name}	Component: {0}
+开工 Day:	Start day:
+完工 Day:	Finish day:
+阶段标签:	Stage label:
+临时设施（完工日自动拆除）	Temporary works (remove at finish)
+前置任务（{}）	Predecessors ({0})
+清空前置任务	Clear predecessors
+交接滞后（天）	Handoff lag (days)
+0 为同日交接，1 为次日，负数允许搭接	0 = same day; 1 = next day; negative = overlap
+✓ 应用工期并重算 5D	✓ Apply timing & recalculate 5D
+3. 设备动作参数记录（未运行外部动力学）	3. Equipment action parameters (no external dynamics)
+速度:	Speed:
+行程:	Travel:
++ 为选中设备添加动作驱动	+ Add action for selected equipment
+已添加设备动作驱动: {target}	Equipment action added: {0}
+活动名称必填，名称/阶段/资源各≤80字	Activity name required; name/stage/resource ≤80 characters
+日编号/工期须整数：{s}	Day/duration must be integer: {0}
+生产率须十进制数	Productivity must be decimal
+生产率须为正 1e-6至10^9（指定单位/日）	Productivity must be positive 1e-6 to 1e9 (stated unit/day)
+计划/基准结果摘要不一致	Plan/baseline result digest mismatch
+计划缺少审计记录	Plan audit record missing
+实际进度或书签的历史计划引用缺失	Actual progress/bookmark historical plan reference missing
+计划修订与审计摘要不一致	Plan revision and audit digest mismatch
+计划审计链断裂	Plan audit chain broken
+计划须含1–1024项活动	Plan must contain 1–1024 activities
+设计构件ID重复	Duplicate design component ID
+构件 {} 被同一或不同活动重复分配；一个施工实体只能归属一个活动	Component {0} assigned repeatedly; each construction entity may belong to one activity only
+活动链接的源构件缺失	Linked source component missing
+{} 的真实来源/边界待复核，不能作为有效施工对象	{0} geometry source/bounds need review; invalid construction object
+{} 缺少唯一同单位正式QTO主项，或原量无效；不可用损耗/组合子项或估计量代替	{0} lacks one formal QTO main item with matching unit or raw quantity invalid; cannot substitute waste/composite/estimate
+{} 产量/单位/生产率无效	{0} quantity/unit/productivity invalid
+计算工期超出项目日历范围	Calculated duration outside project calendar
+先完成CAD编辑	Complete CAD edit first
+计划审计已达4096条	Plan audit reached 4096 entries
+请选择已提交活动	Select committed activity
+活动已存在实际进度历史，禁止删除；须保留记录	Activity has actual progress history; deletion prohibited
+活动仍被后续依赖引用，请先修改后续关系	Activity referenced by successors; edit dependencies first
+历史计划不存在	Historical plan missing
+历史定义会移除已有实际进度活动，禁止还原	Restoration would remove activity with actual progress; prohibited
+计划审计已满，未覆盖历史	Plan audit full; history not overwritten
+计划/版本档案达到容量上限，未覆盖旧记录	Plan/version archive capacity reached; old records retained
+工程修订溢出	Project revision overflow
+无记录变化	No record change
+计划版本溢出	Plan version overflow
+活动、来源、输入或修订变化，须重新预览	Activity/source/input/revision changed; preview again
+先预览	Preview first
+确认计划	Confirm plan
+先确认或取消计划预览	Confirm or cancel plan preview
+已有锁定基准；本阶段不允许覆盖，请另存受控版本	Baseline already locked; cannot overwrite. Save controlled copy.
+须有来源有效的已提交计划	Valid committed plan source required
+锁定原计划基准	Lock original baseline
+需要有效当前计划	Valid current plan required
+先选择活动	Select activity first
+活动已不存在	Activity no longer exists
+实际日编号必须为整数	Actual day must be integer
+进度须十进制百分比	Progress must be decimal percentage
+实际记录不一致：数据日、开完工、0–100%、100%才有完工日，并填写事实依据（≤500字）	Inconsistent actual record: data day, start/finish, 0–100%, finish only at 100%; factual basis required (≤500 characters)
+实际历史不可覆盖/倒退，请另行受控纠错；数据日须严格递增	Actual history cannot be overwritten/reversed; use controlled correction. Data days strictly increase.
+追加实际进度	Append actual progress
+未提交计划不能保存正式节点	Uncommitted plan cannot save formal marker
+须有有效当前计划	Valid current plan required
+请输入关键节点说明（1–200字）	Enter marker description (1–200 characters)
+节点超出时间范围或当前计划同日节点已存在	Marker outside timeline or same-day marker already exists
+保存施工书签	Save construction bookmark
+工程有独立活动计划，切换活动排程空间复核	Independent activity plan exists; switch to legacy activity space to review
+尚有未确认计划预览	Unconfirmed plan preview
+无有效当前活动计划	No valid current activity plan
+存在未分配构件或同时存在干涉/候选，不能标记完整施工计划	Unassigned components or simultaneous conflicts/candidates; cannot mark complete
+独立活动计划来源过期或档案异常	Activity plan source stale or archive integrity failed
+独立活动计划有{}个设计构件未分配	Activity plan has {0} unassigned design components
+活动计划 D{}–{} · {} ↔ {} · {}	Activity plan D{0}–{1} · {2} ↔ {3} · {4}
+先提交有效当前活动计划；过期历史仍保存在ECP	Commit valid current activity plan first; stale history retained in ECP
+无有效活动计划	No valid activity plan
+活动施工时段干涉	Activity timing interference
+已链接范围{}对同时存在候选。永久实体自开工持续存在；临时设施完工日后撤除。未分配{}项。\n{}	Linked scope: {0} simultaneous candidates. Permanent objects persist from start; temporary works removed after finish. {1} unassigned.\n{2}
+先预览或提交有效活动计划	Preview or commit valid activity plan first
+设计源活动排程 · 每日均为日历日（不排除周末/假日）· D1起，FS+0为前项完工后次日。独立装配实例不自动纳入。	Legacy design-source scheduling · Calendar days including weekends/holidays · From D1; FS+0 = day after predecessor finishes. Independent instances not automatic.
+原计划来源过期/摘要异常；历史保留，当前4D不显示旧结果，请重排并确认。	Plan source stale/digest invalid; history retained, stale 4D hidden. Recalculate and confirm.
+1. 计划、锁定基准与甘特图	1. Plan, baseline & Gantt
+活动台账 R{} · 当前计划 {} · 基准 {}	Activity register R{0} · Current {1} · Baseline {2}
+未锁定	Unlocked
+新建活动	New activity
+预览重排已提交活动	Preview recalculation of committed activities
+锁定当前计划为基准	Lock current plan as baseline
+导出活动计划 CSV/JSON	Export activity plan CSV/JSON
+历史计划（完整结果保留，复算为新版本）	History (results preserved; re-run as new version)
+预览历史定义 R{} · D{}	Preview historical definition R{0} · D{1}
+计划回放	Plan playback
+实际记录回看	Actual record review
+实际回看：只显示截至所选数据日已记录开工的构件；完整模型可见不等于已实物完成。	Actual review shows components with recorded start by selected data day; visibility does not prove physical completion.
+计划回放：开工后显示完整模型；永久保留，临时设施完工日后撤除。状态为所选日结束时的计划状态，不是实际验收。	Planned playback shows full model from start; permanent remains, temporary removed after finish. State at end of selected day is planned, not accepted actual work.
+{} D{} 完工 · 零总时差受依赖与限制约束	{0} finish D{1} · Zero float governed by dependencies/constraints
+候选计划（未提交）	Candidate plan (uncommitted)
+已提交计划	Committed plan
+基准 D{}–{} → 当前完工偏差 {:+}日	Baseline D{0}–{1} → current finish variance {2} days
+记录 D{} · {}% · 实开偏差 {} · 实完偏差 {}	Record D{0} · {1}% · Actual start variance {2} · finish {3}
+{:+}日	{0} days
+未开工	Not started
+未完工	Not finished
+无该日以前实际记录	No actual record by this day
+计划未开始	Planned not started
+计划施工中	Planned in progress
+计划撤除	Planned removed
+计划完工	Planned complete
+{missing}项基准活动已不在当前计划，历史仍保留	{0} baseline activities absent from current plan; history retained
+无可用当前计划。新建活动，或重新预览历史活动。	No current plan. Create activity or preview history.
+历史 · {}	History · {0}
+2. 活动编辑（只修改草稿）	2. Activity editor (draft only)
+活动 UUID {:.8}	Activity UUID {0}
+活动名称	Activity name
+阶段	Stage
+链接设计构件（{}）	Linked design components ({0})
+指定日历工期	Specified calendar duration
+QTO原量 ÷ 生产率	QTO raw quantity / productivity
+生产率（单位/日）	Productivity (unit/day)
+只取每个链接构件的正式同单位QTO主项raw原量；不计损耗和组合子项，向上取整到日。	Formal same-unit QTO main item raw quantity only; exclude waste/composites; round up to day.
+工期（日历日）	Duration (calendar days)
+最早开工D	Earliest start D
+固定开工D（可空）	Fixed start D (optional)
+最迟完工D（可空）	Latest finish D (optional)
+独占资源（可空）	Exclusive resource (optional)
+同名资源容量1，重叠拒绝，不自动资源平衡；留空不作资源能力证明。	Same named resource capacity 1; conflicts rejected, no leveling. Blank does not prove availability.
+临时设施（完工日后拆除）	Temporary works (remove after finish)
+前置依赖：每条关系独立类型和滞后	Predecessors: individual type & lag
+请选择前置活动	Select predecessor
+滞后/提前（±日）	Lag/lead (±days)
+添加到前置草稿	Add predecessor draft
+同一前置/类型已存在	Same predecessor/type already exists
+请选择前置并输入整数滞后	Select predecessor and integer lag
+前置 {:.8} {:?} {:+}日	Predecessor {0} {1} {2} days
+预览活动编辑	Preview activity edit
+预览删除活动	Preview activity deletion
+3. 事务预览（尚未提交）	3. Transaction preview (uncommitted)
+最早完工 D{} / 旧 D{} · 活动 {} · 未分配构件 {}	Earliest finish D{0} / old D{1} · Activities {2} · Unassigned {3}
+{}：{} {} → {}日	{0}: {1} {2} → {3} days
+输入/来源/修订变化，须重新预览	Input/source/revision changed; preview again
+确认活动计划	Confirm activity plan
+取消计划预览	Cancel plan preview
+4. 实际记录与施工书签（追加、不覆盖计划）	4. Actual records & bookmarks (append, no plan overwrite)
+活动：{}	Activity: {0}
+数据日D	Data day D
+实际开工D（可空）	Actual start D (optional)
+实际完工D（可空）	Actual finish D (optional)
+实际完成 %	Actual progress %
+事实依据	Factual basis
+D{} · {}% · 开工 {:?} · 完工 {:?}	D{0} · {1}% · Start {2} · Finish {3}
+施工节点说明	Construction marker description
+保存当前施工书签	Save current construction bookmark
+当前	Current
+历史	History
+5. 计划直费曲线及施工时段检查	5. Planned direct cost & timing check
+关联已计价直接成本 {} {} · 未完整计价 {} 构件 · 未分配 {} 构件	Linked priced direct cost {0} {1} · Incomplete pricing {2} · Unassigned {3}
+按活动日历工期均摊，累计舍入差额保全；仅已计价直费，不含税费、间接费或实际支付，不替代项目5D。	Spread over calendar duration with rounding residual preserved. Priced direct cost only, excludes tax, overhead and actual payments; not project 5D.
+D{}–{} · 本期 {} · 累计 {}	D{0}–{1} · Period {2} · Cumulative {3}
+同时存在干涉/未证实候选 {} 对	{0} simultaneous overlaps/unverified candidates
+无有效当前/候选计划，不展示伪现金流或碰撞结果。	No valid plan/preview; no fictitious cash flow or collision results.
+活动唯一ID不存在	Activity unique ID not found
+每行路径点：时间百分比,X毫米,Y毫米,Z毫米	Each waypoint: time percentage,X mm,Y mm,Z mm
+无效十进制数：{s}	Invalid decimal: {0}
+百分比0–100，最多4位小数	Percentage 0–100, max. 4 decimal places
+路径坐标超限	Path coordinates out of bounds
+坐标必须可精确表示为整数纳米	Coordinates must be exact integer nanometers
+坐标溢出	Coordinate overflow
+时刻 %	Time %
+删除路径点	Delete waypoint
+添加路径点	Add waypoint
+路径须2–64点，首0%、末100%，时间严格递增，坐标有限	Path needs 2–64 points, first 0%, last 100%, time strictly increasing, finite coordinates
+移动活动必须有正时间跨度	Move activity must have positive duration
+路径时间区间无效	Invalid path time interval
+场景来源/数量变化，须重新复核链接；不自动使用过期位置	Scene source/quantities changed; review links again; stale poses not used
+外部活动ID/日期异常	External activity ID/date invalid
+模型ID重复、几何陈旧或源不合法	Duplicate model ID, stale geometry or invalid source
+动作源构件/实例已不存在	Action source component/instance missing
+动作重复或源/计划版本不匹配	Duplicate action or source/plan version mismatch
+零工期里程碑不能设置移动	Zero-duration milestone cannot have movement
+移动实体在路径端点的完整外包几何超出验证范围	Moving solid's complete bounds at path endpoints exceed verified range
+同一目标的动作时间重叠、重复安装或路径断开；不自动调计划	Overlapping actions, repeated installation or disconnected path for same target; no automatic rescheduling
+先链接活动并设置动作	Link activity and set action first
+采样步长须1秒–30天	Sampling step must be 1 second–30 days
+采样超过2048时点，请提高步长/缩小计划范围	More than 2048 samples; increase step or narrow schedule range
+动态采样或实体配对超出本阶段预算	Dynamic sampling or solid pairs exceed current computational budget
+先提交或取消CAD草稿	Commit or cancel CAD draft
+请输入本地计划文件路径	Enter local schedule file path
+无法打开计划文件：{e}	Cannot open schedule file: {0}
+计划读取失败：{e}	Schedule read failed: {0}
+先提交有效外部计划；模型变更需重新导入/复核	Commit valid external schedule first; model changes require re-import/review
+请选择已有动作	Select existing action
+请选择模型构件或实例	Select model component or instance
+请选择外部任务	Select external task
+目标不存在	Target missing
+预览输入、工程/源版本已变化；重新预览	Preview inputs, project/source version changed; preview again
+场景档案达256版，不覆盖旧记录	Scene archive reached 256 versions; old records retained
+场景修订溢出	Scene revision overflow
+4D历史档案超过32MiB；未覆盖旧记录	4D archive exceeds 32 MiB; old records retained
+4D场景尚未确认	4D scene not confirmed
+须有有效导入计划与场景	Valid imported schedule and scene required
+尚未配置施工动作	No construction actions configured
+先运行当前场景动态采样检查；不能证明连续路径安全	Run dynamic sampled check for current scene; not continuous-path safety proof
+采样存在碰撞、未证实几何或截断，须复核后再完成	Samples contain clashes, unverified geometry or truncation; review before completion
+外部4D场景尚无施工动作	External 4D scene has no construction actions
+4D采样 {} 条重叠/候选、{} 未证实几何对；非连续安全证明	4D samples: {0} overlap/candidate records, {1} unverified geometry pairs; not continuous safety proof
+外部4D当前场景尚未执行动态采样	Dynamic sampling not run for current external scene
+外部4D场景来源过期或档案异常	External 4D scene source stale or archive integrity failed
+当前场景已过期	Current scene stale
+静态场景超限或来源无效	Static scene outside scope or invalid source
+先确认有效外部计划和动作	Confirm valid external schedule and actions
+采样步长须整数秒	Sampling step must be integer seconds
+先确认有效外部计划	Confirm valid external schedule
+导入活动时间表（只读）	Imported schedule (read-only)
+{} · 当前模拟时点 {}	{0} · Current simulation time {1}
+活动编号 / 名称	Activity ID / name
+外部开始	External start
+外部完成	External finish
+动作数	Actions
+导入并确认P6/Project计划后显示源日期；不编辑或重排。	Import and confirm P6/Project schedule to display source dates; no editing/replanning.
+候选场景（未提交）	Candidate scene (uncommitted)
+已提交场景	Committed scene
+开始 {}  /  完工 {}	Start {0} / Finish {1}
+计划秒偏移	Schedule offset (s)
+开始前	Before start
+开始	Start
+结束	End
+定位	Seek
+日期 时:分:秒	Date HH:MM:SS
+跳转	Go
+定位时点格式错误或超出导入计划范围	Invalid seek timestamp or outside imported schedule range
+播放/采样步长（秒）	Playback/sample step (s)
+按外部日期回放	Playback by external dates
+{} · 当前原点 {}	{0} · Current origin {1}
+场景来源过期/摘要异常。原档案保留，禁止使用旧运动结果；请重新导入/复核。	Scene source stale/digest invalid. Archive retained; stale motion results not used. Re-import/review.
+源设计模型	Source design model
+静态碰撞检测 · 当前时点/模型	Static collision · Current time/model
+当前位姿 / 原模型	Current poses / source model
+运行静态碰撞检测	Run static collision check
+静态检测结果已过期，请重新运行。	Static result stale; run again.
+动态碰撞检测 · 施工动作路径采样	Dynamic collision · Sampled construction path
+采样检测 ≠ 连续安全证明	Sampled check ≠ continuous safety proof
+时间步长（秒）	Time step (s)
+运行动态路径碰撞扫描	Run dynamic path scan
+步长已编辑；以下为上次检测结果，须重新扫描新步长。	Step edited; previous result shown. Re-scan with new step.
+动态扫描已过期，须重新计算。	Dynamic scan stale; recalculate.
+新导入场景空间	Import new scene
+本地 .xer / .xml 完整路径	Local .xer / .xml full path
+新导入保留旧版	New import retains history
+预览导入计划	Preview schedule import
+活动链接	Activity links
+{} · {} 项明细 · 忽略汇总 {}	{0} · {1} detail tasks · {2} summary tasks skipped
+{}  ·  源SHA {}…	{0} · Source SHA {1}…
+P6计划起止	P6 start/finish
+Project计划起止	Project start/finish
+选择外部活动	Select external activity
+模型动作 / 路径 mm	Model action / path mm
+新建动作	New action
+选择构件/实例	Select component/instance
+路径移动	Path movement
+安装完工显示	Show on installation finish
+世界原点 mm	World origin mm
+读取模型原点为首末点	Use model origin for start/end
+完工显示	Show at finish
+预览动作与路径	Preview action & path
+预览删除动作	Preview action deletion
+已配置动作 {}；未链接活动 {}	Configured actions {0}; unlinked activities {1}
+目标过期	Target stale
+活动缺失	Activity missing
+安装显示	Installation visibility
+未导入计划	No schedule imported
+导出已提交4D场景 JSON	Export committed 4D scene JSON
+候选 · 未确认	Candidate · Unconfirmed
+预览输入/来源已变，重新预览	Preview input/source changed; preview again
+确认4D场景	Confirm 4D scene
+取消4D预览	Cancel 4D preview
+旧版兼容	Legacy compatibility
+进入旧计划兼容模式	Open legacy schedule mode
+本次检测采样间隔 {} 秒，另含活动/路径边界	Sampling interval {0} s, also includes activity/path boundaries
+{} 时点 · {} 对 · {} 冲突/候选 · {} 未证实	{0} times · {1} pairs · {2} clashes/candidates · {3} unverified
+最小净距/下界 {} mm	Minimum clearance/lower bound {0} mm
+结果只保存前1000条，已截断，不表示全部。	Only first 1000 results retained; truncated, not complete.
+本次采样未检出重叠；采样间仍可能发生。	No overlap detected at samples; collisions may occur between samples.
+本时点未检出重叠；不证明连续路径安全。	No overlap at this time; not continuous-path safety proof.
+重叠 {} m³	Overlap {0} m³
+{} · 活动 {} / {} · 交叠外包中心 ({}, {}, {}) mm	{0} · Activity {1} / {2} · Overlap bounds center ({3}, {4}, {5}) mm
+原模型	Source model
+跳转碰撞时点	Go to collision time
+导出碰撞检测 JSON	Export collision check JSON
+日期时间缺失/不支持：{s}；需明确本地 YYYY-MM-DD HH:MM[:SS]，不推断时区	Missing/unsupported date-time: {0}; specify local YYYY-MM-DD HH:MM[:SS], no timezone inference
+无效时点	Invalid timestamp
+活动唯一ID、编号、名称缺失或超界	Activity unique ID/code/name missing or outside bounds
+{code}: 完工早于开工	{0}: finish precedes start
+须含1–4096项有效明细活动	Requires 1–4096 valid detail activities
+重复活动唯一ID：{}	Duplicate activity unique ID: {0}
+外部计划时间跨度超过100年	External schedule exceeds 100-year span
+拒绝带DTD/实体声明的XML	XML DTD/entity declarations rejected
+XML解析错误：{e}	XML parse error: {0}
+XML嵌套过深	XML nesting too deep
+不是受支持的Microsoft Project XML命名空间	Unsupported Microsoft Project XML namespace
+Project Task字段命名空间异常	Project Task field namespace invalid
+Task字段重复：{local}	Duplicate Task field: {0}
+Task不完整	Incomplete Task
+Project Task UID缺失或重复：{uid}	Project Task UID missing/duplicate: {0}
+外部链接任务UID {uid} 未导入完整外部计划	External linked Task UID {0}; full external schedule not imported
+XML层级不完整	XML hierarchy incomplete
+Project XML（无源项目UID）	Project XML (no source project UID)
+XER字段头重复	Duplicate XER field header
+XER {table} 字段数量不匹配	XER {0} field count mismatch
+XER明细超过4096项	XER detail activities exceed 4096
+XER项目ID缺失或重复	XER project ID missing/duplicate
+XER WBS ID缺失或重复	XER WBS ID missing/duplicate
+须为完整单项目 XER（ERMHDR、PROJECT、%E）	Requires complete single-project XER (ERMHDR, PROJECT, %E)
+XER含跨项目活动；请导出单项目	XER has cross-project activities; export one project
+XER 活动唯一ID缺失或重复	XER activity unique ID missing/duplicate
+计划文件为空或超过16MiB	Schedule file empty or exceeds 16 MiB
+当前支持UTF-8 XER/XML；请在源系统导出UTF-8或转换副本，不接受乱码	Supports UTF-8 XER/XML; export UTF-8 or convert a copy; invalid encoding rejected
+只支持 P6 .xer、Microsoft Project .xml 导出文件；不读取 .mpp 专有二进制	Only P6 .xer and Microsoft Project .xml exports; proprietary .mpp binary unsupported
+✓ 重算工程量	✓ Recalculate quantities
+已完成工程量复算（CAD层体为数值复核；无效/未知项单列）	Quantities recalculated (CAD layers use numerical review; invalid/unknown items listed separately)
+QTO 工程计量	Quantity takeoff
+来源待核 {stale} 件	{0} sources need review
+工程量汇总	Quantity summary
+已计入构件: {}  ·  清单条数: {}	Included components: {0} · Line items: {1}
+已知混凝土物理净体积: {} m³\n已知结构钢材重: {} kg\n已知模型质量: {} kg	Known physical concrete net volume: {0} m³\nKnown structural steel mass: {1} kg\nKnown model mass: {2} kg
+计量待核 {} 项	{0} quantity issues
+待核明细	Quantity review details
+材料待核 {} 项	{0} material issues
+材料明细	Material details
+! 拦截 {} 个未赋码草稿（未计入正式算量）	! {0} uncoded drafts excluded from formal takeoff
+前往第 04 步补齐 PBS+CBS 赋码	Go to 04 Properties for PBS+CBS assignment
+所选构件计量溯源	Selected component quantity trace
+请选择构件	Select component
+筛选:	Filter:
+构件名 / CBS / 单位	Component name / CBS / unit
+导出精确算量表 (qto_exact_report.csv)	Export exact takeoff (qto_exact_report.csv)
+未知/未核定	Unknown/unverified
+锁定构件不得变更计量规则/洞口证据	Locked component; quantity rule/opening evidence cannot change
+本入口用于有矩形原生洞口的墙或板	For walls/slabs with native rectangular openings
+请填写项目依据/复核证据（1–500字）；不得视为通用NRM2	Enter project basis/review evidence (1–500 characters); not universal NRM2
+先确认或取消CAD草稿	Confirm or cancel CAD draft
+请选择墙/板	Select wall/slab
+构件不存在	Component missing
+构件UUID重复	Duplicate component UUID
+规则已验证但缺正式PBS/CBS/类别可适用计量单位；先补分类或材料	Rule verified, but valid PBS/CBS/category unit missing; complete classification/material
+原始输入/工程修订已变，重新预览	Original input/project revision changed; preview again
+计量审计已达容量上限，未覆盖旧记录	Quantity audit capacity reached; old records retained
+目标构件已删除	Target component deleted
+目标已经锁定	Target now locked
+墙 / 板 · 贯通洞口	Wall/slab · Through openings
+选择墙或板（含待核构件）	Select wall/slab (incl. unverified)
+宿主 {} · {}×{}×{} m	Host {0} · {1}×{2}×{3} m
+商业规则	Commercial rule
+全洞口扣减	Deduct all openings
+旧墙≥0.50m²	Legacy wall ≥0.50 m²
+自定义阈值	Custom threshold
+阈值 m²	Threshold m²
+确认矩形贯通Z，第二偏移为Y	Confirm through Z, second offset is Y
+依据	Basis
+预览计量	Preview quantities
+候选 / 未确认	Candidate / unconfirmed
+物理净量 {} → {} m³	Physical net {0} → {1} m³
+待核	Review required
+商业净量 {} → {} m³	Commercial net {0} → {1} m³
+原量 {} {} · 计费 {}	Raw {0} {1} · Billable {2}
+已计直费 {} → {} {}	Priced direct cost {0} → {1} {2}
+候选明细	Candidate details
+来源/规则/输入或修订变化，须重新预览	Source/rule/input/revision changed; preview again
+确认计量	Confirm quantities
+导出QTO计量依据 JSON	Export QTO basis JSON
+重叠	Overlap
+洞口重叠	Opening overlap
+缺少明确 XY	Explicit XY missing
+楼板方向待核	Slab orientation unverified
+越界	Out of bounds
+洞口越界	Opening outside host
+输入	Input
+缺少依据	Basis missing
+计量待核	Quantity review required
+全扣减	Full deduction
+旧墙阈值	Legacy wall threshold
+CAD净量	CAD net quantity
+原生实体	Native solid
+外包几何	Bounding geometry
+原生几何	Native geometry
+物理毛量 m³	Physical gross m³
+物理净量 m³	Physical net m³
+商业净量 m³	Commercial net m³
+商业净面积 m²	Commercial net area m²
+规则待确认	Rule unconfirmed
+洞口明细	Opening details
+面积 m²	Area m²
+贯通深度 m	Through depth m
+物理扣减 m³	Physical deduction m³
+商业扣减 m³	Commercial deduction m³
+XY→Z · 红边商业扣减	XY→Z · Red edge commercial deduction
+XZ→Y · 红边商业扣减	XZ→Y · Red edge commercial deduction
+尺寸必须为正且不超过10km	Dimensions must be positive and ≤10 km
+参照网格未核定实体量	Reference mesh does not have verified solid quantity
+有派生数量但缺少原始CAD轮廓	Derived quantities lack original CAD profile
+CAD净轮廓与原生洞口/圆柱混用，禁止重复扣减	CAD net profile mixed with native openings/cylinder; double deduction prohibited
+圆柱与原生洞口混用	Cylinder mixed with native openings
+圆柱尺寸或壁厚无效	Cylinder dimensions/wall thickness invalid
+未确认项目假设（兼容旧工程），不作NRM2规范合规声明	Unconfirmed project assumption (legacy compatibility), not NRM2 compliance
+原生墙项目假设：面积≥0.50m²才商业扣减	Native wall project assumption: commercial deduction only for area ≥0.50 m²
+项目假设：所有可证实贯通洞口扣减	Project assumption: deduct all verified through openings
+自定义扣减阈值须为0–1000000m²	Custom deduction threshold must be 0–1,000,000 m²
+自定义规则必须提供明确项目依据/复核说明	Custom rule requires explicit project basis/review evidence
+用户提供的项目面积阈值（不声明通用规范）	User-defined project area threshold (not universal standard)
+洞口规则不适用于该构件类别或尚未验证	Opening rule not applicable or unverified for category
+原生洞口与CAD/参照几何混合，净量可能已扣减，禁止重复扣减	Native openings mixed with CAD/reference geometry; net quantity may already include voids; double deduction prohibited
+只支持可证实原生墙、楼板贯通矩形洞口	Only verified native wall/slab rectangular through openings supported
+洞口数量超出2048项	Opening count exceeds 2048
+原生构件尺寸无效或超出可计量范围	Native component dimensions invalid or beyond takeoff range
+洞口ID空值或重复	Opening ID missing or duplicated
+楼板洞口 {} 缺少明确 XY 贯通 Z 方向；不能将旧窗台高度自动当作Y偏移	Slab opening {0} lacks explicit XY through Z orientation; old sill height is not automatically Y offset
+洞口 {} 方向与原生宿主类别不相符	Opening {0} orientation incompatible with host category
+洞口 {} 尺寸或偏移无效	Opening {0} dimensions or offsets invalid
+洞口范围溢出	Opening extent overflow
+洞口 {} 越界	Opening {0} outside host bounds
+洞口 {} 与既有洞口重叠，禁止重复扣减	Opening {0} overlaps another opening; double deduction prohibited
+洞口完全移除了宿主截面，不能作为有材料的构件计量	Openings remove entire host cross section; cannot measure as material-bearing component
+原始CAD层体缺失	Original CAD layers missing
+CAD层体超过8MB	CAD layers exceed 8 MB
+CAD层体无法解析	CAD layers unreadable
+CAD层体为空或超128层	CAD layers empty or exceed 128
+CAD层高非有限、重叠或越界	Layer height non-finite, overlapping or out of bounds
+CAD层体无截面	CAD layer has no section
+CAD层体截面无效	CAD layer section invalid
+CAD截面闭合、坐标或点数不合法	CAD section closure, coordinates or point count invalid
+CAD层体截面自交/拓扑无效	CAD layer cross section self-intersecting or topology invalid
+CAD原轮廓与实体尺寸不一致	CAD source profile and entity dimensions inconsistent
+CAD数值布尔验核失败	CAD numerical Boolean verification failed
+CAD派生量缺失或无效	CAD derived quantity missing or invalid
+缓存量超界	Cached quantity out of bounds
+CAD原始轮廓与 {k} 缓存数量不一致	CAD source profile and cached {0} quantity inconsistent
+施工模拟 / 当前位姿 · 红色为当前重叠/候选 · 不改源模型	Construction playback / current pose · Red = overlaps/candidates · Source unchanged
+施工模拟 · 当前计算位姿（红色为重叠/候选）	Construction playback · Current calculated pose (red = overlap/candidate)
+原生洞口按左侧二维计量截面复核。三维原生包络不是CAD布尔洞口证明。	Review openings in the left 2D measurement section. Native 3D envelope is not proof of CAD Boolean openings.
+活动排程候选回放（未提交）	Legacy activity candidate playback (uncommitted)
+独立活动计划/实际记录回放（非施工形态模拟）	Legacy activity/actual records playback (not construction geometry simulation)
+装配定位预览（未提交）	Assembly positioning preview (uncommitted)
+墙体	Wall
+楼板	Slab

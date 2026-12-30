@@ -2800,9 +2800,9 @@ impl eframe::App for EngCraftDesktopApp {
                 let inst_mode=self.instance_mode();
                 let external_scene=self.external_scene();
                 let (paths,markers,fit)=self.motion_overlays();self.vp.motion_paths=paths;self.vp.motion_markers=markers;self.vp.motion_fit_points=fit;
-                if external_scene.is_some(){ui.colored_label(SW_BLUE,"施工模拟 / 当前位姿 · 红色为当前重叠/候选 · 不改源模型");}
+                if external_scene.is_some(){ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"施工模拟 / 当前位姿 · 红色为当前重叠/候选 · 不改源模型"));}
                 let activity_scene=self.activity_scene();
-                if activity_scene.is_some(){ui.colored_label(SW_BLUE,if self.activity_is_preview(){"活动排程候选回放（未提交）"}else{"独立活动计划/实际记录回放（非施工形态模拟）"});}
+                if activity_scene.is_some(){ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),if self.activity_is_preview(){"活动排程候选回放（未提交）"}else{"独立活动计划/实际记录回放（非施工形态模拟）"}));}
                 let preview_id=if inst_mode{self.instance_selected()}else{self.cad_preview().map(|e|e.id).or(self.selected_id)};
                 let inst_scene=self.instance_scene();
                 if inst_mode{
@@ -2810,7 +2810,7 @@ impl eframe::App for EngCraftDesktopApp {
                 }
                 let model_preview=if inst_mode||activity_scene.is_some()||external_scene.is_some(){None}else{self.model_scene()};
                 let assembly_preview=if model_preview.is_none()&&!inst_mode{self.assembly_preview_scene()}else{None};
-                if assembly_preview.is_some(){ui.colored_label(SW_BLUE,"装配定位预览（未提交）");}
+                if assembly_preview.is_some(){ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"装配定位预览（未提交）"));}
                 let preview=external_scene.as_ref().or(activity_scene.as_ref()).or(inst_scene.as_ref()).or(model_preview.as_ref()).or(assembly_preview.as_ref());
                 let items=preview.map(|v|v.as_slice()).unwrap_or(&self.doc.entities);
                 let display_day=if activity_scene.is_some(){self.activity_display_day()}else if preview.is_some(){None}else{self.active_day};

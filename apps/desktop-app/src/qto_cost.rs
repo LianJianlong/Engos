@@ -70,6 +70,43 @@ impl QtoCostState {
     }
 }
 
+/// Display-only localization of engine-generated issue strings. Source names
+/// and UUIDs are opaque data and retained verbatim.
+fn qty_issue_ui(ctx:&egui::Context,s:&str)->String{
+    if crate::localize::english(ctx){
+        for (i,_) in s.rmatch_indices("]: "){
+            if let Some(b)=s[..i].rfind(" ["){if Uuid::parse_str(&s[b+2..i]).is_ok(){return format!("{}{}", &s[..i+3],crate::localize::tr_message(ctx,&s[i+3..]));}}
+        }
+        return crate::localize::tr_message(ctx,s)
+    }
+    for (from,to) in [
+        ("duplicate entity UUID, excluded from takeoff","构件UUID重复，排除算量"),
+        ("missing or invalid material; mass unknown, pricing incomplete","材料缺失或无效；质量未知，计价不完整"),
+        ("opening measurement rule is an unconfirmed project assumption; commercial quantity provisional","洞口计量规则为未确认的项目假设；商业量暂定"),
+        ("physical material volume/mass unknown; envelope cannot be treated as solid","物理材料体积/质量未知；外包尺寸不得作为实心量"),
+        ("unsupported native length rule","原生长度计量规则不支持"),
+    ]{if let Some(prefix)=s.strip_suffix(from){return format!("{prefix}{to}");}}
+    if let Some((head,tail))=s.rsplit_once(": unsupported CBS unit "){return format!("{head}：CBS单位不支持 {tail}")}
+    if let Some((head,tail))=s.rsplit_once(": category has no supported verified "){if let Some(unit)=tail.strip_suffix(" measurement rule"){return format!("{head}：类别无已验证的 {unit} 计量规则")}}
+    if let Some(head)=s.strip_suffix("; billable waste basis unknown"){if let Some((name,units))=head.rsplit_once(": CBS unit "){if let Some((cbs,mat))=units.split_once(" vs material unit "){return format!("{name}：CBS单位 {cbs} 与材料单位 {mat} 不一致；计费损耗依据未知")}}}
+    s.into()
+}
+fn qty_status_ui(ctx:&egui::Context,s:&str)->String{
+    if crate::localize::english(ctx){return s.into();}
+    match s{"PROVISIONAL project opening rule"=>"暂定项目洞口规则".into(),"Validated geometry / project measurement basis"=>"已验证几何 / 项目计量依据".into(),_=>s.into()}
+}
+#[cfg(test)]
+#[test]
+fn qto_localized_issue_keeps_source_id_and_names(){
+    let ctx=egui::Context::default();crate::localize::set_context(&ctx,UiLang::EnUs);
+    let id=Uuid::from_u128(123);let message=format!("用户原名 A-17 [{id}]: 楼板洞口 OP-原样 缺少明确 XY 贯通 Z 方向；不能将旧窗台高度自动当作Y偏移");
+    let out=qty_issue_ui(&ctx,&message);
+    assert!(out.starts_with(&format!("用户原名 A-17 [{id}]: Slab opening OP-原样")));
+    assert!(out.contains("XY through Z"));
+    crate::localize::set_context(&ctx,UiLang::ZhCn);
+    let en=format!("用户原名 A-17 [{id}]: missing or invalid material; mass unknown, pricing incomplete");
+    assert_eq!(qty_issue_ui(&ctx,&en),format!("用户原名 A-17 [{id}]: 材料缺失或无效；质量未知，计价不完整"));
+}
 impl EngCraftDesktopApp {
     pub(super) fn qto_panel(&mut self, ui: &mut Ui) {
         Frame::none()
@@ -79,59 +116,59 @@ impl EngCraftDesktopApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("✓ 重算工程量").strong().color(SW_OK))
+                        .button(RichText::new(crate::localize::tr(ui.ctx(),"✓ 重算工程量")).strong().color(SW_OK))
                         .clicked()
                     {
                         self.recompute_all();
                         self.notify("已完成工程量复算（CAD层体为数值复核；无效/未知项单列）", false);
                     }
-                    ui.label(RichText::new("QTO 工程计量").strong().size(11.5));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"QTO 工程计量")).strong().size(11.5));
                 });
             });
         let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor)];
         let mut page=self.sidebar.pages[7];crate::compact_ui::tree(ui,"算量",&entries,&mut page);self.sidebar.pages[7]=page;
         ui.separator();
         let stale = self.doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).count();
-        if stale > 0 { ui.colored_label(SW_ERR, format!("来源待核 {stale} 件")); }
+        if stale > 0 { ui.colored_label(SW_ERR, crate::localize::tr_message(ui.ctx(),format!("来源待核 {stale} 件"))); }
 
-        if page==0{Self::group_box(ui, "工程量汇总", |ui| {
+        if page==0{Self::group_box(ui, crate::localize::tr(ui.ctx(),"工程量汇总"), |ui| {
             ui.label(
-                RichText::new(format!(
+                RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                     "已计入构件: {}  ·  清单条数: {}",
                     self.qto.total_classified_entities,
                     self.qto.lines.len()
-                ))
+                )))
                 .strong()
                 .size(10.5),
             );
             ui.label(
-                RichText::new(format!(
+                RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                     "已知混凝土物理净体积: {} m³\n已知结构钢材重: {} kg\n已知模型质量: {} kg",
                     self.qto.total_concrete_m3,
                     self.qto.total_steel_kg,
                     self.qto.total_mass_kg
-                ))
+                )))
                 .monospace()
                 .size(10.0)
                 .color(SW_BLUE),
             );
-            if !self.qto.geometry_issues.is_empty(){ui.colored_label(SW_ERR,format!("计量待核 {} 项",self.qto.geometry_issues.len()));ui.collapsing("待核明细",|ui|for issue in &self.qto.geometry_issues{ui.small(issue);});}
+            if !self.qto.geometry_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("计量待核 {} 项",self.qto.geometry_issues.len())));ui.collapsing(crate::localize::tr(ui.ctx(),crate::localize::tr(ui.ctx(),"待核明细")),|ui|for issue in &self.qto.geometry_issues{ui.small(qty_issue_ui(ui.ctx(),issue));});}
             if !self.qto.material_issues.is_empty(){
-                ui.colored_label(SW_ERR,format!("材料待核 {} 项",self.qto.material_issues.len()));
-                ui.collapsing("材料明细",|ui|for issue in &self.qto.material_issues{ui.small(issue);});
+                ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("材料待核 {} 项",self.qto.material_issues.len())));
+                ui.collapsing(crate::localize::tr(ui.ctx(),"材料明细"),|ui|for issue in &self.qto.material_issues{ui.small(qty_issue_ui(ui.ctx(),issue));});
             }
             if !self.qto.unclassified_draft_ids.is_empty() {
                 ui.separator();
                 ui.label(
-                    RichText::new(format!(
+                    RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                         "! 拦截 {} 个未赋码草稿（未计入正式算量）",
                         self.qto.unclassified_draft_ids.len()
-                    ))
+                    )))
                     .color(SW_ERR)
                     .strong()
                     .size(10.0),
                 );
-                if ui.small_button("前往第 04 步补齐 PBS+CBS 赋码").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"前往第 04 步补齐 PBS+CBS 赋码")).clicked() {
                     self.switch_module(ModuleId::Props);
                     self.props_select_next_draft();
                 }
@@ -140,18 +177,18 @@ impl EngCraftDesktopApp {
 
         }
         if page==3{if let Some(e)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)).cloned(){
-            Self::group_box(ui,"所选构件计量溯源",|ui|{
-                match eng_qto::measurement_trace(&e){Ok(t)=>opening_review::draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,err);}}
+            Self::group_box(ui,crate::localize::tr(ui.ctx(),"所选构件计量溯源"),|ui|{
+                match eng_qto::measurement_trace(&e){Ok(t)=>opening_review::draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),err));}}
             });
-        }else{ui.small("请选择构件");}}
+        }else{ui.small(crate::localize::tr(ui.ctx(),"请选择构件"));}}
         if page==1{self.qto_opening_panel(ui);}
-        if page==2{Self::group_box(ui, "工程量清单", |ui| {
+        if page==2{Self::group_box(ui, crate::localize::tr(ui.ctx(),"工程量清单"), |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("筛选:").size(10.0));
+                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"筛选:")).size(10.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.qto_cost_state.qto_filter)
                         .desired_width(170.0)
-                        .hint_text("构件名 / CBS / 单位"),
+                        .hint_text(crate::localize::tr(ui.ctx(),"构件名 / CBS / 单位")),
                 );
             });
             let kw = self.qto_cost_state.qto_filter.trim().to_lowercase();
@@ -192,7 +229,7 @@ impl EngCraftDesktopApp {
                 self.selected_id = Some(id);
             }
             ui.separator();
-            if ui.small_button("导出精确算量表 (qto_exact_report.csv)").clicked() {
+            if ui.small_button(crate::localize::tr(ui.ctx(),"导出精确算量表 (qto_exact_report.csv)")).clicked() {
                 let csv = QtoCostState::export_qto_csv(&self.qto);
                 self.save_export_file("qto_exact_report.csv", csv.as_bytes());
             }

@@ -66,52 +66,52 @@ impl EngCraftDesktopApp{
     pub(super) fn qto_opening_panel(&mut self,ui:&mut Ui){
         let candidates=self.doc.entities.iter().filter(|e|matches!(e.category,EntityCategory::BimWall|EntityCategory::BimSlab)&&!e.openings.is_empty()).cloned().collect::<Vec<_>>();
         let mut pick=None;let mut preview=false;let mut commit=false;let mut cancel=false;
-        Self::group_box(ui,"洞口规则",|ui|{
-            ui.small("墙 / 板 · 贯通洞口");
+        Self::group_box(ui,crate::localize::tr(ui.ctx(),"洞口规则"),|ui|{
+            ui.small(crate::localize::tr(ui.ctx(),"墙 / 板 · 贯通洞口"));
             let u=&mut self.qto_cost_state.opening;
-            egui::ComboBox::from_id_salt("qto_opening_target").selected_text(u.draft.target.and_then(|id|candidates.iter().find(|e|e.id==id)).map(|e|e.name.as_str()).unwrap_or("选择墙或板（含待核构件）")).show_ui(ui,|ui|{
+            egui::ComboBox::from_id_salt("qto_opening_target").selected_text(u.draft.target.and_then(|id|candidates.iter().find(|e|e.id==id)).map(|e|e.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"选择墙或板（含待核构件）"))).show_ui(ui,|ui|{
                 for e in &candidates{if ui.selectable_label(u.draft.target==Some(e.id),format!("{} · {:.8}",e.name,e.id.to_string())).clicked(){pick=Some(e.id);}}
             });
             if let Some(e)=u.draft.target.and_then(|id|candidates.iter().find(|e|e.id==id)){
-                ui.label(format!("宿主 {} · {}×{}×{} m",e.category.as_str(),e.dims.length.to_decimal_m(),e.dims.width.to_decimal_m(),e.dims.height.to_decimal_m()));
-                match measurement_trace(e){Ok(t)=>draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,short_error(&err)).on_hover_text(err);}}
-                ui.separator();ui.label("商业规则");
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("宿主 {} · {}×{}×{} m",crate::localize::tr(ui.ctx(),if e.category==EntityCategory::BimWall{"墙体"}else{"楼板"}),e.dims.length.to_decimal_m(),e.dims.width.to_decimal_m(),e.dims.height.to_decimal_m())));
+                match measurement_trace(e){Ok(t)=>draw_trace(ui,&t),Err(err)=>{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),short_error(&err))).on_hover_text(crate::localize::tr_message(ui.ctx(),err));}}
+                ui.separator();ui.label(crate::localize::tr(ui.ctx(),"商业规则"));
                 ui.horizontal_wrapped(|ui|{
-                    ui.selectable_value(&mut u.draft.rule,"net-all".into(),"全洞口扣减");
-                    if e.category==EntityCategory::BimWall{ui.selectable_value(&mut u.draft.rule,"legacy-wall-0.50".into(),"旧墙≥0.50m²");}
-                    ui.selectable_value(&mut u.draft.rule,"custom-area".into(),"自定义阈值");
+                    ui.selectable_value(&mut u.draft.rule,"net-all".into(),crate::localize::tr(ui.ctx(),"全洞口扣减"));
+                    if e.category==EntityCategory::BimWall{ui.selectable_value(&mut u.draft.rule,"legacy-wall-0.50".into(),crate::localize::tr(ui.ctx(),"旧墙≥0.50m²"));}
+                    ui.selectable_value(&mut u.draft.rule,"custom-area".into(),crate::localize::tr(ui.ctx(),"自定义阈值"));
                 });
-                if u.draft.rule=="custom-area"{ui.horizontal(|ui|{ui.label("阈值 m²");ui.text_edit_singleline(&mut u.draft.threshold);});}
+                if u.draft.rule=="custom-area"{ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"阈值 m²"));ui.text_edit_singleline(&mut u.draft.threshold);});}
                 if e.category==EntityCategory::BimSlab{
                     for op in e.openings.iter().filter(|op|op.orientation.is_none()){
                         let mut checked=u.draft.slab_confirm.contains(&op.id);
-                        if ui.checkbox(&mut checked,format!("{} · XY→Z",op.id)).on_hover_text("确认矩形贯通Z，第二偏移为Y").changed(){if checked{u.draft.slab_confirm.insert(op.id.clone());}else{u.draft.slab_confirm.remove(&op.id);}}
+                        if ui.checkbox(&mut checked,format!("{} · XY→Z",op.id)).on_hover_text(crate::localize::tr(ui.ctx(),"确认矩形贯通Z，第二偏移为Y")).changed(){if checked{u.draft.slab_confirm.insert(op.id.clone());}else{u.draft.slab_confirm.remove(&op.id);}}
                     }
                 }
-                ui.label("依据");
+                ui.label(crate::localize::tr(ui.ctx(),"依据"));
                 ui.add(egui::TextEdit::multiline(&mut u.draft.basis).desired_rows(2).desired_width(ui.available_width()));
-                preview=ui.button("预览计量").clicked();
+                preview=ui.button(crate::localize::tr(ui.ctx(),"预览计量")).clicked();
             }
-            if let Some(err)=&u.error{ui.colored_label(SW_ERR,short_error(&err)).on_hover_text(err);}
+            if let Some(err)=&u.error{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),short_error(&err))).on_hover_text(crate::localize::tr_message(ui.ctx(),err));}
         });
         if let Some(id)=pick{self.qto_select_opening(id)}
         if preview{self.qto_cost_state.opening.preview=None;let result=self.qto_preview_rule();self.qto_cost_state.opening.error=result.err();}
         if let Some(p)=self.qto_cost_state.opening.preview.clone(){
             let valid=self.qto_rule_valid();
-            Self::group_box(ui,"候选 / 未确认",|ui|{
-                ui.label(format!("物理净量 {} → {} m³",p.old.as_ref().ok().map(|t|shown(t.physical_net_volume_m3)).unwrap_or("待核".into()),shown(p.new.physical_net_volume_m3)));
-                ui.label(format!("商业净量 {} → {} m³",p.old.as_ref().ok().map(|t|shown(t.contractual_net_volume_m3)).unwrap_or("待核".into()),shown(p.new.contractual_net_volume_m3)));
-                for l in &p.new_lines{ui.label(format!("原量 {} {} · 计费 {}",l.raw_quantity,l.unit,l.billable_quantity)).on_hover_text(format!("{} · {}",l.line_id,l.quantity_status));}
-                ui.small(format!("已计直费 {} → {} {}",p.old_cost,p.new_cost,self.cost.currency.code()));
-                ui.collapsing("候选明细",|ui|draw_trace(ui,&p.new));
+            Self::group_box(ui,crate::localize::tr(ui.ctx(),"候选 / 未确认"),|ui|{
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("物理净量 {} → {} m³",p.old.as_ref().ok().map(|t|shown(t.physical_net_volume_m3)).unwrap_or_else(||crate::localize::tr(ui.ctx(),"待核").into()),shown(p.new.physical_net_volume_m3))));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("商业净量 {} → {} m³",p.old.as_ref().ok().map(|t|shown(t.contractual_net_volume_m3)).unwrap_or_else(||crate::localize::tr(ui.ctx(),"待核").into()),shown(p.new.contractual_net_volume_m3))));
+                for l in &p.new_lines{ui.label(crate::localize::tr_message(ui.ctx(),format!("原量 {} {} · 计费 {}",l.raw_quantity,l.unit,l.billable_quantity))).on_hover_text(format!("{} · {}",l.line_id,super::qty_status_ui(ui.ctx(),&l.quantity_status)));}
+                ui.small(crate::localize::tr_message(ui.ctx(),format!("已计直费 {} → {} {}",p.old_cost,p.new_cost,self.cost.currency.code())));
+                ui.collapsing(crate::localize::tr(ui.ctx(),"候选明细"),|ui|draw_trace(ui,&p.new));
 
-                if !valid{ui.colored_label(SW_ERR,"来源/规则/输入或修订变化，须重新预览");}
-                ui.horizontal(|ui|{commit=ui.add_enabled(valid,egui::Button::new("确认计量")).clicked();cancel=ui.button("取消预览").clicked();});
+                if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"来源/规则/输入或修订变化，须重新预览"));}
+                ui.horizontal_wrapped(|ui|{commit=ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认计量"))).clicked();cancel=ui.button(crate::localize::tr(ui.ctx(),"取消预览")).clicked();});
             });
         }
         if commit{let r=self.qto_commit_rule();self.qto_cost_state.opening.error=r.err();}
         if cancel{self.qto_cost_state.opening.preview=None;self.qto_cost_state.opening.error=None;}
-        if ui.button("导出QTO计量依据 JSON").clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&serde_json::json!({"project":self.doc.project_id,"revision":self.doc.revision,"report":self.qto,"audit":self.doc.qto_audit})){self.save_export_file("qto-geometry-rule-trace.json",&bytes);}}
+        if ui.button(crate::localize::tr(ui.ctx(),"导出QTO计量依据 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&serde_json::json!({"project":self.doc.project_id,"revision":self.doc.revision,"report":self.qto,"audit":self.doc.qto_audit})){self.save_export_file("qto-geometry-rule-trace.json",&bytes);}}
     }
 }
 fn short_error(s:&str)->&str{
@@ -119,17 +119,17 @@ fn short_error(s:&str)->&str{
 }
 pub(super) fn draw_trace(ui:&mut Ui,t:&MeasurementTrace){
     let label=match t.rule_id.as_str(){"net-all"=>"全扣减","legacy-wall-0.50"=>"旧墙阈值","custom-area"=>"自定义阈值","cad-committed-net-v1"=>"CAD净量","native-rect-solid-v1"=>"原生实体","native-envelope-v1"=>"外包几何",_=>"原生几何"};
-    ui.strong(format!("{} · v{}",label,t.rule_version)).on_hover_text(format!("{} · {}",t.rule_id,t.source));
+    ui.strong(format!("{} · v{}",crate::localize::tr(ui.ctx(),label),t.rule_version)).on_hover_text(format!("{} · {}",t.rule_id,if t.opening_rule.as_ref().is_some_and(|r|!r.confirmed){crate::localize::tr_message(ui.ctx(),&t.source)}else{t.source.clone()}));
     egui::Grid::new(("qto_trace",t.entity_id,t.rule_id.as_str())).num_columns(2).striped(true).show(ui,|ui|{
-        for (k,v) in [("物理毛量 m³",shown(t.physical_gross_volume_m3)),("物理净量 m³",shown(t.physical_net_volume_m3)),("商业净量 m³",shown(t.contractual_net_volume_m3)),("商业净面积 m²",shown(t.contractual_net_area_m2))]{ui.label(k);ui.monospace(v);ui.end_row();}
-        if let Some(r)=&t.opening_rule{ui.label("阈值 m²");ui.monospace(r.threshold_m2.to_string());ui.end_row();}
+        for (k,v) in [("物理毛量 m³",shown(t.physical_gross_volume_m3)),("物理净量 m³",shown(t.physical_net_volume_m3)),("商业净量 m³",shown(t.contractual_net_volume_m3)),("商业净面积 m²",shown(t.contractual_net_area_m2))]{ui.label(crate::localize::tr(ui.ctx(),k));ui.monospace(v);ui.end_row();}
+        if let Some(r)=&t.opening_rule{ui.label(crate::localize::tr(ui.ctx(),"阈值 m²"));ui.monospace(r.threshold_m2.to_string());ui.end_row();}
     });
-    if t.opening_rule.as_ref().is_some_and(|r|!r.confirmed){ui.colored_label(SW_ERR,"规则待确认");}
-    if !t.openings.is_empty(){ui.collapsing("洞口明细",|ui|{
+    if t.opening_rule.as_ref().is_some_and(|r|!r.confirmed){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"规则待确认"));}
+    if !t.openings.is_empty(){ui.collapsing(crate::localize::tr(ui.ctx(),"洞口明细"),|ui|{
         for o in &t.openings{
             ui.strong(&o.opening_id);
             egui::Grid::new(("opening",o.opening_id.as_str(),t.entity_id)).num_columns(2).show(ui,|ui|{
-                for (k,v) in [("面积 m²",o.area_m2),("贯通深度 m",o.actual_depth_m),("物理扣减 m³",o.actual_volume_m3),("商业扣减 m³",o.commercial_volume_m3)]{ui.label(k);ui.monospace(v.to_string());ui.end_row();}
+                for (k,v) in [("面积 m²",o.area_m2),("贯通深度 m",o.actual_depth_m),("物理扣减 m³",o.actual_volume_m3),("商业扣减 m³",o.commercial_volume_m3)]{ui.label(crate::localize::tr(ui.ctx(),k));ui.monospace(v.to_string());ui.end_row();}
             });
         }
     });}
@@ -143,7 +143,7 @@ pub(super) fn draw_trace(ui:&mut Ui,t:&MeasurementTrace){
         let base=egui::pos2(r.left()+11.,r.bottom()-11.);let pt=|x:Decimal,y:Decimal|base+egui::vec2(x.to_f32().unwrap_or(0.)*k,-y.to_f32().unwrap_or(0.)*k);
         let face=egui::Rect::from_two_pos(pt(Decimal::ZERO,Decimal::ZERO),pt(w,h));p.rect_filled(face,0.,egui::Color32::from_rgb(206,221,238));p.rect_stroke(face,0.,egui::Stroke::new(1.0_f32,SW_BLUE));
         for o in &t.openings{let hole=egui::Rect::from_two_pos(pt(o.x_offset_m,o.face_offset_m),pt(o.x_offset_m+o.width_m,o.face_offset_m+o.face_height_or_width_m));p.rect_filled(hole,0.,Color32::WHITE);p.rect_stroke(hole,0.,Stroke::new(2.0_f32,if o.commercial_volume_m3==Decimal::ZERO{SW_MUTED}else{SW_ERR}));}
-        ui.small(if t.category=="BimSlab"{"XY→Z · 红边商业扣减"}else{"XZ→Y · 红边商业扣减"});
+        ui.small(crate::localize::tr(ui.ctx(),if t.category=="BimSlab"{"XY→Z · 红边商业扣减"}else{"XZ→Y · 红边商业扣减"}));
     }
 }
 
@@ -164,7 +164,7 @@ mod tests{
         a.doc.entities=vec![wall,slab];a.recompute_all();a.switch_module(ModuleId::Qto);a
     }
     fn click(a:&mut EngCraftDesktopApp,label:&str){
-        let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,2150.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.qto_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
         let pos=out.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
@@ -177,7 +177,7 @@ mod tests{
         let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1440.,1100.))),..Default::default()},|ctx|{
             a.top_bar(ctx);egui::SidePanel::left("qto-capture").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.qto_panel(ui));});
             egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
-                ui.colored_label(SW_BLUE,"原生洞口按左侧二维计量截面复核。三维原生包络不是CAD布尔洞口证明。");
+                ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"原生洞口按左侧二维计量截面复核。三维原生包络不是CAD布尔洞口证明。"));
                 show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,&a.doc.entities,&a.hidden_ids,&a.transparent_ids,a.doc.entities.len(),a.selected_id,None,None,None,None,true);
             });
         });
@@ -185,6 +185,20 @@ mod tests{
         let mesh=ctx.tessellate(out.shapes,out.pixels_per_point);let font=ctx.fonts(|f|f.image());let pixels:Vec<u8>=font.srgba_pixels(None).flat_map(|c|c.to_array()).collect();
         let meshes:Vec<_>=mesh.into_iter().map(|m|{let egui::epaint::Primitive::Mesh(v)=m.primitive else{panic!("capture requires vector mesh");};assert_eq!(v.texture_id,egui::TextureId::Managed(0));let vertices:Vec<_>=v.vertices.iter().map(|v|serde_json::json!([v.pos.x,v.pos.y,v.uv.x,v.uv.y,v.color.to_array()])).collect();serde_json::json!({"clip":[m.clip_rect.min.x,m.clip_rect.min.y,m.clip_rect.max.x,m.clip_rect.max.y],"vertices":vertices,"indices":v.indices})}).collect();let dir=std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1440,1100],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+    }
+    #[test]
+    fn quantities_i18n_actual_wall_slab_preview_and_commit(){
+        let mut a=fixture();let wall=a.doc.entities[0].id;let slab=a.doc.entities[1].id;
+        a.qto_select_opening(wall);click(&mut a,"全洞口扣减");a.qto_cost_state.opening.draft.basis="项目原文依据 A-17".into();
+        click(&mut a,"预览计量");assert!(a.qto_rule_valid());capture(&mut a,"UI02C_08_zh_wall");
+        let before=serde_json::to_value(&a.doc).unwrap();a.ui_lang=UiLang::EnUs;assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
+        let p=a.qto_cost_state.opening.preview.as_ref().unwrap();assert_eq!(p.new.physical_net_volume_m3,Some(dec!(7.128)));assert_eq!(p.new.contractual_net_volume_m3,Some(dec!(7.128)));
+        capture(&mut a,"UI02C_08_en_wall");click(&mut a,"Confirm quantities");assert_eq!(a.doc.qto_audit.len(),1);assert_eq!(a.qto.lines[0].raw_quantity,dec!(7.128));assert_eq!(a.qto.measurement_traces[0].source,"项目原文依据 A-17");
+        a.qto_select_opening(slab);click(&mut a,"Custom threshold");let u=&mut a.qto_cost_state.opening;u.draft.threshold="0.50".into();u.draft.basis="合成阈值0.50m²，非规范".into();
+        click(&mut a,"Preview quantities");assert!(a.qto_cost_state.opening.error.as_ref().unwrap().contains("缺少明确 XY"));capture(&mut a,"UI02C_08_en_unverified");
+        click(&mut a,"S-small · XY→Z");click(&mut a,"S-large · XY→Z");click(&mut a,"Preview quantities");
+        let p=a.qto_cost_state.opening.preview.as_ref().unwrap();assert_eq!(p.new.physical_net_volume_m3,Some(dec!(6.825)));assert_eq!(p.new.contractual_net_volume_m3,Some(dec!(6.9)));assert_eq!(p.new.openings[0].actual_depth_m,dec!(0.3));capture(&mut a,"UI02C_08_en_slab");
+        click(&mut a,"Confirm quantities");assert_eq!(a.doc.qto_audit.len(),2);assert_eq!(a.qto.total_mass_kg,dec!(27906));assert_eq!(a.cost.direct_cost_total,dec!(1402.8));capture(&mut a,"UI02C_08_en_slab_confirmed");
     }
     #[test]
     fn actual_wall_slab_rule_orientation_and_cost_preview_roundtrip(){
