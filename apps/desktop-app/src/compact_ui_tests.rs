@@ -85,3 +85,41 @@ fn shared_dialogs_bilingual_preview_confirmation_and_recovery_menu(){
  let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut b,&ctx,"Confirm add");assert!(!b.doc.entities.is_empty());
  std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn dynamic_actual_insert_menu_and_candidate_status_bilingual(){
+ for (lang,top,features,op,tag) in [
+  (UiLang::ZhCn,"插入","建模特征","拉伸凸台","zh"),
+  (UiLang::EnUs,"Insert","Model features","Extrude boss","en"),
+ ]{
+  let mut a=EngCraftDesktopApp::blank();a.ui_lang=lang;a.switch_module(ModuleId::Features);
+  assert_eq!(a.workspace_status_label(),"工程工作区");
+  let doc=serde_json::to_value(&a.doc).unwrap();
+  let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+  full_click(&mut a,&ctx,top);full_click(&mut a,&ctx,features);
+  for _ in 0..10{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
+  assert!(label_pos(&o,op).is_some());dump(&ctx,o,&format!("UI03_{tag}_insert_menu"));
+  full_click(&mut a,&ctx,op);
+  assert!(a.unconfirmed_feature());assert_eq!(a.workspace_status_label(),"特征候选未提交");
+  assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+ }
+}
+
+#[test]
+fn dynamic_actual_tree_context_menu_preserves_names_and_stages_only(){
+ for (lang,copy,tag) in [(UiLang::ZhCn,"创建副本","zh"),(UiLang::EnUs,"Create copy","en")]{
+  let mut a=EngCraftDesktopApp::initial();a.ui_lang=lang;a.switch_module(ModuleId::Features);
+  let name="RAW 客户构件-A";a.doc.entities[0].name=name.into();
+  let id=a.doc.entities[0].id;
+  let before=serde_json::to_value(&a.doc).unwrap();
+  let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+  for _ in 0..6{let _=full_frame(&mut a,&ctx,vec![]);}
+  let o=full_frame(&mut a,&ctx,vec![]);
+  let p=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text().starts_with(name)&&s.clip_rect.contains(t.pos+t.galley.size()*0.5)=>Some(t.pos+t.galley.size()*0.5),_=>None}).expect("raw user name visible in real component tree");
+  let _=full_frame(&mut a,&ctx,vec![egui::Event::PointerMoved(p)]);
+  for pressed in [true,false]{let _=full_frame(&mut a,&ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Secondary,pressed,modifiers:Default::default()}]);}
+  for _ in 0..8{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
+  assert!(label_pos(&o,copy).is_some());dump(&ctx,o,&format!("UI03_{tag}_actual_tree_menu"));
+  full_click(&mut a,&ctx,copy);assert!(a.manager.has_pending_edit());assert_eq!(a.selected_id,Some(id));assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
+ }
+}

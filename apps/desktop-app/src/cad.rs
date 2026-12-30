@@ -4734,7 +4734,7 @@ impl EngCraftDesktopApp{
     }
     pub(super) fn feature_menu(&mut self,ui:&mut Ui){
         for op in [Op::Boss,Op::Cut,Op::Hole,Op::Fillet,Op::Chamfer,Op::Shell,Op::Draft,Op::Revolve,Op::Sweep,Op::Loft,Op::Rib,Op::Pattern,Op::Mirror,Op::Split,Op::Merge]{
-            if ui.button(op.title()).clicked(){self.cad_feature(op);ui.close_menu();}
+            if ui.button(crate::localize::tr(ui.ctx(),op.title())).clicked(){self.cad_feature(op);ui.close_menu();}
         }
     }
     pub(super) fn cad_insert_menu(&mut self,ui:&mut Ui){
@@ -4750,7 +4750,7 @@ impl EngCraftDesktopApp{
         ui.checkbox(&mut self.osnap_enabled,crate::localize::tr(ui.ctx(),"对象捕捉"));
         ui.checkbox(&mut self.snap_grid,crate::localize::tr(ui.ctx(),"栅格捕捉"));
         for (label,t) in [("智能尺寸",Dim),("几何关系",Pick),("剪裁实体",Trim)]{
-            if ui.button(label).clicked(){self.cad_open(t);ui.close_menu();}
+            if ui.button(crate::localize::tr(ui.ctx(),label)).clicked(){self.cad_open(t);ui.close_menu();}
         }
         for name in ["等距实体","镜像实体","草图阵列","草图圆角","草图倒角","延伸实体","分割实体"]{
             if ui.button(crate::localize::tr(ui.ctx(),name)).clicked(){self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.axis_y=false;self.cad.reverse=false;ui.close_menu();}

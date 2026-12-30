@@ -191,11 +191,11 @@ impl Cad {
     }
     pub(super) fn copy_controls(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(if self.op == Op::Pattern {
+            ui.label(crate::localize::tr(ui.ctx(),if self.op == Op::Pattern {
                 "方向"
             } else {
                 "法向"
-            });
+            }));
             for (i, key) in ["X", "Y", "Z"].iter().enumerate() {
                 ui.selectable_value(&mut self.model.axis, i, *key);
             }
@@ -220,7 +220,7 @@ impl EngCraftDesktopApp {
                 ("分组", &mut m.group),
             ] {
                 ui.horizontal(|ui| {
-                    ui.label(label);
+                    ui.label(crate::localize::tr(ui.ctx(),label));
                     ui.add(egui::TextEdit::singleline(v).desired_width(145.));
                 });
             }

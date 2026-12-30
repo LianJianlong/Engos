@@ -1196,6 +1196,17 @@ impl EngCraftDesktopApp {
 }
 
 impl EngCraftDesktopApp {
+    /// Neutral status reflects actual active edits, not unsupported solver claims.
+    fn workspace_status_label(&self)->&'static str{
+        match self.active_command {
+            ActiveCommand::ExtrudeBoss => "拉伸候选未提交",
+            ActiveCommand::EditDualTags => "PBS/CBS赋码编辑",
+            ActiveCommand::None if self.sketch_has_draft() || self.pending_sketch_edit() => "草图候选未提交",
+            ActiveCommand::None if self.unconfirmed_feature() => "特征候选未提交",
+            ActiveCommand::None if self.instance_mode() => "独立装配实例",
+            ActiveCommand::None => "工程工作区",
+        }
+    }
     fn top_bar(&mut self, ctx: &egui::Context) {
         localize::set_context(ctx,self.ui_lang);
         // ==================== 1. AUTHENTIC SOLIDWORKS 2026 MENU BAR + STANDARD TOOLBAR + VECTOR COMMANDMANAGER ====================
@@ -1408,13 +1419,13 @@ impl EngCraftDesktopApp {
                                                 |ui| {
                                                     ui.strong(crate::localize::tr(ui.ctx(),"行业常用模块"));
                                                     for m in self.active_industry.recommended_modules() {
-                                                        if ui.selectable_label(self.active_module == m, m.label()).clicked() {
+                                                        if ui.selectable_label(self.active_module == m, crate::localize::module_label(m,self.ui_lang)).clicked() {
                                                             self.switch_module(m);
                                                             ui.close_menu();
                                                         }
                                                     }
                                                     ui.separator();
-                                                    ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("{} — 快速参数构件", self.active_industry.label()))).strong().size(11.0).color(SW_BLUE));
+                                                    ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("{} — 快速参数构件", crate::localize::industry_label(self.active_industry,self.ui_lang)))).strong().size(11.0).color(SW_BLUE));
                                                     ui.separator();
                                                     match self.active_industry {
                                                         IndustrySector::SitePlanning => {
@@ -1752,11 +1763,7 @@ impl eframe::App for EngCraftDesktopApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    let status_lbl = match self.active_command {
-                        ActiveCommand::ExtrudeBoss => "正在编辑特征: 拉伸凸台 (按 D 移动确认角落 / Esc 取消)",
-                        ActiveCommand::EditDualTags => "正在编辑: PBS+CBS 原子双标签",
-                        ActiveCommand::None => "完全定义  |  正在编辑装配体",
-                    };
+                    let status_lbl = crate::localize::tr(ui.ctx(),self.workspace_status_label());
                     ui.label(RichText::new(status_lbl).size(10.5).color(SW_TEXT));
                     ui.separator();
                     ui.label(
@@ -1799,7 +1806,7 @@ impl eframe::App for EngCraftDesktopApp {
                         // Autodesk-style Display Settings & Snap Toggles (GRID / SNAP / ORTHO / OSNAP / POLAR / DISPLAY)
                         let adsk_toggle = |ui: &mut Ui, label: &str, active: bool, tip: &str| -> bool {
                             let btn = egui::Button::new(
-                                RichText::new(label)
+                                RichText::new(crate::localize::tr(ui.ctx(),label))
                                     .size(10.0)
                                     .strong()
                                     .color(if active { Color32::WHITE } else { SW_MUTED }),
@@ -1812,7 +1819,7 @@ impl eframe::App for EngCraftDesktopApp {
                             .stroke(Stroke::NONE)
                             .rounding(Rounding::same(2.0))
                             .min_size(Vec2::new(28.0, 16.0));
-                            ui.add(btn).on_hover_text(tip).clicked()
+                            ui.add(btn).on_hover_text(crate::localize::tr(ui.ctx(),tip)).clicked()
                         };
 
                         ui.menu_button(
@@ -2294,13 +2301,13 @@ impl eframe::App for EngCraftDesktopApp {
                                     TaskTab::Pareto => "Phase 4: 帕累托寻优 & 空间索引",
                                     TaskTab::None => "",
                                 };
-                                ui.label(RichText::new(title).strong());
+                                ui.label(RichText::new(crate::localize::tr(ui.ctx(),title)).strong());
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     if ui.small_button("×").clicked() {
                                         self.task_tab = TaskTab::None;
                                     }
                                     let pin_lbl = if self.task_pinned { "已固定" } else { "固定" };
-                                    if ui.selectable_label(self.task_pinned, RichText::new(pin_lbl).size(10.0)).clicked() {
+                                    if ui.selectable_label(self.task_pinned, RichText::new(crate::localize::tr(ui.ctx(),pin_lbl)).size(10.0)).clicked() {
                                         self.task_pinned = !self.task_pinned;
                                     }
                                 });
@@ -2387,7 +2394,7 @@ impl eframe::App for EngCraftDesktopApp {
                             TaskTab::Ai => {
                                 ui.menu_button(crate::localize::tr(ui.ctx(),"切换工作模块"), |ui| {
                                     for m in ModuleId::ALL {
-                                        if ui.button(m.label()).clicked(){ self.assistant_switch(m); ui.close_menu(); }
+                                        if ui.button(crate::localize::module_label(m,self.ui_lang)).clicked(){ self.assistant_switch(m); ui.close_menu(); }
                                     }
                                 });
                                 self.ai_panel(ui);
@@ -2455,7 +2462,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 (DrawerMode::Vo, "VO 变更"),
                             ] {
                                 let active = self.drawer_open && self.drawer_mode == m;
-                                if ui.selectable_label(active, RichText::new(lbl).size(10.5)).clicked() {
+                                if ui.selectable_label(active, RichText::new(crate::localize::tr(ui.ctx(),lbl)).size(10.5)).clicked() {
                                     if active {
                                         self.drawer_open = false;
                                     } else {
@@ -2471,7 +2478,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 }
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button(if self.drawer_open { "▼ 收起" } else { "▲ 展开数据表" }).clicked() {
+                                if ui.small_button(crate::localize::tr(ui.ctx(),if self.drawer_open { "▼ 收起" } else { "▲ 展开数据表" })).clicked() {
                                     self.drawer_open = !self.drawer_open;
                                 }
                             });
@@ -2577,10 +2584,10 @@ impl eframe::App for EngCraftDesktopApp {
                                 ui.horizontal(|ui| {
                                     let max_d = self.constraints.total_schedule_days.max(1);
                                     let mut day = self.active_day.unwrap_or(max_d);
-                                    if ui.add(egui::Slider::new(&mut day, 0..=max_d).text("4D 施工进度 (天)")).changed() {
+                                    if ui.add(egui::Slider::new(&mut day, 0..=max_d).text(crate::localize::tr(ui.ctx(),"4D 施工进度 (天)"))).changed() {
                                         self.active_day = Some(day);
                                     }
-                                    if ui.button(if self.playing_4d { "‖ 暂停" } else { "▶ 播放" }).clicked() {
+                                    if ui.button(crate::localize::tr(ui.ctx(),if self.playing_4d { "‖ 暂停" } else { "▶ 播放" })).clicked() {
                                         if self.active_day.is_none() {
                                             self.active_day = Some(1);
                                         }

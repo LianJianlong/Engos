@@ -363,7 +363,7 @@ impl EngCraftDesktopApp{
                 if let Some(b)=&d.baseline{let missing=b.data.rows.iter().filter(|b|!p.data.rows.iter().any(|r|r.task.id==b.task.id)).count();if missing>0{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("{missing}项基准活动已不在当前计划，历史仍保留")));}}
             }else{
                 ui.label(crate::localize::tr(ui.ctx(),"无可用当前计划。新建活动，或重新预览历史活动。"));
-                for row in d.current.iter().flat_map(|p|p.data.rows.iter()){if ui.selectable_label(self.motion4d_state.activities.selected==Some(row.task.id),format!("历史 · {}",row.task.name)).clicked(){self.draft_from_task(row.task.id);}}
+                for row in d.current.iter().flat_map(|p|p.data.rows.iter()){if ui.selectable_label(self.motion4d_state.activities.selected==Some(row.task.id),format!("{} · {}",crate::localize::tr(ui.ctx(),"历史"),row.task.name)).clicked(){self.draft_from_task(row.task.id);}}
             }
         });
         if replan{self.activity_replan();}

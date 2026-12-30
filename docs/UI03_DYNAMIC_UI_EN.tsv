@@ -1,0 +1,33 @@
+工程工作区	Project workspace
+拉伸候选未提交	Extrusion candidate pending
+PBS/CBS赋码编辑	PBS/CBS code editor
+草图候选未提交	Sketch candidate pending
+特征候选未提交	Feature candidate pending
+项目导航	Project navigation
+设计库 (Design Library)	Design library
+视图调色板 (View Palette)	View palette
+外观与布景 (Appearances & Scenes)	Appearances & scenes
+AI 副驾驶 (MCP 自然语言)	AI assistant (MCP language)
+2D DXF 矢量图自动转 3D	2D DXF to 3D
+已固定	Pinned
+运动算例 1 (4D/5D)	Motion case 1 (4D/5D)
+BOQ 全费用算价表	BOQ total cost
+精准算量	Quantity takeoff
+解析仿真	Analytical screening
+装配碰撞	Assembly clash
+VO 变更	VO variations
+▼ 收起	▼ Collapse
+▲ 展开数据表	▲ Expand data table
+4D 施工进度 (天)	4D progress (days)
+极轴	Polar
+正交	Ortho
+捕捉	Snap
+网格	Grid
+草图直线每 15° 追踪，正交优先 (POLAR / F10)	Track sketch lines at 15°; ortho takes precedence (F10)
+对象捕捉 OSNAP: 草图控制点 (F3)	Object snap: sketch control points (F3)
+草图直线正交限制 (ORTHO / F8)	Constrain sketch lines orthogonally (F8)
+栅格捕捉模式 (Shift+F9)	Grid snap (Shift+F9)
+显示/隐藏绘图网格 (GRID / F7)	Show/hide grid (F7)
+临时构件	Temporary component
+永久构件	Permanent component
+预览导入	Preview import

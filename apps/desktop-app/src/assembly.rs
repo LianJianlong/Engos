@@ -480,7 +480,7 @@ impl EngCraftDesktopApp {
                 for c in clashes.iter().take(6) {
                     let lbl = format!(
                         "[{} · {}] {} × {} ({} m³)",
-                        if c.severity == "HARD_CLASH" {"同时存在"} else {"时序错开"},
+                        crate::localize::tr(ui.ctx(),if c.severity == "HARD_CLASH" {"同时存在"} else {"时序错开"}),
                         crate::localize::tr(ui.ctx(),c.basis.label()),
                         c.entity_a_name.chars().take(10).collect::<String>(),
                         c.entity_b_name.chars().take(10).collect::<String>(),

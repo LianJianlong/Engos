@@ -1991,7 +1991,7 @@ impl EngCraftDesktopApp {
                 ui.horizontal_wrapped(|ui| {
                     for (i, name) in ["明细 BOM", "算量 QTO", "修订", "隐藏"].iter().enumerate()
                     {
-                        if ui.selectable_value(&mut d.sheet.table, i, *name).clicked() {
+                        if ui.selectable_value(&mut d.sheet.table, i, crate::localize::tr(ui.ctx(),name)).clicked() {
                             d.sheet.page = 0;
                         }
                     }

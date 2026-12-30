@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 const KEY:&str="engos.ui.language";
 pub(super) fn set_context(ctx:&egui::Context,lang:UiLang){ctx.data_mut(|d|d.insert_temp(egui::Id::new(KEY),lang==UiLang::EnUs));}
 pub(super) fn english(ctx:&egui::Context)->bool{ctx.data(|d|d.get_temp::<bool>(egui::Id::new(KEY)).unwrap_or(false))}
-fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROPS_ANALYSIS_ASSEMBLY_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MOTION_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/COST_AUDIT_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VO_SYNC_UI_EN.tsv").lines()).chain(include_str!("../../../docs/SHARED_DIALOG_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MANUAL_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/FEE_RULE_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PRICE_BASIS_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROJECT_AUDIT_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VO_REVIEW_UI_EN.tsv").lines()).chain(include_str!("../../../docs/LOCAL_SYNC_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VE_SCREEN_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
+fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROPS_ANALYSIS_ASSEMBLY_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MOTION_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/COST_AUDIT_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VO_SYNC_UI_EN.tsv").lines()).chain(include_str!("../../../docs/SHARED_DIALOG_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MANUAL_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/FEE_RULE_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PRICE_BASIS_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROJECT_AUDIT_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VO_REVIEW_UI_EN.tsv").lines()).chain(include_str!("../../../docs/LOCAL_SYNC_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VE_SCREEN_UI_EN.tsv").lines()).chain(include_str!("../../../docs/UI03_DYNAMIC_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
 pub(super) fn tr<'a>(ctx:&egui::Context,s:&'a str)->&'a str{if english(ctx){labels().get(s).copied().unwrap_or(s)}else{s}}
 /// Dynamic UI-owned diagnostics are translated by complete literal templates.
 /// Captures are opaque data (IDs, names, exact quantities) and are never replaced.
@@ -34,7 +34,8 @@ impl Pattern{
     fn render(&self,ctx:&egui::Context,values:&[&str],depth:usize)->Option<String>{
         let mut r=self.en.as_str();let mut out=String::new();while let Some(i)=r.find('{'){let j=r[i+1..].find('}')?+i+1;let n=r[i+1..j].parse::<usize>().ok()?;let value=*values.get(n)?;out.push_str(&r[..i]);
             // Nested causes are app-generated diagnostics, unlike names or IDs.
-            if depth<2&&(matches!(self.holes.get(n).map(String::as_str),Some("e"|"err"|"error"|"problem")) || (self.holes.get(n).map(String::as_str)==Some("label") && self.pieces.iter().any(|v|v.contains("必须为精确十进制数字")))){out.push_str(&diagnostic(ctx,value,depth+1));}else{out.push_str(value);}
+            if self.pieces.first().is_some_and(|p|p=="已完成") && self.pieces.get(1).is_some_and(|p|p==" · 特征 ") && n==0{out.push_str(tr_lang(UiLang::EnUs,value));}
+            else if depth<2&&(matches!(self.holes.get(n).map(String::as_str),Some("e"|"err"|"error"|"problem")) || (self.holes.get(n).map(String::as_str)==Some("label") && self.pieces.iter().any(|v|v.contains("必须为精确十进制数字")))){out.push_str(&diagnostic(ctx,value,depth+1));}else{out.push_str(value);}
             r=&r[j+1..];}out.push_str(r);Some(out)
     }
 }
@@ -105,4 +106,27 @@ fn shared_ui_diagnostics_keep_paths_and_state(){
  assert_eq!(tr_message(&ctx,"新增 3 个构件 · 尺寸与坐标单位 mm"),"3 new components · Dimensions and coordinates in mm");
  assert_eq!(tr_message(&ctx,"清单行数  10 → 11"),"BOQ rows 10 → 11");
  set_context(&ctx,UiLang::ZhCn);assert_eq!(tr_message(&ctx,"工程已变化，请取消后重新预览"),"工程已变化，请取消后重新预览");
+}
+
+/// Translate an app-owned enum label without an egui context.
+pub(super) fn tr_lang<'a>(lang:UiLang,s:&'a str)->&'a str{if lang==UiLang::EnUs{labels().get(s).copied().unwrap_or(s)}else{s}}
+/// Display names only: persisted category discriminants stay unchanged.
+pub(super) fn category_label(category:EntityCategory,lang:UiLang)->&'static str{
+ let (zh,en)=match category{
+  EntityCategory::MepSkidFrame=>("机电撬架","MEP skid frame"),EntityCategory::MepPipe=>("管道","Pipe"),EntityCategory::MepDuct=>("风管","Duct"),
+  EntityCategory::MepCableTray=>("电缆桥架","Cable tray"),EntityCategory::MepEquipment=>("机电设备","MEP equipment"),EntityCategory::BimColumn=>("柱","Column"),
+  EntityCategory::BimBeam=>("梁","Beam"),EntityCategory::BimSlab=>("板","Slab"),EntityCategory::BimWall=>("墙","Wall"),EntityCategory::BimCurtainWall=>("幕墙","Curtain wall"),
+  EntityCategory::SiteEarthworks=>("土方","Earthworks"),EntityCategory::SketchExtrusion=>("常规模型","Generic model"),
+ };lang.text(zh,en)
+}
+
+#[test]
+fn dynamic_category_discriminants_and_diagnostics_do_not_modify_source(){
+ let ctx=egui::Context::default();
+ let all=[EntityCategory::MepSkidFrame,EntityCategory::MepPipe,EntityCategory::MepDuct,EntityCategory::MepCableTray,EntityCategory::MepEquipment,EntityCategory::BimColumn,EntityCategory::BimBeam,EntityCategory::BimSlab,EntityCategory::BimWall,EntityCategory::BimCurtainWall,EntityCategory::SiteEarthworks,EntityCategory::SketchExtrusion];
+ for c in all{let raw=serde_json::to_value(c).unwrap();assert_ne!(category_label(c,UiLang::EnUs),category_label(c,UiLang::ZhCn));assert_eq!(serde_json::to_value(c).unwrap(),raw);}
+ set_context(&ctx,UiLang::EnUs);
+ assert_eq!(tr_message(&ctx,"已完成拉伸凸台 · 特征 abc-A"),"Completed Extrude boss · feature abc-A");
+ set_context(&ctx,UiLang::ZhCn);
+ assert_eq!(tr_message(&ctx,"已完成拉伸凸台 · 特征 abc-A"),"已完成拉伸凸台 · 特征 abc-A");
 }

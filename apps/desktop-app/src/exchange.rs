@@ -303,7 +303,7 @@ impl EngCraftDesktopApp {
                     ("导出", "engos", "write")
                 };
                 let file = format!("{base}.{ext}");
-                if ui.button(format!("{action} {file}")).clicked() {
+                if ui.button(format!("{} {file}",crate::localize::tr(ui.ctx(),action))).clicked() {
                     let path = self.export_dir.join(file);
                     if let Err(e) = std::fs::create_dir_all(&self.export_dir) {
                         self.notify(e.to_string(), true);

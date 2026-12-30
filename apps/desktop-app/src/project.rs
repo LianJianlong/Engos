@@ -11,7 +11,7 @@ impl EngCraftDesktopApp {
             ("验证与施工", 4..7),
             ("商务与交付", 7..12),
         ] {
-            egui::CollapsingHeader::new(title)
+            egui::CollapsingHeader::new(crate::localize::tr(ui.ctx(),title))
                 .default_open(true)
                 .show(ui, |ui| {
                     for i in range {
@@ -24,7 +24,7 @@ impl EngCraftDesktopApp {
                         if ui
                             .selectable_label(
                                 self.active_module == m,
-                                format!("{status} {}", m.label()),
+                                format!("{status} {}", crate::localize::module_label(m,self.ui_lang)),
                             )
                             .clicked()
                             && self.active_module != m
@@ -415,7 +415,7 @@ impl EngCraftDesktopApp {
             ui.spacing_mut().indent = 13.;
             for title in BRANCHES {
                 let response =
-                    egui::CollapsingHeader::new(RichText::new(title).size(12.).color(SW_TEXT))
+                    egui::CollapsingHeader::new(RichText::new(crate::localize::tr(ui.ctx(),title)).size(12.).color(SW_TEXT))
                         .id_salt((e.id, title))
                         .show(ui, |ui| {
                             let profile = e
@@ -424,7 +424,7 @@ impl EngCraftDesktopApp {
                                 .and_then(|pid| self.doc.property_library.get(pid));
                             match title {
                                 "几何" => {
-                                    ui.label(e.category.as_str());
+                                    ui.label(crate::localize::category_label(e.category,self.ui_lang));
                                     ui.label(format!("{} · {}", e.assembly_group, e.storey));
                                     ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                         "长 × 宽 × 高 (mm)\n{} × {} × {}",
@@ -448,11 +448,11 @@ impl EngCraftDesktopApp {
                                         "第 {} 至 {} 天",
                                         e.time.start_day, e.time.end_day
                                     )));
-                                    ui.label(if e.time.is_temporary {
+                                    ui.label(crate::localize::tr(ui.ctx(),if e.time.is_temporary {
                                         "临时构件"
                                     } else {
                                         "永久构件"
-                                    });
+                                    }));
                                 }
                                 "自定义" => {
                                     let id = ui.make_persistent_id("custom-draft");

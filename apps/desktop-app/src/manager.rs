@@ -359,7 +359,7 @@ impl EngCraftDesktopApp {
     fn node_menu(&mut self, ui: &mut Ui, ids: &[Uuid]) {
         macro_rules! act {
             ($label:expr,$body:expr) => {
-                if ui.button($label).clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),$label)).clicked() {
                     ui.close_menu();
                     $body;
                 }
@@ -417,7 +417,7 @@ impl EngCraftDesktopApp {
             });
             ui.menu_button(crate::localize::tr(ui.ctx(),"跨模块定位"), |ui| {
                 for m in ModuleId::ALL {
-                    if ui.button(m.label()).clicked() {
+                    if ui.button(crate::localize::module_label(m,self.ui_lang)).clicked() {
                         self.selected_id = Some(id);
                         self.navigate(m);
                         self.selected_id = Some(id);
@@ -434,7 +434,7 @@ impl EngCraftDesktopApp {
                     ("腐蚀", SimulationDomain::ChemicalCorrosion),
                     ("电磁", SimulationDomain::ElectromagneticEmc),
                 ] {
-                    if ui.button(label).clicked() {
+                    if ui.button(crate::localize::tr(ui.ctx(),label)).clicked() {
                         self.run_sim_for_entity(id,domain);
                         ui.close_menu();
                     }
@@ -607,7 +607,7 @@ impl EngCraftDesktopApp {
                                 }).body(|ui|{
                                     let ent=self.doc.entities[idx].clone();
                                     self.component_properties(ui,&ent);
-                                    ui.collapsing(crate::localize::tr(ui.ctx(),"特征"),|ui|{ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · 开洞 {}",ent.category.as_str(),ent.openings.len())));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(crate::localize::tr_message(ui.ctx(),format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知"))));if ui.button(crate::localize::tr(ui.ctx(),"编辑来源草图")).clicked(){self.edit_entity_source_sketch(id);}}if ui.button(crate::localize::tr(ui.ctx(),"编辑特征")).clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}ui.collapsing(crate::localize::tr(ui.ctx(),"持久特征历史"),|ui|self.model_feature_history_ui(ui,Some(id)));});
+                                    ui.collapsing(crate::localize::tr(ui.ctx(),"特征"),|ui|{ui.label(crate::localize::tr_message(ui.ctx(),format!("{} · 开洞 {}",crate::localize::category_label(ent.category,self.ui_lang),ent.openings.len())));if let Some(source)=ent.property_overrides.get("cad.source_sketch_id"){ui.label(crate::localize::tr_message(ui.ctx(),format!("草图来源 {} · v{}",source,ent.property_overrides.get("cad.source_sketch_version").map(String::as_str).unwrap_or("未知"))));if ui.button(crate::localize::tr(ui.ctx(),"编辑来源草图")).clicked(){self.edit_entity_source_sketch(id);}}if ui.button(crate::localize::tr(ui.ctx(),"编辑特征")).clicked(){self.selected_id=Some(id);self.navigate(ModuleId::Features);}ui.collapsing(crate::localize::tr(ui.ctx(),"持久特征历史"),|ui|self.model_feature_history_ui(ui,Some(id)));});
                                     if ui.button(crate::localize::tr(ui.ctx(),"关联清单与碰撞")).clicked(){self.scope_report(&[id]);}
                                 });
                             }
@@ -650,7 +650,7 @@ impl EngCraftDesktopApp {
                 ui.close_menu();
             }
             for (label, state) in [("展开全部", true), ("折叠全部", false)] {
-                if ui.button(label).clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),label)).clicked() {
                     self.manager.expand = Some(state);
                     ui.close_menu();
                 }
