@@ -53,7 +53,7 @@ impl EngCraftDesktopApp{
   let candidate=d.checked_config()?;
   if candidate.standard_pack_id!=self.doc.costing_config.standard_pack_id||candidate.display_currency!=self.doc.costing_config.display_currency{return Err("计价标准或币种已切换；取消旧费用草稿后重新编辑".into());}
   if signature(&candidate)==signature(&self.doc.costing_config){return Err("费用规则没有变化".into());}
-  let q=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);
+  let q=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
   let before=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);
   let days=candidate.billing_days(&q);
   let after=eng_costing::evaluate_costing(&q,&self.doc.property_library,&candidate,&self.fx);
@@ -65,7 +65,7 @@ impl EngCraftDesktopApp{
   if !self.fee_preview_current(){return Err("费用候选已过期；重新预览".into());}
   if self.doc.cost_audit.len()>=4096||self.doc.revision==u32::MAX{return Err("费用审计/修订达到容量上限，旧记录保留".into());}
   let p=self.qto_cost_state.fee_editor.preview.clone().unwrap();let reason=self.qto_cost_state.fee_editor.draft.as_ref().unwrap().evidence.trim().to_owned();
-  let q=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);let actual=eng_costing::evaluate_costing(&q,&self.doc.property_library,&p.candidate,&self.fx);
+  let q=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let actual=eng_costing::evaluate_costing(&q,&self.doc.property_library,&p.candidate,&self.fx);
   if signature(&actual)!=signature(&p.after){return Err("费用候选结果已变化；重新预览".into());}
   let before=self.doc.costing_config.clone();let rev=self.doc.revision;self.doc.costing_config=p.candidate.clone();self.recompute_all();
   for i in [8,9,10]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}

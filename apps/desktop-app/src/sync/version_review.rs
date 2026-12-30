@@ -43,7 +43,7 @@ fn entity_map(doc:&ProjectDocument)->Result<BTreeMap<Uuid,&EngineeringEntity>>{
  let mut m=BTreeMap::new();for e in &doc.entities{if m.insert(e.id,e).is_some(){return Err("版本包含重复构件ID，无法对比".into());}}Ok(m)
 }
 fn volumes(doc:&ProjectDocument)->BTreeMap<Uuid,Option<Decimal>>{
- let q=eng_qto::run_qto(&doc.entities,&doc.property_library);
+ let q=eng_qto::run_qto_with_policy(&doc.entities,&doc.property_library,doc.costing_config.quantity_precision.as_ref());
  q.measurement_traces.into_iter().map(|t|(t.entity_id,t.physical_net_volume_m3)).collect()
 }
 fn compare(src:&ProjectDocument,source:Side,dst:&ProjectDocument,target:Side,local:bool)->Result<Comparison>{

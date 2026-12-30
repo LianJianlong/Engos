@@ -104,6 +104,7 @@ impl EngCraftDesktopApp{
   let current=self.vo_report_current();
   if ui.add_enabled(current&&self.baseline.formal_for(&self.doc.project_id)&&!self.vo_has_pending(),egui::Button::new(l(ui,"冻结变更估算"))).clicked(){self.vo_state.error=self.freeze_vo_estimate().err();}
   if let Some(r)=&self.vo_report{
+   if r.quantity_precision_change.is_some(){ui.colored_label(Color32::from_rgb(180,105,20),l(ui,"含数量精度政策差异；不是物理增减或商务批准"));}
    let d=&r.reconciliation;
    if !current{ui.colored_label(SW_ERR,l(ui,"变更候选已过期；重新核算"));}
    if !d.pricing_complete||!d.carbon_complete{ui.colored_label(SW_ERR,l(ui,"变更核算不完整，价格/碳量须复核。"));}

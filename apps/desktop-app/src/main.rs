@@ -53,7 +53,7 @@ use eng_phase4::{
     ExactSpatialIndex, LargeSceneSpatialStats,
     ParetoOptimizationReport, VariationOrderReport,
 };
-use eng_qto::{run_qto, QtoReport};
+use eng_qto::QtoReport;
 use eng_sim::{
     export_mujoco_mjcf, SimulationDomain, SimulationRequest, SimulationResult,
 };
@@ -395,7 +395,7 @@ impl EngCraftDesktopApp {
             .collect();
 
         let fx = FxRates::default();
-        let qto = run_qto(&doc.entities, &doc.property_library);
+        let qto = eng_qto::run_qto_with_policy(&doc.entities,&doc.property_library,doc.costing_config.quantity_precision.as_ref());
         let cost = evaluate_costing(&qto, &doc.property_library, &doc.costing_config, &fx);
         let constraints = evaluate_constraints(&doc.entities, &cost, &doc.audit_rules);
         let earthworks_res = doc.earthworks.compute_cut_fill();
@@ -634,7 +634,7 @@ impl EngCraftDesktopApp {
         self.review_geometry_changes();
         if self.vp.changes.is_some(){self.vp.changes=Some(self.changed_ids());}
         self.rollback_limit = self.doc.entities.len();
-        self.qto = run_qto(&self.doc.entities, &self.doc.property_library);
+        self.qto = eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
         self.cost = evaluate_costing(
             &self.qto,
             &self.doc.property_library,

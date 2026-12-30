@@ -83,3 +83,60 @@
 必须选择已核定的主计量行	Select a validated main quantity row
 人工计量版本溢出	Manual quantity revision overflow
 留空沿用原材料损耗估计	Leave blank to use original material allowance estimate
+数量精度	Quantity precision
+项目数量精度	Project quantity precision
+编辑项目精度	Edit project precision
+旧版：逐行三位小数，保留原报价	Legacy: three decimals per line, preserve existing pricing
+恢复旧版三位小数政策	Restore legacy three-decimal policy
+显示不影响计费；逐行计费与精确计费可选	Display does not alter billing; choose exact or per-line billing
+显示位	Display dp
+精确计费	Exact charge
+计费位	Charge dp
+项目计量依据	Project measurement evidence
+预览数量精度	Preview quantity precision
+确认数量精度	Confirm quantity precision
+取消精度候选	Cancel precision candidate
+数量精度候选	Quantity precision candidate
+数量精度候选已过期；须重新预览	Quantity precision candidate is stale; preview again
+数量精度已审定，原模型及历史基准未改	Quantity precision confirmed; original model and historic baseline unchanged
+原模型及历史基准未改	Original model and historic baseline unchanged
+暂无可汇总清单行	No quantity rows to aggregate
+同CBS/单位/材料汇总	Same CBS/unit/material rollup
+清单行 {} 条	{0} quantity rows
+精确原量合计	Exact raw total
+精确附加后合计	Exact allowance total
+逐行显示之和	Sum of displayed rows
+合计后显示	Rounded group display
+显示差额	Display difference
+计费量之和	Charge quantity sum
+计费与精确量差额	Charge vs exact difference
+精度导致未计价 {} 条	{0} rows unpriced due to precision
+按项目显示精度；精确汇总见数量精度。	Project display precision; exact totals in Quantity precision.
+显示量与实际计费量分开	Display and charge quantities shown separately
+计费量	Charge qty
+导出精度汇总 JSON	Export precision rollup JSON
+须先确认或取消其他工作候选	Confirm or cancel other work candidates first
+请先确认或取消数量精度候选	Confirm or cancel quantity precision candidate first
+数量精度版本已达上限	Quantity precision version limit reached
+没有数量精度候选	No quantity precision candidate
+须填写1–500字项目精度/恢复依据	Provide 1–500 characters of project precision or restore evidence
+当前已为旧版三位小数政策	Already using legacy three-decimal policy
+精度政策不得改变原测量/构件依据	Precision policy must not change source measurement/component evidence
+数量精度候选存在未解决判退项	Quantity precision candidate has unresolved blockers
+数量精度政策身份、版本或项目依据无效	Invalid quantity precision policy identity, version or project evidence
+须完整设置五类单位0–9位精度；nr必须为整数	Configure all five units at 0–9 decimals; nr must be integer
+nr非整数计费数量，须复核计量及损耗	Fractional nr charge quantity requires measurement/allowance review
+正计量经所选计费精度舍入为零，未计价；请复核精度	Positive quantity rounds to zero for billing; unpriced; review precision
+数量精度配置无效，未计价：{err}	Invalid quantity precision configuration; unpriced: {0}
+数量精度配置无效；原几何和历史记录保留，须复核政策	Invalid quantity precision configuration; source geometry/history retained; review policy
+数量精度报告和计价政策不一致；未计价	Quantity precision report and pricing policy mismatch; unpriced
+数量精度行与项目政策不一致；未计价	Quantity precision row and project policy mismatch; unpriced
+原清单行将在新精度下失效，须先复核：{}	Existing quantity row would become invalid; review first: {0}
+原人工计量需单独恢复/复核：{}	Existing manual quantity requires separate restore/review: {0}
+锁定行计费数量变化：{}	Locked row charge quantity changes: {0}
+受影响计量行 {}	Affected quantity rows {0}
+源几何与正式变更基准不变；仅计量/计价精度变化	Source geometry and formal variation baseline unchanged; only measurement/pricing precision changes
+已审定 R{}	Confirmed R{0}
+当前项目精度依据	Current project precision evidence
+编辑精度参数	Edit precision parameters
+已知碳估算 {} → {} tCO₂e	Known carbon estimate {0} → {1} tCO₂e

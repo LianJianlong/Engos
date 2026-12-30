@@ -56,6 +56,7 @@ pub struct CostingConfig {
     pub schedule_duration_days: i32,
     pub fee_items: Vec<CostFeeItem>,
     #[serde(default,skip_serializing_if="Option::is_none")] pub pricing_basis:Option<pricing::PricingBasis>,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub quantity_precision:Option<eng_qto::precision::Policy>,
 }
 
 impl Default for CostingConfig {
@@ -285,7 +286,7 @@ impl CostingConfig {
             follow_schedule: false,
             schedule_duration_days: duration_days,
             fee_items,
-            pricing_basis:Some(pricing::PricingBasis::default()),
+            pricing_basis:Some(pricing::PricingBasis::default()),quantity_precision:None,
         }
     }
 }
@@ -518,9 +519,13 @@ pub fn evaluate_costing(
     let fx_ok=basis.validate_fx();
     if let Err(e)=&fx_ok{pricing_issues.push(e.clone());}
     let mut cross_currency_used=false;
-
-
+    let precision_valid=qto.precision.as_ref().map(|p|&p.policy)==config.quantity_precision.as_ref()&&config.quantity_precision.as_ref().is_none_or(|p|p.validate().is_ok());
+    if !precision_valid{let msg="数量精度报告和计价政策不一致；未计价".to_owned();pricing_issues.push(msg.clone());carbon_issues.push(msg);}
     for q in &qto.lines {
+        if !precision_valid{continue;}
+        if config.quantity_precision.is_some()&&q.precision.as_ref().is_none_or(|p|p.charge_quantity!=q.billable_quantity||config.quantity_precision.as_ref().is_none_or(|v|v.id!=p.policy_id||v.revision!=p.policy_revision)){
+            let msg=format!("{} / {}: 数量精度行与项目政策不一致；未计价",q.entity_name,q.line_id);pricing_issues.push(msg.clone());carbon_issues.push(msg);continue;
+        }
         // Explicit external subitem carbon stays independent of price profile,
         // currency and fee graph. A missing factor is not treated as zero.
         let external=q.composite_trace.as_ref();
@@ -530,8 +535,8 @@ pub fn evaluate_costing(
         if let Some(t)=external{
             let main_carbon_current=prop_lib.get(&t.main_profile_id).is_some_and(|p|eng_qto::composite::carbon_hash(p)==t.main_carbon_sha256);
             if let Some(c)=t.carbon.as_ref().filter(|_|main_carbon_current){
-                let qty=q.billable_quantity;
-                external_carbon=(qty*c.factor_kgco2e_per_unit).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero);
+                let qty=q.precision.as_ref().map_or(q.billable_quantity,|p|p.exact_allowance);
+                external_carbon=if config.quantity_precision.is_some(){qty*c.factor_kgco2e_per_unit}else{(qty*c.factor_kgco2e_per_unit).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero)};
                 total_carbon_kg+=external_carbon;
                 carbon_basis_description=format!("external evidenced quantity {} {} × {} kgCO2e/{}; factor evidence: {}; main carbon scope: {}",qty,q.unit,c.factor_kgco2e_per_unit,q.unit,c.evidence,t.carbon_boundary_evidence);
                 carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:qty,factor_kgco2e_per_unit:c.factor_kgco2e_per_unit,carbon_kgco2e:external_carbon,source:carbon_basis_description.clone()});
@@ -556,12 +561,13 @@ pub fn evaluate_costing(
         let (l_r,m_r,p_r,s_r,src_cur,carbon_factor,opex_pct)=(prof.cost.labor_rate,prof.cost.material_rate,prof.cost.plant_rate,prof.cost.subcontract_rate,prof.cost.currency,prof.carbon.embodied_carbon_kgco2e_per_unit,prof.carbon.annual_maintenance_pct);
         let carbon_quantity=q.model_billable_quantity.unwrap_or(q.billable_quantity);
         let carbon_kg=if external.is_some(){external_carbon}else{
-            let carbon_kg=(carbon_quantity*carbon_factor).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero);
+            let carbon_kg=if config.quantity_precision.is_some(){carbon_quantity*carbon_factor}else{(carbon_quantity*carbon_factor).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero)};
             total_carbon_kg+=carbon_kg;
             carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:carbon_quantity,factor_kgco2e_per_unit:carbon_factor,carbon_kgco2e:carbon_kg,source:prof.source_description().to_owned()});
             carbon_basis_description=format!("{} {} (original measured quantity/material allowance) × {} kgCO2e/{}; source: {}; not verified EPD",carbon_quantity,q.unit,carbon_factor,q.unit,prof.source_description());
             carbon_kg
         };
+        if let Some(reason)=q.precision.as_ref().and_then(|p|p.price_reason.as_ref()){pricing_issues.push(format!("{} / {}: {reason}",q.entity_name,q.line_id));continue;}
         if factor_ok.is_err(){pricing_issues.push(format!("{} / {}: invalid project rate factor, not priced",q.entity_name,q.line_id));continue;}
         if src_cur!=cur{cross_currency_used=true;if fx_ok.is_err(){pricing_issues.push(format!("{} / {}: invalid project FX basis, not priced",q.entity_name,q.line_id));continue;}}
         let converted=(||->Result<([Decimal;4],Decimal),String>{
@@ -640,8 +646,7 @@ pub fn evaluate_costing(
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
     };
 
-    let carbon_tco2e = (total_carbon_kg / dec!(1000))
-        .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+    let carbon_tco2e = if config.quantity_precision.is_some(){total_carbon_kg/dec!(1000)}else{(total_carbon_kg/dec!(1000)).round_dp_with_strategy(3,RoundingStrategy::MidpointAwayFromZero)};
 
     CostSummaryReport {
         standard_pack_id: plugin.id().to_string(),

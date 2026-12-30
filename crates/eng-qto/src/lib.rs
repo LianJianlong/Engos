@@ -21,6 +21,7 @@ use uuid::Uuid;
 pub mod opening;
 pub mod manual;
 pub mod composite;
+pub mod precision;
 mod layers;
 use opening::{opening_measure,OpeningTakeoff,OpeningRule};
 
@@ -55,6 +56,7 @@ pub struct QtoLineItem {
     #[serde(default)] pub model_billable_quantity:Option<Decimal>,
     #[serde(default)] pub manual_review:Option<manual::ManualQuantityTrace>,
     #[serde(default,skip_serializing_if="Option::is_none")] pub composite_trace:Option<composite::Trace>,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub precision:Option<precision::Row>,
 }
 
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
@@ -85,6 +87,7 @@ pub struct QtoReport {
     pub material_issues: Vec<String>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] pub carbon_basis_issues:Vec<String>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] pub pricing_basis_issues:Vec<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub precision:Option<precision::Report>,
 }
 
 /// Computes exact zero-float analytical geometry measures for an entity.
@@ -206,6 +209,12 @@ pub fn measurement_trace(e:&EngineeringEntity)->Result<MeasurementTrace,String>{
 
 /// Runs validated project-assumption QTO, with unsupported/unconfirmed quantities reported separately.
 pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> QtoReport {
+    run_qto_with_policy(entities,prop_lib,None)
+}
+pub fn run_qto_with_policy(entities:&[EngineeringEntity],prop_lib:&PropertyLibrary,requested:Option<&precision::Policy>)->QtoReport{
+    // A corrupt saved policy is never silently priced on a different basis.
+    let invalid=requested.and_then(|p|p.validate().err());
+    let policy=requested.filter(|_|invalid.is_none());
     let mut lines = Vec::new();
     let mut unclassified_draft_ids = Vec::new();
     let mut unclassified_draft_names = Vec::new();
@@ -250,7 +259,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
         if trace.physical_net_volume_m3.is_none(){geometry_issues.push(format!("{}: physical material volume/mass unknown; envelope cannot be treated as solid",ent.name));}
         measurement_traces.push(trace.clone());
         let physical_vol=trace.physical_net_volume_m3;
-        let known_mass=physical_vol.zip(profile).map(|(v,p)|(v*p.physical.density_kg_m3).round_dp_with_strategy(3,RoundingStrategy::MidpointAwayFromZero));
+        let known_mass=physical_vol.zip(profile).map(|(v,p)|{let mass=v*p.physical.density_kg_m3;if policy.is_some(){mass}else{precision::round(mass,3)}});
         let mass_kg=known_mass.unwrap_or(Decimal::ZERO);
         total_mass_kg+=mass_kg;
         if profile.is_some_and(|p|p.category=="Concrete"){total_concrete_m3+=physical_vol.unwrap_or_default();}
@@ -299,15 +308,18 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
 
         let model_quantity=raw_qty;
         let model_wastage_pct=wastage;
-        let model_billable_quantity=(raw_qty*(Decimal::ONE+wastage/dec!(100))).round_dp_with_strategy(3,RoundingStrategy::MidpointAwayFromZero);
+        let original_allowance=raw_qty*(Decimal::ONE+wastage/dec!(100));
+        let model_billable_quantity=if policy.is_some(){original_allowance}else{precision::round(original_allowance,3)};
         let basis_sha256=manual::basis_hash(ent,&trace,profile,raw_qty,wastage);
         let manual_review=manual::evaluate(ent,&trace,profile,&cbs.unit,raw_qty,wastage,&basis_sha256);
         let applied=manual_review.as_ref().filter(|v|v.status=="APPLIED").and_then(|v|v.rule.as_ref());
         if let Some(reason)=manual_review.as_ref().and_then(|v|v.reason.as_ref()){geometry_issues.push(format!("{} [{}]: {}",ent.name,ent.id,reason));}
         let raw_qty=applied.and_then(|v|v.quantity).unwrap_or(raw_qty);
         let wastage=applied.and_then(|v|v.wastage_pct).unwrap_or(wastage);
-        let billable = (raw_qty * (Decimal::ONE + wastage / dec!(100)))
-            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero);
+        let exact_allowance=raw_qty*(Decimal::ONE+wastage/dec!(100));
+        let precision=policy.and_then(|p|precision::row(p,&cbs.unit,raw_qty,exact_allowance));
+        if let Some(reason)=precision.as_ref().and_then(|p|p.price_reason.as_ref()){pricing_basis_issues.push(format!("{} [{}]: {reason}",ent.name,ent.id));}
+        let billable=precision.as_ref().map_or_else(||precision::round(exact_allowance,3),|p|p.charge_quantity);
 
         lines.push(QtoLineItem {
             line_id: format!("QTO-{}-MAIN", ent.id),
@@ -319,7 +331,7 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             description: cbs.boq_description.clone(),
             property_id: prop_id.clone(),
             unit: cbs.unit.clone(),
-            raw_quantity: raw_qty.round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
+            raw_quantity: if policy.is_some(){raw_qty}else{precision::round(raw_qty,3)},
             wastage_pct: wastage,
             billable_quantity: billable,
             mass_kg,
@@ -327,11 +339,12 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
             formula_audit:format!("{formula} | {rule_summary} | mass basis physical volume={} m3 x density={} kg/m3; {} | material source: {}",display(physical_vol),density,if known_mass.is_none(){"UNKNOWN mass; 0 placeholder excluded from known mass subtotal"}else{"all validated openings deducted"},profile.map(|p|p.source_description()).unwrap_or("unassigned"))+ &manual_review.as_ref().map(|m|format!(" | Manual commercial review {}: measured {} {}, original wastage {}%; effective raw {} {}, effective wastage {}%; rule {} / {}; source {}; basis {}",m.status,m.model_quantity,cbs.unit,m.model_wastage_pct,raw_qty,cbs.unit,wastage,m.rule.as_ref().map(|r|r.rule_version).unwrap_or(0),m.rule.as_ref().map(|r|r.revision).unwrap_or(0),m.rule.as_ref().map(|r|r.evidence.as_str()).unwrap_or("invalid source"),basis_sha256)).unwrap_or_default(),
             is_composite_subitem: false,
             subitem_rate_override: None,
-            basis_sha256,model_quantity:Some(model_quantity),model_wastage_pct:Some(model_wastage_pct),model_billable_quantity:Some(model_billable_quantity),manual_review,composite_trace:None,
+            basis_sha256,model_quantity:Some(model_quantity),model_wastage_pct:Some(model_wastage_pct),model_billable_quantity:Some(model_billable_quantity),manual_review,composite_trace:None,precision:precision.clone(),
         });
 
+        if let Some(p)=precision{lines.last_mut().unwrap().formula_audit.push_str(&p.formula());}
         if cbs.composite_recipe.is_some(){
-            match composite::evaluate(ent,lines.last().unwrap(),prop_lib){
+            match composite::evaluate_with_policy(ent,lines.last().unwrap(),prop_lib,policy){
                 Ok((mut children,pissues,cissues))=>{lines.append(&mut children);pricing_basis_issues.extend(pissues);carbon_basis_issues.extend(cissues);},
                 Err(e)=>geometry_issues.push(format!("{} [{}]: {}",ent.name,ent.id,e)),
             }
@@ -350,7 +363,14 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
         }
     }
 
+    if let Some(err)=invalid{
+        pricing_basis_issues.push(format!("数量精度配置无效，未计价：{err}"));
+        geometry_issues.push("数量精度配置无效；原几何和历史记录保留，须复核政策".into());
+        lines.clear();
+    }
+    let report_precision=policy.map(|p|precision::report(p,&lines,total_concrete_m3,total_mass_kg,total_steel_kg));
     QtoReport {
+        precision:report_precision,
         measurement_traces,geometry_issues,carbon_basis_issues,pricing_basis_issues,
         schedule_days: eng_bim::schedule_days(entities),
         total_classified_entities: classified_count,
@@ -358,12 +378,9 @@ pub fn run_qto(entities: &[EngineeringEntity], prop_lib: &PropertyLibrary) -> Qt
         unclassified_draft_ids,
         unclassified_draft_names,
         lines,
-        total_concrete_m3: total_concrete_m3
-            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero),
-        total_steel_kg: total_steel_kg
-            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
-        total_mass_kg: total_mass_kg
-            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
+        total_concrete_m3: if policy.is_some(){total_concrete_m3}else{precision::round(total_concrete_m3,3)},
+        total_steel_kg: if policy.is_some(){total_steel_kg}else{precision::round(total_steel_kg,2)},
+        total_mass_kg: if policy.is_some(){total_mass_kg}else{precision::round(total_mass_kg,2)},
     }
 }
 

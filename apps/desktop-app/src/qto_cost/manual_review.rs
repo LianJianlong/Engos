@@ -55,9 +55,9 @@ impl EngCraftDesktopApp{
         if d.rows.is_empty()||d.rows.len()>100{return Err("本批须选择1–100条主计量行".into())}
         if d.evidence.trim().is_empty()||d.evidence.chars().count()>500{return Err("请填写1–500字项目复核依据，恢复同样需要原因".into())}
         if self.fee_pending()||self.price_basis_pending(){return Err("请先确认或取消当前费用/计价依据草稿".into());}
-        if self.opening_pending()||self.composite_pending(){return Err("先确认或取消洞口/复合计量候选".into())}
+        if self.opening_pending()||self.composite_pending()||self.precision_pending(){return Err("先确认或取消洞口/复合计量候选".into())}
         if self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){return Err("请先应用或取消当前草图/特征预览".into())}
-        let baseline=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);
+        let baseline=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
         let baseline_cost=eng_costing::evaluate_costing(&baseline,&self.doc.property_library,&self.doc.costing_config,&self.fx);
         let mut entities=self.doc.entities.clone();let mut planned=Vec::new();
         for (id,row) in &d.rows{
@@ -76,7 +76,7 @@ impl EngCraftDesktopApp{
             }
             planned.push((e.clone(),before,l));
         }
-        let report=eng_qto::run_qto(&entities,&self.doc.property_library);let cost=eng_costing::evaluate_costing(&report,&self.doc.property_library,&self.doc.costing_config,&self.fx);
+        let report=eng_qto::run_qto_with_policy(&entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let cost=eng_costing::evaluate_costing(&report,&self.doc.property_library,&self.doc.costing_config,&self.fx);
         let mut changes=Vec::new();
         for (e,old_record,before) in planned{
             let after=report.lines.iter().find(|l|l.entity_id==e.id&&!l.is_composite_subitem).ok_or("候选主计量行缺失")?.clone();

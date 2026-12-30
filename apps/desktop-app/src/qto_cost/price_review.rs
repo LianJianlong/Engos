@@ -49,7 +49,7 @@ impl EngCraftDesktopApp{
   let b=d.checked()?;let confirmed_fx=b.fx_confirmed;
   let mut candidate=self.doc.costing_config.clone();candidate.pricing_basis=Some(b);
   if sha(&candidate)==sha(&self.doc.costing_config){return Err("计价依据无变化".into());}
-  let q=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);let before=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);let after=eng_costing::evaluate_costing(&q,&self.doc.property_library,&candidate,&self.fx);
+  let q=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let before=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);let after=eng_costing::evaluate_costing(&q,&self.doc.property_library,&candidate,&self.fx);
   if confirmed_fx&&after.pricing_issues.iter().any(|e|e.contains("FX unavailable")||e.contains("invalid project FX basis")||e.contains("missing exchange rate")||e.contains("invalid exchange rate")){return Err("项目汇率表缺少当前计价所需币种或汇率无效；未提交".into());}
   self.qto_cost_state.price_editor.preview=Some(Preview{revision:self.doc.revision,sha:self.price_signature(),candidate,before,after});Ok(())
  }
@@ -57,7 +57,7 @@ impl EngCraftDesktopApp{
   if !self.price_current(){return Err("计价依据候选已过期；重新预览".into());}
   if self.doc.cost_audit.len()>=4096||self.doc.revision==u32::MAX{return Err("费用审计/修订达到容量上限，旧记录保留".into());}
   let p=self.qto_cost_state.price_editor.preview.clone().unwrap();let reason=self.qto_cost_state.price_editor.draft.as_ref().unwrap().reason.trim().to_owned();
-  let q=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);let actual=eng_costing::evaluate_costing(&q,&self.doc.property_library,&p.candidate,&self.fx);if sha(&actual)!=sha(&p.after){return Err("计价依据结果已变化；重新预览".into());}
+  let q=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let actual=eng_costing::evaluate_costing(&q,&self.doc.property_library,&p.candidate,&self.fx);if sha(&actual)!=sha(&p.after){return Err("计价依据结果已变化；重新预览".into());}
   let old=self.doc.costing_config.clone();let rev=self.doc.revision;
   let before_rows=p.before.boq_lines.iter().map(|l|serde_json::json!({"line_id":l.line_id,"source_currency":l.source_currency,"source_composite_rate":l.source_composite_rate,"factor":l.project_rate_factor,"cross_rate":l.applied_cross_rate,"converted_rate":l.composite_unit_rate,"line_total":l.line_total})).collect::<Vec<_>>();
   let after_rows=p.after.boq_lines.iter().map(|l|serde_json::json!({"line_id":l.line_id,"source_currency":l.source_currency,"source_composite_rate":l.source_composite_rate,"factor":l.project_rate_factor,"cross_rate":l.applied_cross_rate,"converted_rate":l.composite_unit_rate,"line_total":l.line_total})).collect::<Vec<_>>();

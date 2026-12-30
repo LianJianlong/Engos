@@ -49,7 +49,10 @@ pub(super) fn tr_report(ctx:&egui::Context,s:&str)->String{if !english(ctx){retu
 /// Translate recognized engine-owned cost and audit messages only. Raw captures
 /// remain in their exact original form and project records are never changed.
 pub(super) fn tr_engine(ctx:&egui::Context,s:&str)->String{
- if english(ctx){return tr_message(ctx,s);}
+ if english(ctx){
+  if let Some((prefix,reason))=s.rsplit_once(": "){if prefix.contains(" / QTO-"){let translated=tr_message(ctx,reason);if translated!=reason{return format!("{prefix}: {translated}");}}}
+  return tr_message(ctx,s);
+ }
  if let Some(reason)=s.strip_prefix("Fee rules invalid: "){return format!("费用规则无效：{}",tr_engine(ctx,reason));}
  if let Some((rate,rest))=s.split_once("% of Selected Fees (direct: "){if let Some((yes,ids))=rest.strip_suffix(')').and_then(|v|v.split_once("; ids: ")){if matches!(yes,"true"|"false"){return format!("指定费用基数的 {rate}%（直接费：{}；ID：{ids}）",if yes=="true"{"是"}else{"否"});}}}
  static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();

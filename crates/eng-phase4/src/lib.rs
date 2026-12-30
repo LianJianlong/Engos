@@ -9,7 +9,7 @@ use eng_bim::EngineeringEntity;
 use eng_core::{ExactBBox3D, FixedLength, FxRates};
 use eng_costing::{evaluate_costing, CostingConfig};
 use eng_props::PropertyLibrary;
-use eng_qto::run_qto;
+use eng_qto::run_qto_with_policy;
 use rust_decimal::prelude::*;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -166,6 +166,7 @@ pub struct VoDiffItem {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VariationOrderReport {
     #[serde(default)] pub reconciliation:VoReconciliation,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub quantity_precision_change:Option<(Option<eng_qto::precision::Policy>,Option<eng_qto::precision::Policy>)>,
     pub vo_number: String,
     pub baseline_revision: u32,
     pub revised_revision: u32,
@@ -222,9 +223,9 @@ pub fn compare_vo_snapshots(
     let mut previous = baseline_cfg.clone();
     previous.display_currency = cost_cfg.display_currency;
     previous.normalize_fx_to(cost_cfg);
-    let q_base = run_qto(baseline_entities, baseline_lib);
+    let q_base = run_qto_with_policy(baseline_entities,baseline_lib,baseline_cfg.quantity_precision.as_ref());
     let c_base = evaluate_costing(&q_base, baseline_lib, &previous, fx);
-    let q_rev = run_qto(revised_entities, prop_lib);
+    let q_rev = run_qto_with_policy(revised_entities,prop_lib,cost_cfg.quantity_precision.as_ref());
     let c_rev = evaluate_costing(&q_rev, prop_lib, cost_cfg, fx);
 
     let mut base_cost_by_id: HashMap<Uuid, (Decimal, Decimal)> = HashMap::new();
@@ -338,6 +339,7 @@ pub fn compare_vo_snapshots(
     if !reconciliation.carbon_complete{for i in &mut items{i.carbon_delta_kgco2e=None;}}
     VariationOrderReport {
         reconciliation:reconciliation.clone(),
+        quantity_precision_change:(baseline_cfg.quantity_precision!=cost_cfg.quantity_precision).then(||(baseline_cfg.quantity_precision.clone(),cost_cfg.quantity_precision.clone())),
         vo_number: vo_number.to_string(),
         baseline_revision: baseline_rev,
         revised_revision: revised_rev,

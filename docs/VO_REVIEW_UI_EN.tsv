@@ -47,3 +47,4 @@
 已保存已确认工程（未确认VO基准未纳入）：{path}	Saved confirmed project (draft VO baseline omitted): {0}
 已另存已提交工程；未确认VO基准未纳入	Committed project saved; draft VO baseline omitted
 实测量	Measured qty
+含数量精度政策差异；不是物理增减或商务批准	Includes quantity precision policy differences; not physical quantity change or commercial approval

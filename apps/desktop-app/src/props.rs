@@ -294,7 +294,7 @@ impl EngCraftDesktopApp {
         let targets=self.doc.entities.iter().filter(|e|e.property_id.as_ref()==Some(pid)).collect::<Vec<_>>();
         if targets.iter().any(|e|e.locked_by.is_some()){return Err("共享材料关联锁定构件，请为当前未锁定构件克隆材料".into());}
         let mut lib=self.doc.property_library.clone();lib.upsert(updated.clone());
-        let q=run_qto(&self.doc.entities,&lib);let c=evaluate_costing(&q,&lib,&self.doc.costing_config,&self.fx);
+        let q=eng_qto::run_qto_with_policy(&self.doc.entities,&lib,self.doc.costing_config.quantity_precision.as_ref());let c=evaluate_costing(&q,&lib,&self.doc.costing_config,&self.fx);
         let fingerprint=eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value((&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx)).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?);
         Ok(MaterialPreview{revision:self.doc.revision,selected:self.selected_id,before:base.clone(),after:updated,targets:targets.iter().map(|e|e.id).collect(),fingerprint,old_totals:Self::material_summary(&self.qto,&self.cost),new_totals:Self::material_summary(&q,&c),issues:c.pricing_issues})
     }

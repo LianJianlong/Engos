@@ -42,6 +42,9 @@ tr{break-inside:avoid}h2{break-after:avoid}.warn{color:#a63616}small{color:#4d65
         for e in &c.pricing_issues{writeln!(html,"<p class=warn>{}</p>",escape(e)).unwrap();}
         writeln!(html,"<h2>独立碳估算</h2><p>{} tCO2e · 模型原材料估算及有依据独立复合子项，非产品EPD认证。</p>",c.total_embodied_carbon_tco2e).unwrap();
         for e in &c.carbon_issues{writeln!(html,"<p class=warn>{}</p>",escape(e)).unwrap();}
+        if let Some(r)=&self.qto.precision{
+            writeln!(html,"<h2>项目数量精度 / 同类汇总</h2><p>精确量、显示量及实际计费量分离；源几何未因精度政策修改。</p><pre>{}</pre>",escape(&serde_json::to_string_pretty(r).unwrap_or_default())).unwrap();
+        }
         html.push_str("<h2>独立复合清单子项及依据</h2>");
         for l in self.qto.lines.iter().filter(|l|l.composite_trace.is_some()){
             writeln!(html,"<p>{} · {} · {} {}</p><pre>{}</pre>",escape(&l.line_id),escape(&l.description),l.billable_quantity,escape(&l.unit),escape(&serde_json::to_string_pretty(&l.composite_trace).unwrap_or_default())).unwrap();

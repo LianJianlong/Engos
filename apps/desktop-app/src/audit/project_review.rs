@@ -43,7 +43,7 @@ impl EngCraftDesktopApp{
  }
  fn preview_audit_rules(&mut self)->Result<(),String>{
   if self.fee_pending()||self.price_basis_pending()||self.qto_rule_pending()||self.sketch_has_draft()||self.unconfirmed_feature(){return Err("先确认或取消当前模型/计价候选".into());}
-  let candidate=self.checked_rules()?;let q=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);let cost=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);let r=evaluate_constraints(&self.doc.entities,&cost,&candidate);
+  let candidate=self.checked_rules()?;let q=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let cost=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);let r=evaluate_constraints(&self.doc.entities,&cost,&candidate);
   self.audit_state.rule_preview=Some(RulePreview{source:self.rule_source(),candidate,checks:r.checks.into_iter().filter(|c|c.kind.starts_with("CUSTOM")).collect()});Ok(())
  }
  fn commit_rules(&mut self)->Result<(),String>{
@@ -66,7 +66,7 @@ impl EngCraftDesktopApp{
  }
  pub(crate) fn audit_payload(&self)->serde_json::Value{
   let source=self.audit_source_digest();
-  let q=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);let cost=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);let check=evaluate_constraints(&self.doc.entities,&cost,&self.doc.audit_rules);
+  let q=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let cost=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);let check=evaluate_constraints(&self.doc.entities,&cost,&self.doc.audit_rules);
   let mut fs=Vec::new();
   let pending=self.audit_pending_edits();
   if pending{fs.push(finding("pending",0,"BLOCKED","存在未确认工作草稿",serde_json::json!({"committed_only":true})));}
@@ -84,7 +84,9 @@ impl EngCraftDesktopApp{
   fs.push(finding("imported_motion",6,motion_status,"导入施工场景动态采样",external));
   let sum:Decimal=cost.boq_lines.iter().map(|l|l.line_total).sum();
   let mismatches=cost.boq_lines.iter().filter(|l|!q.lines.iter().any(|r|r.line_id==l.line_id&&r.entity_id==l.entity_id&&r.unit==l.unit&&r.billable_quantity==l.billable_quantity)||l.billable_quantity.checked_mul(l.composite_unit_rate).map(|v|v.round_dp_with_strategy(2,rust_decimal::RoundingStrategy::MidpointAwayFromZero))!=Some(l.line_total)).map(|l|l.line_id.clone()).collect::<Vec<_>>();
-  fs.push(finding("qto",7,if q.lines.is_empty()||!q.geometry_issues.is_empty()||!q.material_issues.is_empty()||!q.unclassified_draft_ids.is_empty(){"BLOCKED"}else{"PASS"},"工程量及来源依据",serde_json::json!({"row_count":q.lines.len(),"known_mass_kg":q.total_mass_kg,"geometry_issues":q.geometry_issues,"manual_review_history":self.doc.qto_audit.len(),"external_composite_items":q.lines.iter().filter(|l|l.composite_trace.is_some()).map(|l|serde_json::json!({"line_id":l.line_id,"quantity":l.raw_quantity,"billable":l.billable_quantity,"unit":l.unit,"trace":l.composite_trace})).collect::<Vec<_>>(),"pricing_basis_issues":q.pricing_basis_issues,"carbon_basis_issues":q.carbon_basis_issues})));
+  let mut qto_evidence=serde_json::json!({"row_count":q.lines.len(),"known_mass_kg":q.total_mass_kg,"geometry_issues":q.geometry_issues,"manual_review_history":self.doc.qto_audit.len(),"external_composite_items":q.lines.iter().filter(|l|l.composite_trace.is_some()).map(|l|serde_json::json!({"line_id":l.line_id,"quantity":l.raw_quantity,"billable":l.billable_quantity,"unit":l.unit,"trace":l.composite_trace})).collect::<Vec<_>>(),"pricing_basis_issues":q.pricing_basis_issues,"carbon_basis_issues":q.carbon_basis_issues});
+  if let Some(precision)=&q.precision{qto_evidence["quantity_precision"]=serde_json::to_value(precision).expect("serializable precision evidence");}
+  fs.push(finding("qto",7,if q.lines.is_empty()||!q.geometry_issues.is_empty()||!q.material_issues.is_empty()||!q.unclassified_draft_ids.is_empty(){"BLOCKED"}else{"PASS"},"工程量及来源依据",qto_evidence));
   fs.push(finding("pricing",8,if !cost.pricing_issues.is_empty()||!mismatches.is_empty()||sum!=cost.direct_cost_total||cost.boq_lines.is_empty()||!q.unclassified_draft_ids.is_empty(){"BLOCKED"}else{"PASS"},"BOQ计价与直接费核对",serde_json::json!({"priced_sum":sum,"direct_total":cost.direct_cost_total,"difference":sum-cost.direct_cost_total,"row_mismatches":mismatches,"pricing_issues":cost.pricing_issues,"currency":cost.currency.code(),"fee_audit_count":self.doc.cost_audit.len()})));
   let carbon_sum:Decimal=cost.carbon_lines.iter().map(|l|l.carbon_kgco2e).sum();
   fs.push(finding("carbon",8,if !cost.carbon_issues.is_empty()||cost.carbon_lines.is_empty()||!q.unclassified_draft_ids.is_empty(){"REVIEW"}else{"PASS"},"独立碳估算依据",serde_json::json!({"known_estimate_kg":carbon_sum,"issues":cost.carbon_issues,"scope":"Original model material allowance estimate and separately evidenced external composite quantities; not verified product EPD"})));

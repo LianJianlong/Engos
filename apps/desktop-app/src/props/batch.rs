@@ -111,7 +111,7 @@ impl EngCraftDesktopApp{
         let mut pbs_codes=HashSet::new();
         if entities.iter().filter_map(|e|e.classification.pbs()).any(|x|!pbs_codes.insert(x.full_code())){p.errors.push("候选存在重复完整PBS编号，本批次拒绝".into());}
         if p.errors.is_empty()&&!p.changes.is_empty(){
-            let q=run_qto(&entities,&self.doc.property_library);let c=evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);
+            let q=eng_qto::run_qto_with_policy(&entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let c=evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);
             p.projected=Some((q.total_mass_kg,c.grand_total_incl_tax,c.total_embodied_carbon_tco2e));p.projected_direct=Some(c.direct_cost_total);p.pricing_issues=c.pricing_issues;
         }
         p

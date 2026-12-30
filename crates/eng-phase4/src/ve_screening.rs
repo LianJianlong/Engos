@@ -88,7 +88,7 @@ pub fn run_pareto_optimization(entity:&EngineeringEntity,lib:&PropertyLibrary,cf
   else if !sim.passed{c.reasons.push("未满足用户输入的应力/剪力/挠度或线性筛查限值".into());}
   c.structural=Some(t);
   if entity.property_overrides.contains_key("qto.manual_quantity_v1"){c.reasons.push("源构件存在人工商业量覆盖；候选量价须单独复核".into());candidates.push(c);continue;}
-  let q=run_qto(&[variant],lib);let cost=evaluate_costing(&q,lib,&direct_cfg,fx);
+  let q=run_qto_with_policy(&[variant],lib,direct_cfg.quantity_precision.as_ref());let cost=evaluate_costing(&q,lib,&direct_cfg,fx);
   let q_ok=q.geometry_issues.is_empty()&&q.material_issues.is_empty()&&q.unclassified_draft_ids.is_empty()&&q.lines.len()==1;
   if q_ok{
    let row=&q.lines[0];c.commercial_quantity=Some(row.billable_quantity);c.unit=Some(row.unit.clone());

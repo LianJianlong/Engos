@@ -38,14 +38,14 @@ impl EngCraftDesktopApp{
     fn qto_rule_signature(&self)->String{sha(&(&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,&self.qto_cost_state.opening.draft))}
     fn qto_preview_rule(&mut self)->Result<(),String>{
         if self.fee_pending()||self.price_basis_pending(){return Err("请先确认或取消当前费用/计价依据草稿".into());}
-        if self.manual_pending()||self.composite_pending(){return Err("先确认或取消人工/复合计量候选".into())}
+        if self.manual_pending()||self.composite_pending()||self.precision_pending(){return Err("先确认或取消人工/复合计量候选".into())}
         if self.cad_active(){return Err("先确认或取消CAD草稿".into())}
         self.refresh_document();
         let u=&self.qto_cost_state.opening;let id=u.draft.target.ok_or("请选择墙/板")?;let e=self.doc.entities.iter().find(|e|e.id==id).ok_or("构件不存在")?;
         if self.doc.entities.iter().filter(|e|e.id==id).count()!=1{return Err("构件UUID重复".into())}
         let c=apply(e,&u.draft)?;let new=measurement_trace(&c)?;let old=measurement_trace(e);
         let mut candidate=self.doc.entities.clone();candidate.iter_mut().filter(|e|e.id==id).for_each(|e|*e=c.clone());
-        let q=eng_qto::run_qto(&candidate,&self.doc.property_library);let cost=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);
+        let q=eng_qto::run_qto_with_policy(&candidate,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let cost=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);
         let new_lines=q.lines.iter().filter(|l|l.entity_id==id).cloned().collect::<Vec<_>>();let old_lines=self.qto.lines.iter().filter(|l|l.entity_id==id).cloned().collect();
         if new_lines.is_empty(){return Err("规则已验证但缺正式PBS/CBS/类别可适用计量单位；先补分类或材料".into())}
         let old_cost=self.cost.boq_lines.iter().filter(|l|l.entity_id==id).map(|l|l.line_total).sum();let new_cost=cost.boq_lines.iter().filter(|l|l.entity_id==id).map(|l|l.line_total).sum();
@@ -54,7 +54,7 @@ impl EngCraftDesktopApp{
     }
     fn qto_rule_valid(&self)->bool{self.qto_cost_state.opening.preview.as_ref().is_some_and(|p|p.revision==self.doc.revision&&p.sha==self.qto_rule_signature())}
     pub(crate) fn opening_pending(&self)->bool{self.qto_cost_state.opening.preview.is_some()}
-    pub(crate) fn qto_rule_pending(&self)->bool{self.opening_pending()||self.manual_pending()||self.composite_pending()}
+    pub(crate) fn qto_rule_pending(&self)->bool{self.opening_pending()||self.manual_pending()||self.composite_pending()||self.precision_pending()}
     fn qto_commit_rule(&mut self)->Result<(),String>{
         if !self.qto_rule_valid(){return Err("原始输入/工程修订已变，重新预览".into())}
         if self.doc.qto_audit.len()>=4096{return Err("计量审计已达容量上限，未覆盖旧记录".into())}

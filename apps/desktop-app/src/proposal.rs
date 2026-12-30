@@ -44,7 +44,7 @@ impl EngCraftDesktopApp {
         }
         let mut model = self.doc.entities.clone();
         model.extend_from_slice(&items);
-        let q = run_qto(&model, &self.doc.property_library);
+        let q = eng_qto::run_qto_with_policy(&model,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
         let cost = evaluate_costing(
             &q,
             &self.doc.property_library,

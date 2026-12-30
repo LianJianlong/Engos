@@ -23,7 +23,7 @@ impl EngCraftDesktopApp{
  pub(crate) fn composite_pending(&self)->bool{self.qto_cost_state.composite.draft.is_some()}
  fn composite_begin(&mut self)->Result<(),String>{
   if self.composite_pending(){return Err("先确认或取消复合计量候选".into());}
-  if self.opening_pending()||self.manual_pending()||self.fee_pending()||self.price_basis_pending(){return Err("先确认或取消其他计量/计价候选".into());}
+  if self.opening_pending()||self.manual_pending()||self.precision_pending()||self.fee_pending()||self.price_basis_pending(){return Err("先确认或取消其他计量/计价候选".into());}
   let id=self.qto_cost_state.composite.selected.or(self.selected_id).ok_or("请选择复合清单主构件")?;
   let e=self.doc.entities.iter().find(|e|e.id==id).ok_or("构件已删除")?;
   if e.locked_by.is_some(){return Err("锁定构件不可修改复合子项".into());}
@@ -76,21 +76,21 @@ impl EngCraftDesktopApp{
   }
   let main_profile=self.doc.property_library.get(&main.property_id).filter(|p|p.validate().is_ok()).ok_or("构件没有有效主计量行")?;
   let r=Rule{rule_version:1,id:d.id,host_id:e.id,revision:d.revision,active:true,recipe:d.recipe.clone(),host_basis_sha256:main.basis_sha256.clone(),main_profile_id:main_profile.id.clone(),main_price_sha256:composite::price_hash(main_profile),main_carbon_sha256:composite::carbon_hash(main_profile),main_excludes_separate:d.main_excludes,boundary_evidence:d.boundary.trim().into(),carbon_excludes_separate:d.carbon_excludes,carbon_boundary_evidence:d.carbon_boundary.trim().into(),reason:d.reason.trim().into(),items};
-  r.validate(e,main)?;Ok(r)
+  r.validate_with_policy(e,main,self.doc.costing_config.quantity_precision.as_ref())?;Ok(r)
  }
  fn composite_preview(&mut self)->Result<(),String>{
   if self.collaboration_pending().iter().any(|r|*r!="计量规则候选"){return Err("先确认或取消其他计量/计价候选".into());}
-  if self.opening_pending()||self.manual_pending()||self.fee_pending()||self.price_basis_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){return Err("先确认或取消其他计量/计价候选".into());}
+  if self.opening_pending()||self.manual_pending()||self.precision_pending()||self.fee_pending()||self.price_basis_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){return Err("先确认或取消其他计量/计价候选".into());}
   let d=self.qto_cost_state.composite.draft.as_ref().ok_or("没有复合计量候选")?;
   let e=self.doc.entities.iter().find(|e|e.id==d.entity).ok_or("构件已删除")?;
   if e.locked_by.is_some()||self.doc.entities.iter().filter(|v|v.id==e.id).count()!=1{return Err("锁定构件或重复UUID，拒绝复合计量".into());}
-  let old_q=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);
+  let old_q=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
   let old_cost=eng_costing::evaluate_costing(&old_q,&self.doc.property_library,&self.doc.costing_config,&self.fx);
   let main=old_q.lines.iter().find(|l|l.entity_id==e.id&&!l.is_composite_subitem).ok_or("构件没有有效主计量行")?;
   let r=self.composite_rule(e,main)?;let prior=e.property_overrides.get(composite::KEY).cloned();
   let mut candidate=e.clone();candidate.property_overrides.insert(composite::KEY.into(),serde_json::to_string(&r).map_err(|e|e.to_string())?);
   let mut items=self.doc.entities.clone();*items.iter_mut().find(|v|v.id==e.id).unwrap()=candidate.clone();
-  let q=eng_qto::run_qto(&items,&self.doc.property_library);let c=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);
+  let q=eng_qto::run_qto_with_policy(&items,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let c=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);
   let rows=q.lines.iter().filter(|l|l.entity_id==e.id&&l.is_composite_subitem).cloned().collect::<Vec<_>>();
   if r.active&&rows.len()!=r.items.iter().filter(|i|i.charge==Charge::Separate).count(){return Err("复合子项候选未按证据生效".into());}
   let after=q.lines.iter().find(|l|l.entity_id==e.id&&!l.is_composite_subitem).ok_or("候选主计量行缺失")?;
@@ -98,7 +98,7 @@ impl EngCraftDesktopApp{
   self.qto_cost_state.composite.preview=Some(Preview{sha:self.composite_signature(),entity:candidate,prior,rule:r,rows,old_cost:old_cost.direct_cost_total,new_cost:c.direct_cost_total,old_carbon:old_cost.total_embodied_carbon_tco2e,new_carbon:c.total_embodied_carbon_tco2e,mass:q.total_mass_kg,price_issues:c.pricing_issues,carbon_issues:c.carbon_issues});Ok(())
  }
  fn composite_commit(&mut self)->Result<(),String>{
-  if self.opening_pending()||self.manual_pending()||self.collaboration_pending().iter().any(|r|*r!="计量规则候选"){return Err("先确认或取消其他计量/计价候选".into());}
+  if self.opening_pending()||self.manual_pending()||self.precision_pending()||self.collaboration_pending().iter().any(|r|*r!="计量规则候选"){return Err("先确认或取消其他计量/计价候选".into());}
   let p=self.qto_cost_state.composite.preview.clone().ok_or("请先预览复合计量")?;
   if p.sha!=self.composite_signature(){return Err("复合计量候选已过期；重新预览".into());}
   if self.doc.qto_audit.len()>=4096||self.doc.revision==u32::MAX{return Err("审计/修订达到容量上限，未覆盖旧记录".into());}
@@ -124,7 +124,7 @@ impl EngCraftDesktopApp{
    if let Some(r)=e.property_overrides.get(composite::KEY).and_then(|s|composite::decode(s).ok()){
     ui.small(format!("v{} · {}",r.revision,label(ui,if r.active{"已审定记录"}else{"复合子项停用"})));
     for l in self.qto.lines.iter().filter(|l|l.entity_id==e.id&&l.is_composite_subitem){ui.label(format!("{} · {} {}",l.description,l.billable_quantity,l.unit));}
-    if r.active&&self.qto.lines.iter().find(|l|l.entity_id==e.id&&!l.is_composite_subitem).is_none_or(|main|composite::evaluate(e,main,&self.doc.property_library).is_err()){ui.colored_label(SW_ERR,label(ui,"子项待重新复核；原记录保留"));}
+    if r.active&&self.qto.lines.iter().find(|l|l.entity_id==e.id&&!l.is_composite_subitem).is_none_or(|main|composite::evaluate_with_policy(e,main,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref()).is_err()){ui.colored_label(SW_ERR,label(ui,"子项待重新复核；原记录保留"));}
     if r.active&&self.doc.property_library.get(&r.main_profile_id).is_none_or(|p|composite::price_hash(p)!=r.main_price_sha256)||r.active&&!r.price_current(&self.doc.property_library){ui.colored_label(SW_ERR,label(ui,"计价仍待核；非完整预算"));}
     if r.active&&self.doc.property_library.get(&r.main_profile_id).is_none_or(|p|composite::carbon_hash(p)!=r.main_carbon_sha256){ui.colored_label(SW_ERR,label(ui,"碳估算仍待核"));}
     if ui.button(label(ui,"导出复合计量依据 JSON")).clicked(){
@@ -270,6 +270,21 @@ mod tests{
    assert_eq!(d.items.len(),1);let i=&mut d.items[0];assert_eq!(i.kind,Kind::Insulation);i.charge=Some(Charge::Separate);i.unit="m2".into();i.cbs="PROJECT-I".into();i.description="Measured insulation".into();i.section="INS-1".into();i.quantity="3".into();i.waste="0".into();i.evidence="Synthetic external measured insulation schedule, not assumed thickness/area".into();i.price_confirm=true;i.profile=Some("ext-insulation".into());i.price_evidence="Synthetic insulation price".into();i.price_date="2026-12-29".into();i.carbon_confirm=true;i.carbon_factor="2".into();i.carbon_evidence="Synthetic insulation carbon evidence".into();
   }
   commit(&mut pipe);assert_eq!(pipe.qto.lines.len(),2);assert_eq!(pipe.cost.direct_cost_total,dec!(60));assert_eq!(pipe.cost.total_embodied_carbon_tco2e,dec!(0.014));assert_eq!(pipe.qto.total_mass_kg,mass);assert!(pipe.cost.pricing_issues.is_empty()&&pipe.cost.carbon_issues.is_empty());
+ }
+
+ #[test]
+ fn explicit_precision_external_subitem_carbon_independent_of_charge_rounding(){
+  let mut a=fixture();
+  let policy=eng_qto::precision::Policy{version:1,id:Uuid::new_v4(),revision:1,evidence:"Synthetic project precision".into(),units:eng_qto::precision::UNITS.into_iter().map(|u|(u.into(),eng_qto::precision::UnitPrecision{display_digits:if u=="nr"{0}else{6},bill_digits:None})).collect()};
+  a.doc.costing_config.quantity_precision=Some(policy);a.doc.property_library.profiles.get_mut("ext-rebar").unwrap().cost.material_rate=dec!(1000);a.recompute_all();
+  select(&mut a);input(&mut a);
+  {let d=a.qto_cost_state.composite.draft.as_mut().unwrap();let r=d.items.iter_mut().find(|i|i.kind==Kind::Reinforcement).unwrap();r.quantity="0.0004".into();r.waste="0".into();r.carbon_factor="1000".into();r.evidence="Synthetic small externally verified quantity".into();}
+  commit(&mut a);assert_eq!(a.qto.lines.len(),3);assert_eq!(a.cost.direct_cost_total,dec!(140.4));assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.0584));
+  let item=a.qto.lines.iter().find(|l|l.unit=="kg").unwrap();assert_eq!(item.billable_quantity,dec!(0.0004));assert_eq!(item.precision.as_ref().unwrap().exact_allowance,dec!(0.0004));
+  // A directly loaded coarse project policy cannot price a positive independent
+  // quantity at zero; it still retains the carbon and quantity evidence.
+  a.doc.costing_config.quantity_precision.as_mut().unwrap().units.get_mut("kg").unwrap().bill_digits=Some(3);a.recompute_all();
+  assert_eq!(a.qto.lines.len(),3);assert_eq!(a.cost.direct_cost_total,dec!(140));assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.0584));assert!(!a.cost.pricing_issues.is_empty());assert!(a.cost.carbon_issues.is_empty());assert_eq!(a.qto.total_mass_kg,dec!(2000));
  }
 
 }
