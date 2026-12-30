@@ -37,6 +37,7 @@ impl EngCraftDesktopApp{
     }
     fn qto_rule_signature(&self)->String{sha(&(&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,&self.qto_cost_state.opening.draft))}
     fn qto_preview_rule(&mut self)->Result<(),String>{
+        if self.fee_pending()||self.price_basis_pending(){return Err("请先确认或取消当前费用/计价依据草稿".into());}
         if self.manual_pending(){return Err("请先确认或取消人工计量候选".into())}
         if self.cad_active(){return Err("先确认或取消CAD草稿".into())}
         self.refresh_document();

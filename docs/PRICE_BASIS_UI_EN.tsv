@@ -1,0 +1,44 @@
+计价依据	Pricing basis
+标准只定义计价分类；价格因子和汇率按项目确认。	Standard maps quantities; confirm project price factor and FX.
+请填写1–500字项目计价依据变更原因	Enter 1–500 characters explaining the pricing basis change
+价格因子必须为精确十进制	Price factor must be an exact decimal
+汇率 {} 必须为精确十进制	Exchange rate {0} must be an exact decimal
+请先确认或取消当前费用/计量/模型草稿	Confirm or cancel fee/quantity/model draft first
+没有计价依据草稿	No pricing-basis draft
+计价依据无变化	Pricing basis unchanged
+项目汇率表缺少当前计价所需币种或汇率无效；未提交	Project FX table lacks a required currency or contains an invalid rate; not committed
+计价依据候选已过期；重新预览	Pricing basis preview is stale; preview again
+计价依据结果已变化；重新预览	Pricing basis result changed; preview again
+计价依据已确认并记录审计	Pricing basis confirmed and audited
+项目价格因子 {}	Project price factor {0}
+旧价格因子未核实	Legacy price factor unverified
+按材料原单价	Original material rates
+项目汇率已确认	Project FX confirmed
+未确认汇率，仅作估算	Unconfirmed FX estimate
+编辑计价依据	Edit pricing basis
+价格因子	Price factor
+因子依据（1=不调整）	Factor evidence (1 = unchanged)
+使用项目汇率表	Use project FX table
+每1 USD对应币种单位；USD=1。示例值须核实。	Currency units per 1 USD; USD=1. Verify example entries.
+汇率来源	FX source
+基准日期	Basis date
+跨币种仍是未确认汇率估算。	Cross-currency prices remain provisional estimates.
+计价依据变更原因	Pricing basis change reason
+预览计价依据	Preview pricing basis
+取消计价草稿	Cancel pricing draft
+计价依据未通过	Pricing basis rejected
+计价依据候选 · 未确认	Pricing basis preview · Unconfirmed
+直接费 {} → {}	Direct BOQ {0} → {1}
+确认计价依据	Confirm pricing basis
+原单价 {} {} / {}	Original unit rate {0} {1}/{2}
+因子 {} · 汇率 {}	Factor {0} · FX {1}
+已保存已确认工程（未确认计价依据草稿未纳入）：{}	Confirmed project saved (unconfirmed pricing-basis draft excluded): {0}
+已另存已提交工程；未确认计价依据草稿未纳入	Saved committed project as new file; unconfirmed pricing-basis draft excluded
+碳估算待核 {} 项	{0} carbon estimate issues
+原币种	Source currency
+原单价	Original unit rate
+汇率	FX
+变更核算不完整，价格/碳量须复核。	Variation calculation incomplete; review cost/carbon quantities.
+请先确认或取消当前费用/计价依据草稿	Confirm or cancel current fee/pricing-basis draft first
+计价待核 {} 项 · 非完整预算	{0} pricing issues · Incomplete budget
+BOQ 已计价明细（存在待核项，非完整预算）	BOQ priced items (review required; not a complete budget)

@@ -47,3 +47,23 @@ fee {} billing days outside 0–36500	费用 {0} 计费天数超出0–36500
 daily fee overflow	每日费用计算溢出
 negative direct BOQ subtotal	直接工程费小计为负
 fee evaluation missing result	费用计算结果缺失
+project price factor must be >0 and <=10 with up to 6 decimals	项目价格因子必须大于0且不大于10，最多6位小数
+confirmed price factor requires 1–500 characters of evidence	确认价格因子须填写1–500字依据
+USD base exchange rate must equal 1	USD基准汇率必须为1
+invalid exchange rate {}	汇率 {0} 无效
+confirmed exchange rates require a project table and 1–500 characters of evidence	确认汇率须提供项目汇率表及1–500字依据
+confirmed exchange rates require a valid YYYY-MM-DD basis date	确认汇率须提供有效YYYY-MM-DD基准日期
+missing exchange rate {}	缺少币种 {0} 的汇率
+exchange rate arithmetic overflow	汇率计算溢出
+exchange amount arithmetic overflow	汇兑金额溢出
+project pricing overflow	项目价格计算溢出
+Unconfirmed project price factor {}	项目价格因子 {0} 未确认
+{} / {}: invalid project rate factor, not priced	{0} / {1}：项目价格因子无效，未计价
+{} / {}: invalid project FX basis, not priced	{0} / {1}：项目汇率依据无效，未计价
+{} / {}: FX unavailable: {}	{0} / {1}：汇率不可用：{2}
+Unconfirmed FX estimate; confirm project currency basis	汇率仅为未确认估算；请确认项目汇率依据
+invalid project FX basis	项目汇率依据无效
+{} / {}: unverified composite pricing/carbon basis, excluded	{0} / {1}：复合子项目计价/碳依据未核，排除
+Incomplete measurement/material carbon basis; cannot verify threshold	计量/材料碳估算依据不完整，无法确认阈值
+{} (partial; pricing basis unconfirmed)	{0}（部分估算；计价依据待核）
+{} (partial; carbon basis unconfirmed)	{0}（部分估算；碳依据待核）

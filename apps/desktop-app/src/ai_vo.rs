@@ -147,10 +147,11 @@ impl EngCraftDesktopApp {
             &self.doc.costing_config,
             &self.fx,
         );
+        let incomplete=!rep.pricing_issues.is_empty()||!rep.carbon_issues.is_empty();
         self.vo_report = Some(rep);
         self.drawer_open = true;
         self.drawer_mode = DrawerMode::Vo;
-        self.notify(format!("已完成工程变更核算单 {vo_num}"), false);
+        if incomplete{self.notify("变更核算不完整，价格/碳量须复核。",true);}else{self.notify(format!("已完成工程变更核算单 {vo_num}"), false);}
     }
 
     pub(super) fn ai_panel(&mut self, ui: &mut Ui) {
@@ -274,6 +275,7 @@ impl EngCraftDesktopApp {
                 self.export_vo();
             }
             if let Some(ref vo) = self.vo_report {
+                if !vo.pricing_issues.is_empty()||!vo.carbon_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"变更核算不完整，价格/碳量须复核。"));}
                 ui.label(crate::localize::tr_message(ui.ctx(),format!(
                     "工期 {} → {} 天（{:+} 天）",
                     vo.baseline_days,

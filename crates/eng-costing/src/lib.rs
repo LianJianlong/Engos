@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 pub mod fees;
+pub mod pricing;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FeeBasis {
@@ -54,6 +55,7 @@ pub struct CostingConfig {
     pub follow_schedule: bool,
     pub schedule_duration_days: i32,
     pub fee_items: Vec<CostFeeItem>,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub pricing_basis:Option<pricing::PricingBasis>,
 }
 
 impl Default for CostingConfig {
@@ -66,6 +68,7 @@ impl CostingConfig {
     pub fn switch_standard(&mut self, id: &str) {
         // Standard mapping/multiplier and project-specific fee/tax rules are
         // independent. A standard switch never silently replaces agreed fees.
+        if self.pricing_basis.is_none(){self.pricing_basis=Some(self.effective_pricing_basis());}
         self.standard_pack_id=id.to_owned();
     }
     pub fn billing_days(&self, qto: &QtoReport) -> i32 {
@@ -282,6 +285,7 @@ impl CostingConfig {
             follow_schedule: false,
             schedule_duration_days: duration_days,
             fee_items,
+            pricing_basis:Some(pricing::PricingBasis::default()),
         }
     }
 }
@@ -429,6 +433,10 @@ pub struct PricedBoqLine {
     pub embodied_carbon_kgco2e: Decimal,
     pub nrm3_30yr_opex: Decimal,
     pub formula_audit: String,
+    #[serde(default)] pub source_currency:Option<Currency>,
+    #[serde(default)] pub source_composite_rate:Option<Decimal>,
+    #[serde(default)] pub project_rate_factor:Option<Decimal>,
+    #[serde(default)] pub applied_cross_rate:Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -446,6 +454,12 @@ pub struct EvaluatedFeeLine {
     #[serde(default)] pub billing_days:Option<i32>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CarbonEstimateLine{
+    pub line_id:String,pub entity_id:Uuid,pub entity_name:String,pub unit:String,
+    pub original_quantity_with_allowance:Decimal,pub factor_kgco2e_per_unit:Decimal,
+    pub carbon_kgco2e:Decimal,pub source:String,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RiskConfidenceBand {
     pub p50_estimate: Decimal,
@@ -473,6 +487,9 @@ pub struct CostSummaryReport {
     pub whole_life_cost_30yr: Decimal,
     #[serde(default)]
     pub pricing_issues: Vec<String>,
+    #[serde(default)] pub pricing_basis:Option<pricing::PricingBasis>,
+    #[serde(default)] pub carbon_lines:Vec<CarbonEstimateLine>,
+    #[serde(default)] pub carbon_issues:Vec<String>,
 }
 
 pub fn evaluate_costing(
@@ -482,7 +499,9 @@ pub fn evaluate_costing(
     fx: &FxRates,
 ) -> CostSummaryReport {
     let plugin = resolve_plugin(&config.standard_pack_id);
-    let mult = plugin.regional_rate_multiplier();
+    let basis=config.effective_pricing_basis();
+    let mult=basis.factor;
+    let effective_fx=basis.fx_rates.as_ref().unwrap_or(fx);
     let cur = config.display_currency;
 
     let mut boq_lines = Vec::new();
@@ -492,39 +511,49 @@ pub fn evaluate_costing(
     let mut total_opex_30yr = Decimal::ZERO;
     let mut pricing_issues=qto.material_issues.clone();
     pricing_issues.extend(qto.geometry_issues.clone());
+    let mut carbon_issues=pricing_issues.clone();let mut carbon_lines=Vec::new();
+    let factor_ok=basis.validate_factor();
+    if let Err(e)=&factor_ok{pricing_issues.push(e.clone());}
+    if mult!=Decimal::ONE&&!basis.factor_confirmed{pricing_issues.push(format!("Unconfirmed project price factor {}",mult));}
+    let fx_ok=basis.validate_fx();
+    if let Err(e)=&fx_ok{pricing_issues.push(e.clone());}
+    let mut cross_currency_used=false;
+
 
     for q in &qto.lines {
         let profile=prop_lib.get(&q.property_id).filter(|p|p.validate().is_ok());
         let Some(prof)=profile else{
-            pricing_issues.push(format!("{} / {}: missing or invalid material, excluded from priced subtotal",q.entity_name,q.line_id));continue;
+            let msg=format!("{} / {}: missing or invalid material, excluded from priced subtotal",q.entity_name,q.line_id);pricing_issues.push(msg.clone());carbon_issues.push(msg);continue;
         };
-        if q.subitem_rate_override.is_none() && prof.cost.unit!=q.unit{
-            pricing_issues.push(format!("{} / {}: CBS unit {} vs material rate/carbon unit {}, not priced",q.entity_name,q.line_id,q.unit,prof.cost.unit));continue;
+        if q.subitem_rate_override.is_some(){let msg=format!("{} / {}: unverified composite pricing/carbon basis, excluded",q.entity_name,q.line_id);pricing_issues.push(msg.clone());carbon_issues.push(msg);continue;}
+        if prof.cost.unit!=q.unit{
+            let msg=format!("{} / {}: CBS unit {} vs material rate/carbon unit {}, not priced",q.entity_name,q.line_id,q.unit,prof.cost.unit);pricing_issues.push(msg.clone());carbon_issues.push(msg);continue;
         }
-        let (l_r,m_r,p_r,s_r,src_cur,carbon_factor,opex_pct)=
-        if let Some(ov)=q.subitem_rate_override {
-            (ov*dec!(0.40),ov*dec!(0.40),ov*dec!(0.10),ov*dec!(0.10),Currency::USD,dec!(12.0),dec!(0.5))
-        }else{(prof.cost.labor_rate,prof.cost.material_rate,prof.cost.plant_rate,prof.cost.subcontract_rate,prof.cost.currency,prof.carbon.embodied_carbon_kgco2e_per_unit,prof.carbon.annual_maintenance_pct)};
-
-        let labor = fx.convert(l_r * mult, src_cur, cur);
-        let mat = fx.convert(m_r * mult, src_cur, cur);
-        let plant = fx.convert(p_r * mult, src_cur, cur);
-        let sub = fx.convert(s_r * mult, src_cur, cur);
+        let (l_r,m_r,p_r,s_r,src_cur,carbon_factor,opex_pct)=(prof.cost.labor_rate,prof.cost.material_rate,prof.cost.plant_rate,prof.cost.subcontract_rate,prof.cost.currency,prof.carbon.embodied_carbon_kgco2e_per_unit,prof.carbon.annual_maintenance_pct);
+        // Carbon is a separate original measured/material allowance estimate;
+        // it does not depend on price factors, currency or fee graph.
+        let carbon_quantity=q.model_billable_quantity.unwrap_or(q.billable_quantity);
+        let carbon_kg=(carbon_quantity*carbon_factor).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero);
+        total_carbon_kg+=carbon_kg;
+        carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:carbon_quantity,factor_kgco2e_per_unit:carbon_factor,carbon_kgco2e:carbon_kg,source:prof.source_description().to_owned()});
+        if factor_ok.is_err(){pricing_issues.push(format!("{} / {}: invalid project rate factor, not priced",q.entity_name,q.line_id));continue;}
+        if src_cur!=cur{cross_currency_used=true;if fx_ok.is_err(){pricing_issues.push(format!("{} / {}: invalid project FX basis, not priced",q.entity_name,q.line_id));continue;}}
+        let converted=(||->Result<([Decimal;4],Decimal),String>{
+          let mut rates=[Decimal::ZERO;4];let mut cross=Decimal::ONE;
+          for (i,v) in [l_r,m_r,p_r,s_r].into_iter().enumerate(){let amount=v.checked_mul(mult).ok_or("project pricing overflow")?;let (priced,rate)=pricing::checked_convert(amount,src_cur,cur,effective_fx)?;rates[i]=priced;cross=rate;}
+          Ok((rates,cross))
+        })();
+        let ([labor,mat,plant,sub],cross_rate)=match converted{Ok(r)=>r,Err(e)=>{pricing_issues.push(format!("{} / {}: FX unavailable: {}",q.entity_name,q.line_id,e));continue;}};
         let comp = (labor + mat + plant + sub)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
         let line_total = (q.billable_quantity * comp)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
 
-        // Commercial overrides never substitute for the original measured/material allowance carbon estimate.
-        let carbon_quantity=q.model_billable_quantity.unwrap_or(q.billable_quantity);
-        let carbon_kg = (carbon_quantity * carbon_factor)
-            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
         // NRM3 30-year OPEX estimate = CAPEX * (annual_maint_pct / 100) * 30
         let opex_30 = (line_total * (opex_pct / dec!(100)) * Decimal::from(30))
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
 
         direct_total += line_total;
-        total_carbon_kg += carbon_kg;
         total_opex_30yr += opex_30;
 
         // Rollup by top-level CBS prefix (e.g. "CBS-02")
@@ -555,14 +584,18 @@ pub fn evaluate_costing(
             line_total,
             embodied_carbon_kgco2e: carbon_kg,
             nrm3_30yr_opex: opex_30,
-            formula_audit: format!("{} | pricing basis: {} {} x rate {} {} / {} x regional/FX; carbon estimate basis {} {} (original measured quantity/material allowance; not physical product EPD) x factor {} kgCO2e/{}; {}",q.formula_audit,q.billable_quantity,q.unit, l_r+m_r+p_r+s_r,src_cur.code(),q.unit,carbon_quantity,q.unit,carbon_factor,q.unit,if q.subitem_rate_override.is_some(){"ESTIMATED composite recipe assumption, not product EPD"}else{prof.source_description()}),
+            formula_audit: format!("{} | pricing basis: {} {} x original rate {} {} / {} x project factor {} x FX {} {}/{} (L/M/P/S separately rounded to cents); carbon estimate basis {} {} (original measured quantity/material allowance; not physical product EPD) x factor {} kgCO2e/{}; {}; factor evidence={}; FX reference={}; FX date={}",q.formula_audit,q.billable_quantity,q.unit, l_r+m_r+p_r+s_r,src_cur.code(),q.unit,mult,cross_rate,cur.code(),src_cur.code(),carbon_quantity,q.unit,carbon_factor,q.unit,prof.source_description(),basis.factor_reference,basis.fx_reference,basis.fx_date),
+            source_currency:Some(src_cur),source_composite_rate:Some(l_r+m_r+p_r+s_r),project_rate_factor:Some(mult),applied_cross_rate:Some(cross_rate),
         });
     }
 
     // Validate the entire fee graph, then evaluate it transactionally.
     // On an invalid graph the direct BOQ remains visible, but fee/tax
     // subtotals are not represented as a verified complete budget.
-    let (fee_lines,non_tax_fees,tax_total)=match fees::evaluate(config,direct_total,config.billing_days(qto),fx){
+    if cur!=Currency::USD&&config.fee_items.iter().any(|f|f.enabled&&matches!(f.basis,FeeBasis::FixedAmount|FeeBasis::PerScheduleDay)){cross_currency_used=true;}
+    if cross_currency_used&&!basis.fx_confirmed{pricing_issues.push("Unconfirmed FX estimate; confirm project currency basis".into());}
+    let fee_result=if cross_currency_used&&fx_ok.is_err(){Err("invalid project FX basis".into())}else{fees::evaluate(config,direct_total,config.billing_days(qto),effective_fx)};
+    let (fee_lines,non_tax_fees,tax_total)=match fee_result{
         Ok(r)=>(r.lines,r.non_tax_total,r.tax_total),
         Err(e)=>{pricing_issues.push(format!("Fee rules invalid: {e}"));(Vec::new(),Decimal::ZERO,Decimal::ZERO)}
     };
@@ -603,7 +636,7 @@ pub fn evaluate_costing(
         total_embodied_carbon_tco2e: carbon_tco2e,
         total_nrm3_30yr_opex: total_opex_30yr
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
-        pricing_issues,
+        pricing_issues,pricing_basis:Some(basis),carbon_lines,carbon_issues,
         whole_life_cost_30yr: (grand_incl + total_opex_30yr)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
     }
@@ -626,7 +659,7 @@ pub fn export_boq_csv_with_notes(
         };
         format!("\"{prefix}{}\"", v.replace('"', "\"\""))
     }
-    let mut out=String::from("\u{FEFF}LineID,PBS_Code,CBS_Code,Standard_Section,Entity,Description,Unit,Billable_Qty,Labor_Rate,Material_Rate,Plant_Rate,Subcontract_Rate,Composite_Rate,Line_Total,Carbon_kgCO2e,NRM3_30yr_OPEX,Audit_Formula,No,损耗率%,备品备件,标签,自定义\n");
+    let mut out=String::from("\u{FEFF}LineID,PBS_Code,CBS_Code,Standard_Section,Entity,Description,Unit,Billable_Qty,Labor_Rate,Material_Rate,Plant_Rate,Subcontract_Rate,Composite_Rate,Line_Total,Carbon_kgCO2e,NRM3_30yr_OPEX,Audit_Formula,No,损耗率%,备品备件,标签,自定义,Source_Currency,Source_Composite_Rate,Price_Factor,Applied_FX\n");
     for (i, l) in report.boq_lines.iter().enumerate() {
         let mut row = vec![
             quote(&l.line_id),
@@ -655,33 +688,26 @@ pub fn export_boq_csv_with_notes(
         row.push((i + 1).to_string());
         row.push(l.wastage_pct.to_string());
         row.extend(notes(l.entity_id).map(|v| quote(&v)));
+        row.extend([l.source_currency.map(|v|v.code().to_owned()).unwrap_or_default(),l.source_composite_rate.map(|v|v.to_string()).unwrap_or_default(),l.project_rate_factor.map(|v|v.to_string()).unwrap_or_default(),l.applied_cross_rate.map(|v|v.to_string()).unwrap_or_default()]);
         out.push_str(&row.join(","));
         out.push('\n');
     }
-    out.push_str(&format!(
-        "\n\"SUMMARY\",\"\",\"\",\"{}\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},\"\",\"\",\"\",,,,,\n",
-        if report.pricing_issues.is_empty(){"DIRECT BOQ TOTAL"}else{"DIRECT BOQ SUBTOTAL - INCOMPLETE"},
-        report.currency.code(),
-        report.direct_cost_total
-    ));
+    {
+      let mut row=vec![String::new();26];row[0]=quote("SUMMARY");row[3]=quote(if report.pricing_issues.is_empty(){"DIRECT BOQ TOTAL"}else{"DIRECT BOQ SUBTOTAL - INCOMPLETE"});row[6]=quote(report.currency.code());row[13]=report.direct_cost_total.to_string();out.push_str(&row.join(","));out.push('\n');
+    }
     for f in &report.fee_lines {
-        let mut row=vec![String::new();22];
+        let mut row=vec![String::new();26];
         row[0]=quote("FEE");row[1]=quote(&f.code);row[2]=quote(&f.category);row[3]=quote(&f.name);row[4]=quote(&f.category);row[5]=quote(&f.basis_label);row[6]=quote(report.currency.code());
         row[13]=f.amount.to_string();
         row[16]=quote(&format!("FeeID={}; configured value={}; charging basis={}; includes direct={}; dependencies={}; billing days={}",f.id,f.configured_value,f.base_amount.map(|v|v.to_string()).unwrap_or("N/A".into()),f.includes_direct,f.dependency_ids.join("|"),f.billing_days.map(|v|v.to_string()).unwrap_or("N/A".into())));
         out.push_str(&row.join(","));out.push('\n');
     }
-    out.push_str(&format!(
-        "\"GRAND_TOTAL\",\"\",\"\",\"{}\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},{},{},\"P80={} / P90={}\",,,,,\n",
-        if report.pricing_issues.is_empty(){"TOTAL INCL TAX"}else{"PARTIAL TOTAL INCL TAX - INCOMPLETE"},
-        report.currency.code(),
-        report.grand_total_incl_tax,
-        report.total_embodied_carbon_tco2e,
-        report.total_nrm3_30yr_opex,
-        report.risk_band.p80_estimate,
-        report.risk_band.p90_estimate
-    ));
-    for issue in &report.pricing_issues {out.push_str(&format!("\n\"INCOMPLETE\",\"{}\"\n",issue.replace('"',"'")));}
+    {
+      let mut row=vec![String::new();26];row[0]=quote("GRAND_TOTAL");row[3]=quote(if report.pricing_issues.is_empty(){"TOTAL INCL TAX"}else{"PARTIAL TOTAL INCL TAX - INCOMPLETE"});row[6]=quote(report.currency.code());row[13]=report.grand_total_incl_tax.to_string();row[14]=report.total_embodied_carbon_tco2e.to_string();row[15]=report.total_nrm3_30yr_opex.to_string();
+      row[16]=quote(&format!("Fixed-factor risk P80={} / P90={} (not statistical simulation); carbon {}",report.risk_band.p80_estimate,report.risk_band.p90_estimate,if report.carbon_issues.is_empty(){"known estimate"}else{"partial estimate - review required"}));out.push_str(&row.join(","));out.push('\n');
+    }
+    for c in &report.carbon_lines{if !report.boq_lines.iter().any(|l|l.line_id==c.line_id){let mut row=vec![String::new();26];row[0]=quote("CARBON_ONLY");row[4]=quote(&c.entity_name);row[6]=quote(&c.unit);row[14]=c.carbon_kgco2e.to_string();row[16]=quote(&format!("{} | original quantity with allowance={} {}, factor={} kgCO2e/{}, source={} (not priced)",c.line_id,c.original_quantity_with_allowance,c.unit,c.factor_kgco2e_per_unit,c.unit,c.source));out.push_str(&row.join(","));out.push('\n');}}
+    for (kind,issues) in [("CARBON_REVIEW",&report.carbon_issues),("INCOMPLETE",&report.pricing_issues)]{for issue in issues{let mut row=vec![String::new();26];row[0]=quote(kind);row[16]=quote(issue);out.push_str(&row.join(","));out.push('\n');}}
     out
 }
 

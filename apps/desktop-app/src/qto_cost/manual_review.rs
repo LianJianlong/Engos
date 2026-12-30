@@ -54,6 +54,7 @@ impl EngCraftDesktopApp{
         let d=self.qto_cost_state.manual.draft.clone();
         if d.rows.is_empty()||d.rows.len()>100{return Err("本批须选择1–100条主计量行".into())}
         if d.evidence.trim().is_empty()||d.evidence.chars().count()>500{return Err("请填写1–500字项目复核依据，恢复同样需要原因".into())}
+        if self.fee_pending()||self.price_basis_pending(){return Err("请先确认或取消当前费用/计价依据草稿".into());}
         if self.opening_pending(){return Err("先确认或取消洞口规则候选".into())}
         if self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){return Err("请先应用或取消当前草图/特征预览".into())}
         let baseline=eng_qto::run_qto(&self.doc.entities,&self.doc.property_library);

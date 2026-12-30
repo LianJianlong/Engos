@@ -180,6 +180,8 @@ pub struct VariationOrderReport {
     pub removed_count: usize,
     pub modified_count: usize,
     pub items: Vec<VoDiffItem>,
+    #[serde(default)] pub pricing_issues:Vec<String>,
+    #[serde(default)] pub carbon_issues:Vec<String>,
 }
 
 /// Computes an audited Variation Order (VO) comparing Baseline vs Revised model states.
@@ -213,6 +215,7 @@ pub fn compare_vo_snapshots(
 ) -> VariationOrderReport {
     let mut previous = baseline_cfg.clone();
     previous.display_currency = cost_cfg.display_currency;
+    previous.normalize_fx_to(cost_cfg);
     let q_base = run_qto(baseline_entities, baseline_lib);
     let c_base = evaluate_costing(&q_base, baseline_lib, &previous, fx);
     let q_rev = run_qto(revised_entities, prop_lib);
@@ -224,17 +227,17 @@ pub fn compare_vo_snapshots(
             .entry(l.entity_id)
             .or_insert((Decimal::ZERO, Decimal::ZERO));
         e.0 += l.line_total;
-        e.1 += l.embodied_carbon_kgco2e;
     }
+    for l in &c_base.carbon_lines{base_cost_by_id.entry(l.entity_id).or_insert((Decimal::ZERO,Decimal::ZERO)).1+=l.carbon_kgco2e;}
     let mut rev_cost_by_id: HashMap<Uuid, (Decimal, Decimal)> = HashMap::new();
     for l in &c_rev.boq_lines {
         let e = rev_cost_by_id
             .entry(l.entity_id)
             .or_insert((Decimal::ZERO, Decimal::ZERO));
         e.0 += l.line_total;
-        e.1 += l.embodied_carbon_kgco2e;
     }
 
+    for l in &c_rev.carbon_lines{rev_cost_by_id.entry(l.entity_id).or_insert((Decimal::ZERO,Decimal::ZERO)).1+=l.carbon_kgco2e;}
     let base_map: HashMap<Uuid, &EngineeringEntity> =
         baseline_entities.iter().map(|e| (e.id, e)).collect();
     let rev_map: HashMap<Uuid, &EngineeringEntity> =
@@ -339,6 +342,8 @@ pub fn compare_vo_snapshots(
         removed_count: removed,
         modified_count: modified,
         items,
+        pricing_issues:c_base.pricing_issues.iter().map(|s|format!("Baseline: {s}")).chain(c_rev.pricing_issues.iter().map(|s|format!("Current: {s}"))).collect(),
+        carbon_issues:c_base.carbon_issues.iter().map(|s|format!("Baseline: {s}")).chain(c_rev.carbon_issues.iter().map(|s|format!("Current: {s}"))).collect(),
     }
 }
 

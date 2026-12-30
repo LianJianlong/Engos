@@ -744,6 +744,7 @@ impl EngCraftDesktopApp {
         match recovery::write_complete(&path, bytes) {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
+            Ok(()) if filename.ends_with(".ecp") && self.price_basis_pending() => self.notify(format!("已保存已确认工程（未确认计价依据草稿未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.fee_pending() => self.notify(format!("已保存已确认工程（未确认费用规则草稿未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.qto_rule_pending() => self.notify(format!("已保存已确认工程（未确认计量规则预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.external_pending() => self.notify(format!("已保存已提交工程（未确认4D场景预览未纳入）：{}",path.display()),true),
@@ -2538,10 +2539,10 @@ impl eframe::App for EngCraftDesktopApp {
                                     egui::vec2(left_w, ui.available_height()),
                                     egui::Layout::top_down(egui::Align::Min),
                                     |ui| {
-                                        ui.label(RichText::new(crate::localize::tr(ui.ctx(),if self.cost.pricing_issues.is_empty(){"BOQ 工程量清单明细"}else{"BOQ 已计价明细（存在未计价项，非完整预算）"})).strong());
+                                        ui.label(RichText::new(crate::localize::tr(ui.ctx(),if self.cost.pricing_issues.is_empty(){"BOQ 工程量清单明细"}else{"BOQ 已计价明细（存在待核项，非完整预算）"})).strong());
                                         ScrollArea::both().id_salt("boq_left_scroll").show(ui, |ui| {
                                             egui::Grid::new("boq_grid").striped(true).spacing([8.0, 3.0]).show(ui, |ui| {
-                                                for h in ["序号","构件","分部","PBS","CBS","描述","单位","数量","单价","合价","损耗率%","备品备件","标签","自定义"]{ui.strong(crate::localize::tr(ui.ctx(),h));}
+                                                for h in ["序号","构件","分部","PBS","CBS","描述","单位","数量","原币种","原单价","价格因子","汇率","单价","合价","损耗率%","备品备件","标签","自定义"]{ui.strong(crate::localize::tr(ui.ctx(),h));}
                                                 ui.end_row();
                                                 for (i,l) in self.cost.boq_lines.iter().enumerate() {
                                                     ui.label((i+1).to_string());
@@ -2557,7 +2558,7 @@ impl eframe::App for EngCraftDesktopApp {
                                                         self.selected_id = Some(l.entity_id);
                                                     }
                                                     for text in [&l.standard_section,&l.pbs_code,&l.cbs_code,&l.description,&l.unit]{ui.label(text);}
-                                                    for amount in [l.billable_quantity,l.composite_unit_rate,l.line_total,l.wastage_pct]{ui.label(amount.to_string());}
+                                                    ui.label(l.billable_quantity.to_string());ui.label(l.source_currency.map(|v|v.code()).unwrap_or("—"));for v in [l.source_composite_rate,l.project_rate_factor,l.applied_cross_rate]{ui.label(v.map(|n|n.to_string()).unwrap_or("—".into()));}for amount in [l.composite_unit_rate,l.line_total,l.wastage_pct]{ui.label(amount.to_string());}
                                                     let e=self.doc.entities.iter().find(|e|e.id==l.entity_id);
                                                     for key in project::NOTES {ui.label(e.and_then(|e|e.property_overrides.get(key)).map(String::as_str).unwrap_or("—"));}
                                                     ui.end_row();
@@ -2712,6 +2713,7 @@ impl eframe::App for EngCraftDesktopApp {
                         DrawerMode::Vo => {
                             ScrollArea::both().id_salt("vo_scroll").show(ui, |ui| {
                                 if let Some(ref vo) = self.vo_report {
+                                    if !vo.pricing_issues.is_empty()||!vo.carbon_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"变更核算不完整，价格/碳量须复核。"));}
                                     ui.label(
                                         RichText::new(crate::localize::tr_message(ui.ctx(),format!(
                                             "{} (Rev {} → Rev {}) | 净造价变更: {} {} | Δ碳排 {} tCO₂e | +{}新增 ~{}修改 -{}删除",

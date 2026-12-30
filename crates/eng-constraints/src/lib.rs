@@ -278,16 +278,16 @@ pub fn evaluate_constraints(
             "clash_count" => Decimal::from(hard_clashes as u64),
             _ => dec!(0),
         };
-        let incomplete = matches!(r.metric.as_str(),"grand_total_incl_tax"|"total_carbon_tco2e")&&!cost.pricing_issues.is_empty();
+        let incomplete = match r.metric.as_str(){"grand_total_incl_tax"=>!cost.pricing_issues.is_empty(),"total_carbon_tco2e"=>!cost.carbon_issues.is_empty(),_=>false};
         let passed = !incomplete && actual <= r.max_limit;
         checks.push(ConstraintCheckResult {
             id: r.id.clone(),
             kind: "CUSTOM".into(),
             title: r.title.clone(),
             passed,
-            actual_value: if incomplete{format!("{actual} (partial; unpriced items)")}else{actual.to_string()},
+            actual_value: if incomplete{format!("{actual} (partial; {})",if r.metric=="total_carbon_tco2e"{"carbon basis unconfirmed"}else{"pricing basis unconfirmed"})}else{actual.to_string()},
             threshold: format!("<= {}", r.max_limit),
-            message: if incomplete{"Incomplete material/pricing basis; cannot verify threshold".into()}else if passed {
+            message: if incomplete{if r.metric=="total_carbon_tco2e"{"Incomplete measurement/material carbon basis; cannot verify threshold".into()}else{"Incomplete material/pricing basis; cannot verify threshold".into()}}else if passed {
                 "Within custom engineering threshold".into()
             } else {
                 format!("Exceeded limit by {}", (actual - r.max_limit).normalize())

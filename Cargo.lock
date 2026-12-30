@@ -1154,6 +1154,7 @@ dependencies = [
 name = "eng-costing"
 version = "0.9.1"
 dependencies = [
+ "chrono",
  "eng-bim",
  "eng-core",
  "eng-props",

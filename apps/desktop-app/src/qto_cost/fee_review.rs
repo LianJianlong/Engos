@@ -35,7 +35,7 @@ impl EngCraftDesktopApp{
  fn fee_preview_current(&self)->bool{self.qto_cost_state.fee_editor.preview.as_ref().is_some_and(|p|p.revision==self.doc.revision&&p.sha==self.fee_signature())}
  pub(super) fn begin_fee_edit(&mut self,candidate:Option<CostingConfig>,selected:Option<String>){
   if self.fee_pending(){self.notify("请先确认或取消当前费用规则草稿",true);self.sidebar.pages[8]=4;self.left_tab=LeftTab::PropertyMgr;return;}
-  if self.qto_rule_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){self.notify("请先确认或取消当前计量/模型预览",true);return;}
+  if self.price_basis_pending()||self.qto_rule_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){self.notify("请先确认或取消当前计量/模型预览",true);return;}
   if self.active_module!=ModuleId::Costing{self.navigate(ModuleId::Costing);if self.active_module!=ModuleId::Costing{return;}}
   let config=candidate.unwrap_or_else(||self.doc.costing_config.clone());
   self.qto_cost_state.fee_editor=FeeEditor{selected:selected.or_else(||config.fee_items.first().map(|f|f.id.clone())),draft:Some(Draft::from_config(config)),preview:None,error:None};
@@ -48,7 +48,7 @@ impl EngCraftDesktopApp{
   self.begin_fee_edit(Some(c),Some(id));
  }
  fn preview_fees(&mut self)->Result<(),String>{
-  if self.qto_rule_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){return Err("请先确认或取消当前计量/模型预览".into());}
+  if self.price_basis_pending()||self.qto_rule_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature(){return Err("请先确认或取消当前计量/模型预览".into());}
   let d=self.qto_cost_state.fee_editor.draft.as_ref().ok_or("没有费用规则草稿")?;
   let candidate=d.checked_config()?;
   if candidate.standard_pack_id!=self.doc.costing_config.standard_pack_id||candidate.display_currency!=self.doc.costing_config.display_currency{return Err("计价标准或币种已切换；取消旧费用草稿后重新编辑".into());}

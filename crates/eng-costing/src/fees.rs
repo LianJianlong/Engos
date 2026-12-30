@@ -52,13 +52,7 @@ fn dependency_graph(config:&CostingConfig)->Result<(BTreeMap<String,usize>,Vec<V
 }
 fn cents(d:Decimal)->Decimal{d.round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero)}
 fn add(a:Decimal,b:Decimal)->Result<Decimal,String>{a.checked_add(b).ok_or("fee arithmetic overflow".into())}
-fn fx_usd(v:Decimal,cur:Currency,fx:&FxRates)->Result<Decimal,String>{
- if cur==Currency::USD{return Ok(cents(v));}
- let from=*fx.per_usd.get(&Currency::USD).ok_or("missing USD exchange rate")?;
- let to=*fx.per_usd.get(&cur).ok_or("missing fee currency exchange rate")?;
- if from<=Decimal::ZERO||to<=Decimal::ZERO{return Err("nonpositive fee exchange rate".into());}
- Ok(cents(v.checked_div(from).and_then(|n|n.checked_mul(to)).ok_or("fee FX overflow")?))
-}
+fn fx_usd(v:Decimal,cur:Currency,fx:&FxRates)->Result<Decimal,String>{pricing::checked_convert(v,Currency::USD,cur,fx).map(|r|r.0)}
 fn visit(i:usize,config:&CostingConfig,deps:&[Vec<usize>],direct:&[bool],direct_amount:Decimal,days:i32,fx:&FxRates,marks:&mut [u8],out:&mut [Option<EvaluatedFeeLine>],order:&mut Vec<usize>)->Result<(),String>{
  if marks[i]==2{return Ok(())}if marks[i]==1{return Err(format!("fee dependency cycle at {}",config.fee_items[i].id))}
  marks[i]=1;

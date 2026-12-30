@@ -4,6 +4,7 @@ use std::str::FromStr;
 mod opening_review;
 mod manual_review;
 mod fee_review;
+mod price_review;
 
 /// Keep stored charging basis visible; fixed USD and USD/day are not percentages.
 fn compact_fee_label(item:&CostFeeItem)->String{
@@ -25,6 +26,7 @@ pub(super) struct QtoCostState {
     manual:manual_review::ManualUi,
     list_page:usize,
     fee_editor:fee_review::FeeEditor,
+    price_editor:price_review::PriceEditor,
     pub(super) new_fee_code: String,
     pub(super) new_fee_name: String,
     pub(super) new_fee_pct: String,
@@ -35,7 +37,7 @@ impl Default for QtoCostState {
         Self {
             qto_filter: String::new(),
             opening:Default::default(),
-            manual:Default::default(),list_page:0,fee_editor:Default::default(),
+            manual:Default::default(),list_page:0,fee_editor:Default::default(),price_editor:Default::default(),
             new_fee_code: "FEE-CUSTOM".into(),
             new_fee_name: "专项措施费".into(),
             new_fee_pct: "3.5".into(),
@@ -256,14 +258,16 @@ impl EngCraftDesktopApp {
 
     pub(super) fn cost_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[8];
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"费用规则",SwIcon::RuleBolt)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"费用规则",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"计价依据",SwIcon::TreeFolder)];
         crate::compact_ui::tree(ui,"算价",&nodes,&mut page);self.sidebar.pages[8]=page;ui.separator();
 
+        if !self.cost.carbon_issues.is_empty(){ui.small(crate::localize::tr_message(ui.ctx(),format!("碳估算待核 {} 项",self.cost.carbon_issues.len())));}
         if !self.cost.pricing_issues.is_empty(){
-            ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("未计价 {} 项 · 非完整预算",self.cost.pricing_issues.len())));
+            ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("计价待核 {} 项 · 非完整预算",self.cost.pricing_issues.len())));
             ui.collapsing(crate::localize::tr(ui.ctx(),"异常明细"),|ui|for issue in &self.cost.pricing_issues{ui.small(crate::localize::tr_engine(ui.ctx(),issue));});
         }
         if page==4{self.fee_rule_panel(ui);return;}
+        if page==5{self.price_basis_panel(ui);return;}
         if page==3{
           let cfg=&self.doc.costing_config;
           ui.small(crate::localize::tr(ui.ctx(),if cfg.follow_schedule{"按旧构件时段计费"}else{"采用固定计费天数"}));
@@ -325,6 +329,7 @@ impl EngCraftDesktopApp {
                         Currency::CNY,
                         Currency::SAR,
                         Currency::EUR,
+                        Currency::AED,
                     ] {
                         ui.selectable_value(&mut next_cur, c, format!("{:?} ({})", c, c.symbol()));
                     }
