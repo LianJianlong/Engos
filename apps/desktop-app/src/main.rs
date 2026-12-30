@@ -747,7 +747,7 @@ impl EngCraftDesktopApp {
     fn export_format(&mut self, fmt: &str) {
         if self.ve_preview_active()&&fmt!="ecp"{self.notify("当前为只读比选预览；退出预览后导出源模型",true);return;}
         if fmt=="4d-csv"{self.export_schedule_reference();return;}
-        if self.external_mode()&&fmt=="mjcf"{self.notify("当前为施工位姿回放，未执行MuJoCo动力学",true);return;}
+        if self.external_mode()&&matches!(fmt,"mjcf"|"mjcf-envelope"|"model-envelope"){self.notify("当前为施工位姿回放，未执行MuJoCo动力学",true);return;}
         if self.instance_mode()&&fmt!="ecp"{self.notify("当前为独立实例空间；请导出实例装配JSON，或切回设计源空间显式导出源模型/清单",true);return;}
         if fmt=="dxf" && self.active_module==ModuleId::Drawing2D{self.export_sheet(false);return;}
         match fmt {
@@ -761,14 +761,17 @@ impl EngCraftDesktopApp {
             "dxf"|"dxf-sections" => self.native_dxf_sections_export(false),
             "dxf-sections-selected" => self.native_dxf_sections_export(true),
             "solidcraft" => {
-                let sc = export_solidcraft_script(&self.doc.params, &self.doc.entities);
-                let s = serde_json::to_string_pretty(&sc).unwrap_or_default();
-                self.save_export_file("solidcraft.sc.json", s.as_bytes());
+                if let Err(e)=export_solidcraft_script(&self.doc.params,&self.doc.entities){
+                    self.show_report("SolidCraft实体导出阻断",format!("{e}\n可明确选择模型包络预览JSON（非脚本）。"));self.notify(e,true);
+                }
             }
             "mjcf" => {
-                let s = export_mujoco_mjcf(&self.doc.project_code, &self.doc.entities);
-                self.save_export_file("dynamics_mujoco.xml", s.as_bytes());
+                if let Err(e)=export_mujoco_mjcf(&self.doc.project_code,&self.doc.entities){
+                    self.show_report("MuJoCo动力学导出阻断",format!("{e}\n可明确选择MuJoCo静态可视包络（无碰撞）。"));self.notify(e,true);
+                }
             }
+            "model-envelope" => self.export_model_envelope_preview(false),
+            "mjcf-envelope" => self.export_model_envelope_preview(true),
             "qto-csv" => self.save_export_file("qto_exact_report.csv",qto_cost::QtoCostState::export_qto_csv(&self.qto).as_bytes()),
             "boq-csv" => {
                 let s = self.project_csv();

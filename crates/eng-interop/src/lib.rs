@@ -113,14 +113,10 @@ pub fn parse_dxf_2d(content: &str) -> ParsedDxfDrawing {
     out
 }
 
-/// Exports full SolidCraft upstream-compatible JSON command script.
-pub fn export_solidcraft_script(params: &ExactParamStore, entities: &[EngineeringEntity]) -> SolidCraftScript {
-    let mut script = SolidCraftScript::new();
-    script.emit_parameters(params);
-    for e in entities {
-        script.emit_box_entity(&e.name, e.origin, e.dims);
-    }
-    script
+/// No verified SolidCraft execution/format adapter is available. Refuse real
+/// interchange rather than emit parametric-looking box commands.
+pub fn export_solidcraft_script(_params:&ExactParamStore,_entities:&[EngineeringEntity])->Result<SolidCraftScript,String>{
+    Err("SolidCraft上游脚本格式与执行尚未核验；未生成实体或占位脚本".into())
 }
 
 /// Helper to round-trip verify DXF segment length in exact `FixedLength`.

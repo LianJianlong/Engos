@@ -2964,7 +2964,9 @@ impl EngCraftDesktopApp {
                     ("IFC 4.3", "ifc"),
                     ("IFC 4.3 · 当前构件", "ifc-selected"),
                     ("STEP AP242", "step"),
-                    ("SolidCraft 脚本", "solidcraft"),
+                    ("SolidCraft 实体脚本（未验证）", "solidcraft"),
+                    ("模型包络预览 JSON（非脚本）", "model-envelope"),
+                    ("MuJoCo 静态可视包络（无碰撞）", "mjcf-envelope"),
                 ] {
                     if ui.button(crate::localize::tr(ui.ctx(),name)).clicked() {
                         self.export_format(fmt);

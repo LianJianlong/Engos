@@ -599,3 +599,6 @@ pub struct ImportedMotionDocument{
     pub revision:u32,pub current:Option<MotionScenarioRecord>,pub history:Vec<MotionScenarioRecord>,
 }
 impl ImportedMotionDocument{pub fn is_empty(&self)->bool{self.current.is_none()&&self.history.is_empty()&&self.revision==0}}
+
+mod envelope_preview;
+pub use envelope_preview::{model_envelope_preview,ModelEnvelopePreview,ModelEnvelopeRow};

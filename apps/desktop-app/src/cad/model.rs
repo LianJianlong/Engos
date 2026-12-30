@@ -943,7 +943,7 @@ mod tests {
         let project_file = a.project_file.clone();
         for (label, file) in [
             ("保存 .ecp", project_file.as_str()),
-            ("SolidCraft 脚本", "solidcraft.sc.json"),
+            ("模型包络预览 JSON（非脚本）", "model_envelope_preview.json"),
         ] {
             click(&mut a, "导出模型");
             click(&mut a, label);

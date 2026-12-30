@@ -1,8 +1,7 @@
 #![deny(clippy::float_arithmetic)]
 
-//! SolidCraft Command Script & MCP Bridge.
-//! Emits clean, upstream-compatible SolidCraft JSON command scripts (`solidcraft-cli run` / MCP)
-//! without modifying upstream SolidCraft internals.
+//! Legacy internal command draft. Upstream SolidCraft format and execution are
+//! unverified; never publish this as an executable interchange script.
 
 use crate::fixed::{ExactDimension3D, FixedPoint3D};
 use crate::params::ExactParamStore;
@@ -25,8 +24,8 @@ pub struct SolidCraftScript {
 impl SolidCraftScript {
     pub fn new() -> Self {
         Self {
-            schema: "engcraft.solidcraft-bridge.v1".to_string(),
-            engine_compat: "solidcraft >= 0.60".to_string(),
+            schema: "engos.unverified-command-draft.v1".to_string(),
+            engine_compat: "NOT_VERIFIED; not an executable interchange script".to_string(),
             commands: Vec::new(),
         }
     }
@@ -38,7 +37,7 @@ impl SolidCraftScript {
         });
     }
 
-    /// Exports all exact parameters as SolidCraft `parameters.add` commands (values as exact strings/mm).
+    /// Internal draft only: stores parameters as proposed `parameters.add` commands (values as exact strings/mm).
     pub fn emit_parameters(&mut self, store: &ExactParamStore) {
         for (name, def) in &store.defs {
             let val_str = store
@@ -58,7 +57,7 @@ impl SolidCraftScript {
         }
     }
 
-    /// Emits a parametric box primitive as SolidCraft sketch + extrude commands.
+    /// Legacy internal box-command draft, not verified or executed by SolidCraft.
     pub fn emit_box_entity(
         &mut self,
         entity_name: &str,

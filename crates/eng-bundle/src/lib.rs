@@ -4,13 +4,13 @@
 //!
 //! Structure of a `.ecp` ZIP archive:
 //!   - `manifest.json`               (version, world origin, SHA-256 checksums, standard pack)
-//!   - `geometry/solidcraft.sc.json` (upstream-compatible SolidCraft command script)
+//!   - `geometry/model_envelope_preview.json` (non-executable visual reference, or explicit omitted status)
 //!   - `domain/engineering.sqlite`   (SQLite database with `chk_pbs_cbs_atomic` CHECK constraint!)
 //!   - `domain/project_state.json`   (full structured domain snapshot)
 
 use chrono::{DateTime, Utc};
 use eng_bim::{EngineeringEntity, SiteEarthworksGrid};
-use eng_core::{ExactParamStore, Sketch2D, SolidCraftScript, WorldOrigin};
+use eng_core::{ExactParamStore, Sketch2D, WorldOrigin};
 use eng_costing::CostingConfig;
 use eng_props::PropertyLibrary;
 use eng_tags::TagClassification;
@@ -363,13 +363,13 @@ pub fn pack_ecp_bundle(doc: &ProjectDocument) -> Result<Vec<u8>, BundleError> {
     let sqlite_bytes = std::fs::read(&temp.0)?;
     drop(temp);
 
-    // 2. Build upstream-compatible SolidCraft script
-    let mut sc_script = SolidCraftScript::new();
-    sc_script.emit_parameters(&doc.params);
-    for ent in &doc.entities {
-        sc_script.emit_box_entity(&ent.name, ent.origin, ent.dims);
-    }
-    let sc_json = serde_json::to_vec_pretty(&sc_script)?;
+    // 2. Auxiliary visual preview only. Preserve ECP state even when a
+    // display envelope cannot be produced. Never embed an executable-looking
+    // SolidCraft placeholder or change historical canonical state.
+    let (preview_path,preview_json)=match eng_bim::model_envelope_preview(&doc.project_id,doc.revision,&doc.entities){
+        Ok(p)=>("geometry/model_envelope_preview.json",serde_json::to_vec_pretty(&p)?),
+        Err(reason)=>("geometry/model_envelope_preview_status.json",serde_json::to_vec_pretty(&serde_json::json!({"schema":"engos.model-envelope-preview-status.v1","state":"OMITTED","reason":reason,"executable":false,"formal_quantities":false,"solidcraft_compatibility":"NOT_VERIFIED"}))?),
+    };
 
     // 3. Build canonical state JSON + SHA-256
     let state_json = serde_json::to_vec_pretty(doc)?;
@@ -389,7 +389,7 @@ pub fn pack_ecp_bundle(doc: &ProjectDocument) -> Result<Vec<u8>, BundleError> {
         project_name: doc.project_name.clone(),
         revision: doc.revision,
         exported_at: Utc::now(),
-        solidcraft_compat: "solidcraft >= 0.60".into(),
+        solidcraft_compat: "NOT_VERIFIED; no executable script embedded".into(),
         // This is a whole-project verification assertion, not a fixed-unit flag.
         // Native layer geometry/UI and numerical spatial analysis are not audited zero-float.
         zero_float_verified: false,
@@ -406,8 +406,8 @@ pub fn pack_ecp_bundle(doc: &ProjectDocument) -> Result<Vec<u8>, BundleError> {
         let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         zip.start_file("manifest.json", opts)?;
         zip.write_all(&manifest_json)?;
-        zip.start_file("geometry/solidcraft.sc.json", opts)?;
-        zip.write_all(&sc_json)?;
+        zip.start_file(preview_path, opts)?;
+        zip.write_all(&preview_json)?;
         zip.start_file("domain/engineering.sqlite", opts)?;
         zip.write_all(&sqlite_bytes)?;
         zip.start_file("domain/project_state.json", opts)?;

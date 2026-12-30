@@ -127,24 +127,29 @@ pub fn generate_nastran_bdf(_e:&EngineeringEntity,_mat_name:&str,_k_thermal:&Dec
     "$ Deprecated incomplete thermal deck; no solver input generated. Use validated plate result and calculation record.\n".into()
 }
 
-/// Generates a MuJoCo MJCF XML assembly file for multibody dynamics & robotics simulation.
-pub fn export_mujoco_mjcf(project_name: &str, entities: &[EngineeringEntity]) -> String {
-    let mut xml = format!(
-        "<mujoco model=\"{}\">\n  <compiler angle=\"degree\" coordinate=\"local\"/>\n  <option gravity=\"0 0 -9.81\" timestep=\"0.002\"/>\n  <worldbody>\n    <light pos=\"0 0 20\" dir=\"0 0 -1\"/>\n",
-        sanitize(project_name)
-    );
-    for e in entities {
-        let cx = e.origin.x.to_decimal_m() + e.dims.length.to_decimal_m() / Decimal::from(2);
-        let cy = e.origin.y.to_decimal_m() + e.dims.width.to_decimal_m() / Decimal::from(2);
-        let cz = e.origin.z.to_decimal_m() + e.dims.height.to_decimal_m() / Decimal::from(2);
-        let hx = e.dims.length.to_decimal_m() / Decimal::from(2);
-        let hy = e.dims.width.to_decimal_m() / Decimal::from(2);
-        let hz = e.dims.height.to_decimal_m() / Decimal::from(2);
-        xml.push_str(&format!(
-            "    <body name=\"{}\" pos=\"{} {} {}\">\n      <geom type=\"box\" size=\"{} {} {}\"/>\n    </body>\n",
-            sanitize(&e.name), cx, cy, cz, hx, hy, hz
-        ));
+/// A dynamics export requires verified physical geometry, mass/inertia, joints,
+/// supports and solver evidence. No such verified adapter is supplied here.
+pub fn export_mujoco_mjcf(_project_name:&str,_entities:&[EngineeringEntity])->Result<String,String>{
+    Err("未核验MuJoCo动力学模型、质量惯量或约束；未生成动力学文件".into())
+}
+
+/// Static visualization only, deliberately non-colliding worldbody geoms.
+/// MuJoCo XML reference: box size is half-size; zero contype and conaffinity
+/// disable contact eligibility. No joint, actuator, mass/inertia or solver run.
+pub fn export_mujoco_visual_envelopes(project_id:&str,revision:u32,entities:&[EngineeringEntity])->Result<(String,eng_bim::ModelEnvelopePreview),String>{
+    let p=eng_bim::model_envelope_preview(project_id,revision,entities)?;
+    let mut xml=format!("<mujoco model=\"ENGOS_STATIC_ENVELOPES_{}\">\n  <!-- STATIC ENVELOPE VISUAL ONLY; NOT SOLID, COLLISION GEOMETRY OR DYNAMICS -->\n  <custom>\n    <text name=\"engos_scope\" data=\"STATIC_ENVELOPE_VISUAL_ONLY|NOT_SOLID|NO_COLLISION|NO_DYNAMICS|m\"/>\n    <text name=\"engos_model_revision\" data=\"{}\"/>\n",sanitize(project_id),revision);
+    for e in &p.envelopes{
+        let id=e.source_uuid.simple();
+        xml.push_str(&format!("    <text name=\"source_{id}\" data=\"uuid={};sha256={};source_kind={};reference={}\"/>\n",e.source_uuid,e.source_sha256,e.source_kind,e.reference));
     }
-    xml.push_str("  </worldbody>\n</mujoco>\n");
-    xml
+    xml.push_str("  </custom>\n  <worldbody>\n");
+    for e in &p.envelopes{
+        let half=e.size_mm.map(|v|v/Decimal::from(2000));
+        let center=std::array::from_fn::<_,3,_>(|i|e.origin_mm[i]/Decimal::from(1000)+half[i]);
+        let xyz=|v:[Decimal;3]|v.map(|d|d.normalize().to_string()).join(" ");
+        let rgba=if e.reference{"0.95 0.60 0.15 0.35"}else{"0.25 0.55 0.85 0.35"};
+        xml.push_str(&format!("    <geom name=\"envelope_{}\" type=\"box\" pos=\"{}\" size=\"{}\" contype=\"0\" conaffinity=\"0\" group=\"2\" rgba=\"{rgba}\"/>\n",e.source_uuid.simple(),xyz(center),xyz(half)));
+    }
+    xml.push_str("  </worldbody>\n</mujoco>\n");Ok((xml,p))
 }

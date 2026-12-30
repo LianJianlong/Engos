@@ -289,8 +289,9 @@ pub fn interpret_natural_language(
         color_hex: color.into(),
     };
 
-    let mut script = SolidCraftScript::new();
-    script.emit_box_entity(&ent.name, ent.origin, ent.dims);
+    // AI proposal is a native engineering candidate, not an externally
+    // verified SolidCraft executable command stream.
+    let script=SolidCraftScript::new();
 
     let explanation = format!(
         "Parsed zero-float dimensions {} × {} × {} mm -> created {} ({}) with atomic RIBA PBS [{}] + NRM2 CBS [{}] + material [{}].",

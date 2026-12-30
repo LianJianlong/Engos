@@ -296,6 +296,33 @@ impl EngCraftDesktopApp {
         let first=self.export_dir.join(format!("{base}.{ext}"));
         if first.exists(){self.export_dir.join(format!("{base}_R{}_{}.{}",self.doc.revision,&Uuid::new_v4().simple().to_string()[..8],ext))}else{first}
     }
+    pub(super) fn export_model_envelope_preview(&mut self,mjcf:bool){
+        let run=(||->Result<(PathBuf,eng_bim::ModelEnvelopePreview),String>{
+            if !self.collaboration_pending().is_empty(){return Err("先确认或取消工作候选，再导出已提交模型包络".into());}
+            let entities=self.committed_exchange_sources(false)?;
+            let (bytes,p,base,ext)=if mjcf{
+                let (xml,p)=eng_sim::export_mujoco_visual_envelopes(&self.doc.project_id,self.doc.revision,&entities)?;
+                (xml.into_bytes(),p,"mujoco_static_visual_envelopes","xml")
+            }else{
+                let p=eng_bim::model_envelope_preview(&self.doc.project_id,self.doc.revision,&entities)?;
+                let bytes=serde_json::to_vec_pretty(&p).map_err(|e|e.to_string())?;
+                (bytes,p,"model_envelope_preview","json")
+            };
+            std::fs::create_dir_all(&self.export_dir).map_err(|e|e.to_string())?;
+            let path=self.exchange_path(base,ext);recovery::write_new(&path,&bytes).map_err(|e|format!("交换文件写入失败；原文件未覆盖：{e}"))?;Ok((path,p))
+        })();
+        match run{
+            Ok((path,p))=>{
+                let refs=p.envelopes.iter().filter(|e|e.reference).count();
+                let rows=p.envelopes.iter().take(80).map(|e|format!("{} · {} · XYZ ({}, {}, {}) mm · {} × {} × {} mm",e.source_name,e.source_kind,e.origin_mm[0],e.origin_mm[1],e.origin_mm[2],e.size_mm[0],e.size_mm[1],e.size_mm[2])).collect::<Vec<_>>().join("\n");
+                self.show_report(if mjcf{"MuJoCo静态可视包络导出"}else{"模型包络预览JSON导出"},format!("{} 个存储外包尺寸，仅可视预览；其中 {} 个参照对象。\n设计源世界坐标，非装配或施工位姿；不保留孔洞、曲面及真实层体。\n非实体、非正式工程量、非碰撞模型、未执行动力学。\n{}\n{}\n{}",p.envelopes.len(),refs,if mjcf{"MJCF米单位，固定worldbody；碰撞掩码0/0，不含关节或驱动。"}else{"JSON毫米单位；Engos非执行预览，非SolidCraft脚本。"},path.display(),rows));
+                self.notify("明确包络预览已导出；请查看范围",false);
+            }
+            Err(e)=>{
+                self.show_report("模型包络预览阻断",format!("没有生成占位/部分文件，原文件保持。\n{e}"));self.notify("模型包络预览未导出；请查看阻断依据",true);
+            }
+        }
+    }
     pub(super) fn native_dxf_sections_export(&mut self,selected:bool){
         let run=(||->Result<(PathBuf,eng_interop::DxfSectionExport),String>{
             if !self.collaboration_pending().is_empty(){return Err("先确认或取消工作候选，再导出已提交模型截面".into());}
@@ -544,6 +571,74 @@ mod verified_exchange_tests {
         let pack=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&pack).unwrap().1);
         assert_eq!(a.doc.entities[0].property_overrides[eng_bim::REFERENCE_ENVELOPE_KEY],source);assert!(a.doc.entities[0].is_reference_geometry());
         let export=eng_interop::export_dxf_sections(&[wall()],&[]).unwrap();a.preview_dxf(&export.text);assert!(!a.proposal_has_pending());assert_eq!(a.doc.entities.len(),1);
+    }
+    #[test]
+    fn r12_actual_solidcraft_request_must_not_export_fake_box_script(){
+        let mut a=EngCraftDesktopApp::blank();a.doc.entities=vec![wall()];a.switch_module(ModuleId::Features);a.export_dir=test_directory();
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);use crate::compact_ui_tests::full_click;
+        full_click(&mut a,&ctx,"文件");full_click(&mut a,&ctx,"导出");full_click(&mut a,&ctx,"SolidCraft 实体脚本（未验证）");
+        assert!(!a.export_dir.join("solidcraft.sc.json").exists(),"unverified script replaced wall opening with box");assert_eq!(a.manager.report.as_ref().unwrap().0,"SolidCraft实体导出阻断");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R12_zh_solidcraft_block");
+    }
+    #[test]
+    fn r12_actual_dynamics_request_must_not_export_fake_physics(){
+        let mut a=EngCraftDesktopApp::blank();a.doc.entities=vec![wall()];a.switch_module(ModuleId::Features);a.export_dir=test_directory();
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);use crate::compact_ui_tests::full_click;
+        full_click(&mut a,&ctx,"文件");full_click(&mut a,&ctx,"导出");full_click(&mut a,&ctx,"MuJoCo 动力学（未验证）");
+        assert!(!a.export_dir.join("dynamics_mujoco.xml").exists(),"unverified dynamics request exported all-box physics XML");assert_eq!(a.manager.report.as_ref().unwrap().0,"MuJoCo动力学导出阻断");a.ui_lang=UiLang::EnUs;crate::compact_ui_tests::capture_context(&mut a,&ctx,"R12_en_dynamics_block");
+    }
+    #[test]
+    fn r12_actual_ecp_save_no_embedded_executable_fake_script(){
+        let mut a=EngCraftDesktopApp::blank();a.doc.entities=vec![wall()];a.switch_module(ModuleId::Features);a.export_dir=test_directory();
+        a.export_format("ecp");let bytes=std::fs::read(a.export_dir.join(&a.project_file)).unwrap();
+        let old=b"geometry/solidcraft.sc.json";assert!(!bytes.windows(old.len()).any(|x|x==old),"ECP embedded unverified all-box script");
+    }
+    fn r12_menu(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
+        use crate::compact_ui_tests::full_click;let(file,export)=if a.ui_lang==UiLang::EnUs{("File","Export")}else{("文件","导出")};full_click(a,ctx,file);full_click(a,ctx,export);full_click(a,ctx,label);
+    }
+    fn r12_sources()->Vec<EngineeringEntity>{
+        let mut w=wall();w.name="Same name & <tag>".into();
+        let mut pipe=wall();pipe.id=Uuid::from_u128(2);pipe.name=w.name.clone();pipe.category=EntityCategory::MepPipe;pipe.openings.clear();pipe.origin=FixedPoint3D::from_mm(1000,-1000,2000);pipe.dims=ExactDimension3D::from_mm(2000,200,200);
+        pipe.cylinder=Some(eng_core::ExactCylinder{outer_diameter:FixedLength::from_mm(200),wall_thickness:FixedLength::from_mm(10),length:FixedLength::from_mm(2000)});
+        let raw="0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALL_NORTH\n10\n0\n20\n0\n11\n8000\n21\n0\n0\nLINE\n8\nWALL_NORTH\n10\n8000\n20\n0\n11\n8000\n21\n250\n0\nTEXT\n8\nWALL_NORTH\n10\n0\n20\n0\n1\nNorth Wall H=3600mm\n0\nENDSEC\n0\nEOF\n";
+        let refer=eng_ai::reconstruct_3d_from_dxf(raw,"EPC",dec!(3000),1).reconstructed.remove(0).entity;
+        assert_eq!(eng_bim::reference_geometry_status(&refer),eng_bim::ReferenceGeometryStatus::ReferenceEnvelope);
+        let mut legacy=wall();legacy.id=Uuid::from_u128(4);legacy.name="Legacy DXF".into();legacy.assembly_group="2D-DXF-Reconstructed".into();legacy.openings.clear();legacy.origin=FixedPoint3D::from_mm(-2000,500,700);legacy.dims=ExactDimension3D::from_mm(1200,600,400);
+        vec![w,pipe,refer,legacy]
+    }
+    #[test]
+    fn r12_actual_explicit_preview_json_mjcf_and_ecp_source(){
+        let mut a=EngCraftDesktopApp::blank();a.doc.entities=r12_sources();a.recompute_all();a.switch_module(ModuleId::Features);a.export_dir=test_directory();
+        let orig=serde_json::to_value(&a.doc).unwrap();let qty=a.qto.lines.clone();let cost=a.cost.grand_total_incl_tax;let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        r12_menu(&mut a,&ctx,"模型包络预览 JSON（非脚本）");assert_eq!(a.manager.report.as_ref().unwrap().0,"模型包络预览JSON导出");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R12_zh_json_preview");a.manager.report=None;
+        let json_path=a.export_dir.join("model_envelope_preview.json");let raw=std::fs::read(&json_path).unwrap();let j:serde_json::Value=serde_json::from_slice(&raw).unwrap();
+        assert_eq!(j["executable"],false);assert_eq!(j["formal_quantities"],false);assert_eq!(j["geometry_verified"],false);assert_eq!(j["length_unit"],"mm");assert_eq!(j["envelopes"].as_array().unwrap().len(),4);
+        assert_eq!(j["envelopes"][0]["source_kind"],"stored_native_openings");assert_eq!(j["envelopes"][1]["source_kind"],"stored_native_cylinder");assert_eq!(j["envelopes"][2]["reference"],true);assert_eq!(j["envelopes"][3]["source_kind"],"legacy_reference_suspect");
+        a.ui_lang=UiLang::EnUs;r12_menu(&mut a,&ctx,"MuJoCo static visual envelopes (no collision)");assert_eq!(a.manager.report.as_ref().unwrap().0,"MuJoCo静态可视包络导出");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R12_en_mjcf_preview");
+        let xml_path=a.export_dir.join("mujoco_static_visual_envelopes.xml");let xml=std::fs::read_to_string(&xml_path).unwrap();assert_eq!(xml.matches("contype=\"0\" conaffinity=\"0\"").count(),4);assert!(xml.contains("pos=\"3 2.15 1.5\" size=\"2 0.15 1.5\""));assert!(!xml.contains("<body"));assert!(!xml.contains("<joint"));
+        a.manager.report=None;r12_menu(&mut a,&ctx,"MuJoCo static visual envelopes (no collision)");assert_eq!(std::fs::read_to_string(&xml_path).unwrap(),xml);assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),3);
+        a.manager.report=None;a.export_format("ecp");let path=a.export_dir.join(&a.project_file);let bytes=std::fs::read(&path).unwrap();let (m,d)=unpack_ecp_bundle(&bytes).unwrap();assert!(m.solidcraft_compat.contains("NOT_VERIFIED"));assert_eq!(serde_json::to_value(d).unwrap(),orig);assert_eq!(a.qto.lines,qty);assert_eq!(a.cost.grand_total_incl_tax,cost);assert_eq!(serde_json::to_value(&a.doc).unwrap(),orig);
+        if let Some(output)=std::env::var_os("ENGOS_ENVELOPE_TEST_OUTPUT"){let dir=PathBuf::from(output);std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join("R12_actual.json"),&raw).unwrap();std::fs::write(dir.join("R12_actual.xml"),&xml).unwrap();std::fs::write(dir.join("R12_actual.ecp"),&bytes).unwrap();std::fs::write(dir.join("R12_source.json"),serde_json::to_vec_pretty(&a.doc.entities).unwrap()).unwrap();}
+        std::fs::remove_dir_all(&a.export_dir).unwrap();
+    }
+    #[test]
+    fn r12_actual_preview_invalid_pending_and_legacy_file_preservation(){
+        let mut a=EngCraftDesktopApp::blank();a.doc.entities=r12_sources();a.recompute_all();a.switch_module(ModuleId::Features);a.export_dir=test_directory();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let old_json=a.export_dir.join("model_envelope_preview.json");let old_xml=a.export_dir.join("mujoco_static_visual_envelopes.xml");std::fs::write(&old_json,b"original JSON").unwrap();std::fs::write(&old_xml,b"original XML").unwrap();
+        a.doc.entities[0].dims.length=FixedLength::ZERO;r12_menu(&mut a,&ctx,"模型包络预览 JSON（非脚本）");assert_eq!(a.manager.report.as_ref().unwrap().0,"模型包络预览阻断");assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);crate::compact_ui_tests::capture_context(&mut a,&ctx,"R12_zh_invalid_dims");a.manager.report=None;
+        a.doc.entities[0].dims.length=FixedLength::from_mm(4000);a.doc.entities[0].property_overrides.insert("cad.feature_dependency_stale".into(),"true".into());a.export_format("mjcf-envelope");assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);a.doc.entities[0].property_overrides.clear();
+        let id=a.doc.entities[1].id;a.doc.entities[1].id=a.doc.entities[0].id;a.export_format("mjcf-envelope");assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);a.doc.entities[1].id=id;
+        let ref_marker=a.doc.entities[2].property_overrides[eng_bim::REFERENCE_ENVELOPE_KEY].clone();a.doc.entities[2].property_overrides.insert(eng_bim::REFERENCE_ENVELOPE_KEY.into(),"invalid".into());a.export_format("model-envelope");assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);a.doc.entities[2].property_overrides.insert(eng_bim::REFERENCE_ENVELOPE_KEY.into(),ref_marker);
+        a.ai_prompt="建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();a.ai_run_prompt();assert!(a.proposal_has_pending());a.export_format("mjcf-envelope");assert!(a.proposal_has_pending());assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);a.cancel_preview();a.manager.report=None;
+        r12_menu(&mut a,&ctx,"模型包络预览 JSON（非脚本）");assert_eq!(std::fs::read(&old_json).unwrap(),b"original JSON");a.export_format("mjcf-envelope");assert_eq!(std::fs::read(&old_xml).unwrap(),b"original XML");assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),4);
+        std::fs::remove_dir_all(&a.export_dir).unwrap();
+    }
+    #[test]
+    fn r12_actual_empty_or_invalid_ecp_preserves_canonical_state_without_preview(){
+        for entities in [vec![],{let mut e=wall();e.dims.length=FixedLength::ZERO;vec![e]}]{
+            let mut a=EngCraftDesktopApp::blank();a.doc.entities=entities;a.export_dir=test_directory();let state=serde_json::to_value(&a.doc).unwrap();a.export_format("ecp");let bytes=std::fs::read(a.export_dir.join(&a.project_file)).unwrap();
+            let needle=b"geometry/model_envelope_preview_status.json";assert!(bytes.windows(needle.len()).any(|x|x==needle));let (_,d)=unpack_ecp_bundle(&bytes).unwrap();assert_eq!(serde_json::to_value(d).unwrap(),state);
+            std::fs::remove_dir_all(&a.export_dir).unwrap();
+        }
     }
     #[test]
     fn i01_actual_export_menu_mixed_rejection_and_selected_geometry() {

@@ -265,8 +265,8 @@ impl EngCraftDesktopApp {
         if sw_ribbon_btn(ui, SwIcon::ExportArrow, "施工计划来源 / 旧构件时段", false).clicked() {
             self.export_schedule_reference();
         }
-        if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出MuJoCo", false).clicked() {
-            self.export_format("mjcf");
+        if sw_ribbon_btn(ui, SwIcon::ExportArrow, "MuJoCo 静态可视包络（无碰撞）", false).clicked() {
+            self.export_format("mjcf-envelope");
         }
     }
 
