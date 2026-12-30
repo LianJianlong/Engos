@@ -8,7 +8,7 @@ fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Even
         if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::SidePanel::left("compact-panel").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|panel(a,ui));});}
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
             if a.active_module==ModuleId::Drawing2D{a.drawing_canvas(ui);}else if a.cad_canvas(ui){}else{let preview=a.model_scene();let preview_id=a.cad_preview().map(|e|e.id).or(a.selected_id);let items=preview.as_deref().unwrap_or(&a.doc.entities);let empty=HashSet::new();show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,items,if preview.is_some(){&empty}else{&a.hidden_ids},&a.transparent_ids,items.len(),preview_id,None,None,None,None,true);}
-        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}
+        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}a.proposal_window(ctx);
     })
 }
 pub(crate) fn capture(a:&mut EngCraftDesktopApp,name:&str){
@@ -69,4 +69,19 @@ fn compact_global_guide_from_help_menu_both_languages(){
 #[test]
 fn compact_all_twelve_no_sidebar_guide_in_zh_or_en(){
  for m in ModuleId::ALL{let mut a=EngCraftDesktopApp::blank();a.switch_module(m);assert_no_sidebar_guide(&mut a);a.ui_lang=UiLang::EnUs;assert_no_sidebar_guide(&mut a);}
+}
+
+#[test]
+fn shared_dialogs_bilingual_preview_confirmation_and_recovery_menu(){
+ let mut a=EngCraftDesktopApp::blank();a.ui_lang=UiLang::EnUs;let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+ let root=std::env::temp_dir().join(format!("engos-ui-recovery-{}",Uuid::new_v4()));a.export_dir=root.clone();std::fs::create_dir_all(&root).unwrap();
+ let before=serde_json::to_value(&a.doc).unwrap();
+ full_click(&mut a,&ctx,"File");full_click(&mut a,&ctx,"Automatic backup / recovery");
+ for _ in 0..10{let _=full_frame(&mut a,&ctx,vec![]);}let o=full_frame(&mut a,&ctx,vec![]);
+ assert!(label_pos(&o,"Create recovery copy now").is_some());assert!(label_pos(&o,"No recovery copies yet").is_some());dump(&ctx,o,"UI02F_en_recovery");
+ assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
+ let mut b=EngCraftDesktopApp::blank();b.ui_lang=UiLang::EnUs;b.ai_prompt="建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();b.ai_run_prompt();assert!(b.doc.entities.is_empty());
+ capture(&mut b,"UI02F_en_model_preview");b.ui_lang=UiLang::ZhCn;capture(&mut b,"UI02F_zh_model_preview");b.ui_lang=UiLang::EnUs;
+ let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut b,&ctx,"Confirm add");assert!(!b.doc.entities.is_empty());
+ std::fs::remove_dir_all(root).unwrap();
 }

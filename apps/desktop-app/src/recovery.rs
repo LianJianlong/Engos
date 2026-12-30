@@ -148,17 +148,17 @@ impl EngCraftDesktopApp {
     pub(super) fn recovery_menu(&mut self, ui: &mut Ui) {
         ui.checkbox(
             &mut self.recovery.enabled,
-            "每两分钟备份变更 · 每工程保留五份",
+            crate::localize::tr(ui.ctx(),"每两分钟备份变更 · 每工程保留五份"),
         );
         if self.recovery.worker.is_some() {
             ui.spinner();
-        } else if ui.button("立即创建恢复副本").clicked() {
+        } else if ui.button(crate::localize::tr(ui.ctx(),"立即创建恢复副本")).clicked() {
             self.start_backup(true);
         }
-        ui.label("恢复将替换当前工作区，并建立独立工程。请先保存当前工作。");
+        ui.label(crate::localize::tr(ui.ctx(),"恢复将替换当前工作区，并建立独立工程。请先保存当前工作。"));
         let paths = files(&self.export_dir.join(".engos-recovery"));
         if paths.is_empty() {
-            ui.label("暂无恢复副本");
+            ui.label(crate::localize::tr(ui.ctx(),"暂无恢复副本"));
         }
         egui::ScrollArea::vertical()
             .max_height(280.)
@@ -166,7 +166,7 @@ impl EngCraftDesktopApp {
                 for path in paths {
                     let name = path.file_stem().unwrap().to_string_lossy();
                     ui.menu_button(name.to_string(), |ui| {
-                        if ui.button("确认恢复为独立副本").clicked() {
+                        if ui.button(crate::localize::tr(ui.ctx(),"确认恢复为独立副本")).clicked() {
                             match self.recover(&path) {
                                 Ok(true) => self.notify("已恢复未提交工作草图；工程修订未变，请先应用草图再保存新文件", false),
                                 Ok(false) => self.notify("已恢复，请保存新文件", false),

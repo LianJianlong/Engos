@@ -15,7 +15,7 @@ impl EngCraftDesktopApp {
                     .all(|c| c.is_alphanumeric() || "_- ".contains(c));
             let file = format!("{base}.ecp");
             if ui
-                .add_enabled(valid, egui::Button::new("另存为新文件"))
+                .add_enabled(valid, egui::Button::new(crate::localize::tr(ui.ctx(),"另存为新文件")))
                 .clicked()
             {
                 let result = (|| -> Result<(), String> {
@@ -41,7 +41,7 @@ impl EngCraftDesktopApp {
             if ui
                 .add_enabled(
                     valid && self.export_dir.join(&file).is_file(),
-                    egui::Button::new("打开此文件"),
+                    egui::Button::new(crate::localize::tr(ui.ctx(),"打开此文件")),
                 )
                 .clicked()
             {
@@ -129,13 +129,13 @@ impl EngCraftDesktopApp {
                 });
                 ui.small(self.export_dir.display().to_string());
                 if files.is_empty() {
-                    ui.label("目录中暂无工程包");
+                    ui.label(crate::localize::tr(ui.ctx(),"目录中暂无工程包"));
                 }
                 ScrollArea::vertical().max_height(280.).show(ui, |ui| {
                     for entry in files {
                         let name = entry.file_name().to_string_lossy().to_string();
                         ui.menu_button(&name, |ui| {
-                            ui.label("将替换当前工程");
+                            ui.label(crate::localize::tr(ui.ctx(),"将替换当前工程"));
                             action!(ui, "确认打开", self.open_project(name.clone()));
                         });
                     }
@@ -220,18 +220,18 @@ impl EngCraftDesktopApp {
                 });
             });
             ui.menu_button(crate::localize::tr(ui.ctx(),"显示设置"), |ui| {
-                ui.checkbox(&mut self.vp.show_grid, "绘图网格");
+                ui.checkbox(&mut self.vp.show_grid, crate::localize::tr(ui.ctx(),"绘图网格"));
                 ui.checkbox(&mut self.vp.show_ref_planes, crate::localize::tr(ui.ctx(),"基准面"));
-                ui.checkbox(&mut self.vp.show_origin, "原点");
-                ui.checkbox(&mut self.vp.show_fea_mesh, "示意网格");
+                ui.checkbox(&mut self.vp.show_origin, crate::localize::tr(ui.ctx(),"原点"));
+                ui.checkbox(&mut self.vp.show_fea_mesh, crate::localize::tr(ui.ctx(),"示意网格"));
                 ui.checkbox(&mut self.vp.exploded_view, crate::localize::tr(ui.ctx(),"爆炸视图"));
-                ui.checkbox(&mut self.left_pane_visible, "左侧管理器");
-                ui.checkbox(&mut self.display_pane_open, "显示窗格");
+                ui.checkbox(&mut self.left_pane_visible, crate::localize::tr(ui.ctx(),"左侧管理器"));
+                ui.checkbox(&mut self.display_pane_open, crate::localize::tr(ui.ctx(),"显示窗格"));
                 action!(ui, "显示全部构件", self.hidden_ids.clear());
             });
             action!(ui, "二维工程图", self.navigate(ModuleId::Drawing2D));
             ui.menu_button(crate::localize::tr(ui.ctx(),"三维剖面视图"), |ui| {
-                ui.checkbox(&mut self.vp.section_view_enabled, "启用剖切");
+                ui.checkbox(&mut self.vp.section_view_enabled, crate::localize::tr(ui.ctx(),"启用剖切"));
                 self.vp.section_settings(ui);
             });
             action!(ui, "局部放大", {
@@ -312,7 +312,7 @@ impl EngCraftDesktopApp {
             action!(ui, "显示任务窗格", self.task_tab = TaskTab::Tree);
             action!(ui, "显示 AI 助手", self.task_tab = TaskTab::Ai);
             let mut show = !self.manager.hide_status;
-            if ui.checkbox(&mut show, "显示状态栏").changed() {
+            if ui.checkbox(&mut show, crate::localize::tr(ui.ctx(),"显示状态栏")).changed() {
                 self.manager.hide_status = !show;
             }
             action!(ui, "重置面板布局", {

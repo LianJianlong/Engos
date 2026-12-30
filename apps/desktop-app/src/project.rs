@@ -421,28 +421,28 @@ impl EngCraftDesktopApp {
                                 "几何" => {
                                     ui.label(e.category.as_str());
                                     ui.label(format!("{} · {}", e.assembly_group, e.storey));
-                                    ui.label(format!(
+                                    ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                         "长 × 宽 × 高 (mm)\n{} × {} × {}",
                                         e.dims.length.to_decimal_mm(),
                                         e.dims.width.to_decimal_mm(),
                                         e.dims.height.to_decimal_mm()
-                                    ));
-                                    ui.label(format!(
+                                    )));
+                                    ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                         "原点 (mm)\n{}, {}, {}",
                                         e.origin.x.to_decimal_mm(),
                                         e.origin.y.to_decimal_mm(),
                                         e.origin.z.to_decimal_mm()
-                                    ));
+                                    )));
                                     if let Some(v) = e.property_overrides.get("cad.volume_m3") {
-                                        ui.label(format!("体积 {v} m³"));
+                                        ui.label(crate::localize::tr_message(ui.ctx(),format!("体积 {v} m³")));
                                     }
                                 }
                                 "时间" => {
                                     ui.label(&e.time.phase_label);
-                                    ui.label(format!(
+                                    ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                         "第 {} 至 {} 天",
                                         e.time.start_day, e.time.end_day
-                                    ));
+                                    )));
                                     ui.label(if e.time.is_temporary {
                                         "临时构件"
                                     } else {
@@ -460,7 +460,7 @@ impl EngCraftDesktopApp {
                                             ui.horizontal_wrapped(|ui| {
                                                 if ui
                                                     .link(format!("{k} · {value}"))
-                                                    .on_hover_text("载入编辑")
+                                                    .on_hover_text(crate::localize::tr(ui.ctx(),"载入编辑"))
                                                     .clicked()
                                                 {
                                                     key = k.into();
@@ -474,15 +474,15 @@ impl EngCraftDesktopApp {
                                     }
                                     ui.add(
                                         egui::TextEdit::singleline(&mut key)
-                                            .hint_text("属性名称")
+                                            .hint_text(crate::localize::tr(ui.ctx(),"属性名称"))
                                             .desired_width(f32::INFINITY),
                                     );
                                     ui.add(
                                         egui::TextEdit::singleline(&mut val)
-                                            .hint_text("属性值")
+                                            .hint_text(crate::localize::tr(ui.ctx(),"属性值"))
                                             .desired_width(f32::INFINITY),
                                     );
-                                    if ui.small_button("添加 / 更新同名属性").clicked() {
+                                    if ui.small_button(crate::localize::tr(ui.ctx(),"添加 / 更新同名属性")).clicked() {
                                         action = Some((key.clone(), Some(val.clone())));
                                     }
                                     if let Some((name, value)) = action {
@@ -508,14 +508,14 @@ impl EngCraftDesktopApp {
                                     if let Some(mat) = profile {
                                         match title {
                                             "物理" => {
-                                                ui.label(format!(
+                                                ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                                     "密度 {} kg/m³",
                                                     mat.physical.density_kg_m3
-                                                ));
-                                                ui.label(format!(
+                                                )));
+                                                ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                                     "弹性模量 {} MPa",
                                                     mat.physical.youngs_modulus_mpa
-                                                ));
+                                                )));
                                             }
                                             "材料" => {
                                                 ui.label(&mat.name);
@@ -524,20 +524,20 @@ impl EngCraftDesktopApp {
                                             }
                                             _ => {
                                                 let c = &mat.cost;
-                                                ui.label(format!(
+                                                ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                                     "综合单价 {} {:?}/{}",
                                                     c.composite_unit_rate(),
                                                     c.currency,
                                                     c.unit
-                                                ));
-                                                ui.label(format!(
+                                                )));
+                                                ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                                     "材料 {} · 人工 {}",
                                                     c.material_rate, c.labor_rate
-                                                ));
-                                                ui.label(format!(
+                                                )));
+                                                ui.label(crate::localize::tr_message(ui.ctx(),format!(
                                                     "机械 {} · 分包 {}",
                                                     c.plant_rate, c.subcontract_rate
-                                                ));
+                                                )));
                                             }
                                         }
                                     } else {

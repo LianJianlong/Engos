@@ -553,7 +553,7 @@ impl EngCraftDesktopApp {
                 Self::prop_sim_row(ui,"筛查系数（非规范）",&mut self.sim_state.screen_factor_input);
                 ui.checkbox(
                     &mut self.sim_state.gravity_enabled,
-                    "启用自重重力场 (g = 9.81 m/s²)",
+                    crate::localize::tr(ui.ctx(),"启用自重重力场 (g = 9.81 m/s²)"),
                 );
             }
             match self.sim_state.domain{
@@ -583,7 +583,7 @@ impl EngCraftDesktopApp {
                 });
             ui.checkbox(
                 &mut self.vp.show_fea_mesh,
-                "显示视口示意网格（非有限元求解）",
+                crate::localize::tr(ui.ctx(),"显示视口示意网格（非有限元求解）"),
             );
         });
         }

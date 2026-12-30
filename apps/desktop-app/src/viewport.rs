@@ -1094,7 +1094,7 @@ pub fn show_viewport(
         );
         let mut c_ui = ui.new_child(egui::UiBuilder::new().max_rect(c_rect.shrink(5.0)));
         c_ui.vertical(|ui| {
-            ui.label(egui::RichText::new("快捷操作菜单").strong().size(10.5).color(SW_BLUE));
+            ui.label(egui::RichText::new(crate::localize::tr(ui.ctx(),"快捷操作菜单")).strong().size(10.5).color(SW_BLUE));
             if ui.selectable_label(false, crate::localize::tr(ui.ctx(),"编辑属性 / 方程式 (M)")).clicked() {
                 vp.context_menu_entity = None;
                 action = ViewportAction::EditEntityProperties(ctx_id);

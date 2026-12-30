@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 const KEY:&str="engos.ui.language";
 pub(super) fn set_context(ctx:&egui::Context,lang:UiLang){ctx.data_mut(|d|d.insert_temp(egui::Id::new(KEY),lang==UiLang::EnUs));}
 pub(super) fn english(ctx:&egui::Context)->bool{ctx.data(|d|d.get_temp::<bool>(egui::Id::new(KEY)).unwrap_or(false))}
-fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROPS_ANALYSIS_ASSEMBLY_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MOTION_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/COST_AUDIT_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VO_SYNC_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
+fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROPS_ANALYSIS_ASSEMBLY_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MOTION_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/COST_AUDIT_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VO_SYNC_UI_EN.tsv").lines()).chain(include_str!("../../../docs/SHARED_DIALOG_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
 pub(super) fn tr<'a>(ctx:&egui::Context,s:&'a str)->&'a str{if english(ctx){labels().get(s).copied().unwrap_or(s)}else{s}}
 /// Dynamic UI-owned diagnostics are translated by complete literal templates.
 /// Captures are opaque data (IDs, names, exact quantities) and are never replaced.
@@ -93,4 +93,14 @@ fn cad_diagnostic_localization_preserves_raw_captures(){
  // A user name may contain a separator; we do not transform captured text.
  assert_eq!(tr_message(&ctx,"目标 · 对象 ABC-原件"),"Target · object ABC-原件");
  set_context(&ctx,UiLang::ZhCn);assert_eq!(tr_message(&ctx,"轮廓面积不足"),"轮廓面积不足");
+}
+
+#[test]
+fn shared_ui_diagnostics_keep_paths_and_state(){
+ let ctx=egui::Context::default();set_context(&ctx,UiLang::EnUs);
+ assert_eq!(tr_message(&ctx,"已保存已提交工程（未提交草图未纳入；先应用草图再保存）：工程 A/客户原名.ecp"),"Committed project saved (uncommitted sketch excluded; apply and save): 工程 A/客户原名.ecp");
+ assert_eq!(tr_message(&ctx,"F3 对象捕捉 (OSNAP): 开"),"F3 object snap: On");
+ assert_eq!(tr_message(&ctx,"新增 3 个构件 · 尺寸与坐标单位 mm"),"3 new components · Dimensions and coordinates in mm");
+ assert_eq!(tr_message(&ctx,"清单行数  10 → 11"),"BOQ rows 10 → 11");
+ set_context(&ctx,UiLang::ZhCn);assert_eq!(tr_message(&ctx,"工程已变化，请取消后重新预览"),"工程已变化，请取消后重新预览");
 }

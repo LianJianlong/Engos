@@ -1,0 +1,299 @@
+可输入「打开审计」「切换到 07」「项目概况」。	Commands: “打开审计”, “切换到 07”, or “项目概况” (Chinese command syntax).
+解析指令	Parse command
+AI 建模与 DXF 重建	AI modeling & DXF rebuild
+1. 自然语言参数化建模 (NL → 3D)	1. Natural-language parametric modeling
+水泵撬块	Pump skid
+保温外墙	Insulated exterior wall
+预览构件	Preview component
+2. DXF 2D 图纸 → 3D 构件重建	2. DXF drawing to 3D component
+解析二维 DXF 线段与标高文字，自动生成零浮点三维墙体与设备包络。	Parse DXF lines and elevation text into 3D wall/equipment envelopes using exact dimensions.
+导入 DXF 图形	Import DXF
+3. 工程 MCP 工具目录 (AI Agent Ready)	3. Engineering MCP tools
+已注册 {} 个确定性工程 MCP 工具:	{0} deterministic engineering MCP tools registered:
+快捷操作菜单	Quick actions
+启用自重重力场 (g = 9.81 m/s²)	Include self-weight (g = 9.81 m/s²)
+显示视口示意网格（非有限元求解）	Show viewport reference grid (not FE mesh)
+需安装 Python 3.12 和可选 CAD 扩展	Requires Python 3.12 and optional CAD extension
+查看安装指南	Installation guide
+STEP / IFC 读入为参照网格，DXF 闭合轮廓拉伸	STEP/IFC import as reference mesh; DXF closed profiles extrude
+另存为新文件	Save as new file
+打开此文件	Open this file
+目录中暂无工程包	No project bundles in this folder
+将替换当前工程	Current project will be replaced
+绘图网格	Drawing grid
+原点	Origin
+示意网格	Reference grid
+左侧管理器	Left manager
+显示窗格	Display pane
+启用剖切	Enable section cut
+显示状态栏	Show status bar
+OBJ · 毫米 · 仅包围盒，不保留网格与材质	OBJ · mm · Bounding boxes only, no original mesh or material
+导出 exports/model.obj	Export exports/model.obj
+追加 exports/import.obj 为草稿	Append exports/import.obj as draft
+载入编辑	Load for editing
+属性名称	Property name
+属性值	Property value
+添加 / 更新同名属性	Add / update property
+撤销批量建模	Undo batch modeling
+重做批量建模	Redo batch modeling
+建模预览	Model preview
+工程已变化，请取消后重新预览	Project changed; cancel and preview again
+确认添加	Confirm add
+固定纳米尺寸与十进制财务；轮廓布尔与数值几何另标精度	Exact nanometer dimensions and decimal finance; contour/ numerical geometry accuracy declared separately
+行业常用模块	Common industry modules
+生成 14m 悬臂式挡土墙 (Exact-nm)	Create 14m cantilever retaining wall (exact nm)
+生成 12m 综合管网土方沟槽	Create 12m utility trench
+刷新竖向标高与挖填方平衡	Refresh elevations and cut/fill balance
+生成 C40 核心剪力墙 (6000×300×4500)	Create C40 core shear wall (6000×300×4500)
+生成 13.6m 跨框架主梁 (400×750)	Create 13.6m frame beam (400×750)
+生成单元式玻璃幕墙立面	Create unitized curtain wall
+当前墙体原生贯通洞口 1200×1000（待计量复核）	Native through-opening 1200×1000 (quantity review required)
+生成 7.5m 双向沥青路基结构层	Create 7.5m two-way asphalt road layers
+生成 18m 混凝土防撞护栏 (Jersey)	Create 18m concrete Jersey barrier
+生成道路排水管沟 (Exact-nm)	Create road drainage trench (exact nm)
+生成 14m 跨预应力箱梁 (3200×1800)	Create 14m prestressed box girder (3200×1800)
+生成桥墩与盖梁 (1800×2200×4800)	Create pier and cap beam (1800×2200×4800)
+静力解析（仅实心矩形梁）	Static analysis (solid rectangular beam only)
+生成模块化水泵钢撬块 (40ft DfMA)	Create modular steel pump skid (40ft DfMA)
+生成 DN200 SS316L 扫描管线	Create DN200 SS316L swept pipe
+生成 Ø1400 旋转压力缓冲罐	Create Ø1400 revolved pressure vessel
+生成 3200A 屏蔽铜母线槽 (EMC)	Create 3200A shielded copper busway (EMC)
+生成全专业综合管廊模块	Create multidisciplinary utility module
+生成 C40 核心剪力墙 (BIM)	Create C40 core shear wall (BIM)
+生成模块化水泵撬块 (MEP)	Create modular pump skid (MEP)
+生成 14m 预应力箱梁 (Bridge)	Create 14m prestressed box girder (Bridge)
+精确三维尺寸测量 (Exact-nm)	Exact 3D measurement (nm)
+空间最小净距 / 干涉检测	Minimum clearance / interference
+点击切换单位制 (MMGS / MKS / IPS，底层恒定 Exact i128 nm)	Switch units (MMGS / MKS / IPS; exact i128 nm internally)
+显示设置▼	Display settings ▼
+Autodesk / 视口显示设置	Viewport display settings
+显示绘图网格 (GRID / F7)	Show drawing grid (F7)
+显示基准面 (前/上/右)	Show reference planes (front/top/right)
+剖面视图 (Section Cut)	Section view
+叠加示意网格（非求解网格）	Overlay reference grid (not solver mesh)
+爆炸视图 (Exploded)	Exploded view
+四视图 / 单视图切换	Toggle quad / single view
+展开 / 折叠 Display Pane 显示窗格	Expand / collapse display pane
+✓ 确定	✓ Confirm
+× 取消	× Cancel
+拉伸凸台 / 零浮点草图 (Exact mm)	Extrude / exact sketch (mm)
+名称:	Name:
+应用	Apply
+显示管理器 (DisplayManager)	Display manager
+场景背景亮度 (SolidWorks Scene)	Scene background brightness
+显示模型原点 (0,0,0)	Show model origin (0,0,0)
+显示工程网格	Show engineering grid
+启用 Z 向剖面视图 (Section View)	Enable Z section view
+全部显示	Show all
+重置透明	Reset transparency
+回退复位	Reset view
+标准工程视图与多视口切换	Standard engineering views
+参考 SOLIDWORKS View Palette，一键切换视图或生成 2D 工程图：	Switch views or create a 2D drawing:
+■ 打开 2D 工程图图纸 (ISO A3 三视图)	■ Open 2D drawing (ISO A3)
+■ 切换 3D 四视图分屏 (Quad Viewport)	■ Switch to quad viewport
+等轴测 (ISO)	Isometric
+俯视 (Top)	Top
+前视 (Front)	Front
+右视 (Right)	Right
+↗ 导出 AutoCAD 2D 图纸 (.dxf)	↗ Export 2D drawing (.dxf)
+工作区布景与显示状态	Workspace display settings
+图形区域布景 (Scene Background)	Viewport background
+快捷实体显示控制	Quick entity visibility
+切换 Z 向剖面视图 (Section View)	Toggle Z section view
+恢复全部隐藏与半透明实体	Restore hidden / translucent entities
+2D DXF 矢量解析 → 参数化 3D	2D DXF vectors to parametric 3D
+预览 DXF 重建	Preview DXF rebuild
+模型	Model
+图纸1 (A3)	Sheet 1 (A3)
+构件 / 复合子目	Component / composite item
+计费量	Billable quantity
+零浮点扣减审计公式	Exact deduction audit formula
+独立活动计划的已计价直接成本曲线与时段检查显示在活动面板；非项目旧5D现金流。	Legacy cash-flow is separate from cost curves for independent activity plans.
+月度周期	Month
+活跃构件	Active components
+当期资金	Period cost
+累计资金 (5D S-Curve)	Cumulative cost (5D S-curve)
+欢迎使用 Engos	Welcome to Engos
+将替换当前工作区，请先保存未保存的修改。	The current workspace will be replaced. Save unsaved changes first.
+确认新建空白工程	Confirm new empty project
+选择文档与工程视图模式 (零浮点 i128 nm 内核):	Choose document and view mode (exact i128 nm kernel):
+打开本地工程包 (.ecp)	Open local project bundle (.ecp)
+AI 自然语言快速建模	AI-assisted natural-language modeling
+每两分钟备份变更 · 每工程保留五份	Back up changes every two minutes · Keep five per project
+立即创建恢复副本	Create recovery copy now
+恢复将替换当前工作区，并建立独立工程。请先保存当前工作。	Recovery replaces the current workspace and creates a separate project. Save current work first.
+暂无恢复副本	No recovery copies yet
+确认恢复为独立副本	Recover as separate copy
+装配定位预览（未提交）	Assembly placement preview (not committed)
+已另存已提交工程；未提交草图未纳入，请先应用草图再保存	Saved committed project as a new file; apply sketch and save to include uncommitted changes
+已另存已提交工程；未确认特征/重建预览未纳入	Saved committed project as a new file; unconfirmed feature/rebuild preview excluded
+已另存为新工程文件	Saved as new project file
+恢复副本序列化失败	Recovery copy serialization failed
+自动备份失败 {e}	Automatic backup failed: {0}
+自动备份线程异常	Automatic backup worker failed
+已恢复未提交工作草图；工程修订未变，请先应用草图再保存新文件	Uncommitted working sketch recovered; revision unchanged. Apply sketch before saving new file.
+已恢复，请保存新文件	Recovered; save as a new file
+DXF 高度	DXF height
+经典蓝白	Classic blue-white
+纯白	Plain white
+深灰	Dark gray
+● 经典 SolidWorks 蓝白渐变	● Classic blue-white gradient
+● 纯白出版布景 (Plain White)	● Plain white
+● 深色工业布景 (Studio Dark)	● Studio dark
+切换工作模块	Switch module
+新增 {} 个构件 · 尺寸与坐标单位 mm	{0} new components · Dimensions and coordinates in mm
+{l} × {w} × {h}   原点 ({x}, {y}, {z})	{0} × {1} × {2}   Origin ({3}, {4}, {5})
+未指定材料	Material unspecified
+清单行数  {} → {}	BOQ rows {0} → {1}
+总质量  {} → {} kg	Total mass {0} → {1} kg
+工期  {} → {} 天	Duration {0} → {1} days
+干涉/候选  {} → {}	Interference/candidates {0} → {1}
+含税总价  {} {} → {}	Total incl. tax {0} {1} → {2}
+含税变化  {} {}	Change incl. tax {0} {1}
+未识别出可建模的对象，工程未修改	No recognized modelable object; project unchanged
+工程已变化，请重新预览	Project changed; preview again
+已添加 {} 个构件，可在编辑菜单撤销	{0} components added; undo in Edit menu
+已重做并重新核算	Redone and recalculated
+长 × 宽 × 高 (mm)\n{} × {} × {}	Length × width × height (mm)\n{0} × {1} × {2}
+原点 (mm)\n{}, {}, {}	Origin (mm)\n{0}, {1}, {2}
+体积 {v} m³	Volume {0} m³
+第 {} 至 {} 天	Day {0} to {1}
+密度 {} kg/m³	Density {0} kg/m³
+弹性模量 {} MPa	Elastic modulus {0} MPa
+综合单价 {} {:?}/{}	Composite rate {0} {1}/{2}
+材料 {} · 人工 {}	Material {0} · Labour {1}
+机械 {} · 分包 {}	Plant {0} · Subcontract {1}
+{} — 快速参数构件	{0} — Quick parametric component
+6D碳排: {} tCO2e	6D carbon: {0} tCO2e
+总造价	Total cost
+直接BOQ	Direct BOQ
+隐藏构件: {} | 半透明构件: {}	Hidden: {0} | Translucent: {1}
+保存工程	Save project
+已绑定材料 {pid}	Material assigned: {0}
+材料未改变	Material unchanged
+目标材料不存在	Target material does not exist
+CAD 正在后台处理	CAD operation running in background
+工程已变更，请重新导入	Project changed; reimport
+已导出 {}	Exported {0}
+请放入 {}	Place file in {0}
+存在未计价项，不能标记完整算价	Unpriced items remain; cannot mark costing complete
+工作流程已结束。可返回任一步复核，或保存工程包	Workflow ended; return to any step for review or save the project bundle
+工程图存在待复核关联尺寸，不能标记完成	Drawing has associative dimensions awaiting review; cannot mark complete
+已转到第一项待处理步骤	Moved to first pending step
+材料与几何/算量不完整，先修复再完成	Material / geometry / takeoff incomplete; repair before completion
+模型存在待复核特征，请先检查来源或前置几何，不能标记完成	Model features require review; check source or predecessor geometry before completion
+空白图框尚无可见模型视图，不能标记工程图完成	Blank sheet has no visible model view; drawing cannot be marked complete
+{} 的参数无效：{key}，重建已取消	Invalid parameter for {0}: {1}; rebuild cancelled
+交付包导出失败 {e}	Delivery bundle export failed: {0}
+交付包已导出 {}	Delivery bundle exported: {0}
+已打开独立窗口	Independent window opened
+已重建 {} 件，清单 {} 行	Rebuilt {0} components and {1} quantity rows
+没有其他待处理步骤	No other pending steps
+独立实例运输/吊装包络尚未实现；不以源构件DfMA代替	Independent instance transport/lifting envelope not implemented; source DfMA is not a substitute
+请先应用或取消当前草图/特征预览	Apply or cancel the current sketch / feature preview
+请先运行有效当前算例，生成未执行的外部复核模板	Run a valid current case before generating an unexecuted external review template
+请先选择一个构件作为净距测量基准	Select a reference component for clearance measurement
+还需要一个构件进行净距对比	Select one more component for clearance comparison
+已导入 {count} 个包围盒	Imported {0} bounding boxes
+已新建空白工程	New empty project created
+构件属性已更新，Ctrl+S 保存工程	Component properties updated; Ctrl+S to save
+计划涉及锁定构件，未修改工期	Schedule includes locked components; dates unchanged
+后续修改已使本次撤销失效	Later edits invalidated this undo
+已撤销本批构件并重新核算	Batch undone and recalculated
+6D 隐含碳总计: {} tCO2e	6D embodied carbon total: {0} tCO2e
+Ctrl+Q: 已更新模型、经验证算量与已知造价	Ctrl+Q: Model, verified quantities and known cost updated
+不支持的格式 {fmt}	Unsupported format {0}
+位置和尺寸必须是整数毫米	Coordinates and dimensions must be integer mm
+写入文件失败: {e}	File write failed: {0}
+创建导出目录失败: {e}	Cannot create export directory: {0}
+制造业: 已生成 3200A 屏蔽铜母线槽 (EMC SE≥65dB)	Manufacturing: 3200A shielded copper busway template created (SE≥65dB template label; not certification)
+制造业: 已生成 4800×2200×2200mm 模块化水泵钢结构撬块 (满足 40ft DfMA)	Manufacturing: 4800×2200×2200 mm modular steel pump skid template (40ft DfMA envelope)
+单位制已切换为 {}	Units switched to {0}
+土方平衡: 挖 {}m³ / 填 {}m³	Earthwork balance: cut {0} m³ / fill {1} m³
+地块土方: 挖方 {} m³ / 填方 {} m³ / 净平衡 {} m³	Site earthworks: cut {0} m³ / fill {1} m³ / net {2} m³
+地块规划: 已生成 12m 综合管网土方沟槽 (已联动挖填平衡)	Site planning: 12m utility trench created (cut/fill updated)
+地块规划: 已生成 14m 悬臂式钢筋混凝土挡土墙 (Exact-nm)	Site planning: 14m RC cantilever retaining wall template created (exact nm)
+地块规划土方: 挖方 {}m³ / 填方 {}m³	Site cut {0} m³ / fill {1} m³
+多币种切换: 当前显示币种已切换为 {}	Display currency switched to {0}
+已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}	Committed project saved (uncommitted sketch excluded; apply and save): {0}
+已保存已提交工程（未确认4D场景预览未纳入）：{}	Committed project saved (unconfirmed 4D scenario excluded): {0}
+已保存已提交工程（未确认活动计划预览未纳入）：{}	Committed project saved (unconfirmed activity plan excluded): {0}
+已保存已提交工程（未确认特征/重建预览未纳入）：{}	Committed project saved (unconfirmed feature/rebuild excluded): {0}
+已保存已提交工程（未确认的实例事务预览未纳入）：{}	Committed project saved (unconfirmed instance transaction excluded): {0}
+已保存已确认工程（未确认计量规则预览未纳入）：{}	Confirmed project saved (unconfirmed measurement rule preview excluded): {0}
+已保存直线草图 · L 继续绘制	Line sketch saved · L to continue
+已切换行业: {} — 专用工具 [{}] ({})	Industry changed: {0} — tools [{1}] ({2})
+已刷新工程量、来源校验与项目计量规则	Quantities, provenance checks and project measurement rules refreshed
+已取消当前命令	Current command cancelled
+已成功导出至本地文件: {}	Exported to local file: {0}
+已打开本地 .ecp 工程包 ({}, Rev {}, {} 构件)	Opened local .ecp bundle ({0}, Rev {1}, {2} components)
+已知质量与计量: 共 {} 条子目，已知物理质量 {} kg	Known mass and quantity: {0} rows, known physical mass {1} kg
+已确认拉伸凸台并添加至特征树 (Draft，待成对赋码 PBS+CBS)	Extrusion confirmed and added to feature tree (draft; assign PBS/CBS pair)
+已记录原生墙贯通洞口（商业计量按项目规则，待核）；非CAD布尔实体切除	Native wall through-opening recorded (project measurement basis requires review); not a CAD Boolean cut
+已重算工程量、造价和约束	Quantities, cost and constraints recalculated
+建筑结构: 已生成 13.6m 跨 C40 框架主梁 (400×750mm)	Building: 13.6m C40 frame beam template (400×750 mm)
+建筑结构: 已生成 C40 剪力墙 6000×300×4500mm	Building: C40 shear wall template (6000×300×4500 mm)
+建筑结构: 已生成单元式玻璃幕墙立面 13600×4500mm	Building: unitized curtain wall template (13600×4500 mm)
+当前为施工位姿回放，未执行MuJoCo动力学	Construction pose replay only; MuJoCo dynamics not run
+当前为独立实例空间；请导出实例装配JSON，或切回设计源空间显式导出源模型/清单	Independent instance space; export assembly JSON or switch to design source for model / quantities
+当前无待确认命令	No pending command
+打包 .ecp 失败: {e}	Cannot pack .ecp: {0}
+扫描管线特征已生成 (DN200 SS316L, 7600mm Exact-nm) — 待成对绑定 PBS+CBS	Swept pipe feature created (DN200 SS316L, 7600 mm exact nm) — PBS/CBS pair pending
+拉伸切除/开洞: 请先选中一个构件	Extruded cut/opening: select a component first
+拦截成功 -> {e}	Blocked: {0}
+放样凸台已生成: 变截面镀锌风管过渡段 4200×1100×650mm	Loft created: galvanized duct transition 4200×1100×650 mm
+旋转凸台已生成: Ø1400×2600mm SS316L 压力缓冲罐 (Exact-nm)	Revolved template created: Ø1400×2600 mm SS316L pressure vessel (exact nm)
+旧原生洞口入口仅支持未锁定墙体；楼板/实体切除请使用明确CAD特征或计量复核方向	Legacy opening supports unlocked walls only; for slabs/body cuts use explicit CAD features or verify measurement orientation
+未找到 {}，请先点击【保存 .ecp】生成本地包	{0} not found; save .ecp to create local bundle
+桥梁工程: 已生成 14m 跨预应力混凝土箱梁 (3200×1800mm)	Bridge: 14m prestressed concrete box girder template (3200×1800 mm)
+桥梁工程: 已生成桥墩及盖梁 1800×2200×4800mm	Bridge: pier and cap beam template 1800×2200×4800 mm
+洞口未提交：{e}	Opening not committed: {0}
+筋特征 (Rib) 已生成: S355 结构加劲肋 2400×220×450mm	Rib created: S355 stiffener 2400×220×450 mm
+精确测量 ({}): L={}mm × W={}mm × H={}mm	Exact measurement ({0}): L={1} mm × W={2} mm × H={3} mm
+线性阵列: 请先选中一个构件	Linear pattern: select component first
+线性阵列成功: 已按零浮点精确间距生成阵列副本并联动重算 BOQ	Linear pattern copies created at exact spacing; BOQ recalculated
+综合工程: 已生成全专业综合管廊模块 (建筑+暖通+给排水+强电)	Multidisciplinary utility module created (building, HVAC, plumbing, power)
+解析 .ecp 失败: {e}	Cannot parse .ecp: {0}
+该文件包含恢复草稿，请通过自动备份与恢复菜单打开为独立副本	This file contains a recovery draft; open as separate copy via backup/recovery menu
+请先在视口中选取两个点，或按 Esc 取消	Select two viewport points or press Esc to cancel
+请先确认草图/模型并选择有效目标构件	Confirm sketch/model and select a valid target
+请先选中一个构件再运行仿真	Select a component before running analysis
+请先选择待测构件	Select a component to measure
+请配置当前构件的算例边界与依据，再明确运行；不会复用其他构件载荷	Configure current component boundary and basis before running; other component loads are not reused
+轮廓已完成 · 可调整高度，Enter 确认拉伸，Esc 取消	Profile complete · Adjust height, Enter to extrude, Esc to cancel
+道路工程: 已生成 18m 混凝土防撞护栏 (Jersey Barrier)	Road: 18m concrete Jersey barrier template
+道路工程: 已生成 7.5m 双向两车道沥青路基结构层	Road: 7.5m two-way asphalt road layers template
+镜像完成: 已沿中心基准面 (Y=5000mm) 零浮点对称生成构件	Mirror completed: exact symmetric component about Y=5000 mm
+镜像特征: 请先选中一个构件	Mirror: select component first
+长、宽、高均需至少 100 mm	Length, width and height must each be at least 100 mm
+F10 极轴追踪 (POLAR): 开	F10 polar tracking: On
+F10 极轴追踪 (POLAR): 关	F10 polar tracking: Off
+F10 极轴追踪 (POLAR): {}	F10 polar tracking: {0}
+F3 对象捕捉 (OSNAP): 开	F3 object snap: On
+F3 对象捕捉 (OSNAP): 关	F3 object snap: Off
+F3 对象捕捉 (OSNAP): {}	F3 object snap: {0}
+F7 绘图网格 (GRID): 开	F7 drawing grid: On
+F7 绘图网格 (GRID): 关	F7 drawing grid: Off
+F7 绘图网格 (GRID): {}	F7 drawing grid: {0}
+F8 正交模式 (ORTHO): 开	F8 orthogonal mode: On
+F8 正交模式 (ORTHO): 关	F8 orthogonal mode: Off
+F8 正交模式 (ORTHO): {}	F8 orthogonal mode: {0}
+Shift+F9 栅格捕捉 (SNAP): 开	Shift+F9 grid snap: On
+Shift+F9 栅格捕捉 (SNAP): 关	Shift+F9 grid snap: Off
+Shift+F9 栅格捕捉 (SNAP): {}	Shift+F9 grid snap: {0}
+对象捕捉 (OSNAP): 开	Object snap: On
+对象捕捉 (OSNAP): 关	Object snap: Off
+对象捕捉 (OSNAP): {}	Object snap: {0}
+极轴追踪: 开	Polar tracking: On
+极轴追踪: 关	Polar tracking: Off
+极轴追踪: {}	Polar tracking: {0}
+栅格捕捉 (SNAP): 开	Grid snap: On
+栅格捕捉 (SNAP): 关	Grid snap: Off
+栅格捕捉 (SNAP): {}	Grid snap: {0}
+正交模式 (ORTHO): 开	Orthogonal mode: On
+正交模式 (ORTHO): 关	Orthogonal mode: Off
+正交模式 (ORTHO): {}	Orthogonal mode: {0}
+已知质量  {} → {} kg	Known mass {0} → {1} kg
+已计价含税小计  {} {} → {}	Priced subtotal incl. tax {0} {1} → {2}
+已计价含税小计变化  {} {}	Priced subtotal change incl. tax {0} {1}
+存在草稿或未计价项，质量/造价小计不完整；不得作为完整预算。	Draft or unpriced items remain; mass and priced subtotal are incomplete, not a full budget.

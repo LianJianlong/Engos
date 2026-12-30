@@ -73,12 +73,12 @@ impl EngCraftDesktopApp {
         out
     }
     pub(super) fn obj_menu(&mut self, ui: &mut Ui) {
-        ui.label("OBJ · 毫米 · 仅包围盒，不保留网格与材质");
-        if ui.button("导出 exports/model.obj").clicked() {
+        ui.label(crate::localize::tr(ui.ctx(),"OBJ · 毫米 · 仅包围盒，不保留网格与材质"));
+        if ui.button(crate::localize::tr(ui.ctx(),"导出 exports/model.obj")).clicked() {
             self.save_export_file("model.obj", self.obj_text().as_bytes());
             ui.close_menu();
         }
-        if ui.button("追加 exports/import.obj 为草稿").clicked() {
+        if ui.button(crate::localize::tr(ui.ctx(),"追加 exports/import.obj 为草稿")).clicked() {
             let result = std::fs::read_to_string(self.export_dir.join("import.obj"))
                 .map_err(|e| e.to_string())
                 .and_then(|text| bounds(&text));

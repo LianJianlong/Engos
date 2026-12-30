@@ -841,7 +841,7 @@ mod assembly_acceptance{
             egui::SidePanel::left("asm-capture").exact_width(560.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.assembly_panel(ui));});
             egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
                 let preview=a.assembly_preview_scene();
-                if preview.is_some(){ui.colored_label(SW_BLUE,"装配定位预览（未提交）");}
+                if preview.is_some(){ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"装配定位预览（未提交）"));}
                 let scene=preview.as_deref().unwrap_or(&a.doc.entities);
                 show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,scene,&a.hidden_ids,&a.transparent_ids,scene.len(),a.selected_id,None,a.sim_result.as_ref(),None,None,true);
             });

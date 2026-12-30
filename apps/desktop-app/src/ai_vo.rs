@@ -155,7 +155,7 @@ impl EngCraftDesktopApp {
 
     pub(super) fn ai_panel(&mut self, ui: &mut Ui) {
         self.proposal_controls(ui);
-        ui.label("可输入「打开审计」「切换到 07」「项目概况」。");
+        ui.label(crate::localize::tr(ui.ctx(),"可输入「打开审计」「切换到 07」「项目概况」。"));
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -163,50 +163,50 @@ impl EngCraftDesktopApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("解析指令").strong().color(SW_OK))
+                        .button(RichText::new(crate::localize::tr(ui.ctx(),"解析指令")).strong().color(SW_OK))
                         .clicked()
                     {
                         self.ai_run_prompt();
                     }
-                    ui.label(RichText::new("AI 建模与 DXF 重建").strong().size(11.5));
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"AI 建模与 DXF 重建")).strong().size(11.5));
                 });
             });
         ui.add_space(4.0);
 
-        Self::group_box(ui, "1. 自然语言参数化建模 (NL → 3D)", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 自然语言参数化建模 (NL → 3D)"), |ui| {
             ui.add(
                 egui::TextEdit::multiline(&mut self.ai_prompt)
                     .desired_rows(3)
                     .desired_width(f32::INFINITY),
             );
             ui.horizontal_wrapped(|ui| {
-                if ui.small_button("水泵撬块").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"水泵撬块")).clicked() {
                     self.ai_prompt = "建一个 5.5米 x 2.2米 x 2.4米 的钢结构模块化水泵撬块".into();
                 }
-                if ui.small_button("保温外墙").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"保温外墙")).clicked() {
                     self.ai_prompt = "建一道 8米 x 0.3米 x 4.2米 的 PIR 保温外墙".into();
                 }
-                if ui.small_button("预览构件").clicked() {
+                if ui.small_button(crate::localize::tr(ui.ctx(),"预览构件")).clicked() {
                     self.ai_run_prompt();
                 }
             });
         });
 
-        Self::group_box(ui, "2. DXF 2D 图纸 → 3D 构件重建", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. DXF 2D 图纸 → 3D 构件重建"), |ui| {
             ui.label(
-                RichText::new("解析二维 DXF 线段与标高文字，自动生成零浮点三维墙体与设备包络。")
+                RichText::new(crate::localize::tr(ui.ctx(),"解析二维 DXF 线段与标高文字，自动生成零浮点三维墙体与设备包络。"))
                     .size(10.0)
                     .color(SW_MUTED),
             );
-            if ui.button("导入 DXF 图形").clicked() {
+            if ui.button(crate::localize::tr(ui.ctx(),"导入 DXF 图形")).clicked() {
                 self.task_tab=TaskTab::Dxf;
             }
         });
 
-        Self::group_box(ui, "3. 工程 MCP 工具目录 (AI Agent Ready)", |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"3. 工程 MCP 工具目录 (AI Agent Ready)"), |ui| {
             let tools = eng_ai::list_mcp_tools();
             ui.label(
-                RichText::new(format!("已注册 {} 个确定性工程 MCP 工具:", tools.len()))
+                RichText::new(crate::localize::tr_message(ui.ctx(),format!("已注册 {} 个确定性工程 MCP 工具:", tools.len())))
                     .strong()
                     .size(10.0),
             );

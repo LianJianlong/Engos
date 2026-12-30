@@ -150,7 +150,7 @@ impl EngCraftDesktopApp {
                         if states[i] != Pending && ui.button(self.ui_lang.text("重开本步","Reopen")).clicked() {
                             self.doc.workflow.steps[i] = Pending;
                         }
-                        if finished && ui.button("保存工程").clicked() {
+                        if finished && ui.button(crate::localize::tr(ui.ctx(),"保存工程")).clicked() {
                             self.export_format("ecp");
                         }
                     });

@@ -277,8 +277,8 @@ impl EngCraftDesktopApp {
     pub(super) fn exchange_menu(&mut self, ui: &mut Ui) {
         ui.label(self.export_dir.display().to_string());
         if !python().is_file() {
-            ui.label("需安装 Python 3.12 和可选 CAD 扩展");
-            if ui.button("查看安装指南").clicked() {
+            ui.label(crate::localize::tr(ui.ctx(),"需安装 Python 3.12 和可选 CAD 扩展"));
+            if ui.button(crate::localize::tr(ui.ctx(),"查看安装指南")).clicked() {
                 self.guide_open = true;
                 ui.close_menu();
             }
@@ -288,11 +288,11 @@ impl EngCraftDesktopApp {
             ui.spinner();
             return;
         }
-        ui.label("STEP / IFC 读入为参照网格，DXF 闭合轮廓拉伸");
+        ui.label(crate::localize::tr(ui.ctx(),"STEP / IFC 读入为参照网格，DXF 闭合轮廓拉伸"));
         ui.add(
             egui::DragValue::new(&mut self.dxf_height)
                 .range(0.1..=100000.)
-                .prefix("DXF 高度 ")
+                .prefix(format!("{} ",crate::localize::tr(ui.ctx(),"DXF 高度")))
                 .suffix(" mm"),
         );
         for ext in ["step", "ifc", "dxf"] {

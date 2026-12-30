@@ -51,26 +51,29 @@ impl EngCraftDesktopApp {
             &self.fx,
         );
         let checks = evaluate_constraints(&model, &cost, &self.custom_rules);
-        let impact = vec![
+        let mut impact = vec![
             format!("清单行数  {} → {}", self.qto.lines.len(), q.lines.len()),
             format!(
-                "总质量  {} → {} kg",
+                "已知质量  {} → {} kg",
                 self.qto.total_mass_kg, q.total_mass_kg
             ),
             format!("工期  {} → {} 天", self.qto.schedule_days, q.schedule_days),
             format!("干涉/候选  {} → {}", hard(&self.constraints), hard(&checks)),
             format!(
-                "含税总价  {} {} → {}",
+                "已计价含税小计  {} {} → {}",
                 cost.currency.code(),
                 self.cost.grand_total_incl_tax,
                 cost.grand_total_incl_tax
             ),
             format!(
-                "含税变化  {} {}",
+                "已计价含税小计变化  {} {}",
                 cost.currency.code(),
                 cost.grand_total_incl_tax - self.cost.grand_total_incl_tax
             ),
         ];
+        if !q.unclassified_draft_ids.is_empty() || !cost.pricing_issues.is_empty() {
+            impact.push("存在草稿或未计价项，质量/造价小计不完整；不得作为完整预算。".into());
+        }
         self.proposals.pending = Some(Preview {
             revision: self.doc.revision,
             title,
@@ -161,7 +164,7 @@ impl EngCraftDesktopApp {
         if ui
             .add_enabled(
                 enabled && !self.proposals.undo.is_empty(),
-                egui::Button::new("撤销批量建模"),
+                egui::Button::new(crate::localize::tr(ui.ctx(),"撤销批量建模")),
             )
             .clicked()
         {
@@ -170,7 +173,7 @@ impl EngCraftDesktopApp {
         if ui
             .add_enabled(
                 enabled && !self.proposals.redo.is_empty(),
-                egui::Button::new("重做批量建模"),
+                egui::Button::new(crate::localize::tr(ui.ctx(),"重做批量建模")),
             )
             .clicked()
         {
@@ -183,13 +186,13 @@ impl EngCraftDesktopApp {
             return;
         };
         let (mut apply, mut open, mut cancel) = (false, true, false);
-        egui::Window::new("建模预览")
+        egui::Window::new(crate::localize::tr(ctx,"建模预览")).id(egui::Id::new("engos-proposal-dialog"))
             .open(&mut open)
             .default_width(430.)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.strong(&p.title);
-                ui.label(format!("新增 {} 个构件 · 尺寸与坐标单位 mm", p.items.len()));
+                ui.label(crate::localize::tr_message(ui.ctx(),format!("新增 {} 个构件 · 尺寸与坐标单位 mm", p.items.len())));
                 egui::ScrollArea::vertical()
                     .max_height(155.)
                     .show(ui, |ui| {
@@ -204,23 +207,23 @@ impl EngCraftDesktopApp {
                                 e.origin.z,
                             ]
                             .map(FixedLength::to_decimal_mm);
-                            ui.label(format!("{l} × {w} × {h}   原点 ({x}, {y}, {z})"));
-                            ui.small(e.property_id.as_deref().unwrap_or("未指定材料"));
+                            ui.label(crate::localize::tr_message(ui.ctx(),format!("{l} × {w} × {h}   原点 ({x}, {y}, {z})")));
+                            ui.small(e.property_id.as_deref().unwrap_or(crate::localize::tr(ui.ctx(),"未指定材料")));
                         }
                     });
                 ui.separator();
                 for line in &p.impact {
-                    ui.label(line);
+                    ui.label(crate::localize::tr_message(ui.ctx(),line));
                 }
                 let valid = p.revision == self.doc.revision && !self.unconfirmed_feature();
                 if !valid {
-                    ui.colored_label(Color32::DARK_RED, "工程已变化，请取消后重新预览");
+                    ui.colored_label(Color32::DARK_RED, crate::localize::tr(ui.ctx(),"工程已变化，请取消后重新预览"));
                 }
                 ui.horizontal(|ui| {
                     apply = ui
-                        .add_enabled(valid, egui::Button::new("确认添加"))
+                        .add_enabled(valid, egui::Button::new(crate::localize::tr(ui.ctx(),"确认添加")))
                         .clicked();
-                    cancel = ui.button("取消").clicked();
+                    cancel = ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked();
                 });
             });
         if !open || cancel {
