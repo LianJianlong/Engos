@@ -7,7 +7,7 @@ use std::collections::{BTreeMap,BTreeSet};
 struct VersionMeta{author:String,revision:u32,note:String,stamp:String}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize)]
 pub(super) struct Side{
- pub(super) version:i64, revision:u32, sha:String, recorded_sha:bool, meta:Option<VersionMeta>,
+ pub(super) version:i64, revision:u32, pub(super) sha:String, recorded_sha:bool, meta:Option<VersionMeta>,
 }
 #[derive(Debug,Clone,Serialize)]
 struct Change{

@@ -402,13 +402,14 @@ impl EngCraftDesktopApp {
         let spatial_stats =
             ExactSpatialIndex::build(&doc.entities, FixedLength::from_m(5)).compute_stats(&doc.entities);
 
-        let mut export_dir = std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join("exports");
-        if export_dir==PathBuf::from("/exports"){
-            if let Some(home)=std::env::var_os("HOME"){export_dir=PathBuf::from(home).join("Engos").join("exports");}
-        }
-
+        #[cfg(not(test))]
+        let export_dir={
+            let mut dir=std::env::current_dir().unwrap_or_else(|_|PathBuf::from(".")).join("exports");
+            if dir==PathBuf::from("/exports"){
+                if let Some(home)=std::env::var_os("HOME"){dir=PathBuf::from(home).join("Engos").join("exports");}
+            }
+            dir
+        };
         #[cfg(test)]
         let export_dir=std::env::temp_dir().join(format!("engos-test-export-{}",Uuid::new_v4()));
         Self {

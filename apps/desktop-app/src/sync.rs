@@ -1,5 +1,6 @@
 use super::*;
 mod version_review;
+mod task_register;
 use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use rand_core::OsRng;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -13,6 +14,7 @@ enum Page {
     Account,
     Project,
     History,
+    Tasks,
 }
 
 #[derive(Default)]
@@ -35,6 +37,7 @@ pub(super) struct Sync {
     history: Vec<String>,
     versions:version_review::VersionUi,
     pull_preview:Option<version_review::Comparison>,
+    tasks:task_register::TaskUi,
 }
 
 /// Keep the original Windows data directory; use the standard per-user
@@ -72,6 +75,7 @@ fn init(db: &Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS leases(project TEXT PRIMARY KEY, token TEXT, author TEXT, expires INTEGER);
       CREATE TABLE IF NOT EXISTS snapshots(project TEXT, version INTEGER, data BLOB NOT NULL, sha256 TEXT,
           PRIMARY KEY(project,version));
+      CREATE TABLE IF NOT EXISTS collaboration_task_events(project TEXT NOT NULL,task TEXT NOT NULL,seq INTEGER NOT NULL,body TEXT NOT NULL,sha256 TEXT NOT NULL,PRIMARY KEY(project,task,seq));
       CREATE TABLE IF NOT EXISTS snapshot_notes(project TEXT NOT NULL,version INTEGER NOT NULL,author TEXT NOT NULL,revision INTEGER NOT NULL,note TEXT NOT NULL,sha256 TEXT NOT NULL,stamp TEXT NOT NULL,note_sha256 TEXT NOT NULL,PRIMARY KEY(project,version));
       CREATE TABLE IF NOT EXISTS activity(project TEXT, author TEXT, detail TEXT,
           stamp TEXT DEFAULT (datetime('now','localtime')));")?;
@@ -311,6 +315,7 @@ impl Sync {
     }
 
     fn logout(&mut self) -> Result<()> {
+        if self.tasks.pending(){return Err("先确认或取消协同任务候选，再退出账号".into());}
         if let Some(db) = &self.db {
             db.execute("DELETE FROM leases WHERE token=?", [&self.token])?;
         }
@@ -343,7 +348,7 @@ impl Sync {
         self.base = None;
         self.last_poll = None;
         self.confirm = false;
-        self.pull_preview=None;self.versions=Default::default();
+        self.pull_preview=None;self.versions=Default::default();self.tasks=Default::default();
     }
 
     fn run(&mut self, doc: &ProjectDocument, action: Action) {
@@ -388,6 +393,7 @@ impl EngCraftDesktopApp {
         if self.vo_has_pending(){out.push("VO基准候选");}
         if self.ve_has_pending(){out.push("材料比选候选");}
         if self.proposal_has_pending(){out.push("建模提案候选");}
+        if self.sync.tasks.pending(){out.push("协同任务候选");}
         out
     }
     fn sync_guard(&mut self)->bool{
@@ -426,6 +432,7 @@ impl EngCraftDesktopApp {
             (Page::Account, SwIcon::AssemblyMates, "协同账号"),
             (Page::Project, SwIcon::OpenFolder, "共享工程"),
             (Page::History, SwIcon::SearchGlass, "协作记录"),
+            (Page::Tasks, SwIcon::RuleBolt, "任务与留言"),
         ] {
             if sw_ribbon_btn(ui, icon, title, s.page == page).clicked() {
                 s.tab(page);
@@ -457,7 +464,7 @@ impl EngCraftDesktopApp {
         let pending=self.collaboration_pending();let blocked=!pending.is_empty();
         let s = &mut self.sync;
         let key = &self.doc.project_id;
-        let mut action=None;let mut request_pull=false;let mut confirm_pull=false;
+        let mut action=None;let mut request_pull=false;let mut confirm_pull=false;let mut locate=None;
         if !s.user.is_empty() {
             ctx.request_repaint_after(Duration::from_secs(2));
             if s.last_poll
@@ -471,8 +478,8 @@ impl EngCraftDesktopApp {
         }
         egui::SidePanel::left("sync_operations").default_width(276.).width_range(235.0..=400.0).show(ctx,|ui|{
             ui.add_space(8.);
-            let mut page=match s.page{Page::Account=>0,Page::Project=>1,Page::History=>2};let nodes=[crate::compact_ui::TreeEntry::new(0,"账号",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"共享工程",SwIcon::OpenFolder),crate::compact_ui::TreeEntry::new(2,"协作记录",SwIcon::SearchGlass)];
-            ui.add_enabled_ui(!s.user.is_empty(),|ui|{if crate::compact_ui::tree(ui,"协同",&nodes,&mut page){s.tab([Page::Account,Page::Project,Page::History][page]);}});
+            let mut page=match s.page{Page::Account=>0,Page::Project=>1,Page::History=>2,Page::Tasks=>3};let nodes=[crate::compact_ui::TreeEntry::new(0,"账号",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"共享工程",SwIcon::OpenFolder),crate::compact_ui::TreeEntry::new(2,"协作记录",SwIcon::SearchGlass),crate::compact_ui::TreeEntry::new(3,"任务与留言",SwIcon::RuleBolt)];
+            ui.add_enabled_ui(!s.user.is_empty(),|ui|{if crate::compact_ui::tree(ui,"协同",&nodes,&mut page){s.tab([Page::Account,Page::Project,Page::History,Page::Tasks][page]);}});
 
             ui.small(crate::localize::tr(ui.ctx(),"本机协同（同一系统用户；非网络共享）"));
             if let Ok(dir)=local_sync_dir(){ui.small(crate::localize::tr(ui.ctx(),"本机数据目录")).on_hover_text(dir.display().to_string());}
@@ -510,7 +517,7 @@ impl EngCraftDesktopApp {
                     if s.page==Page::Account {
                         ui.colored_label(SW_MUTED,crate::localize::tr(ui.ctx(),"退出前签入或另存"));
                     }
-                    if s.page!=Page::History {
+                    if matches!(s.page,Page::Project|Page::Account) {
                         if s.head>s.version(key){ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"有新版本，请先拉取再签出。"));}
                         ui.horizontal_wrapped(|ui|{
                             if ui.add_enabled(s.head>0 && !blocked,egui::Button::new(crate::localize::tr(ui.ctx(),"拉取最新"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先确认或取消未确认候选")).clicked(){request_pull=true;}
@@ -531,11 +538,12 @@ impl EngCraftDesktopApp {
                         }
                         ui.small(crate::localize::tr(ui.ctx(),"编辑锁 · 30min"));
                     }
+                    if s.page==Page::Tasks{locate=s.task_panel(ui,&self.doc,&self.export_dir);}else{
                     ui.add(egui::TextEdit::multiline(&mut s.note).desired_rows(3).char_limit(500).hint_text(crate::localize::tr(ui.ctx(),"填写修改说明或协作留言")));
                     ui.horizontal(|ui|{
                         if ui.add_enabled(s.mine && !blocked,egui::Button::new(crate::localize::tr(ui.ctx(),"签入并释放锁"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先确认或取消未确认候选")).clicked(){action=Some(Action::Publish);}
                         if ui.button(crate::localize::tr(ui.ctx(),"发送留言")).clicked(){action=Some(Action::Comment);}
-                    });
+                    });}
                 }
                 ui.colored_label(SW_BLUE,crate::localize::tr_message(ui.ctx(),&s.message));
                 if s.page==Page::History{
@@ -552,6 +560,7 @@ impl EngCraftDesktopApp {
         if request_pull{self.sync_request_pull();}
         if confirm_pull{self.sync_confirm_pull();}
         if let Some(action)=action{self.sync_execute(action);}
+        if let Some(scope)=locate{self.locate_task_scope(scope);}
     }
 }
 
@@ -623,7 +632,7 @@ mod tests {
 impl EngCraftDesktopApp{
     pub(super) fn sync_menu(&mut self,ui:&mut Ui){
         let signed=!self.sync.user.is_empty();
-        for (label,page) in [("登录 / 切换本地账号",Page::Account),("进入协同工作区",Page::Project),("共享修订与留言",Page::History)]{
+        for (label,page) in [("登录 / 切换本地账号",Page::Account),("进入协同工作区",Page::Project),("共享修订与留言",Page::History),("任务与留言",Page::Tasks)]{
             if ui.button(crate::localize::tr(ui.ctx(),label)).clicked(){self.navigate(ModuleId::SyncOperation);self.sync.tab(page);ui.close_menu();}
         }
         ui.add_enabled_ui(signed,|ui|{

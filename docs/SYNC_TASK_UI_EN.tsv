@@ -1,0 +1,65 @@
+任务与留言	Tasks & comments
+待处理	Open task
+待任务复核	Await task review
+任务已关闭（版本记录）	Task closed (version record)
+创建协同任务	Create collaboration task
+添加任务留言	Add task comment
+回复任务留言	Reply to task comment
+提交任务完成	Submit task completion
+退回协同任务	Return collaboration task
+确认关闭任务	Close task
+先确认或取消协同任务候选，再退出账号	Confirm or cancel task candidate before signing out
+协同任务候选	Collaboration task candidate
+协同任务关联档案摘要已变化	Task anchor archive digest changed
+协同任务记录超过容量上限	Task history exceeds capacity
+协同任务记录无法读取	Cannot read collaboration task record
+协同任务记录摘要或字段异常	Task record digest or fields invalid
+任务定位在关联版本不存在	Task location does not exist in anchor version
+任务完成版本早于关联版本	Completion version predates anchor version
+任务完成证据不完整	Task completion evidence incomplete
+协同任务版本已达上限	Task sequence limit reached
+协同任务历史链异常	Task history chain invalid
+任务缺少提交记录	Task submission record missing
+关闭任务与提交版本不一致	Closure differs from submitted version
+协同任务权限或状态转换无效	Task authorization or state transition invalid
+协同任务状态记录异常	Task state record invalid
+协同任务首条记录异常	Initial task record invalid
+任务候选与当前本机账号不一致	Task candidate differs from authenticated local account
+填写1–2000字任务内容或证据	Enter 1–2000 characters of task content or evidence
+协同任务ID重复	Duplicate task ID
+填写任务名称、不同的有效责任账号及有效截止日	Enter task title, distinct valid owner account and valid due date
+协同任务不存在	Task not found
+当前账号无权执行此任务状态转换	Current account is not authorized for this task action
+先拉取或签入当前共享版本，再提交任务	Pull or publish current shared version before submitting task
+提交版本与当前共享/本地版本不同；请退回重提或先拉取	Submitted version differs from current shared/local version; return and resubmit or pull first
+请选择有效留言作为回复对象	Choose a valid comment to reply to
+先确认或取消协同任务候选	Confirm or cancel task candidate first
+先发布共享版本，再创建协同任务	Publish a shared version before creating tasks
+请选择协同任务	Choose a collaboration task
+没有协同任务候选	No task candidate
+任务候选与当前工程不一致	Task candidate belongs to a different project
+请先预览协同任务	Preview collaboration task first
+协同任务候选已过期；重新预览	Task candidate stale; preview again
+协同任务记录已达4096条；未覆盖历史	Task history limit of 4096 reached; history retained
+协同任务记录已确认	Task record confirmed
+暂无协同任务记录	No task records
+本机认证账号；任务关闭非专业签章	Local authenticated account; closure is not professional sign-off
+协同任务	Collaboration tasks
+导出协同任务 JSON	Export collaboration tasks JSON
+关联共享版本	Referenced shared version
+责任账号	Responsible account
+创建账号	Creator account
+定位当前本地构件/楼层	Locate current local component/floor
+当前本地不存在关联对象；原版本定位保留	Referenced object absent locally; original version location retained
+提交完成版本	Submitted completion version
+任务历史及留言	Task history & comments
+回复	Reply
+当前认证账号	Authenticated account
+任务名称	Task title
+选择责任账号	Choose responsible account
+整个工程	Entire project
+选择留言	Choose comment
+任务内容 / 证据	Task content / evidence
+预览协同任务	Preview collaboration task
+取消协同任务候选	Cancel task candidate
+确认协同任务记录	Confirm task record
