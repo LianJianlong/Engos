@@ -178,6 +178,8 @@ pub(super) fn blank_document()->ProjectDocument{
     let project_id=Uuid::new_v4().to_string();
     let mut costing_config=eng_costing::CostingConfig::default();
     costing_config.follow_schedule=true;
+    // New projects start without active illustrative fees or assumed taxes.
+    for fee in &mut costing_config.fee_items{fee.enabled=false;}
     ProjectDocument{
         project_code:format!("ENG-{}",&project_id[..8]),
         project_id,
@@ -210,6 +212,7 @@ pub(super) fn blank_document()->ProjectDocument{
         property_library:Default::default(),
         material_audit:vec![],
         qto_audit:vec![],
+        cost_audit:vec![],
         costing_config,
     }
 }

@@ -21,11 +21,15 @@ use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
+pub mod fees;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FeeBasis {
     PercentOfDirect,
+    /// Non-tax: direct plus prior enabled non-tax fees. Tax: direct plus all enabled non-tax fees.
     PercentOfSubtotal,
+    /// Explicit, auditable dependency list. Optional direct BOQ inclusion; no implicit amounts.
+    PercentOfSelected { include_direct:bool, fee_ids:Vec<String> },
     FixedAmount,
     /// Multiplies `rate_value` by project 4D schedule duration in days!
     PerScheduleDay,
@@ -60,9 +64,9 @@ impl Default for CostingConfig {
 
 impl CostingConfig {
     pub fn switch_standard(&mut self, id: &str) {
-        let linked = self.follow_schedule;
-        *self = Self::for_standard(id, self.display_currency, self.schedule_duration_days);
-        self.follow_schedule = linked;
+        // Standard mapping/multiplier and project-specific fee/tax rules are
+        // independent. A standard switch never silently replaces agreed fees.
+        self.standard_pack_id=id.to_owned();
     }
     pub fn billing_days(&self, qto: &QtoReport) -> i32 {
         if self.follow_schedule {
@@ -435,6 +439,11 @@ pub struct EvaluatedFeeLine {
     pub category: String,
     pub basis_label: String,
     pub amount: Decimal,
+    #[serde(default)] pub base_amount:Option<Decimal>,
+    #[serde(default)] pub dependency_ids:Vec<String>,
+    #[serde(default)] pub includes_direct:bool,
+    #[serde(default)] pub configured_value:Decimal,
+    #[serde(default)] pub billing_days:Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -550,63 +559,13 @@ pub fn evaluate_costing(
         });
     }
 
-    // Evaluate multi-level fee items in strict order: Direct -> Indirect/OH/Test/Risk/Prov -> Profit -> Tax
-    let mut fee_lines = Vec::new();
-    let mut running_subtotal = direct_total;
-    let mut non_tax_fees = Decimal::ZERO;
-    let mut tax_total = Decimal::ZERO;
-
-    for fee in &config.fee_items {
-        if !fee.enabled {
-            continue;
-        }
-        let (amt, basis_label) = match fee.basis {
-            FeeBasis::PercentOfDirect => (
-                (direct_total * fee.value / dec!(100))
-                    .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
-                format!("{}% of Direct BOQ", fee.value),
-            ),
-            FeeBasis::PercentOfSubtotal => (
-                (running_subtotal * fee.value / dec!(100))
-                    .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
-                format!("{}% of Running Subtotal", fee.value),
-            ),
-            FeeBasis::FixedAmount => (
-                fx.convert(fee.value, Currency::USD, cur),
-                "Fixed Provisional / Lump Sum".to_string(),
-            ),
-            FeeBasis::PerScheduleDay => {
-                let day_rate = fx.convert(fee.value, Currency::USD, cur);
-                let days = Decimal::from(config.billing_days(qto));
-                (
-                    (day_rate * days)
-                        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
-                    format!(
-                        "{} {}/day x {} days",
-                        day_rate,
-                        cur.code(),
-                        config.billing_days(qto)
-                    ),
-                )
-            }
-        };
-
-        if fee.category == "Tax" {
-            tax_total += amt;
-        } else {
-            non_tax_fees += amt;
-            running_subtotal += amt;
-        }
-
-        fee_lines.push(EvaluatedFeeLine {
-            id: fee.id.clone(),
-            code: fee.code.clone(),
-            name: fee.name.clone(),
-            category: fee.category.clone(),
-            basis_label,
-            amount: amt,
-        });
-    }
+    // Validate the entire fee graph, then evaluate it transactionally.
+    // On an invalid graph the direct BOQ remains visible, but fee/tax
+    // subtotals are not represented as a verified complete budget.
+    let (fee_lines,non_tax_fees,tax_total)=match fees::evaluate(config,direct_total,config.billing_days(qto),fx){
+        Ok(r)=>(r.lines,r.non_tax_total,r.tax_total),
+        Err(e)=>{pricing_issues.push(format!("Fee rules invalid: {e}"));(Vec::new(),Decimal::ZERO,Decimal::ZERO)}
+    };
 
     let grand_excl = (direct_total + non_tax_fees)
         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
@@ -706,10 +665,11 @@ pub fn export_boq_csv_with_notes(
         report.direct_cost_total
     ));
     for f in &report.fee_lines {
-        out.push_str(&format!(
-            "\"FEE\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},\"\",\"\",\"\",,,,,\n",
-            f.code, f.category, f.name, f.category, f.basis_label, report.currency.code(), f.amount
-        ));
+        let mut row=vec![String::new();22];
+        row[0]=quote("FEE");row[1]=quote(&f.code);row[2]=quote(&f.category);row[3]=quote(&f.name);row[4]=quote(&f.category);row[5]=quote(&f.basis_label);row[6]=quote(report.currency.code());
+        row[13]=f.amount.to_string();
+        row[16]=quote(&format!("FeeID={}; configured value={}; charging basis={}; includes direct={}; dependencies={}; billing days={}",f.id,f.configured_value,f.base_amount.map(|v|v.to_string()).unwrap_or("N/A".into()),f.includes_direct,f.dependency_ids.join("|"),f.billing_days.map(|v|v.to_string()).unwrap_or("N/A".into())));
+        out.push_str(&row.join(","));out.push('\n');
     }
     out.push_str(&format!(
         "\"GRAND_TOTAL\",\"\",\"\",\"{}\",\"\",\"\",\"{}\",\"\",\"\",\"\",\"\",\"\",\"\",{},{},{},\"P80={} / P90={}\",,,,,\n",

@@ -18,6 +18,8 @@ Manual review: filter main rows by component name, PBS/CBS, level, material and 
 
 ## 09 Costing
 Calculate reviewed QTO/BOQ using explicit measurement standard, currency and rate library. Verify region, unit, FX and price provenance; missing prices or unit mismatch are not zero. Separate direct, indirect, tax, carbon, LCC and actual cash payment. Legacy model estimates are not market quotations. Recalculate after rate or fee changes, retain sources, and do not label incomplete valuation complete. Fixed USD and USD/day are different from percentages of direct cost or running subtotal.
+Fee rules: illustrative fees and taxes are disabled in new projects. Document project-specific evidence. Fixed, per-day, direct percentage, non-tax subtotal percentage and explicit dependency bases are separate. Non-tax subtotal uses configured order; tax subtotal includes all enabled non-tax fees. Tax-on-tax only by explicit selection; invalid dependencies or cycles block the whole fee graph. Preview, confirm and restore as audited revisions. Incomplete pricing cannot verify budget compliance. Billing days use legacy component timing or fixed days; imported construction schedules are not changed.
+
 ## 10 Audit
 Review geometric/classification, material, screening, assembly, construction and cost/quantity provenance; rules have defined applicability and evidence. Distinguish exact geometry, numerical approximations, unconfirmed candidates and missing inputs. Passing a button is not specialist approval; frozen issue records and audit trails are not electronic signatures.
 ## 11 Variations

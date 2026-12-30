@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 const KEY:&str="engos.ui.language";
 pub(super) fn set_context(ctx:&egui::Context,lang:UiLang){ctx.data_mut(|d|d.insert_temp(egui::Id::new(KEY),lang==UiLang::EnUs));}
 pub(super) fn english(ctx:&egui::Context)->bool{ctx.data(|d|d.get_temp::<bool>(egui::Id::new(KEY)).unwrap_or(false))}
-fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROPS_ANALYSIS_ASSEMBLY_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MOTION_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/COST_AUDIT_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VO_SYNC_UI_EN.tsv").lines()).chain(include_str!("../../../docs/SHARED_DIALOG_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MANUAL_QTO_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
+fn labels()->&'static HashMap<&'static str,&'static str>{static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();MAP.get_or_init(||include_str!("../../../docs/UI_LABELS.tsv").lines().chain(include_str!("../../../docs/CAD_DRAWING_UI_EN.tsv").lines()).chain(include_str!("../../../docs/PROPS_ANALYSIS_ASSEMBLY_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MOTION_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/COST_AUDIT_UI_EN.tsv").lines()).chain(include_str!("../../../docs/VO_SYNC_UI_EN.tsv").lines()).chain(include_str!("../../../docs/SHARED_DIALOG_UI_EN.tsv").lines()).chain(include_str!("../../../docs/MANUAL_QTO_UI_EN.tsv").lines()).chain(include_str!("../../../docs/FEE_RULE_UI_EN.tsv").lines()).filter_map(|s|s.split_once('\t')).collect())}
 pub(super) fn tr<'a>(ctx:&egui::Context,s:&'a str)->&'a str{if english(ctx){labels().get(s).copied().unwrap_or(s)}else{s}}
 /// Dynamic UI-owned diagnostics are translated by complete literal templates.
 /// Captures are opaque data (IDs, names, exact quantities) and are never replaced.
@@ -49,6 +49,8 @@ pub(super) fn tr_report(ctx:&egui::Context,s:&str)->String{if !english(ctx){retu
 /// remain in their exact original form and project records are never changed.
 pub(super) fn tr_engine(ctx:&egui::Context,s:&str)->String{
  if english(ctx){return tr_message(ctx,s);}
+ if let Some(reason)=s.strip_prefix("Fee rules invalid: "){return format!("费用规则无效：{}",tr_engine(ctx,reason));}
+ if let Some((rate,rest))=s.split_once("% of Selected Fees (direct: "){if let Some((yes,ids))=rest.strip_suffix(')').and_then(|v|v.split_once("; ids: ")){if matches!(yes,"true"|"false"){return format!("指定费用基数的 {rate}%（直接费：{}；ID：{ids}）",if yes=="true"{"是"}else{"否"});}}}
  static MAP:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();
  static PAT:OnceLock<Vec<Pattern>>=OnceLock::new();
  let map=MAP.get_or_init(||include_str!("../../../docs/COST_AUDIT_ENGINE_ZH.tsv").lines().filter_map(|l|l.split_once('\t')).collect());

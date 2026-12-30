@@ -3,18 +3,19 @@ use rust_decimal::Decimal;
 use std::str::FromStr;
 mod opening_review;
 mod manual_review;
+mod fee_review;
 
 /// Keep stored charging basis visible; fixed USD and USD/day are not percentages.
 fn compact_fee_label(item:&CostFeeItem)->String{
  let category=match item.category.as_str(){"Indirects"=>"措施费","Overheads"=>"管理费","Testing"=>"检测调试","Risk"=>"风险费","Provisional"=>"暂列金","Profit"=>"利润","Tax"=>"税费",_=>item.name.as_str()};
- let v=item.value.normalize();let basis=match item.basis{FeeBasis::PercentOfDirect=>format!("{v}% 直接费"),FeeBasis::PercentOfSubtotal=>format!("{v}% 小计"),FeeBasis::FixedAmount=>format!("{v} USD"),FeeBasis::PerScheduleDay=>format!("{v} USD/天")};
+ let v=item.value.normalize();let basis=match item.basis{FeeBasis::PercentOfDirect=>format!("{v}% 直接费"),FeeBasis::PercentOfSubtotal=>format!("{v}% {}非税小计",if item.category=="Tax"{"最终"}else{"当前"}),FeeBasis::FixedAmount=>format!("{v} USD"),FeeBasis::PerScheduleDay=>format!("{v} USD/天"),FeeBasis::PercentOfSelected{..}=>format!("{v}% 指定基数")};
  format!("{category} · {basis}")
 }
 
 fn localized_fee_label(ctx:&egui::Context,item:&CostFeeItem)->String{
  if !crate::localize::english(ctx){return compact_fee_label(item);}
  let cat=match item.category.as_str(){"Indirects"=>"Preliminaries","Overheads"=>"Overheads","Testing"=>"Testing/commissioning","Risk"=>"Risk allowance","Provisional"=>"Provisional sum","Profit"=>"Profit","Tax"=>"Tax",_=>item.name.as_str()};
- let v=item.value.normalize();let basis=match item.basis{FeeBasis::PercentOfDirect=>format!("{v}% direct cost"),FeeBasis::PercentOfSubtotal=>format!("{v}% subtotal"),FeeBasis::FixedAmount=>format!("{v} USD"),FeeBasis::PerScheduleDay=>format!("{v} USD/day")};
+ let v=item.value.normalize();let basis=match item.basis{FeeBasis::PercentOfDirect=>format!("{v}% direct cost"),FeeBasis::PercentOfSubtotal=>format!("{v}% {} non-tax subtotal",if item.category=="Tax"{"final"}else{"running"}),FeeBasis::FixedAmount=>format!("{v} USD"),FeeBasis::PerScheduleDay=>format!("{v} USD/day"),FeeBasis::PercentOfSelected{..}=>format!("{v}% selected basis")};
  format!("{cat} · {basis}")
 }
 #[derive(Debug, Clone)]
@@ -23,6 +24,7 @@ pub(super) struct QtoCostState {
     opening:opening_review::OpeningUi,
     manual:manual_review::ManualUi,
     list_page:usize,
+    fee_editor:fee_review::FeeEditor,
     pub(super) new_fee_code: String,
     pub(super) new_fee_name: String,
     pub(super) new_fee_pct: String,
@@ -33,7 +35,7 @@ impl Default for QtoCostState {
         Self {
             qto_filter: String::new(),
             opening:Default::default(),
-            manual:Default::default(),list_page:0,
+            manual:Default::default(),list_page:0,fee_editor:Default::default(),
             new_fee_code: "FEE-CUSTOM".into(),
             new_fee_name: "专项措施费".into(),
             new_fee_pct: "3.5".into(),
@@ -254,21 +256,21 @@ impl EngCraftDesktopApp {
 
     pub(super) fn cost_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[8];
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"费用规则",SwIcon::RuleBolt)];
         crate::compact_ui::tree(ui,"算价",&nodes,&mut page);self.sidebar.pages[8]=page;ui.separator();
 
         if !self.cost.pricing_issues.is_empty(){
             ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("未计价 {} 项 · 非完整预算",self.cost.pricing_issues.len())));
             ui.collapsing(crate::localize::tr(ui.ctx(),"异常明细"),|ui|for issue in &self.cost.pricing_issues{ui.small(crate::localize::tr_engine(ui.ctx(),issue));});
         }
-        if page==3{let cfg=&mut self.doc.costing_config;
-        let mut changed=ui.checkbox(&mut cfg.follow_schedule,crate::localize::tr(ui.ctx(),"按 4D 工期计算每日费用")).changed();
-        if !cfg.follow_schedule {
-            changed |= ui.add(egui::DragValue::new(&mut cfg.schedule_duration_days).range(1..=36500).prefix(format!("{} ",crate::localize::tr(ui.ctx(),"固定计费天数")))).changed();
+        if page==4{self.fee_rule_panel(ui);return;}
+        if page==3{
+          let cfg=&self.doc.costing_config;
+          ui.small(crate::localize::tr(ui.ctx(),if cfg.follow_schedule{"按旧构件时段计费"}else{"采用固定计费天数"}));
+          ui.label(crate::localize::tr_message(ui.ctx(),format!("排期 {} 天 · 计费 {} 天",self.qto.schedule_days,cfg.billing_days(&self.qto))));
+          if ui.button(crate::localize::tr(ui.ctx(),"编辑计费依据")).clicked(){self.begin_fee_edit(None,None);}
+          self.boq_notes(ui);
         }
-        ui.label(crate::localize::tr_message(ui.ctx(),format!("排期 {} 天 · 计费 {} 天",self.qto.schedule_days,cfg.billing_days(&self.qto))));
-        if changed {self.recompute_all();}
-        self.boq_notes(ui);}
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -407,7 +409,7 @@ mod tests {
     #[test]
     fn compact_fee_units_preserve_charging_basis(){
         let c=eng_costing::CostingConfig::default();for f in c.fee_items{
-            let t=compact_fee_label(&f);match f.basis{FeeBasis::FixedAmount=>{assert!(t.contains("USD"));assert!(!t.contains('%'));},FeeBasis::PerScheduleDay=>{assert!(t.contains("USD/天"));assert!(!t.contains('%'));},FeeBasis::PercentOfDirect=>assert!(t.contains("% 直接费")),FeeBasis::PercentOfSubtotal=>assert!(t.contains("% 小计"))}
+            let t=compact_fee_label(&f);match f.basis{FeeBasis::FixedAmount=>{assert!(t.contains("USD"));assert!(!t.contains('%'));},FeeBasis::PerScheduleDay=>{assert!(t.contains("USD/天"));assert!(!t.contains('%'));},FeeBasis::PercentOfDirect=>assert!(t.contains("% 直接费")),FeeBasis::PercentOfSubtotal=>assert!(t.contains("非税小计")),FeeBasis::PercentOfSelected{..}=>assert!(t.contains("% 指定基数"))}
         }
     }
     #[test]
@@ -443,8 +445,8 @@ fn bilingual_cost_audit_exact_fee_and_incomplete_budget(){
  let before=serde_json::to_value(&a.doc).unwrap();a.ui_lang=UiLang::EnUs;capture(&mut a,"UI02D_09_en_cost");assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
  click(&mut a,"Rates & export");a.qto_cost_state.new_fee_name="客户原名费用".into();a.qto_cost_state.new_fee_pct="10".into();
  capture(&mut a,"UI02D_09_en_fees");
- click(&mut a,"+ Add");assert_eq!(a.doc.costing_config.fee_items.last().unwrap().name,"客户原名费用");// Known legacy limitation: custom fee is appended after subtotal tax.
- assert_eq!(a.cost.grand_total_incl_tax,dec!(257.50));
+ click(&mut a,"+ Add");assert!(a.fee_pending());assert_eq!(a.cost.grand_total_incl_tax,dec!(247.50));a.fee_test_evidence("合成验收追加费用");click(&mut a,"Preview fee rules");click(&mut a,"Confirm fee rules");assert_eq!(a.doc.costing_config.fee_items.last().unwrap().name,"客户原名费用");// 09A resolves all non-tax fees before subtotal tax, even when appended later.
+ assert_eq!(a.cost.grand_total_incl_tax,dec!(258.50));
  a.switch_module(ModuleId::Audit);click(&mut a,"Quantity / cost check");capture(&mut a,"UI02D_10_en_reconciliation");
  assert_eq!(a.cost.boq_lines.iter().map(|l|l.line_total).sum::<Decimal>(),a.cost.direct_cost_total);
  a.doc.entities[0].property_id=None;a.recompute_all();

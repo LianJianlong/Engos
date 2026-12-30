@@ -1,0 +1,53 @@
+费用规则	Fee rules
+请填写1–500字项目费用依据；预置费率不是法定税率	Enter 1–500 characters of project fee evidence; presets are not statutory tax rates
+费用值缺失	Fee value missing
+费用 {} 的数值必须为精确十进制	Fee {0} value must be an exact decimal
+请先确认或取消当前费用规则草稿	Confirm or cancel the current fee-rule draft first
+请先确认或取消当前计量/模型预览	Confirm or cancel current quantity/model preview first
+没有费用规则草稿	No fee-rule draft
+计价标准或币种已切换；取消旧费用草稿后重新编辑	Cost standard or currency changed; cancel the old fee draft and edit again
+费用规则没有变化	Fee rules unchanged
+费用规则预览不得改变直接工程量或单价	Fee preview must not change direct quantity or unit rate
+费用候选已过期；重新预览	Fee preview is stale; preview again
+费用审计/修订达到容量上限，旧记录保留	Fee audit/revision capacity reached; historical records retained
+费用候选结果已变化；重新预览	Fee preview result changed; preview again
+费用规则已确认并记录审计	Fee rules confirmed and audited
+示例费率不是法定税率；按项目依据确认。	Presets are not statutory tax rates; confirm project basis.
+编辑费用规则	Edit fee rules
+费用审计 {} 条	{0} fee audit entries
+导出费用审计 JSON	Export fee audit JSON
+新增规则	Add rule
+载入示例费率	Load sample rates
+仅替换候选费率，确认前不改已提交工程。	Only replaces draft rates; committed project unchanged before confirmation.
+启用规则	Enable rule
+代码	Code
+名称	Name
+非税费用	Non-tax fee
+税费	Tax
+直接费比例	% direct
+非税小计比例	% non-tax subtotal
+指定基数比例	% selected basis
+固定金额 USD	Fixed USD
+每日金额 USD	USD/day
+包含直接工程费	Include direct BOQ
+指定费用基数	Select fee basis
+移除规则	Remove rule
+规则 {} · {}/{}	Rule {0} · {1}/{2}
+按旧构件时段计费	Use legacy component duration
+采用固定计费天数	Use fixed billing days
+编辑计费依据	Edit billing basis
+项目费用依据	Project fee evidence
+预览费用规则	Preview fee rules
+取消费用草稿	Cancel fee draft
+费用规则未通过	Fee rules rejected
+费用候选 · 未确认	Fee preview · Unconfirmed
+直接费 {} 不变	Direct BOQ {0} unchanged
+非税费用 {} → {}	Non-tax fees {0} → {1}
+税费 {} → {}	Tax {0} → {1}
+计费基数 {} {}	Charging basis {0} {1}
+确认费用规则	Confirm fee rules
+已保存已确认工程（未确认费用规则草稿未纳入）：{}	Confirmed project saved (unconfirmed fee-rule draft excluded): {0}
+已另存已提交工程；未确认费用规则草稿未纳入	Saved committed project as new file; unconfirmed fee-rule draft excluded
+恢复上一版费用规则	Restore previous fee rules
+每日费率 {} {}	Daily rate {0} {1}
+预算未确认：计价或费用规则尚待复核	Budget not verified: pricing or fee rules require review

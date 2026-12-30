@@ -22,3 +22,28 @@ Fixed Provisional / Lump Sum	固定暂列金额 / 总价
 {} / {}: missing or invalid material, excluded from priced subtotal	{0} / {1}：材料缺失或无效，未计入已计价小计
 {} / {}: CBS unit {} vs material rate/carbon unit {}, not priced	{0} / {1}：CBS单位 {2} 与材料计价/碳因子单位 {3} 不一致，未计价
 Direct L/M/P/S	直接人工/材料/机械/分包
+{}% of Final Non-tax Subtotal	最终非税小计的 {0}%
+{}% of Running Non-tax Subtotal	当前非税小计的 {0}%
+{}% of Selected Fees (direct: {}; ids: {})	指定费用基数的 {0}%（直接费：{1}；ID：{2}）
+at most 256 fee rules are supported	最多支持256条费用规则
+fee ID, code, name and category are required	费用ID、代码、名称、类别必填
+duplicate fee ID {}	费用ID重复：{0}
+fee {} percentage must be 0–100 with up to 6 decimals	费用 {0} 的百分比应为0–100%，最多6位小数
+fee {} amount must be 0–10^12 USD with up to 6 decimals	费用 {0} 金额应为0–10^12 USD，最多6位小数
+fee {} has an empty selected basis	费用 {0} 的指定基数为空
+fee {} repeats selected dependency {}	费用 {0} 重复指定了依赖 {1}
+fee {} references missing fee {}	费用 {0} 引用了缺失费用 {1}
+fee {} references disabled fee {}	费用 {0} 引用了未启用费用 {1}
+non-tax fee {} cannot depend on tax {}	非税费用 {0} 不能依赖税费 {1}
+fee arithmetic overflow	费用计算溢出
+missing USD exchange rate	缺少USD汇率
+missing fee currency exchange rate	缺少费用币种汇率
+nonpositive fee exchange rate	费用汇率非正数
+fee FX overflow	费用汇兑溢出
+fee dependency cycle at {}	费用 {0} 存在依赖循环
+fee dependency not evaluated	费用依赖未计算
+fee percentage overflow	费用比例计算溢出
+fee {} billing days outside 0–36500	费用 {0} 计费天数超出0–36500
+daily fee overflow	每日费用计算溢出
+negative direct BOQ subtotal	直接工程费小计为负
+fee evaluation missing result	费用计算结果缺失

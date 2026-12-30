@@ -61,7 +61,7 @@ impl EngCraftDesktopApp {
         if i==5&&mark==Done{self.refresh_document();if let Err(e)=self.assembly_ready(){self.notify(e,true);return;}}
         if i==6&&mark==Done{let r=if self.external_mode()||!self.doc.imported_motion.is_empty(){self.external_completion_check()}else{self.activity_completion_check()};if let Err(e)=r{self.notify(e,true);return;}}
         if i==7&&mark==Done&&(self.qto_rule_pending()||!self.qto.material_issues.is_empty()||!self.qto.geometry_issues.is_empty()){self.notify("材料与几何/算量不完整，先修复再完成",true);return;}
-        if i==8&&mark==Done&&!self.cost.pricing_issues.is_empty(){self.notify("存在未计价项，不能标记完整算价",true);return;}
+        if i==8&&mark==Done&&(self.fee_pending()||!self.cost.pricing_issues.is_empty()){self.notify("存在未计价项，不能标记完整算价",true);return;}
         self.doc.workflow.steps[i] = mark;
         self.doc.workflow.needs_review[i] = false;
         self.doc.updated_at = Utc::now();

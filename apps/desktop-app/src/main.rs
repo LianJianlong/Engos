@@ -744,6 +744,7 @@ impl EngCraftDesktopApp {
         match recovery::write_complete(&path, bytes) {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
+            Ok(()) if filename.ends_with(".ecp") && self.fee_pending() => self.notify(format!("已保存已确认工程（未确认费用规则草稿未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.qto_rule_pending() => self.notify(format!("已保存已确认工程（未确认计量规则预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.external_pending() => self.notify(format!("已保存已提交工程（未确认4D场景预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.activity_has_pending() => self.notify(format!("已保存已提交工程（未确认活动计划预览未纳入）：{}",path.display()),true),
@@ -1189,21 +1190,7 @@ impl EngCraftDesktopApp {
         }
     }
 
-    fn add_quick_custom_fee(&mut self, code: &str, name: &str, category: &str, pct: Decimal) {
-        self.doc.costing_config.fee_items.push(CostFeeItem {
-            id: format!("fee-{}", Uuid::new_v4()),
-            code: code.into(),
-            name: name.into(),
-            category: category.into(),
-            basis: FeeBasis::PercentOfDirect,
-            value: pct,
-            enabled: true,
-        });
-        self.recompute_all();
-        self.drawer_open = true;
-        self.drawer_mode = DrawerMode::Costing;
-        self.notify(format!("已新增费用子目 [{code}] {name} ({pct}% Direct BOQ)"), false);
-    }
+    fn add_quick_custom_fee(&mut self,code:&str,name:&str,category:&str,pct:Decimal){self.stage_quick_fee(code,name,category,pct);}
 
     fn group_box(ui: &mut Ui, title: &str, add_contents: impl FnOnce(&mut Ui)) {
         Frame::none()
@@ -1621,7 +1608,8 @@ impl EngCraftDesktopApp {
                                                     if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "预算红线", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Costing;
-                                                        if let Some(rule)=self.custom_rules.iter().find(|r|r.metric=="grand_total_incl_tax"){
+                                                        if !self.cost.pricing_issues.is_empty(){self.notify("预算未确认：计价或费用规则尚待复核",true);}
+                                                        else if let Some(rule)=self.custom_rules.iter().find(|r|r.metric=="grand_total_incl_tax"){
                                                             let total=self.cost.grand_total_incl_tax;
                                                             self.notify(format!("含税造价 {} {} / 预算上限 {} · 余额 {}",self.cost.currency.code(),total,rule.max_limit,rule.max_limit-total),total>rule.max_limit);
                                                         }else{self.notify("未设置含税预算规则",true);}
@@ -2218,19 +2206,9 @@ impl eframe::App for EngCraftDesktopApp {
                                         ui.add(egui::TextEdit::singleline(&mut self.custom_fee_pct).desired_width(60.0));
                                         ui.label(crate::localize::tr(ui.ctx(),"% Direct"));
                                         if ui.button(crate::localize::tr(ui.ctx(),"添加")).clicked() {
-                                            if let Ok(pct) = Decimal::from_str_exact(&self.custom_fee_pct) {
-                                                let idx = self.doc.costing_config.fee_items.len() + 1;
-                                                self.doc.costing_config.fee_items.push(CostFeeItem {
-                                                    id: format!("fee-custom-{idx}"),
-                                                    code: format!("CUSTOM-{idx}"),
-                                                    name: self.custom_fee_name.clone(),
-                                                    category: "Custom".into(),
-                                                    basis: FeeBasis::PercentOfDirect,
-                                                    value: pct,
-                                                    enabled: true,
-                                                });
-                                                self.recompute_all();
-                                                self.notify("已新增自定义费用子目并实时重算", false);
+                                            match qto_cost::QtoCostState::parse_fee_pct(&self.custom_fee_pct){
+                                                Ok(pct)=>{let name=self.custom_fee_name.clone();let code=format!("CUSTOM-{}",self.doc.costing_config.fee_items.len()+1);self.add_quick_custom_fee(&code,&name,"Custom",pct);},
+                                                Err(e)=>self.notify(e,true),
                                             }
                                         }
                                     });
@@ -2607,7 +2585,7 @@ impl eframe::App for EngCraftDesktopApp {
                                                 for f in &self.cost.fee_lines {
                                                     ui.label(RichText::new(&f.name).size(11.0));
                                                     ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, f.amount)).monospace().size(10.5));
-                                                    ui.label(RichText::new(crate::localize::tr_engine(ui.ctx(),&f.basis_label)).monospace().size(10.0).color(SW_MUTED));
+                                                    ui.label(RichText::new(crate::localize::tr_engine(ui.ctx(),&f.basis_label)).monospace().size(10.0).color(SW_MUTED)).on_hover_text(format!("{} · {} · {}",f.id,f.base_amount.map(|v|format!("{} {}",v,self.cost.currency.code())).unwrap_or_default(),f.dependency_ids.join(", ")));
                                                     ui.end_row();
                                                 }
                                                 ui.label(RichText::new(crate::localize::tr(ui.ctx(),"含税总造价 (Grand Total)")).strong().color(SW_OK));
