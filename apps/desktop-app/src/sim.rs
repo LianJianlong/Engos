@@ -1,6 +1,6 @@
 use super::*;
 use rust_decimal::Decimal;
-use eng_sim::StructuralLoadKind;
+use eng_sim::{StructuralLoadKind,PlateAxis,PlateBoundary,PlateRequest,PlateDetail,PlateTrace};
 use std::str::FromStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -62,6 +62,12 @@ pub(super) struct SimState {
     pub(super) structural_load_kind:StructuralLoadKind,
     pub(super) point_input:String,
     pub(super) screen_factor_input:String,
+    plate_axis: Option<PlateAxis>,
+    plate_basis:String,
+    plate_first:String,
+    plate_second:String,
+    plate_limit:String,
+    corrosion_faces:u8,
     error:Option<String>,
     pub(super) probe_idx: usize,
     history: Vec<Case>,
@@ -79,6 +85,7 @@ impl Default for SimState {
             structural_load_kind:StructuralLoadKind::PressureKnm2,
             point_input:"0".into(),
             screen_factor_input:"1.5".into(),
+            plate_axis:None,plate_basis:String::new(),plate_first:String::new(),plate_second:String::new(),plate_limit:String::new(),corrosion_faces:1,
             error:None,
             probe_idx: 5,
             history: Vec::new(),
@@ -101,21 +108,22 @@ impl SimState {
             self.domain = domain;
             let (l, s) = match domain {
                 SimulationDomain::PhysicalStructural => ("", "250"),
-                SimulationDomain::PhysicalThermal => ("35.0", "25"),
-                SimulationDomain::ChemicalCorrosion => ("6.5", "30"),
-                SimulationDomain::ElectromagneticEmc => ("100.0", "60"),
+                SimulationDomain::PhysicalThermal => ("", ""),
+                SimulationDomain::ChemicalCorrosion => ("", ""),
+                SimulationDomain::ElectromagneticEmc => ("", ""),
             };
             self.load_input = l.into();
             self.secondary_input = s.into();
+            self.plate_axis=None;self.plate_basis.clear();self.plate_first.clear();self.plate_second.clear();self.plate_limit.clear();self.corrosion_faces=1;
         }
     }
 
     pub(super) fn param_labels(domain: SimulationDomain) -> (&'static str, &'static str) {
         match domain {
             SimulationDomain::PhysicalStructural => ("均布面载 (kN/m²):", "挠度限值 L/n，n:"),
-            SimulationDomain::PhysicalThermal => ("温差边界 ΔT (K):", "环境温度 (°C):"),
+            SimulationDomain::PhysicalThermal => ("A 侧边界温度 (°C):", "B 侧边界温度 (°C):"),
             SimulationDomain::ChemicalCorrosion => ("环境酸碱度 (pH):", "设计寿命 (年):"),
-            SimulationDomain::ElectromagneticEmc => ("干扰频率 (MHz):", "屏蔽目标 (dB):"),
+            SimulationDomain::ElectromagneticEmc => ("干扰频率 (MHz):", "吸收衰减目标 (dB):"),
         }
     }
 
@@ -134,22 +142,24 @@ impl SimState {
         let secondary_param = Decimal::from_str(self.secondary_input.trim())
             .map_err(|_| format!("次边界参数必须为精确十进制数字: '{}'", self.secondary_input))?;
         let valid = match self.domain {
-            SimulationDomain::PhysicalStructural => {
-                load_param >= Decimal::ZERO && secondary_param >= dec!(1)
-            }
-            SimulationDomain::PhysicalThermal => {
-                load_param >= dec!(1) && secondary_param >= dec!(-273.15)
-            }
-            SimulationDomain::ChemicalCorrosion => {
-                (dec!(0)..=dec!(14)).contains(&load_param) && secondary_param >= dec!(1)
-            }
-            SimulationDomain::ElectromagneticEmc => {
-                load_param >= dec!(0.001) && secondary_param >= dec!(1)
-            }
+            SimulationDomain::PhysicalStructural => load_param>=Decimal::ZERO && secondary_param>=dec!(1),
+            SimulationDomain::PhysicalThermal => (-dec!(100)..=dec!(300)).contains(&load_param)&&(-dec!(100)..=dec!(300)).contains(&secondary_param),
+            SimulationDomain::ChemicalCorrosion => (dec!(0)..=dec!(14)).contains(&load_param)&&secondary_param>=Decimal::ZERO,
+            SimulationDomain::ElectromagneticEmc => load_param>=dec!(0.001)&&secondary_param>Decimal::ZERO,
         };
-        if !valid || load_param > dec!(1000000) || secondary_param > dec!(1000000) {
-            return Err("输入超出估算范围。静力载荷 ≥0、温差 ≥1 K、pH 0–14、频率 ≥0.001 MHz。环境温度 ≥−273.15°C，其余次参数 ≥1，输入上限 10⁶".into());
-        }
+        if !valid||load_param>dec!(1000000)||secondary_param>dec!(1000000){return Err("边界输入超出解析范围，请检查单位与正负号".into());}
+        let plate=if self.domain==SimulationDomain::PhysicalStructural{None}else{
+            let axis=self.plate_axis.ok_or("请选择板体法向；不会自动以最小尺寸代替厚度")?;
+            if self.plate_basis.trim().is_empty(){return Err("请输入边界及材料适用依据；可以明确标注合成假设".into());}
+            let parse=|s:&str|Decimal::from_str(s.trim()).map_err(|_|"板体边界参数须为明确十进制数字".to_string());
+            let boundary=match self.domain{
+                SimulationDomain::PhysicalThermal=>PlateBoundary::Thermal{resistance_a_m2k_w:parse(&self.plate_first)?,resistance_b_m2k_w:parse(&self.plate_second)?,max_abs_flux_w_m2:parse(&self.plate_limit)?},
+                SimulationDomain::ChemicalCorrosion=>PlateBoundary::Corrosion{rate_per_face_mm_year:parse(&self.plate_first)?,faces:self.corrosion_faces,min_residual_mm:parse(&self.plate_limit)?},
+                SimulationDomain::ElectromagneticEmc=>PlateBoundary::Emc,
+                _=>unreachable!(),
+            };
+            Some(PlateRequest{axis,boundary,basis:self.plate_basis.trim().into()})
+        };
         let (point,factor)=if self.domain==SimulationDomain::PhysicalStructural{
             let p=Decimal::from_str(self.point_input.trim()).map_err(|_|"集中力须为精确十进制 kN")?;
             let f=Decimal::from_str(self.screen_factor_input.trim()).map_err(|_|"筛查系数须为精确十进制")?;
@@ -164,6 +174,7 @@ impl SimState {
             structural_load_kind:self.structural_load_kind,
             structural_point_kn:point,
             structural_screen_factor:factor,
+            plate,
         })
     }
 }
@@ -179,6 +190,11 @@ impl EngCraftDesktopApp {
         self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
         self.vp.show_fea_mesh=false;
     }
+    pub(super) fn new_sim_case(&mut self,domain:SimulationDomain){
+        let history=std::mem::take(&mut self.sim_state.history);
+        self.sim_state=SimState::default();self.sim_state.history=history;
+        self.prepare_sim_domain(domain);
+    }
     pub(super) fn sim_run_with_state(&mut self, domain: SimulationDomain) {
         self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);
         if self.cad_active(){self.sim_error("请先确认或取消当前模型/草图操作");return;}
@@ -189,11 +205,13 @@ impl EngCraftDesktopApp {
         let Some(mat)=ent.property_id.as_ref().and_then(|id|self.doc.property_library.get(id)).cloned()else{self.sim_error("请先在04属性绑定有效材料");return;};
         let support=match self.sim_state.fixture{FixtureKind::FixedGeometry=>eng_sim::Support::FixedEnds,FixtureKind::FixedHinge=>eng_sim::Support::Cantilever,FixtureKind::RollerSlider=>eng_sim::Support::Simple};
         let n=match self.sim_state.mesh{MeshDensity::Coarse=>4,MeshDensity::Standard=>10,MeshDensity::FineCurvature=>40};
-        let res=match eng_sim::run_case(&ent,&self.doc.property_library,&req,support,self.sim_state.gravity_enabled,n){Ok(r)=>r,Err(e)=>{self.sim_error(e);return;}};
+        let mut res=match eng_sim::run_case(&ent,&self.doc.property_library,&req,support,self.sim_state.gravity_enabled,n){Ok(r)=>r,Err(e)=>{self.sim_error(e);return;}};
+        let case_id=Uuid::new_v4();
+        if res.plate.is_some(){res.deck_filename=format!("plate-r{}-{}-calculation.json",self.doc.revision,case_id);}
         self.sim_state.probe_idx=res.contour_samples.len()/2;
         let digest=Self::sim_input_digest(&ent,&mat,&req,self.sim_state.fixture,self.sim_state.mesh,self.sim_state.gravity_enabled);
         let result_digest=eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(&res).unwrap()).unwrap());
-        let case=Case{id:Uuid::new_v4(),material:mat,dims:ent.dims,created:Utc::now(),version:env!("CARGO_PKG_VERSION").into(),revision:self.doc.revision,
+        let case=Case{id:case_id,material:mat,dims:ent.dims,created:Utc::now(),version:env!("CARGO_PKG_VERSION").into(),revision:self.doc.revision,
             request:req,fixture:self.sim_state.fixture,mesh:self.sim_state.mesh,gravity:self.sim_state.gravity_enabled,result:res.clone(),source_digest:Some(digest),source_entity:Some(ent),result_digest:Some(result_digest)};
         let Ok(value)=serde_json::to_value(&case)else{self.sim_error("算例存档失败");return;};
         self.doc.simulation_cases.insert(0,value);self.doc.updated_at=Utc::now();self.sim_state.history.insert(0,case);
@@ -222,16 +240,16 @@ impl EngCraftDesktopApp {
                 );
                 ui.separator();
                 if ui.button("1. 物理 — 静应力算例 (Static)").clicked() {
-                    self.prepare_sim_domain(SimulationDomain::PhysicalStructural);
+                    self.new_sim_case(SimulationDomain::PhysicalStructural);
                 }
                 if ui.button("2. 物理 — 热力算例 (Thermal)").clicked() {
-                    self.prepare_sim_domain(SimulationDomain::PhysicalThermal);
+                    self.new_sim_case(SimulationDomain::PhysicalThermal);
                 }
-                if ui.button("3. 化学 — 腐蚀耐久性算例 (ISO 12944)").clicked() {
-                    self.prepare_sim_domain(SimulationDomain::ChemicalCorrosion);
+                if ui.button("3. 化学 — 均匀减薄筛查").clicked() {
+                    self.new_sim_case(SimulationDomain::ChemicalCorrosion);
                 }
-                if ui.button("4. 电磁 — EMC 屏蔽效能算例").clicked() {
-                    self.prepare_sim_domain(SimulationDomain::ElectromagneticEmc);
+                if ui.button("4. 电磁 — 材料内部吸收").clicked() {
+                    self.new_sim_case(SimulationDomain::ElectromagneticEmc);
                 }
             },
         );
@@ -306,9 +324,9 @@ impl EngCraftDesktopApp {
                         false,
                     );
                 }
-                if ui.button("温度边界 ΔT=45 K (Thermal)").clicked() {
+                if ui.button("温度边界设置（Thermal）").clicked() {
                     self.sim_state.set_domain(SimulationDomain::PhysicalThermal);
-                    self.sim_state.load_input = "45.0".into();
+                    self.sim_state.load_input.clear();self.sim_state.secondary_input.clear();
                     self.left_tab=LeftTab::PropertyMgr;self.left_pane_visible=true;
                 }
             },
@@ -371,7 +389,7 @@ impl EngCraftDesktopApp {
         if sw_ribbon_btn(
             ui,
             SwIcon::FeaEmc,
-            "电磁:屏蔽",
+            "电磁:吸收",
             self.sim_state.domain == SimulationDomain::ElectromagneticEmc,
         )
         .clicked()
@@ -385,23 +403,14 @@ impl EngCraftDesktopApp {
             self.left_tab = LeftTab::PropertyMgr;
             if let Some(sim) = &self.sim_result {
                 if let Some(sample) = sim.contour_samples.get(self.sim_state.probe_idx) {
-                    self.notify(
-                        format!(
-                            "探针 x/L={}: {} = {} {} (许用比 {})",
-                            sample.normalized_pos,
-                            sim.primary_metric_name,
-                            sample.value,
-                            sim.primary_unit,
-                            sample.ratio_to_limit
-                        ),
-                        false,
-                    );
+                    let (p,m,u)=sim.plate.as_ref().map(|t|(t.position_label.as_str(),t.sample_metric.as_str(),t.sample_unit.as_str())).unwrap_or(("x/L",sim.primary_metric_name.as_str(),sim.primary_unit.as_str()));
+                    self.notify(format!("探针 {p}={}: {m} = {} {u}",sample.normalized_pos.round_dp(4),sample.value),false);
                 }
             } else {
                 self.notify("请先运行静力/热传/化学/电磁任一算例后再探测", true);
             }
         }
-        if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出Deck", false).clicked() {
+        if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出计算/Deck", false).clicked() {
             self.export_solver();
         }
         if sw_ribbon_btn(ui, SwIcon::ClearX, "清除结果", false).clicked() {
@@ -481,8 +490,8 @@ impl EngCraftDesktopApp {
         });
 
         Self::group_box(ui, "2. 解析估算 · 边界与采样", |ui| {
-            ui.label(if self.sim_state.domain==SimulationDomain::PhysicalStructural{"仅水平单跨实心矩形钢梁，Euler–Bernoulli小变形弹性筛查；非通用有限元、不含稳定、连接、疲劳或规范荷载组合。"}else{"旧版简化估算，后续专业复核；非有限元或认证结论。"});
-            ui.small("Deck 是未执行的外部复核模板。解析采样只改变取点，不是网格或收敛。3D只标识分析目标，不是应力场。");
+            ui.label(if self.sim_state.domain==SimulationDomain::PhysicalStructural{"仅水平单跨实心矩形钢梁，Euler–Bernoulli小变形弹性筛查；非通用有限元、不含稳定、连接、疲劳或规范荷载组合。"}else{"仅均质实心矩形单板，用户明确法向、材料适用与边界。非耦合场、有限元或认证。"});
+            ui.small("静力Deck是未执行的模板；其他专业导出解析计算记录。采样不是网格或收敛，3D只标识目标。");
             if self.sim_state.domain == SimulationDomain::PhysicalStructural {
                 egui::ComboBox::from_id_salt("sim_fixture_cb")
                     .width(235.0)
@@ -500,6 +509,17 @@ impl EngCraftDesktopApp {
                     ui.selectable_value(&mut self.sim_state.structural_load_kind,StructuralLoadKind::LineKnm,"线荷载 kN/m");
                     if old!=self.sim_state.structural_load_kind{self.sim_state.load_input.clear();}
                 });
+            }
+            if self.sim_state.domain!=SimulationDomain::PhysicalStructural{
+                ui.label("板体法向：A为负侧，B为正侧（按模型轴）");
+                ui.horizontal(|ui|{
+                    for (axis,label) in [(PlateAxis::X,"X 长度"),(PlateAxis::Y,"Y 宽度"),(PlateAxis::Z,"Z 高度")]{ui.selectable_value(&mut self.sim_state.plate_axis,Some(axis),label);}
+                });
+                match self.sim_state.domain{
+                    SimulationDomain::PhysicalThermal=>ui.small("稳态单层导热；两侧热阻=0为固定表面温度，正值为介质与表面间热阻。"),
+                    SimulationDomain::ChemicalCorrosion=>ui.small("仅钢板恒定均匀减薄；pH仅兼容性筛查，速率须独立给定。"),
+                    _=>ui.small("仅良导体内吸收衰减；不等于设备/建筑屏蔽效能或EMC合规。"),
+                };
             }
             let (mut l_lbl,s_lbl)=SimState::param_labels(self.sim_state.domain);
             if self.sim_state.domain==SimulationDomain::PhysicalStructural&&self.sim_state.structural_load_kind==StructuralLoadKind::LineKnm{l_lbl="均布线载 (kN/m):";}
@@ -529,6 +549,23 @@ impl EngCraftDesktopApp {
                     "启用自重重力场 (g = 9.81 m/s²)",
                 );
             }
+            match self.sim_state.domain{
+                SimulationDomain::PhysicalThermal=>{
+                    Self::prop_sim_row(ui,"A侧面热阻 (m²K/W)",&mut self.sim_state.plate_first);
+                    Self::prop_sim_row(ui,"B侧面热阻 (m²K/W)",&mut self.sim_state.plate_second);
+                    Self::prop_sim_row(ui,"绝对热流限值 (W/m²)",&mut self.sim_state.plate_limit);
+                }
+                SimulationDomain::ChemicalCorrosion=>{
+                    Self::prop_sim_row(ui,"单面减薄率 (mm/年)",&mut self.sim_state.plate_first);
+                    ui.horizontal(|ui|{ui.label("同速暴露面");ui.selectable_value(&mut self.sim_state.corrosion_faces,1,"单面");ui.selectable_value(&mut self.sim_state.corrosion_faces,2,"双面");});
+                    Self::prop_sim_row(ui,"最小残余厚度 (mm)",&mut self.sim_state.plate_limit);
+                }
+                _=>{},
+            }
+            if self.sim_state.domain!=SimulationDomain::PhysicalStructural{
+                ui.label("材料与边界适用依据（实测/资料，或明确假设）");
+                ui.add(egui::TextEdit::multiline(&mut self.sim_state.plate_basis).desired_rows(2).desired_width(f32::INFINITY));
+            }
             egui::ComboBox::from_id_salt("sim_mesh_cb")
                 .width(235.0)
                 .selected_text(self.sim_state.mesh.label())
@@ -556,10 +593,11 @@ impl EngCraftDesktopApp {
                 );
                 ui.label(
                     RichText::new(format!(
-                        "{}: {} {} (限值 {})",
+                        "{}: {} {} (输入{} {})",
                         sim.primary_metric_name,
                         sim.primary_value,
                         sim.primary_unit,
+                        if sim.domain==SimulationDomain::ElectromagneticEmc{"下限"}else{"上限"},
                         sim.allowable_limit
                     ))
                     .monospace()
@@ -580,7 +618,7 @@ impl EngCraftDesktopApp {
                     ui.label(format!("材料 {} · E={} MPa · fy={} MPa",t.material_id,t.youngs_mpa,t.yield_mpa));
                     ui.label(format!("密度 {} kg/m³",t.density_kg_m3));
                     ui.small(format!("来源：{}（未独立核证）",t.material_source));
-                    if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(format!("来源 R{} · 输入 SHA-256 {}…",c.revision,&sha[..12]));}}
+                    if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str()));}}
                     ui.label(format!("外载 {} + 自重 {} = {} N/m",t.applied_line_n_m.round_dp(3),t.self_weight_n_m.round_dp(3),t.total_line_n_m.round_dp(3)));
                     ui.label(format!("集中力 {} N · x={}m",t.point_load_n,t.point_x_m));
                     ui.label(format!("支反力 左 {} / 右 {} N",t.vertical_reaction_left_n.round_dp(3),t.vertical_reaction_right_n.round_dp(3)));
@@ -589,7 +627,7 @@ impl EngCraftDesktopApp {
                     ui.label(format!("弯曲筛查系数 {} / 剪切 {}",t.bending_factor.map(|v|v.round_dp(3).to_string()).unwrap_or("无荷载 N/A".into()),t.shear_factor.map(|v|v.round_dp(3).to_string()).unwrap_or("无荷载 N/A".into())));
                     ui.collapsing("计算模型及边界",|ui|{for a in &t.assumptions{ui.small(a);}});
                     beam_plots(ui,t);
-                }else{ui.small("旧版估算（非本阶段验证方法）");}
+                }else if let Some(t)=&sim.plate{plate_result_ui(ui,t);plate_plot(ui,t,&sim.contour_samples);if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str()));}}}else{ui.small("旧版估算（非本阶段验证方法）");}
                 if !sim.contour_samples.is_empty() {
                     ui.separator();
                     let max_idx = sim.contour_samples.len().saturating_sub(1);
@@ -600,19 +638,12 @@ impl EngCraftDesktopApp {
                     );
                     if let Some(s) = sim.contour_samples.get(self.sim_state.probe_idx) {
                         if let Some(t)=sim.structural.as_ref().and_then(|t|t.stations.get(self.sim_state.probe_idx)){ui.small(format!("x={}m · M={} N·m · 位移={} mm",t.x_m.round_dp(4),t.signed_moment_nm.round_dp(4),t.downward_deflection_mm.round_dp(4)));}
-                        ui.label(
-                            RichText::new(format!(
-                                "x/L = {}  →  {} {}  (许用比 {})",
-                                s.normalized_pos, s.value, sim.primary_unit, s.ratio_to_limit
-                            ))
-                            .monospace()
-                            .size(10.5)
-                            .color(SW_BLUE),
-                        );
+                        let (p,m,u)=sim.plate.as_ref().map(|t|(t.position_label.as_str(),t.sample_metric.as_str(),t.sample_unit.as_str())).unwrap_or(("x/L",sim.primary_metric_name.as_str(),sim.primary_unit.as_str()));
+                        ui.label(RichText::new(format!("{p}={} → {m} {} {u}",s.normalized_pos.round_dp(4),s.value)).monospace().size(10.5).color(SW_BLUE));
                     }
                 }
                 ui.horizontal(|ui| {
-                    if ui.small_button("导出未验证Deck").clicked(){self.export_solver();}
+                    if ui.small_button(if sim.plate.is_some(){"导出解析计算明细"}else{"导出未验证Deck"}).clicked(){self.export_solver();}
                     if ui.small_button("导出完整计算记录 JSON").clicked(){self.export_current_case();}
 
                 });
@@ -632,12 +663,12 @@ impl EngCraftDesktopApp {
                         item.entity_name.chars().take(12).collect::<String>(),
                         item.primary_value,
                         item.primary_unit,
-                        if item.structural.as_ref().is_some_and(|t|t.bending_factor.is_none()&&t.shear_factor.is_none()){"N/A".into()}else{item.safety_factor.to_string()}
+                        if item.plate.is_some()||item.structural.as_ref().is_some_and(|t|t.bending_factor.is_none()&&t.shear_factor.is_none()){"N/A".into()}else{item.safety_factor.to_string()}
                     );
                     if ui
                         .selectable_label(
                             false,
-                            RichText::new(format!("R{} · {}{label} · 复算", case.revision,if case.legacy(){"旧版历史估算 · "}else if !case.verified(){"档案摘要异常 · "}else{""}))
+                            RichText::new(format!("R{} · {}{label} · 复算", case.revision,if case.legacy()||(item.domain!=SimulationDomain::PhysicalStructural&&item.plate.is_none()){"旧版历史估算 · "}else if !case.verified(){"档案摘要异常 · "}else{""}))
                                 .size(10.0),
                         )
                         .clicked()
@@ -657,7 +688,7 @@ impl EngCraftDesktopApp {
                         if let Some(current) = self
                             .sim_result
                             .as_ref()
-                            .filter(|s| s.entity_id == item.entity_id && s.domain == item.domain)
+                            .filter(|s| s.entity_id == item.entity_id && s.domain == item.domain && s.solver_backend==item.solver_backend && s.primary_unit==item.primary_unit)
                         {
                             ui.label(format!(
                                 "当前 − 历史（可能不同输入）= {} {}",
@@ -687,6 +718,8 @@ mod tests {
         assert_eq!(req.secondary_param, dec!(50));
 
         st.set_domain(SimulationDomain::ElectromagneticEmc);
+        assert!(st.parse_request(Uuid::new_v4()).is_err());
+        st.plate_axis=Some(PlateAxis::Z);st.plate_basis="合成".into();st.load_input="100".into();st.secondary_input="60".into();
         let req2 = st.parse_request(Uuid::new_v4()).expect("valid emc");
         assert_eq!(req2.domain, SimulationDomain::ElectromagneticEmc);
         assert_eq!(req2.load_param, dec!(100.0));
@@ -775,6 +808,16 @@ impl EngCraftDesktopApp {
         s.fixture = c.fixture;
         s.mesh = c.mesh;
         s.gravity_enabled = c.gravity;
+        s.plate_axis=None;s.plate_basis.clear();s.plate_first.clear();s.plate_second.clear();s.plate_limit.clear();s.corrosion_faces=1;
+        if let Some(p)=&c.request.plate{
+            s.plate_axis=Some(p.axis);s.plate_basis=p.basis.clone();
+            match &p.boundary{
+                PlateBoundary::Thermal{resistance_a_m2k_w,resistance_b_m2k_w,max_abs_flux_w_m2}=>{s.plate_first=resistance_a_m2k_w.to_string();s.plate_second=resistance_b_m2k_w.to_string();s.plate_limit=max_abs_flux_w_m2.to_string();}
+                PlateBoundary::Corrosion{rate_per_face_mm_year,faces,min_residual_mm}=>{s.plate_first=rate_per_face_mm_year.to_string();s.corrosion_faces=*faces;s.plate_limit=min_residual_mm.to_string();}
+                PlateBoundary::Emc=>{},
+            }
+        }
+        if c.request.domain!=SimulationDomain::PhysicalStructural&&c.request.plate.is_none(){self.sim_error("旧版未明确板体与边界，已保留原始算例；请补充输入后运行");return;}
         self.sim_run_with_state(c.request.domain);
     }
 }
@@ -824,29 +867,56 @@ fn beam_case_support_gravity_and_staleness() {
 
 #[test]
 fn secondary_inputs_and_missing_material() {
-    let mut a = EngCraftDesktopApp::initial();
-    let e = &mut a.doc.entities[0];
-    e.property_id = Some("mat-steel-s355".into());
-    a.selected_id = Some(e.id);
-    let d = SimulationDomain::PhysicalThermal;
-    a.sim_state.set_domain(d);
-    a.sim_state.load_input = "35".into();
-    a.sim_state.secondary_input = "12".into();
-    a.sim_run_with_state(d);
-    let r = a.sim_result.as_ref().unwrap();
-    assert_eq!(r.secondary_value, dec!(47));
-    assert_eq!(r.passed, r.primary_value <= r.allowable_limit);
-    a.sim_state.set_domain(SimulationDomain::ChemicalCorrosion);
-    a.sim_state.load_input = "14.01".into();
-    assert!(a.sim_state.parse_request(a.selected_id.unwrap()).is_err());
-    let d = SimulationDomain::ElectromagneticEmc;
-    a.sim_state.set_domain(d);
-    a.sim_state.secondary_input = "130".into();
-    a.sim_run_with_state(d);
-    assert!(!a.sim_result.as_ref().unwrap().passed);
-    a.doc.entities[0].property_id = None;
-    a.sim_run_with_state(d);
+    let mut st=SimState::default();st.set_domain(SimulationDomain::ChemicalCorrosion);
+    st.load_input="14.01".into();st.secondary_input="30".into();
+    assert!(st.parse_request(Uuid::new_v4()).is_err());
+    let mut a=EngCraftDesktopApp::initial();a.selected_id=Some(a.doc.entities[0].id);
+    a.doc.entities[0].property_id=None;
+    a.sim_state.load_input="10".into();
+    a.sim_run_with_state(SimulationDomain::PhysicalStructural);
     assert!(a.sim_result.is_none());
+}
+
+fn plate_result_ui(ui:&mut Ui,t:&PlateTrace){
+    ui.label(format!("法向 {:?} · 厚度 {} mm · 面积 {} m²",t.request.axis,t.thickness_m*dec!(1000),t.face_area_m2));
+    ui.small(format!("材料 {} · {}（未独立核证）",t.material_id,t.material_source));
+    ui.small(format!("工况依据：{}",t.request.basis));
+    match &t.detail{
+        PlateDetail::Thermal{k_w_mk,ambient_a_c,ambient_b_c,material_r_m2k_w,total_r_m2k_w,u_w_m2k,surface_a_c,surface_b_c,signed_flux_w_m2,signed_heat_w}=>{
+            ui.label(format!("k={} W/(m·K) · R板={} m²K/W",k_w_mk,material_r_m2k_w.round_dp(6)));
+            ui.label(format!("R总={} m²K/W · U路径={} W/(m²K)",total_r_m2k_w.round_dp(6),u_w_m2k.round_dp(6)));
+            ui.label(format!("A介质 {}°C → A表面 {}°C",ambient_a_c,surface_a_c.round_dp(6)));
+            ui.label(format!("B表面 {}°C → B介质 {}°C",surface_b_c.round_dp(6),ambient_b_c));
+            ui.label(format!("有符号 q={} W/m² · Q={} W",signed_flux_w_m2.round_dp(6),signed_heat_w.round_dp(6)));
+        }
+        PlateDetail::Corrosion{initial_mm,rate_total_mm_year,years,loss_mm,residual_mm,remaining_years_to_min,penetrated,ph}=>{
+            ui.label(format!("现厚 {} mm · 合计速率 {} mm/年 · pH {}",initial_mm,rate_total_mm_year,ph));
+            ui.label(format!("{}年后减薄 {} mm · 残厚 {} mm",years,loss_mm.round_dp(6),residual_mm.round_dp(6)));
+            ui.label(format!("达到输入最小残厚：{}年（假定恒定速率）",remaining_years_to_min.round_dp(5)));
+            if *penetrated{ui.colored_label(SW_ERR,"理论外推已达穿透；残厚0，不推断穿透后行为");}
+        }
+        PlateDetail::Emc{frequency_mhz,conductivity_s_m,mu_r,epsilon_r,conduction_displacement_ratio,skin_depth_mm,absorption_db}=>{
+            ui.label(format!("f={} MHz · σ={} S/m",frequency_mhz,conductivity_s_m));
+            ui.label(format!("μr={} · εr={} · σ/(ωε)={}",mu_r,epsilon_r,conduction_displacement_ratio.round_dp(2)));
+            ui.label(format!("δ={} mm · 内部吸收={} dB",skin_depth_mm.round_dp(9),absorption_db.round_dp(6)));
+            ui.colored_label(SW_ERR,"仅材料内部衰减，不能作为实际屏蔽效能");
+        }
+    }
+    ui.collapsing("理论依据与排除项",|ui|for a in &t.assumptions{ui.small(a);});
+}
+
+fn plate_plot(ui:&mut Ui,t:&PlateTrace,samples:&[eng_sim::ContourSample]){
+    use rust_decimal::prelude::ToPrimitive as _;
+    if samples.len()<2{return;}
+    let lo=samples.iter().map(|s|s.value).min().unwrap();let hi=samples.iter().map(|s|s.value).max().unwrap();
+    let span=(hi-lo).max(dec!(0.000001));
+    ui.small(format!("{} ({}) · {} 至 {}",t.sample_metric,t.sample_unit,lo.round_dp(4),hi.round_dp(4)));
+    let (rect,_)=ui.allocate_exact_size(Vec2::new(ui.available_width().max(120.),70.),egui::Sense::hover());let p=ui.painter_at(rect);
+    let left=rect.left()+8.;let right=rect.right()-8.;let top=rect.top()+8.;let bottom=rect.bottom()-16.;
+    p.line_segment([egui::pos2(left,bottom),egui::pos2(right,bottom)],egui::Stroke::new(1_f32,SW_MUTED));
+    p.add(egui::Shape::line(samples.iter().map(|s|egui::pos2(left+(right-left)*s.normalized_pos.to_f32().unwrap_or(0.),if hi==lo{(top+bottom)/2.}else{bottom-(bottom-top)*((s.value-lo)/span).to_f32().unwrap_or(0.)})).collect(),egui::Stroke::new(2_f32,SW_BLUE)));
+    p.text(egui::pos2(left,rect.bottom()),egui::Align2::LEFT_BOTTOM,"0",egui::FontId::proportional(10.),SW_MUTED);
+    p.text(egui::pos2(right,rect.bottom()),egui::Align2::RIGHT_BOTTOM,format!("1 · {}",t.position_label),egui::FontId::proportional(10.),SW_MUTED);
 }
 
 
@@ -883,7 +953,7 @@ mod structural_acceptance{
         a.selected_id=Some(e.id);a.doc.entities.push(e);a.recompute_all();a.switch_module(ModuleId::Simulation);
         a.sim_state.gravity_enabled=false;a.sim_state.load_input="10".into();a.sim_state.point_input="4".into();a
     }
-    fn click(a:&mut EngCraftDesktopApp,label:&str){
+    pub(super) fn click(a:&mut EngCraftDesktopApp,label:&str){
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,1400.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.sim_panel(ui));});
         let _=run(a,vec![]);let out=run(a,vec![]);
@@ -891,7 +961,7 @@ mod structural_acceptance{
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }
-    fn capture(a:&mut EngCraftDesktopApp,name:&str){
+    pub(super) fn capture(a:&mut EngCraftDesktopApp,name:&str){
         let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE")else{return};
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);ctx.set_pixels_per_point(1.);
         let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1920.,1400.))),..Default::default()},|ctx|{
@@ -948,6 +1018,71 @@ mod structural_acceptance{
         assert!(a.sim_state.history.iter().all(|c|c.verified()));
         // Tampering stored result is detected; original source remains intact.
         let mut fake=old.clone();fake.result.primary_value=dec!(999);assert!(!fake.verified());a.repeat_case(&fake);assert!(a.sim_result.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod plate_acceptance{
+    use super::*;
+    use super::structural_acceptance::{click,capture};
+    fn app()->EngCraftDesktopApp{
+        let mut a=EngCraftDesktopApp::blank();
+        let mut e=seed::build_seed_project().entities[1].clone();e.id=Uuid::new_v4();e.name="合成导热板 4×3×0.2m".into();
+        e.category=EntityCategory::BimSlab;e.origin=FixedPoint3D::ORIGIN;e.dims=ExactDimension3D::from_mm(4000,3000,200);
+        e.cylinder=None;e.openings.clear();e.property_overrides.clear();e.param_bindings=Default::default();e.classification=TagClassification::Draft;
+        let mut m=a.doc.property_library.get("mat-steel-s355").unwrap().clone();m.id="test-05b-synthetic".into();m.name="合成验收材料（非产品）".into();
+        m.custom.insert("engos.source.reference".into(),"合成验收参数，非工程产品数据".into());
+        m.physical.thermal_conductivity_w_mk=dec!(0.5);m.chemical.ph_min=dec!(5);m.chemical.ph_max=dec!(9);
+        m.electromagnetic.electrical_conductivity_s_m=dec!(1000000);m.electromagnetic.relative_permeability=Decimal::ONE;m.electromagnetic.relative_permittivity=Decimal::ONE;
+        e.property_id=Some(m.id.clone());a.doc.property_library.upsert(m);a.selected_id=Some(e.id);a.doc.entities.push(e);a.recompute_all();a.switch_module(ModuleId::Simulation);a
+    }
+    fn set(a:&mut EngCraftDesktopApp,d:SimulationDomain,l:&str,s:&str){
+        a.sim_state.set_domain(d);a.sim_state.plate_axis=Some(PlateAxis::Z);a.sim_state.plate_basis="合成验收算例：恒定均质材料和指定边界，非产品或设计值。".into();a.sim_state.load_input=l.into();a.sim_state.secondary_input=s.into();
+    }
+    #[test]
+    fn actual_plate_ui_thermal_corrosion_emc_export_and_reopen(){
+        let mut a=app();let pid=a.doc.entities[0].property_id.clone().unwrap();
+        assert!(a.doc.simulation_cases.is_empty());
+        // All boundary inputs blank after switching; a click cannot fabricate defaults.
+        a.sim_state.set_domain(SimulationDomain::PhysicalThermal);click(&mut a,"▶ 运行算例");assert!(a.sim_result.is_none());
+        set(&mut a,SimulationDomain::PhysicalThermal,"25","-5");a.sim_state.plate_first="0.1".into();a.sim_state.plate_second="0.1".into();a.sim_state.plate_limit="60".into();
+        click(&mut a,"▶ 运行算例");
+        let s=a.sim_result.as_ref().unwrap();assert_eq!(s.primary_value,dec!(50));assert_eq!(s.secondary_value,dec!(600));assert!(s.passed);assert!(a.sim_state.history[0].verified());
+        let old=a.sim_state.history[0].clone();capture(&mut a,"05B_heat");
+        let dir=std::env::temp_dir().join(format!("engos-05b-{}",Uuid::new_v4()));a.export_dir=dir.clone();
+        a.export_current_case();let path=dir.join(format!("case-r{}-{}.json",old.revision,old.id));let bytes=std::fs::read(&path).unwrap();let read:Case=serde_json::from_slice(&bytes).unwrap();assert!(read.verified());
+        a.export_solver();let detail:PlateTrace=serde_json::from_slice(&std::fs::read(dir.join(&old.result.deck_filename)).unwrap()).unwrap();assert_eq!(detail,old.result.plate.clone().unwrap());
+        // source edits invalidate result, but exact original historical digest persists.
+        let rev=a.doc.revision;a.doc.property_library.profiles.get_mut(&pid).unwrap().physical.thermal_conductivity_w_mk=dec!(1);a.invalidate_case();assert_eq!(a.doc.revision,rev);assert!(a.sim_result.is_none());
+        a.doc.property_library.profiles.get_mut(&pid).unwrap().physical.thermal_conductivity_w_mk=dec!(0.5);
+        a.sim_state.plate_axis=Some(PlateAxis::X);click(&mut a,"▶ 运行算例");assert!(a.sim_result.is_none());assert_eq!(a.doc.simulation_cases.len(),1);capture(&mut a,"05B_reject_axis");
+        a.doc.entities[0].dims=ExactDimension3D::from_mm(2000,1000,20);a.doc.entities[0].name="合成钢板 20mm".into();
+        set(&mut a,SimulationDomain::ChemicalCorrosion,"7","30");a.sim_state.plate_first="0.1".into();a.sim_state.corrosion_faces=2;a.sim_state.plate_limit="12".into();
+        click(&mut a,"▶ 运行算例");let s=a.sim_result.as_ref().unwrap();assert_eq!(s.primary_value,dec!(6));assert_eq!(s.secondary_value,dec!(14));assert!(s.passed);capture(&mut a,"05B_corrosion");
+        a.sim_state.load_input="10".into();click(&mut a,"▶ 运行算例");assert!(a.sim_result.is_none());assert_eq!(a.doc.simulation_cases.len(),2);
+        a.doc.entities[0].dims=ExactDimension3D::from_mm(2000,1000,1);a.doc.entities[0].name="合成良导体板 1mm".into();
+        set(&mut a,SimulationDomain::ElectromagneticEmc,"1","15");
+        click(&mut a,"▶ 运行算例");let s=a.sim_result.as_ref().unwrap();assert_eq!(s.primary_value,dec!(17.258147));assert!(s.passed);
+        capture(&mut a,"05B_absorption");
+        assert_eq!(a.doc.simulation_cases.len(),3);assert_eq!(std::fs::read(&path).unwrap(),bytes);
+        let mut legacy=old.clone();legacy.id=Uuid::new_v4();legacy.request.plate=None;legacy.result.plate=None;
+        legacy.source_digest=Some(EngCraftDesktopApp::sim_input_digest(legacy.source_entity.as_ref().unwrap(),&legacy.material,&legacy.request,legacy.fixture,legacy.mesh,legacy.gravity));
+        legacy.result_digest=Some(eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(&legacy.result).unwrap()).unwrap()));
+        let raw=serde_json::to_value(&legacy).unwrap();assert!(raw["request"].get("plate").is_none());assert!(raw["result"].get("plate").is_none());
+        let reopened:Case=serde_json::from_value(raw.clone()).unwrap();assert!(reopened.verified());
+        a.repeat_case(&reopened);assert!(a.sim_result.is_none());assert!(a.sim_state.error.as_ref().unwrap().contains("旧版"));assert_eq!(a.doc.simulation_cases.len(),3);
+        a.doc.simulation_cases.push(raw);
+        let saved=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&saved).unwrap().1);
+        assert!(a.sim_result.is_none());assert_eq!(a.sim_state.history.len(),4);assert!(a.sim_state.history.iter().all(|c|c.verified()));
+        // Re-running a thermal case against changed geometry recomputes rather than claiming old result.
+        a.doc.entities[0].dims=ExactDimension3D::from_mm(4000,3000,200);a.repeat_case(&old);assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(50));
+        assert_eq!(a.doc.simulation_cases.len(),5);assert!(a.sim_state.history[0].verified());
+        assert_ne!(a.sim_state.history[0].result.deck_filename,old.result.deck_filename);
+        a.switch_module(ModuleId::Props);
+        let id=a.doc.entities[0].id;a.run_sim_for_entity(id,SimulationDomain::PhysicalThermal);
+        assert_eq!(a.active_module,ModuleId::Simulation);assert_eq!(a.selected_id,Some(id));
+        assert!(a.sim_result.is_none());assert!(a.sim_state.load_input.is_empty());assert!(a.sim_state.plate_axis.is_none());assert_eq!(a.sim_state.history.len(),5);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

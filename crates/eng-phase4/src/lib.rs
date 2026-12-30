@@ -409,6 +409,7 @@ pub fn run_pareto_optimization(
                     structural_load_kind:eng_sim::StructuralLoadKind::PressureKnm2,
                     structural_point_kn:Decimal::ZERO,
                     structural_screen_factor:min_required_sf.max(dec!(1.5)),
+                    plate:None,
                 },
             )else{continue;};
 

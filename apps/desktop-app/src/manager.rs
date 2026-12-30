@@ -423,7 +423,7 @@ impl EngCraftDesktopApp {
                     }
                 }
             });
-            ui.menu_button("运行解析估算", |ui| {
+            ui.menu_button("配置解析算例", |ui| {
                 for (label, domain) in [
                     ("静力", SimulationDomain::PhysicalStructural),
                     ("热传导", SimulationDomain::PhysicalThermal),
@@ -431,8 +431,7 @@ impl EngCraftDesktopApp {
                     ("电磁", SimulationDomain::ElectromagneticEmc),
                 ] {
                     if ui.button(label).clicked() {
-                        self.selected_id = Some(id);
-                        self.sim_run_with_state(domain);
+                        self.run_sim_for_entity(id,domain);
                         ui.close_menu();
                     }
                 }

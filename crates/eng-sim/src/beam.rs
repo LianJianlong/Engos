@@ -1,5 +1,6 @@
 //! Euler–Bernoulli single-span screening. No mesh/FEA, code compliance or design approval.
 use super::*;
+use rust_decimal::MathematicalOps;
 use eng_bim::EntityCategory;
 use eng_props::PropertyProfile;
 use std::fmt::Write as _;
@@ -29,9 +30,8 @@ fn number(v:&serde_json::Value)->Result<Decimal,String>{
 }
 /// Verify native layer data, not merely its bounding box. Conservatively allow
 /// only closed rectangular full sections with exact matching bounds.
-fn rectangle_basis(entity:&EngineeringEntity)->Result<String,String>{
-    if !matches!(entity.category,EntityCategory::BimBeam|EntityCategory::SketchExtrusion){return Err("静力解析仅支持水平梁或明确的实心矩形拉伸体；不把柱、板、撬架或设备外包盒当梁".into());}
-    if entity.cylinder.is_some()||!entity.openings.is_empty()||entity.property_overrides.contains_key("engos.reference.mesh"){return Err("圆管、开孔、参考网格不属于本阶段矩形实心梁".into());}
+pub(super) fn solid_rectangle_basis(entity:&EngineeringEntity)->Result<String,String>{
+    if entity.cylinder.is_some()||!entity.openings.is_empty()||entity.property_overrides.contains_key("engos.reference.mesh"){return Err("圆管、开孔、参考网格不属于本阶段矩形实心体".into());}
     if ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|entity.property_overrides.get(*k).is_some_and(|v|v=="true")){return Err("模型来源待复核，不能求解旧几何".into());}
     let Some(raw)=entity.property_overrides.get("engcraft.profile.v1")else{
         if ["cad.volume_m3","cad.area_m2","cad.surface_m2"].iter().any(|k|entity.property_overrides.contains_key(*k)){return Err("存在几何派生数据但缺少原始轮廓，不能按外包盒求解".into());}
@@ -91,7 +91,9 @@ pub(super) fn run(entity:&EngineeringEntity,mat:&PropertyProfile,req:&Simulation
     if [entity.dims.length,entity.dims.width,entity.dims.height].iter().any(|d|d.as_nm()<20_000_000||d.as_nm()>100_000_000_000){return Err("长宽高须在20mm–100m内；不自动裁剪输入".into());}
     let l=entity.dims.length.to_decimal_m();let b=entity.dims.width.to_decimal_m();let h=entity.dims.height.to_decimal_m();
     if b>dec!(5)||h>dec!(5)||l/b.max(h)<dec!(10){return Err("本Euler–Bernoulli筛查要求跨长/最大截面边≥10，截面边≤5m；短深梁/宽板需独立分析".into());}
-    let geometry_basis=rectangle_basis(entity)?;
+    if !matches!(entity.category,EntityCategory::BimBeam|EntityCategory::SketchExtrusion){return Err("静力解析仅支持水平梁或明确的实心矩形拉伸体；不把柱、板、撬架或设备外包盒当梁".into());}
+    if req.plate.is_some(){return Err("静力边界与板体边界冲突".into());}
+    let geometry_basis=solid_rectangle_basis(entity)?;
     let ph=&mat.physical;
     if mat.category!="StructuralSteel"{return Err("本阶段仅支持均质延性钢材筛查（StructuralSteel）；混凝土/木材/复合或薄壳需相应专业模型".into());}
     if !(dec!(100)..=dec!(1000000)).contains(&ph.youngs_modulus_mpa)||!(dec!(0.1)..=dec!(5000)).contains(&ph.yield_strength_mpa)||ph.density_kg_m3<=Decimal::ZERO||ph.density_kg_m3>dec!(100000)||ph.poisson_ratio<=dec!(-1)||ph.poisson_ratio>=dec!(0.5){return Err("钢材E、屈服强度、密度或泊松比超出解析范围".into());}
@@ -125,7 +127,7 @@ pub(super) fn run(entity:&EngineeringEntity,mat:&PropertyProfile,req:&Simulation
     let min_factor=bf.into_iter().chain(sf).min();
     Ok(SimulationResult{entity_id:entity.id,entity_name:entity.name.clone(),domain:req.domain,solver_backend:"Euler–Bernoulli 解析筛查（非FEM） · EB-solid-rect-1".into(),primary_metric_name:"峰值弯曲应力".into(),primary_value:rdp(bending,4),primary_unit:"MPa".into(),allowable_limit:rdp(allow_b,4),safety_factor:rdp(min_factor.unwrap_or(Decimal::ZERO),4),secondary_metric_name:format!("最大向下挠度（L/n限值 {} mm）",rdp(allow_d,4)),secondary_value:rdp(defl,4),secondary_unit:"mm".into(),passed,
         summary:format!("Analytical screening only | {support:?} | q={} N/m; P={} N | bending={} / {} MPa; shear={} / {} MPa; deflection={} / {} mm | {}",rdp(q,4),p,rdp(bending,4),rdp(allow_b,4),rdp(shear,4),rdp(allow_s,4),rdp(defl,4),rdp(allow_d,4),if !small||!elastic{"OUTSIDE LINEAR MODEL RANGE; NOT A DESIGN RESULT"}else if passed{"within entered screening limits; not certified"}else{"exceeds entered screening limit"}),
-        contour_samples:contour,deck_filename:format!("{}_beam_UNVERIFIED.inp",super::sanitize(&entity.name)),solver_deck_preview:deck,structural:Some(trace)})
+        contour_samples:contour,deck_filename:format!("{}_beam_UNVERIFIED.inp",super::sanitize(&entity.name)),solver_deck_preview:deck,structural:Some(trace),plate:None})
 }
 fn deck(t:&StructuralTrace,nu:Decimal)->String{
     // B33 is the cubic Euler–Bernoulli beam. Cross-section n1=Y, n2=Z;
@@ -153,7 +155,7 @@ mod tests{
     fn entity()->EngineeringEntity{
         EngineeringEntity{id:Uuid::new_v4(),name:"Synthetic rectangular steel beam".into(),assembly_group:"TEST".into(),storey:"L00".into(),category:EntityCategory::BimBeam,origin:FixedPoint3D::ORIGIN,dims:ExactDimension3D::from_mm(4000,200,200),cylinder:None,openings:vec![],param_bindings:ParametricBindings::default(),classification:serde_json::from_value(serde_json::json!({"state":"Draft"})).unwrap(),property_id:Some("mat-steel-s355".into()),property_overrides:BTreeMap::new(),time:TimeConstraint::default(),locked_by:None,color_hex:"#888888".into()}
     }
-    fn req(e:&EngineeringEntity)->SimulationRequest{SimulationRequest{entity_id:e.id,domain:SimulationDomain::PhysicalStructural,load_param:dec!(10),secondary_param:dec!(250),structural_load_kind:StructuralLoadKind::PressureKnm2,structural_point_kn:dec!(4),structural_screen_factor:dec!(1.5)}}
+    fn req(e:&EngineeringEntity)->SimulationRequest{SimulationRequest{entity_id:e.id,domain:SimulationDomain::PhysicalStructural,load_param:dec!(10),secondary_param:dec!(250),structural_load_kind:StructuralLoadKind::PressureKnm2,structural_point_kn:dec!(4),structural_screen_factor:dec!(1.5),plate:None}}
     fn near(a:Decimal,b:Decimal){assert!((a-b).abs()<dec!(0.00001),"{a} != {b}");}
     #[test]
     fn exact_combined_loads_supports_and_boundary_stations(){

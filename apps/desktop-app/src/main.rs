@@ -846,8 +846,12 @@ impl EngCraftDesktopApp {
     }
 
     fn run_sim_for_entity(&mut self, sel_id: Uuid, domain: SimulationDomain) {
+        if self.cad_active()||!self.doc.entities.iter().any(|e|e.id==sel_id){self.notify("请先确认草图/模型并选择有效目标构件",true);return;}
+        self.navigate(ModuleId::Simulation);
+        if self.active_module!=ModuleId::Simulation{return;}
         self.selected_id=Some(sel_id);
-        self.sim_run_with_state(domain);
+        self.new_sim_case(domain);
+        self.notify("请配置当前构件的算例边界与依据，再明确运行；不会复用其他构件载荷",false);
     }
 
     fn run_sim_for_selected(&mut self, domain: SimulationDomain) {
@@ -2660,9 +2664,9 @@ impl eframe::App for EngCraftDesktopApp {
                                         cols[0].label(RichText::new(format!("{}: {} {} (筛查限值 {})", sim.primary_metric_name, sim.primary_value, sim.primary_unit, sim.allowable_limit)).monospace().strong().color(if sim.passed { SW_OK } else { SW_ERR }));
                                         cols[0].label(RichText::new(format!("{}: {} {}", sim.secondary_metric_name, sim.secondary_value, sim.secondary_unit)).monospace());
                                         cols[0].label(&sim.summary);
-                                        if cols[0].button("导出未执行的复核模板").clicked(){self.export_solver();}
+                                        if cols[0].button(if sim.plate.is_some(){"导出解析计算明细"}else{"导出未执行的复核模板"}).clicked(){self.export_solver();}
                                         if cols[0].button("导出完整计算记录 JSON").clicked(){self.export_current_case();}
-                                        cols[1].label(RichText::new("未执行的外部求解器模板（非求解结果）").strong());
+                                        cols[1].label(RichText::new(if sim.plate.is_some(){"解析计算记录（非有限元结果）"}else{"未执行的外部求解器模板（非求解结果）"}).strong());
                                         cols[1].add(
                                             egui::TextEdit::multiline(&mut sim.solver_deck_preview.clone())
                                                 .font(egui::TextStyle::Monospace)
