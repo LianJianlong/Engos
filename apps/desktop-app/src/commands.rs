@@ -159,7 +159,7 @@ impl EngCraftDesktopApp {
                     ("MuJoCo 动力学场景", "mjcf"),
                     ("QTO 算量报表 CSV", "qto-csv"),
                     ("BOQ 造价明细 CSV", "boq-csv"),
-                    ("4D 甘特计划 CSV", "4d-csv"),
+                    ("施工计划来源 / 旧构件时段", "4d-csv"),
                 ] {
                     action!(ui, label, self.export_format(fmt));
                 }
@@ -380,42 +380,7 @@ impl EngCraftDesktopApp {
             self.notify("请先选择构件", true);
         }
     }
-    pub(super) fn deliver(&mut self) {
-        if !self.doc.imported_motion.is_empty()&&self.external_completion_check().is_err(){
-            self.notify("当前导入施工场景动态采样未通过；不能导出交付包",true);return;
-        }
-        let result = (|| -> Result<PathBuf, String> {
-            let snapshot = self.export_snapshot();
-            let bytes = pack_ecp_bundle(&snapshot).map_err(|e| e.to_string())?;
-            let dir = self.export_dir.join(format!(
-                "delivery-r{}-{}",
-                snapshot.revision,
-                Uuid::new_v4().simple()
-            ));
-            let tmp = dir.with_extension("pending");
-            std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-            for (name, data) in [
-                ("project.ecp", bytes),
-                (
-                    "qto.csv",
-                    qto_cost::QtoCostState::export_qto_csv(&self.qto).into_bytes(),
-                ),
-                ("boq.csv", self.project_csv().into_bytes()),
-                (
-                    "schedule.csv",
-                    motion4d::Motion4DState::export_schedule_csv(&snapshot.entities).into_bytes(),
-                ),
-            ] {
-                recovery::write_complete(&tmp.join(name), &data).map_err(|e| e.to_string())?;
-            }
-            std::fs::rename(tmp, &dir).map_err(|e| e.to_string())?;
-            Ok(dir)
-        })();
-        match result {
-            Ok(p) => self.notify(format!("交付包已导出 {}", p.display()), false),
-            Err(e) => self.notify(format!("交付包导出失败 {e}"), true),
-        }
-    }
+    pub(super) fn deliver(&mut self) { self.begin_delivery_preview(); }
     pub(super) fn export_solver(&mut self) {
         self.invalidate_case();
         if let Some(sim) = self.sim_result.clone() {

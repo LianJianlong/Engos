@@ -270,8 +270,10 @@ impl EngCraftDesktopApp{
         v
     }
     pub(crate) fn activity_export(&mut self){
+        if !self.collaboration_pending().is_empty(){self.notify("先确认或取消工作候选，再导出施工来源",true);return;}
+        if !self.doc.imported_motion.is_empty(){self.external_export_plan();return;}
         let Some(p)=self.activity_current().cloned()else{self.notify("先提交有效当前活动计划；过期历史仍保存在ECP",true);return;};
-        let archive=serde_json::json!({"project":self.doc.project_id,"project_revision":self.doc.revision,"scope":"Daily calendar days; projected design source only; direct known priced scope, not project cash flow; actual facts user-recorded.","schedule":self.doc.activity_schedule});
+        let archive=serde_json::json!({"project":self.doc.project_id,"project_revision":self.doc.revision,"scope":"Legacy internal activity calendar, not imported construction plan; daily calendar days; projected design source only; direct known priced scope, not project cash flow; actual facts user-recorded.","schedule":self.doc.activity_schedule});
         if let Ok(bytes)=serde_json::to_vec_pretty(&archive){self.save_export_file(&format!("activities-r{}-{}.json",self.doc.activity_schedule.revision,&p.result_sha256[..12]),&bytes);}
         let mut csv=String::from("ActivityUUID,Name,Phase,StartDay,FinishDay,DurationCalendarDays,LS,LF,TotalFloat,FreeFloat,Quantity,Unit,KnownDirectCost,UnpricedEntityCount,LinkedEntityUUIDs,Predecessors,Resource,Temporary\n");
         let esc=|v:&str|format!("\"{}\"",v.replace('"',"\"\""));

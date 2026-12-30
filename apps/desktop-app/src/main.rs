@@ -13,6 +13,7 @@ mod sim;
 mod workflow;
 mod project;
 mod commands;
+mod delivery;
 mod compact_ui;
 mod localize;
 #[cfg(test)] mod compact_ui_tests;
@@ -292,6 +293,7 @@ struct EngCraftDesktopApp {
     doc: ProjectDocument,
     baseline: eng_bundle::VoBaseline,
     audit_state:audit::AuditUi,
+    delivery_preview:Option<delivery::DeliveryPreview>,
     fx: FxRates,
 
     qto: QtoReport,
@@ -417,6 +419,7 @@ impl EngCraftDesktopApp {
             doc,
             baseline,
             audit_state:Default::default(),
+            delivery_preview:None,
             fx,
             qto,
             cost,
@@ -742,9 +745,8 @@ impl EngCraftDesktopApp {
 
     fn export_format(&mut self, fmt: &str) {
         if self.ve_preview_active()&&fmt!="ecp"{self.notify("当前为只读比选预览；退出预览后导出源模型",true);return;}
-        if self.external_mode()&&fmt=="4d-csv"{self.external_export_plan();return;}
+        if fmt=="4d-csv"{self.export_schedule_reference();return;}
         if self.external_mode()&&fmt=="mjcf"{self.notify("当前为施工位姿回放，未执行MuJoCo动力学",true);return;}
-        if self.activity_mode()&&fmt=="4d-csv"{self.activity_export();return;}
         if self.instance_mode()&&fmt!="ecp"{self.notify("当前为独立实例空间；请导出实例装配JSON，或切回设计源空间显式导出源模型/清单",true);return;}
         if fmt=="dxf" && self.active_module==ModuleId::Drawing2D{self.export_sheet(false);return;}
         match fmt {
@@ -769,7 +771,6 @@ impl EngCraftDesktopApp {
                 self.save_export_file("dynamics_mujoco.xml", s.as_bytes());
             }
             "qto-csv" => self.save_export_file("qto_exact_report.csv",qto_cost::QtoCostState::export_qto_csv(&self.qto).as_bytes()),
-            "4d-csv" => self.save_export_file("schedule_4d_gantt.csv",motion4d::Motion4DState::export_schedule_csv(&self.doc.entities).as_bytes()),
             "boq-csv" => {
                 let s = self.project_csv();
                 self.save_export_file("boq_costing.csv", s.as_bytes());
@@ -788,6 +789,7 @@ impl EngCraftDesktopApp {
         self.props_state=Default::default();
         self.qto_cost_state=Default::default();
         self.audit_state=Default::default();
+        self.delivery_preview=None;
         self.sidebar=Default::default();
         self.assembly_state=Default::default();
         self.assembly_state.instances.mode=!doc.assembly_instances.layout.is_empty();
@@ -1697,6 +1699,7 @@ impl eframe::App for EngCraftDesktopApp {
         self.workspace_guard_window(ctx);
         self.review_window(ctx);
         self.proposal_window(ctx);
+        self.delivery_window(ctx);
         self.poll_exchange(ctx);
         if self.active_module == ModuleId::SyncOperation {
             self.sync_panel(ctx);

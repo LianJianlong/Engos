@@ -371,14 +371,25 @@ impl EngCraftDesktopApp{
 }
 impl EngCraftDesktopApp{
     fn external_error(&mut self,r:Result<(),String>){if let Err(e)=r{self.motion4d_state.external.error=Some(e.clone());self.notify(e,true);}else{self.motion4d_state.external.error=None;}}
-    pub(crate) fn external_export_plan(&mut self){
-        let Some(r)=self.motion_record().cloned()else{self.notify("先确认有效外部计划",true);return;};
+    /// One authoritative imported source export, independent of active module.
+    /// Dates remain external civil timestamps; scene JSON carries exact action, path,
+    /// target UUID/geometry and source provenance. Does not certify collision clearance.
+    pub(crate) fn imported_source_files(&self)->Result<Vec<(String,Vec<u8>)>,String>{
+        let r=self.motion_record().ok_or("先确认有效外部计划")?;
         let escape=|s:&str|{let v=if s.trim_start().starts_with(['=','+','-','@']){format!("'{s}")}else{s.to_owned()};format!("\"{}\"",v.replace('"',"\"\""))};
-        let mut out=String::from("ActivityUID,ActivityCode,Name,WBS,Start,Finish,DateBasis,SourceSHA256\n");
+        let mut out=String::from("ActivityUID,ActivityCode,Name,WBS,Start,Finish,DateBasis,SourceSHA256,SourceFormat,LinkedActions,SceneSHA256\n");
         for t in &r.scenario.import.tasks{
-            out+=&format!("{},{},{},{},{},{},{},{}\n",escape(&t.key),escape(&t.code),escape(&t.name),escape(&t.wbs),clock_label(t.start_second),clock_label(t.finish_second),escape(&r.scenario.import.date_basis),r.scenario.import.source_sha256);
+            out+=&format!("{},{},{},{},{},{},{},{},{},{},{}\n",escape(&t.key),escape(&t.code),escape(&t.name),escape(&t.wbs),clock_label(t.start_second),clock_label(t.finish_second),escape(&r.scenario.import.date_basis),r.scenario.import.source_sha256,escape(&r.scenario.import.format),r.scenario.actions.iter().filter(|a|a.task_key==t.key).count(),r.sha256);
         }
-        self.save_export_file("imported-motion-source-dates.csv",out.as_bytes());
+        let state=serde_json::json!({"scope":"Imported source reference; not a reviewed delivery or continuous collision clearance","source_format":r.scenario.import.format,"source_sha256":r.scenario.import.source_sha256,"scene_revision":self.doc.imported_motion.revision,"scene":r,"runtime_evidence":self.external_audit_evidence()});
+        Ok(vec![("imported-motion-source-dates.csv".into(),out.into_bytes()),("imported-motion-source-reference.json".into(),serde_json::to_vec_pretty(&state).map_err(|e|e.to_string())?)])
+    }
+    pub(crate) fn external_export_plan(&mut self){
+        if !self.collaboration_pending().is_empty(){self.notify("先确认或取消工作候选，再导出施工来源",true);return;}
+        match self.imported_source_files(){
+            Ok(files)=>for (name,bytes) in files{self.save_export_file(&name,&bytes);},
+            Err(e)=>self.notify(e,true),
+        }
     }
     pub(crate) fn external_drawer(&mut self,ui:&mut Ui){
         ui.strong(crate::localize::tr(ui.ctx(),"导入活动时间表（只读）"));
@@ -519,7 +530,7 @@ impl EngCraftDesktopApp{
                 if edit||delete{let r=self.preview_motion_action(delete);self.external_error(r);}}
                 if page==2{Self::group_box(ui,crate::localize::tr(ui.ctx(),"时间轴"),|ui|self.motion_timeline(ui,r));}
             }else{ui.small(crate::localize::tr(ui.ctx(),"未导入计划"));}
-            if current.is_some()&&ui.button(crate::localize::tr(ui.ctx(),"导出已提交4D场景 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.imported_motion){self.save_export_file("imported-motion-scenario.json",&bytes);}}
+            if current.is_some()&&ui.add_enabled(self.collaboration_pending().is_empty(),egui::Button::new(crate::localize::tr(ui.ctx(),"导出已提交4D场景 JSON"))).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.imported_motion){self.save_export_file("imported-motion-scenario.json",&bytes);}}
             if self.external_pending(){ui.separator();ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"候选 · 未确认"));
                 let valid=self.imported_preview_valid();if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"预览输入/来源已变，重新预览"));}
                 ui.horizontal_wrapped(|ui|{if ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认4D场景"))).clicked(){let r=self.commit_motion();self.external_error(r);}if ui.button(crate::localize::tr(ui.ctx(),"取消4D预览")).clicked(){self.motion4d_state.external.preview=None;self.playing_4d=false;}});
@@ -764,6 +775,134 @@ mod tests{
         assert!(a.instance_pattern_pending());fill_assembly_field(a,"总数（含基准）","2");fill_assembly_field(a,"有符号间距 mm",pitch);
         click_surface(a,"预览阵列/镜像",EngCraftDesktopApp::assembly_panel);click_surface(a,"确认实例事务",EngCraftDesktopApp::assembly_panel);
         assert!(!a.instance_has_pending_preview());
+    }
+    fn r07_imported_fixture(a:&mut EngCraftDesktopApp,xml:bool)->std::path::PathBuf{
+        let p=std::env::temp_dir().join(format!("r07-{}.{}",Uuid::new_v4(),if xml{"xml"}else{"xer"}));
+        let data=if xml{super::super::imported_schedule::tests::XML.to_owned()}else{super::super::imported_schedule::tests::xer()};
+        std::fs::write(&p,&data).unwrap();a.motion4d_state.external.path=p.display().to_string();
+        click(a,"预览导入计划");click(a,"确认4D场景");
+        let u=&mut a.motion4d_state.external;u.selected_task=Some("101".into());u.target=Some(a.doc.entities[0].id);u.waypoints="0,0,0,0\n100,4000,0,0".into();u.move_path=true;
+        click(a,"预览动作与路径");click(a,"确认4D场景");click(a,"动态");click(a,"运行动态路径碰撞扫描");
+        p
+    }
+    fn r07_menu(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
+        use crate::compact_ui_tests::full_click;
+        let (file,export)=if a.ui_lang==UiLang::EnUs{("File","Export")}else{("文件","导出")};
+        full_click(a,ctx,file);full_click(a,ctx,export);full_click(a,ctx,label);
+    }
+    #[test]
+    fn r07_actual_file_delivery_no_silent_legacy(){
+        let mut a=fixture();a.doc.entities.truncate(1);a.recompute_all();let p=r07_imported_fixture(&mut a,false);assert!(a.external_completion_check().is_ok());
+        a.switch_module(ModuleId::Features);let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        r07_menu(&mut a,&ctx,"全套工程交付包");
+        assert!(!a.export_dir.exists(),"delivery entry must preview scope first, never immediately release a legacy schedule");
+        assert!(a.delivery_preview.is_some());crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_zh_imported_work_preview");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出内部审阅交付包");assert!(!a.export_dir.exists());
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出工作参考包");
+        let dir=r07_package(&a,"work-reference");let manifest=r07_validate_manifest(&dir,"WORK_REFERENCE");
+        assert_eq!(manifest["assessment"]["source_status"],"CURRENT");assert!(manifest["assessment"]["release_blockers"].as_array().unwrap().len()>0);
+        let source=a.doc.imported_motion.current.as_ref().unwrap();
+        let csv=std::fs::read_to_string(dir.join("imported-motion-source-dates.csv")).unwrap();
+        assert!(csv.contains("2027-01-04 08:00:00,2027-01-04 12:00:00"));assert!(csv.contains("ActivityUID"));assert!(csv.contains(&source.scenario.import.source_sha256));assert!(csv.contains("P6-XER"));
+        let json:serde_json::Value=serde_json::from_slice(&std::fs::read(dir.join("imported-motion-source-reference.json")).unwrap()).unwrap();
+        assert_eq!(json["scene"],serde_json::to_value(source).unwrap());assert_eq!(json["scene"]["scenario"]["actions"][0]["target_id"],a.doc.entities[0].id.to_string());
+        assert_eq!(json["scene"]["scenario"]["actions"][0]["task_key"],"101");assert_eq!(json["source_format"],"P6-XER");
+        // Independent source export from Model, not the 07 module, uses identical bytes.
+        r07_menu(&mut a,&ctx,"施工计划来源 / 旧构件时段");
+        for name in ["imported-motion-source-dates.csv","imported-motion-source-reference.json"]{assert_eq!(std::fs::read(a.export_dir.join(name)).unwrap(),std::fs::read(dir.join(name)).unwrap());}
+        assert!(!a.export_dir.join("schedule_4d_gantt.csv").exists());assert!(!a.export_dir.join("legacy-component-timing-reference.csv").exists());
+        // Changed source breaks preview and omits schedule from work output; old archive stays in ECP.
+        r07_menu(&mut a,&ctx,"全套工程交付包");a.doc.entities[0].dims.length=FixedLength::from_mm(1001);a.recompute_all();
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出工作参考包");assert_eq!(r07_packages(&a).len(),1);
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"刷新交付预览");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_zh_stale_source");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出工作参考包");assert_eq!(r07_packages(&a).len(),2);
+        let stale=r07_packages(&a).into_iter().find(|f|*f!=dir).unwrap();let m=r07_validate_manifest(&stale,"WORK_REFERENCE");
+        assert_eq!(m["assessment"]["source_status"],"STALE");assert!(!stale.join("imported-motion-source-dates.csv").exists());assert!(!stale.join("imported-motion-source-reference.json").exists());
+        let (_,read)=unpack_ecp_bundle(&std::fs::read(stale.join("project.ecp")).unwrap()).unwrap();assert_eq!(read.imported_motion,a.doc.imported_motion);
+        // Old independent export cannot overwrite its last valid bytes after source goes stale.
+        let prior=std::fs::read(a.export_dir.join("imported-motion-source-dates.csv")).unwrap();r07_menu(&mut a,&ctx,"施工计划来源 / 旧构件时段");assert_eq!(std::fs::read(a.export_dir.join("imported-motion-source-dates.csv")).unwrap(),prior);
+        std::fs::remove_dir_all(&a.export_dir).unwrap();std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn r07_actual_pending_delivery_not_written(){
+        let mut a=fixture();let mut e=a.doc.entities[0].clone();e.id=Uuid::new_v4();a.stage("Synthetic pending candidate".into(),vec![e]);assert!(!a.collaboration_pending().is_empty());
+        a.switch_module(ModuleId::Features);let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        r07_menu(&mut a,&ctx,"施工计划来源 / 旧构件时段");assert!(!a.export_dir.exists());
+        r07_menu(&mut a,&ctx,"全套工程交付包");
+        assert!(!a.export_dir.exists(),"pending candidate must block delivery before any package is written");
+        crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_zh_pending_block");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出工作参考包");assert!(!a.export_dir.exists());
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"取消交付预览");assert!(!a.collaboration_pending().is_empty());
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"取消");assert!(a.collaboration_pending().is_empty());
+        a.doc.entities[0].classification=TagClassification::Draft;a.recompute_all();
+        // The root FeatureManager's actual context button opens the same preview.
+        let title=format!("{} · R{}",a.doc.project_name,a.doc.revision);
+        crate::compact_ui_tests::full_right_click(&mut a,&ctx,&title);
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出工程交付包");assert!(a.delivery_preview.is_some());
+        a.ui_lang=UiLang::EnUs;crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_en_no_external_plan");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"Export work reference");let dir=r07_package(&a,"work-reference");let m=r07_validate_manifest(&dir,"WORK_REFERENCE");assert_eq!(m["assessment"]["source_status"],"MISSING");assert!(m["assessment"]["draft_count"].as_u64().unwrap()>0);assert!(!dir.join("imported-motion-source-dates.csv").exists());
+        // Explicit standalone compatibility output is labeled as legacy reference.
+        r07_menu(&mut a,&ctx,"Construction source / legacy component timing");let csv=std::fs::read_to_string(a.export_dir.join("legacy-component-timing-reference.csv")).unwrap();assert!(csv.starts_with("ReferenceScope,PBS"));assert!(csv.contains("LEGACY_COMPONENT_TIMING_NOT_IMPORTED_PLAN"));assert!(!a.export_dir.join("schedule_4d_gantt.csv").exists());std::fs::remove_dir_all(&a.export_dir).unwrap();
+    }
+    fn r07_packages(a:&EngCraftDesktopApp)->Vec<std::path::PathBuf>{
+        std::fs::read_dir(&a.export_dir).into_iter().flatten().flatten().filter_map(|e|if e.path().is_dir(){Some(e.path())}else{None}).collect()
+    }
+    fn r07_package(a:&EngCraftDesktopApp,stem:&str)->std::path::PathBuf{
+        let dirs=r07_packages(a);assert_eq!(dirs.len(),1,"{:?}",a.status_toast);let dir=dirs[0].clone();assert!(dir.file_name().unwrap().to_string_lossy().starts_with(stem));dir
+    }
+    fn r07_validate_manifest(dir:&std::path::Path,kind:&str)->serde_json::Value{
+        let m:serde_json::Value=serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();assert_eq!(m["issue_class"],kind);assert_eq!(m["certification"],false);
+        for f in m["files"].as_array().unwrap(){let bytes=std::fs::read(dir.join(f["name"].as_str().unwrap())).unwrap();assert_eq!(bytes.len() as u64,f["size_bytes"].as_u64().unwrap());assert_eq!(eng_bundle::sha256_bytes(&bytes),f["sha256"].as_str().unwrap());}
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(),m["files"].as_array().unwrap().len()+1);assert!(!dir.join("schedule.csv").exists());
+        m
+    }
+    #[test]
+    fn r07_actual_current_collision_work_not_reviewed(){
+        let mut a=fixture();a.doc.entities.truncate(2);a.recompute_all();let p=r07_imported_fixture(&mut a,false);
+        assert!(a.external_completion_check().is_err());assert!(a.motion4d_state.external.dynamic.as_ref().unwrap().findings.iter().any(|f|f.overlap_m3==dec!(1)));
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);a.switch_module(ModuleId::Features);a.ui_lang=UiLang::EnUs;
+        r07_menu(&mut a,&ctx,"Complete delivery package");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_en_collision_block");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"Export internal reviewed delivery");assert!(!a.export_dir.exists());
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"Export work reference");let dir=r07_package(&a,"work-reference");let m=r07_validate_manifest(&dir,"WORK_REFERENCE");
+        assert_eq!(m["assessment"]["source_status"],"CURRENT");assert!(m["assessment"]["release_blockers"].as_array().unwrap().iter().any(|r|r.as_str().unwrap_or("").contains("采样存在碰撞")));
+        let json:serde_json::Value=serde_json::from_slice(&std::fs::read(dir.join("imported-motion-source-reference.json")).unwrap()).unwrap();assert!(!json["runtime_evidence"]["dynamic_sample_scan"]["findings"].as_array().unwrap().is_empty());
+        std::fs::remove_dir_all(&a.export_dir).unwrap();std::fs::remove_file(p).unwrap();
+    }
+    fn r07_fill_drawing_number(a:&mut EngCraftDesktopApp){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(400.,1100.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.drawing_palette(ui));});
+        let _=run(a,vec![]);let o=run(a,vec![]);
+        let pos=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()=="图号 / 制图人"=>Some(t.pos+egui::vec2(25.,t.galley.size().y+10.)),_=>None}).unwrap();
+        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+        let _=run(a,vec![egui::Event::Text("R07-GA-001".into())]);
+        assert!(!a.audit_sheet_basis().1.iter().any(|v|v.contains("缺少图号")),"{:?}",a.audit_sheet_basis().1);
+    }
+    #[test]
+    fn r07_actual_xml_reviewed_delivery_roundtrip(){
+        let mut a=EngCraftDesktopApp::blank();let src=seed::build_seed_project();let mut e=src.entities.iter().find(|e|e.category==EntityCategory::BimWall).unwrap().clone();
+        e.id=Uuid::new_v4();e.name="Reviewed synthetic wall".into();e.dims=ExactDimension3D::from_mm(1000,1000,1000);e.origin=FixedPoint3D::ORIGIN;e.cylinder=None;e.openings.clear();e.param_bindings=Default::default();e.property_overrides.clear();
+        let mut m=src.property_library.get("mat-concrete-c35").unwrap().clone();m.id="synthetic-delivery".into();m.physical.density_kg_m3=dec!(2000);m.cost.unit="m3".into();m.cost.currency=Currency::USD;m.cost.labor_rate=Decimal::ZERO;m.cost.material_rate=dec!(100);m.cost.plant_rate=Decimal::ZERO;m.cost.subcontract_rate=Decimal::ZERO;m.cost.wastage_pct=Decimal::ZERO;m.carbon.embodied_carbon_kgco2e_per_unit=dec!(50);e.property_id=Some(m.id.clone());a.doc.property_library.profiles.insert(m.id.clone(),m);
+        if let TagClassification::Classified{ref mut cbs,..}=e.classification{cbs.unit="m3".into();cbs.composite_recipe=None;}
+        a.doc.entities=vec![e];a.doc.costing_config.display_currency=Currency::USD;a.doc.costing_config.fee_items.clear();a.recompute_all();
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);a.switch_module(ModuleId::Drawing2D);crate::compact_ui_tests::full_click(&mut a,&ctx,"标准三视图");
+        assert!(a.has_visible_drawing_geometry());r07_fill_drawing_number(&mut a);a.switch_module(ModuleId::Motion4D);let p=r07_imported_fixture(&mut a,true);assert!(a.external_completion_check().is_ok());
+        click_surface(&mut a,"完成并继续  ›",EngCraftDesktopApp::flow_bar);assert_eq!(a.doc.workflow.steps[6],eng_bundle::StepStatus::Done);
+        a.switch_module(ModuleId::Audit);click_surface(&mut a,"生成审计预览",EngCraftDesktopApp::audit_snapshot_panel);
+        click_surface(&mut a,"冻结审计证据",EngCraftDesktopApp::audit_snapshot_panel);assert_eq!(a.doc.audit_snapshots.len(),1);let frozen=a.doc.audit_snapshots[0].clone();
+        assert!(a.audit_completion_check().is_ok(),"{:?} · {:?}",a.audit_completion_check(),a.audit_payload()["findings"]);
+        click_surface(&mut a,"完成并继续  ›",EngCraftDesktopApp::flow_bar);assert_eq!(a.doc.workflow.steps[9],eng_bundle::StepStatus::Done);
+        a.switch_module(ModuleId::Features);a.ui_lang=UiLang::EnUs;r07_menu(&mut a,&ctx,"Complete delivery package");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_en_reviewed_ready");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"Export internal reviewed delivery");let dir=r07_package(&a,"internal-reviewed");let m=r07_validate_manifest(&dir,"INTERNAL_REVIEWED");
+        assert_eq!(m["assessment"]["source"]["format"],"MS-Project-XML");assert_eq!(m["assessment"]["source"]["unlinked_tasks"],1);assert_eq!(m["frozen_audit_sha256"],frozen["sha256"]);assert!(m["assessment"]["release_blockers"].as_array().unwrap().is_empty());
+        let csv=std::fs::read_to_string(dir.join("imported-motion-source-dates.csv")).unwrap();assert!(csv.contains("MS-Project-XML"));assert!(csv.contains("2027-01-04 08:00:00,2027-01-04 12:00:00"));
+        let (_,d)=unpack_ecp_bundle(&std::fs::read(dir.join("project.ecp")).unwrap()).unwrap();assert_eq!(d.audit_snapshots[0],frozen);assert_eq!(d.imported_motion,a.doc.imported_motion);
+        assert_eq!(a.doc.audit_snapshots[0],frozen);assert_eq!(a.qto.lines.len(),1);assert_eq!(a.cost.grand_total_incl_tax,dec!(100));
+        // New interval invalidates live audit and formal release, never historical bytes.
+        a.ui_lang=UiLang::ZhCn;a.switch_module(ModuleId::Motion4D);click(&mut a,"动态");edit_step(&mut a,"3600","7200",1);
+        a.switch_module(ModuleId::Features);r07_menu(&mut a,&ctx,"全套工程交付包");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_zh_audit_stale_block");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出内部审阅交付包");assert_eq!(r07_packages(&a).len(),1);assert_eq!(a.doc.audit_snapshots[0],frozen);
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"取消交付预览");std::fs::remove_dir_all(&a.export_dir).unwrap();std::fs::remove_file(p).unwrap();
     }
     #[test]
     fn r06_actual_ribbon_rebind_add_rotate_delete_and_reopen(){

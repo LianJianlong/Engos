@@ -498,3 +498,35 @@ QTO行 {} → {}；BOQ行 {} → {}；草稿 {} → {}	QTO rows {0} → {1}; BOQ
 丢弃材料修改	Discard material changes
 材料关联锁定构件或其他候选待处理，禁止直接变更共享属性	Locked components or pending work block direct shared-property edits
 已计含税金额 {} → {} {}	Known gross cost incl. tax {0} → {1} {2}
+施工计划来源 / 旧构件时段	Construction source / legacy component timing
+工程交付范围预览	Project delivery scope preview
+内部审阅交付不是专业签发	Internal reviewed delivery is not professional sign-off
+工作参考包仅含已提交数据；不可作为正式完成或当前施工安全证明。	Work reference contains committed data only; not formal completion or construction safety proof.
+构件 {} · QTO {} 行 · BOQ {} 行 · 待分类 {}	Components {0} · QTO rows {1} · BOQ rows {2} · Uncoded {3}
+已确认外部计划来源	Confirmed external schedule source
+源活动 {} · 已配置动作 {} · 未链接活动 {}	Source tasks {0} · Actions {1} · Unlinked tasks {2}
+无外部计划；不输出施工计划CSV	No external plan; no construction schedule CSV
+外部计划过期；仅保留ECP历史，不输出施工计划CSV	External plan stale; retain ECP history only, no construction schedule CSV
+交付来源/审核状态已变化；刷新预览	Delivery source/review status changed; refresh preview
+未确认候选：两类包均阻止	Pending work: both packages blocked
+内部审阅范围通过；不代表专业认证	Internal reviewed scope passed; not professional certification
+内部审阅交付阻断项	Internal reviewed delivery blockers
+导出工作参考包	Export work reference
+导出内部审阅交付包	Export internal reviewed delivery
+刷新交付预览	Refresh delivery preview
+取消交付预览	Cancel delivery preview
+未确认外部施工计划	No confirmed external construction schedule
+外部施工场景过期/异常	External construction scene stale/invalid
+07施工模拟尚未完成	07 construction simulation not completed
+10审计尚未完成	10 audit not completed
+存在待分类构件；正式清单不完整	Uncoded components; formal quantities incomplete
+工程量、价格或碳依据不完整	Quantity, pricing or carbon basis incomplete
+先预览交付范围	Preview delivery scope first
+先确认或取消所有工作候选	Confirm or cancel all work proposals first
+内部审阅交付仍有阻断项	Internal reviewed delivery remains blocked
+交付ECP回读与已提交工程不一致	Delivery ECP read-back inconsistent with committed project
+交付目标已存在；未覆盖	Delivery destination exists; not overwritten
+交付文件回读不一致	Delivery file read-back mismatch
+先确认或取消工作候选，再导出施工来源	Confirm or cancel work proposals before exporting construction source
+审计：通过 {} · 复核 {} · 阻断 {} · 未检查 {}	Audit: pass {0} · review {1} · blocked {2} · not checked {3}
+未检查项仍为未检查，不等于通过。	Unchecked items remain unchecked, not passed.

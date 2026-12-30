@@ -98,27 +98,16 @@ impl Motion4DState {
         Ok((s, e))
     }
 
+    /// Explicit compatibility timing reference, never an imported construction plan.
     pub(super) fn export_schedule_csv(entities: &[EngineeringEntity]) -> String {
-        let mut out = String::from("PBS,Entity,Phase,StartDay,EndDay,DurationDays,Temporary\n");
-        for e in entities {
-            let pbs = e
-                .classification
-                .pbs()
-                .map(|p| p.full_code())
-                .unwrap_or_else(|| "DRAFT".into());
-            let dur = (e.time.end_day - e.time.start_day + 1).max(1);
-            out.push_str(&format!(
-                "\"{}\",\"{}\",\"{}\",{},{},{},{}\n",
-                pbs.replace('"', "\"\""),
-                e.name.replace('"', "\"\""),
-                e.time.phase_label.replace('"', "\"\""),
-                e.time.start_day,
-                e.time.end_day,
-                dur,
-                e.time.is_temporary
-            ));
+        let mut csv=String::from("ReferenceScope,PBS,Entity,Phase,StartDay,EndDay,DurationDays,Temporary\n");
+        let esc=|v:&str|{let v=if v.trim_start().starts_with(['=','+','-','@']){format!("'{v}")}else{v.to_owned()};format!("\"{}\"",v.replace('"',"\"\""))};
+        for e in entities{
+            let pbs=e.classification.pbs().map(|p|p.full_code()).unwrap_or("DRAFT".into());
+            let dur=(i64::from(e.time.end_day)-i64::from(e.time.start_day)+1).max(1);
+            csv+=&format!("LEGACY_COMPONENT_TIMING_NOT_IMPORTED_PLAN,{},{},{},{},{},{},{}\n",esc(&pbs),esc(&e.name),esc(&e.time.phase_label),e.time.start_day,e.time.end_day,dur,e.time.is_temporary);
         }
-        out
+        csv
     }
 }
 
@@ -273,9 +262,8 @@ impl EngCraftDesktopApp {
             self.vp.exploded_view = !self.vp.exploded_view;
         }
         ui.separator();
-        if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出计划", false).clicked() {
-            let csv = Motion4DState::export_schedule_csv(&self.doc.entities);
-            self.save_export_file("schedule_4d_gantt.csv", csv.as_bytes());
+        if sw_ribbon_btn(ui, SwIcon::ExportArrow, "施工计划来源 / 旧构件时段", false).clicked() {
+            self.export_schedule_reference();
         }
         if sw_ribbon_btn(ui, SwIcon::ExportArrow, "导出MuJoCo", false).clicked() {
             self.export_format("mjcf");
@@ -464,9 +452,8 @@ impl EngCraftDesktopApp {
                 self.motion4d_sync_selected();
             }
             ui.horizontal(|ui| {
-                if ui.small_button(crate::localize::tr(ui.ctx(),"导出甘特计划 CSV")).clicked() {
-                    let csv = Motion4DState::export_schedule_csv(&self.doc.entities);
-                    self.save_export_file("schedule_4d_gantt.csv", csv.as_bytes());
+                if ui.small_button(crate::localize::tr(ui.ctx(),"施工计划来源 / 旧构件时段")).clicked() {
+                    self.export_schedule_reference();
                 }
                 if ui.small_button(crate::localize::tr(ui.ctx(),"预览关键路径")).clicked() {
                     self.schedule_action(false);
@@ -640,7 +627,7 @@ mod tests {
 
         let doc = seed::build_seed_project();
         let csv = Motion4DState::export_schedule_csv(&doc.entities);
-        assert!(csv.starts_with("PBS,Entity,Phase,StartDay,EndDay,DurationDays,Temporary\n"));
+        assert!(csv.starts_with("ReferenceScope,PBS,Entity,Phase,StartDay,EndDay,DurationDays,Temporary\n"));assert!(csv.contains("LEGACY_COMPONENT_TIMING_NOT_IMPORTED_PLAN"));
         assert!(csv.lines().count() > 5);
     }
 }

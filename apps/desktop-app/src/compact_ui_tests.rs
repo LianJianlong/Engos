@@ -8,7 +8,7 @@ fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Even
         if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::SidePanel::left("compact-panel").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|panel(a,ui));});}
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
             if a.active_module==ModuleId::Drawing2D{a.drawing_canvas(ui);}else if a.cad_canvas(ui){}else{let preview=a.model_scene();let preview_id=a.cad_preview().map(|e|e.id).or(a.selected_id);let items=preview.as_deref().unwrap_or(&a.doc.entities);let empty=HashSet::new();show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,items,if preview.is_some(){&empty}else{&a.hidden_ids},&a.transparent_ids,items.len(),preview_id,None,None,None,None,true);}
-        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}if a.manager.report.is_some()||a.manager.rules.is_some(){a.manager_windows(ctx);}a.proposal_window(ctx);a.workspace_guard_window(ctx);
+        });if a.guide_open{a.user_guide_window(ctx);}if a.manager.review.is_some(){a.review_window(ctx);}if a.manager.report.is_some()||a.manager.rules.is_some(){a.manager_windows(ctx);}a.proposal_window(ctx);a.workspace_guard_window(ctx);a.delivery_window(ctx);
     })
 }
 pub(crate) fn capture(a:&mut EngCraftDesktopApp,name:&str){
@@ -51,6 +51,9 @@ pub(crate) fn assert_no_sidebar_guide(a:&mut EngCraftDesktopApp){
     let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
     let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(400.,1100.))),..Default::default()},|ctx|{if a.active_module==ModuleId::SyncOperation{a.sync_panel(ctx);}else{egui::CentralPanel::default().show(ctx,|ui|panel(a,ui));}});
     for _ in 0..3{let _=render(a);}let o=render(a);for s in ["指南","帮助","Guide","Help","软件使用指南","Software user guide"]{assert!(label_pos(&o,s).is_none(),"sidebar unexpectedly exposes {s}: {:?}",a.active_module);}
+}
+pub(crate) fn full_right_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
+    for _ in 0..3{let _=full_frame(a,ctx,vec![]);}let out=full_frame(a,ctx,vec![]);let p=label_pos(&out,label).unwrap_or_else(||panic!("missing full-window context control {label}"));let _=full_frame(a,ctx,vec![egui::Event::PointerMoved(p)]);for pressed in [true,false]{let _=full_frame(a,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Secondary,pressed,modifiers:Default::default()}]);}
 }
 pub(crate) fn full_click(a:&mut EngCraftDesktopApp,ctx:&egui::Context,label:&str){
     for _ in 0..3{let _=full_frame(a,ctx,vec![]);}let out=full_frame(a,ctx,vec![]);let p=label_pos(&out,label).unwrap_or_else(||panic!("missing full-window control {label}"));let _=full_frame(a,ctx,vec![egui::Event::PointerMoved(p)]);for pressed in [true,false]{let _=full_frame(a,ctx,vec![egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
