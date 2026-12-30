@@ -15,6 +15,9 @@ pub(crate) fn capture(a:&mut EngCraftDesktopApp,name:&str){
     let ctx=egui::Context::default();install_solidworks_theme(&ctx);ctx.set_pixels_per_point(1.);
     for _ in 0..8{let _=full_frame(a,&ctx,vec![]);}let out=full_frame(a,&ctx,vec![]);dump(&ctx,out,name);
 }
+pub(crate) fn capture_context(a:&mut EngCraftDesktopApp,ctx:&egui::Context,name:&str){
+    for _ in 0..8{let _=full_frame(a,ctx,vec![]);}let o=full_frame(a,ctx,vec![]);dump(ctx,o,name);
+}
 fn dump(ctx:&egui::Context,out:egui::FullOutput,name:&str){
     let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE")else{return};
     let mesh=ctx.tessellate(out.shapes,out.pixels_per_point);let font=ctx.fonts(|f|f.image());let pixels:Vec<u8>=font.srgba_pixels(None).flat_map(|c|c.to_array()).collect();

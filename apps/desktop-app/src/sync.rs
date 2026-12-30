@@ -1,4 +1,5 @@
 use super::*;
+mod version_review;
 use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use rand_core::OsRng;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -32,6 +33,8 @@ pub(super) struct Sync {
     owner: String,
     mine: bool,
     history: Vec<String>,
+    versions:version_review::VersionUi,
+    pull_preview:Option<version_review::Comparison>,
 }
 
 /// Keep the original Windows data directory; use the standard per-user
@@ -69,6 +72,7 @@ fn init(db: &Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS leases(project TEXT PRIMARY KEY, token TEXT, author TEXT, expires INTEGER);
       CREATE TABLE IF NOT EXISTS snapshots(project TEXT, version INTEGER, data BLOB NOT NULL, sha256 TEXT,
           PRIMARY KEY(project,version));
+      CREATE TABLE IF NOT EXISTS snapshot_notes(project TEXT NOT NULL,version INTEGER NOT NULL,author TEXT NOT NULL,revision INTEGER NOT NULL,note TEXT NOT NULL,sha256 TEXT NOT NULL,stamp TEXT NOT NULL,note_sha256 TEXT NOT NULL,PRIMARY KEY(project,version));
       CREATE TABLE IF NOT EXISTS activity(project TEXT, author TEXT, detail TEXT,
           stamp TEXT DEFAULT (datetime('now','localtime')));")?;
       // Legacy local databases retain their original bytes; null digest means
@@ -237,6 +241,9 @@ impl Sync {
                         "INSERT INTO snapshots(project,version,data,sha256) VALUES (?,?,?,?)",
                         params![key,version,data,digest],
                     )?;
+                    let stamp=Utc::now().to_rfc3339();
+                    let note_sha=version_review::note_digest(key,version,&self.user,doc.revision,self.note.trim(),&stamp,&digest);
+                    tx.execute("INSERT INTO snapshot_notes(project,version,author,revision,note,sha256,stamp,note_sha256) VALUES (?,?,?,?,?,?,?,?)",params![key,version,self.user,doc.revision,self.note.trim(),digest,stamp,note_sha])?;
                     format!("签入 V{}  {}", version, self.note.trim())
                 } else {
                     "释放编辑锁".into()
@@ -265,7 +272,9 @@ impl Sync {
         Ok(())
     }
 
-    fn pull(&mut self, current: &ProjectDocument) -> Result<ProjectDocument> {
+    #[cfg(test)]
+    fn pull(&mut self,current:&ProjectDocument)->Result<ProjectDocument>{self.pull_verified(current,None)}
+    fn pull_verified(&mut self, current: &ProjectDocument,expected:Option<&version_review::Comparison>) -> Result<ProjectDocument> {
         if self.user.is_empty()||self.token.is_empty(){return Err("请先登录".into());}
         if !current.recovery_cad_draft.is_null(){return Err("当前工程有恢复草稿，拒绝拉取".into());}
         let key=&current.project_id;
@@ -275,6 +284,11 @@ impl Sync {
             |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
         ).optional()?.ok_or("目前没有共享版本")?;
         let doc=checked_bundle(&data,digest.as_deref(),key)?;
+        if let Some(p)=expected{
+            if !p.matches_pull(current,version,&data){return Err("拉取预览已过期：本地工程或共享版本已变化；重新对比".into());}
+            let (_,side)=version_review::checked_version(&tx,key,version)?;
+            if p.target!=side{return Err("拉取预览已过期：版本来源记录已变化；重新对比".into());}
+        }
         let backup=pack_ecp_bundle(current)?;let backup_digest=eng_bundle::sha256_bytes(&backup);checked_bundle(&backup,Some(&backup_digest),key)?;
         tx.execute("INSERT INTO backups(project,author,data,sha256) VALUES (?,?,?,?)",params![key,self.user,backup,backup_digest])?;
         // Pulling replaces the local committed copy. Never retain a lease on
@@ -329,17 +343,18 @@ impl Sync {
         self.base = None;
         self.last_poll = None;
         self.confirm = false;
+        self.pull_preview=None;self.versions=Default::default();
     }
 
     fn run(&mut self, doc: &ProjectDocument, action: Action) {
-        self.confirm = false;
+        self.confirm = false;self.pull_preview=None;
         if let Err(e) = self.apply(doc, action) {
             self.message = e.to_string();
         }
     }
 
     fn tab(&mut self, page: Page) {
-        self.confirm = false;
+        self.confirm = false;self.pull_preview=None;
         self.page = if self.user.is_empty() {
             Page::Account
         } else {
@@ -377,21 +392,28 @@ impl EngCraftDesktopApp {
     }
     fn sync_guard(&mut self)->bool{
         if self.collaboration_pending().is_empty(){return true;}
-        self.sync.message="存在未确认工作候选，先确认或取消；共享版本未改变".into();self.sync.confirm=false;false
+        self.sync.message="存在未确认工作候选，先确认或取消；共享版本未改变".into();self.sync.confirm=false;self.sync.pull_preview=None;false
     }
     fn sync_execute(&mut self,action:Action){
         if matches!(action,Action::Publish)&&!self.sync_guard(){return;}
         let doc=self.export_snapshot();self.sync.run(&doc,action);
     }
     fn sync_request_pull(&mut self){
-        if self.sync_guard(){self.sync.tab(Page::Project);self.sync.confirm=true;}
+        if !self.sync_guard(){return;}
+        self.sync.tab(Page::Project);
+        let current=self.export_snapshot();
+        match self.sync.prepare_pull(&current){
+            Ok(p)=>{self.sync.pull_preview=Some(p);self.sync.confirm=true;self.sync.message="已生成拉取对比；确认指定共享版本".into();}
+            Err(e)=>self.sync.message=e.to_string(),
+        }
     }
     fn sync_confirm_pull(&mut self){
         if !self.sync.confirm{return;}
         if !self.sync_guard(){return;}
         self.sync.confirm=false;
+        let Some(expected)=self.sync.pull_preview.take()else{self.sync.message="缺少有效拉取预览".into();return;};
         let current=self.export_snapshot();
-        match self.sync.pull(&current){
+        match self.sync.pull_verified(&current,Some(&expected)){
             Ok(doc)=>{self.replace_document(doc);self.switch_module(ModuleId::SyncOperation);},
             Err(e)=>self.sync.message=e.to_string()
         }
@@ -497,12 +519,13 @@ impl EngCraftDesktopApp {
                         });
                         if s.confirm {
                             ui.group(|ui|{
-                                ui.label(crate::localize::tr(ui.ctx(),"将先完整备份已提交工程，再替换为最新共享版本。未确认候选须先处理。"));
+                                ui.label(crate::localize::tr(ui.ctx(),"将先完整备份已提交工程，再替换为已预览指定版本。"));
+                                if let Some(p)=&s.pull_preview{version_review::summary_ui(ui,p);if s.head!=p.target.version{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"共享版本已变化，请取消并重新对比"));}}
                                 ui.horizontal(|ui|{
                                     if ui.add_enabled(!blocked,egui::Button::new(crate::localize::tr(ui.ctx(),"确认拉取"))).on_disabled_hover_text(crate::localize::tr(ui.ctx(),"请先确认或取消未确认候选")).clicked(){
                                         confirm_pull=true;
                                     }
-                                    if ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked(){s.confirm=false;}
+                                    if ui.button(crate::localize::tr(ui.ctx(),"取消")).clicked(){s.confirm=false;s.pull_preview=None;}
                                 });
                             });
                         }
@@ -516,6 +539,7 @@ impl EngCraftDesktopApp {
                 }
                 ui.colored_label(SW_BLUE,crate::localize::tr_message(ui.ctx(),&s.message));
                 if s.page==Page::History{
+                    s.version_review_ui(ui,&self.doc,&self.export_dir);
                     if ui.button(crate::localize::tr(ui.ctx(),"导出本人最近一次拉取前的工程包")).clicked(){
                         s.message=match s.export_backup(key,&self.export_dir){
                             Ok(p)=>format!("备份已导出到 {}",p.display()),Err(e)=>e.to_string()

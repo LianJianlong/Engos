@@ -1,0 +1,41 @@
+请选择有效共享版本	Choose a valid shared version
+共享版本不存在	Shared version not found
+共享版本来源记录摘要异常	Shared version provenance digest invalid
+版本包含重复构件ID，无法对比	Duplicate component IDs prevent comparison
+工程数据异常	Project data invalid
+拉取预览已过期：本地工程或共享版本已变化；重新对比	Pull preview stale: local project or shared version changed; compare again
+拉取预览已过期：版本来源记录已变化；重新对比	Pull preview stale: source metadata changed; compare again
+缺少有效拉取预览	No valid pull preview
+已生成拉取对比；确认指定共享版本	Pull comparison prepared; confirm the specified shared version
+将先完整备份已提交工程，再替换为已预览指定版本。	Committed project will be backed up before replacing with the previewed version.
+共享版本已变化，请取消并重新对比	Shared head changed; cancel and compare again
+共享版本对比	Compare shared versions
+以共享版本为对比起点	Use a shared source version
+起点共享版本	Source shared version
+以本地确认工程为起点，不包含未确认候选	Compare against committed local project only
+目标共享版本	Target shared version
+比较版本	Compare versions
+对比输入已变更，请重新比较	Comparison input changed; compare again
+导出版本对比 JSON	Export version comparison JSON
+本地确认工程	Committed local project
+共享档案字节摘要已核验	Shared archive byte digest verified
+旧档案无存储字节摘要；本次字节及ECP已核验	Legacy archive lacks stored byte digest; retrieved bytes and ECP checked
+旧版无独立提交人和备注记录	No separate author and note record for legacy version
+新增构件	Added components
+删除构件	Removed components
+修改构件	Changed components
+净体积为已知物理计量；破折号=缺失/未知，不等于零	Known physical net volume; dash means absent/unknown, not zero
+其他字段变化	Other changed fields
+构件差异明细	Component changes
+仅展示前200项；完整差异见JSON	First 200 rows shown; complete changes in JSON
+材料属性库	Material property library
+计价规则	Pricing rules
+施工场景	Construction scenario
+审计记录	Audit records
+算量记录	Quantity records
+计价审计	Cost audit
+材料审计	Material audit
+变更及比选	Variations & options
+源状态摘要	Source state digest
+源档案摘要	Source archive digest
+目标档案摘要	Target archive digest

@@ -409,6 +409,8 @@ impl EngCraftDesktopApp {
             if let Some(home)=std::env::var_os("HOME"){export_dir=PathBuf::from(home).join("Engos").join("exports");}
         }
 
+        #[cfg(test)]
+        let export_dir=std::env::temp_dir().join(format!("engos-test-export-{}",Uuid::new_v4()));
         Self {
             geometry:workflow::geometry(&doc),
             doc,
