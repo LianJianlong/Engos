@@ -28,32 +28,68 @@ impl Draft{
 }
 #[derive(Debug,Clone)]
 struct Preview{revision:u32,sha:String,candidate:CostingConfig,before:CostSummaryReport,after:CostSummaryReport}
+#[derive(Debug,Clone,serde::Serialize)]
+struct Selection{pack:String,currency:Currency,original_config_sha:String,revision:u32}
 #[derive(Debug,Clone,Default)]
-pub(super) struct PriceEditor{draft:Option<Draft>,preview:Option<Preview>,error:Option<String>}
+pub(super) struct PriceEditor{draft:Option<Draft>,preview:Option<Preview>,error:Option<String>,selection:Option<Selection>,origin:Option<(u32,String)>}
 fn sha<T:serde::Serialize>(v:&T)->String{eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(v).unwrap()).unwrap())}
 fn shown(ctx:&egui::Context,s:&str)->String{let a=crate::localize::tr_message(ctx,s);if a!=s{a}else{crate::localize::tr_engine(ctx,s)}}
 
 impl EngCraftDesktopApp{
  pub(crate) fn price_basis_pending(&self)->bool{self.qto_cost_state.price_editor.draft.is_some()}
- fn price_signature(&self)->String{sha(&(&self.doc.project_id,&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,&self.qto_cost_state.price_editor.draft))}
+ fn price_signature(&self)->String{sha(&(&self.doc.project_id,&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,&self.qto_cost_state.price_editor.draft,&self.qto_cost_state.price_editor.selection))}
  fn price_current(&self)->bool{self.qto_cost_state.price_editor.preview.as_ref().is_some_and(|p|p.revision==self.doc.revision&&p.sha==self.price_signature())}
+ pub(crate) fn stage_cost_standard(&mut self,pack:&str){
+  self.stage_cost_selection(pack.to_owned(),self.doc.costing_config.display_currency);
+ }
+ pub(crate) fn stage_cost_currency(&mut self,currency:Currency){
+  self.stage_cost_selection(self.doc.costing_config.standard_pack_id.clone(),currency);
+ }
+ fn stage_cost_selection(&mut self,pack:String,currency:Currency){
+  if pack==self.doc.costing_config.standard_pack_id&&currency==self.doc.costing_config.display_currency{return;}
+  if let Err(e)=self.valuation_guard(""){self.notify(e,true);return;}
+  if !available_standard_packs().iter().any(|p|p.id==pack){self.notify("计价标准不存在",true);return;}
+  if self.active_module!=ModuleId::Costing{self.navigate(ModuleId::Costing);if self.active_module!=ModuleId::Costing{return;}}
+  let selection=Selection{pack,currency,original_config_sha:sha(&self.doc.costing_config),revision:self.doc.revision};
+  self.qto_cost_state.price_editor=PriceEditor{draft:Some(Draft::from_basis(&self.doc.costing_config.effective_pricing_basis(),&self.fx)),preview:None,error:None,selection:Some(selection),origin:Some((self.doc.revision,sha(&self.doc.costing_config)))};
+  self.sidebar.pages[8]=5;self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;self.drawer_open=false;
+ }
  fn begin_price_basis(&mut self){
   if self.price_basis_pending(){return}
   if self.fee_pending()||self.qto_rule_pending()||self.sketch_has_draft()||self.unconfirmed_feature(){self.notify("请先确认或取消当前费用/计量/模型草稿",true);return}
-  self.qto_cost_state.price_editor=PriceEditor{draft:Some(Draft::from_basis(&self.doc.costing_config.effective_pricing_basis(),&self.fx)),preview:None,error:None};
+  if let Err(e)=self.valuation_guard(""){self.notify(e,true);return;}
+  self.qto_cost_state.price_editor=PriceEditor{draft:Some(Draft::from_basis(&self.doc.costing_config.effective_pricing_basis(),&self.fx)),preview:None,error:None,selection:None,origin:Some((self.doc.revision,sha(&self.doc.costing_config)))};
   self.sidebar.pages[8]=5;self.drawer_open=false;
  }
  fn preview_price_basis(&mut self)->Result<(),String>{
   if self.fee_pending()||self.qto_rule_pending()||self.sketch_has_draft()||self.unconfirmed_feature(){return Err("请先确认或取消当前费用/计量/模型草稿".into());}
+  self.valuation_guard("计价依据草稿")?;
+  if self.qto_cost_state.price_editor.origin.as_ref()!=Some(&(self.doc.revision,sha(&self.doc.costing_config))){return Err("计价依据草稿已过期；取消后重新编辑".into());}
   let d=self.qto_cost_state.price_editor.draft.as_ref().ok_or("没有计价依据草稿")?;
-  let b=d.checked()?;let confirmed_fx=b.fx_confirmed;
-  let mut candidate=self.doc.costing_config.clone();candidate.pricing_basis=Some(b);
+  let selection=self.qto_cost_state.price_editor.selection.as_ref();
+  let mut candidate=self.doc.costing_config.clone();
+  let confirmed_fx=if let Some(s)=selection{
+   if s.revision!=self.doc.revision||s.original_config_sha!=sha(&self.doc.costing_config){return Err("计价依据候选已过期；重新选择标准或币种".into());}
+   if d.reason.trim().is_empty()||d.reason.chars().count()>500{return Err("请填写1–500字项目计价依据变更原因".into());}
+   candidate.switch_standard(&s.pack);candidate.display_currency=s.currency;
+   let b=candidate.effective_pricing_basis();b.validate()?;
+   if candidate.display_currency!=self.doc.costing_config.display_currency{
+    if !b.fx_confirmed{return Err("项目计价汇率缺失、无效或未确认；先复核计价依据".into());}
+    let rates=b.fx_rates.as_ref().ok_or("项目计价汇率缺失")?;
+    eng_costing::pricing::checked_convert(Decimal::ONE,Currency::USD,candidate.display_currency,rates)?;
+   }
+   b.fx_confirmed
+  }else{let b=d.checked()?;let confirmed=b.fx_confirmed;candidate.pricing_basis=Some(b);confirmed};
   if sha(&candidate)==sha(&self.doc.costing_config){return Err("计价依据无变化".into());}
   let q=eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());let before=eng_costing::evaluate_costing(&q,&self.doc.property_library,&self.doc.costing_config,&self.fx);let after=eng_costing::evaluate_costing(&q,&self.doc.property_library,&candidate,&self.fx);
   if confirmed_fx&&after.pricing_issues.iter().any(|e|e.contains("FX unavailable")||e.contains("invalid project FX basis")||e.contains("missing exchange rate")||e.contains("invalid exchange rate")){return Err("项目汇率表缺少当前计价所需币种或汇率无效；未提交".into());}
+  if selection.is_some()&&after.pricing_issues.iter().any(|e|e.contains("Unconfirmed FX")||e.contains("FX unavailable")||e.contains("invalid project FX basis")||e.contains("missing exchange rate")||e.contains("invalid exchange rate")||e.contains("Fee rules invalid")){
+   return Err("项目计价汇率缺失、无效或未确认；先复核计价依据".into());
+  }
   self.qto_cost_state.price_editor.preview=Some(Preview{revision:self.doc.revision,sha:self.price_signature(),candidate,before,after});Ok(())
  }
  fn commit_price_basis(&mut self)->Result<(),String>{
+  self.valuation_guard("计价依据草稿")?;
   if !self.price_current(){return Err("计价依据候选已过期；重新预览".into());}
   if self.doc.cost_audit.len()>=4096||self.doc.revision==u32::MAX{return Err("费用审计/修订达到容量上限，旧记录保留".into());}
   let p=self.qto_cost_state.price_editor.preview.clone().unwrap();let reason=self.qto_cost_state.price_editor.draft.as_ref().unwrap().reason.trim().to_owned();
@@ -62,7 +98,8 @@ impl EngCraftDesktopApp{
   let before_rows=p.before.boq_lines.iter().map(|l|serde_json::json!({"line_id":l.line_id,"source_currency":l.source_currency,"source_composite_rate":l.source_composite_rate,"factor":l.project_rate_factor,"cross_rate":l.applied_cross_rate,"converted_rate":l.composite_unit_rate,"line_total":l.line_total})).collect::<Vec<_>>();
   let after_rows=p.after.boq_lines.iter().map(|l|serde_json::json!({"line_id":l.line_id,"source_currency":l.source_currency,"source_composite_rate":l.source_composite_rate,"factor":l.project_rate_factor,"cross_rate":l.applied_cross_rate,"converted_rate":l.composite_unit_rate,"line_total":l.line_total})).collect::<Vec<_>>();
   self.doc.costing_config=p.candidate.clone();self.recompute_all();for i in [8,9,10]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}
-  self.doc.cost_audit.push(serde_json::json!({"id":Uuid::new_v4(),"operation":"price_basis_commit","revision_before":rev,"revision_after":self.doc.revision,"input_sha256":p.sha,"project_evidence":reason,"before_config":old,"after_config":p.candidate,"before_direct_total":p.before.direct_cost_total,"after_direct_total":p.after.direct_cost_total,"before_total":p.before.grand_total_incl_tax,"after_total":p.after.grand_total_incl_tax,"before_rate_rows":before_rows,"after_rate_rows":after_rows,"candidate_pricing_issues":p.after.pricing_issues}));
+  let operation=if self.qto_cost_state.price_editor.selection.is_some(){"cost_standard_currency_commit"}else{"price_basis_commit"};
+  self.doc.cost_audit.push(serde_json::json!({"id":Uuid::new_v4(),"operation":operation,"revision_before":rev,"revision_after":self.doc.revision,"input_sha256":p.sha,"project_evidence":reason,"before_config":old,"after_config":p.candidate,"before_direct_total":p.before.direct_cost_total,"after_direct_total":p.after.direct_cost_total,"before_total":p.before.grand_total_incl_tax,"after_total":p.after.grand_total_incl_tax,"before_rate_rows":before_rows,"after_rate_rows":after_rows,"before_fee_lines":p.before.fee_lines,"after_fee_lines":p.after.fee_lines,"before_tax":p.before.tax_total,"after_tax":p.after.tax_total,"candidate_pricing_issues":p.after.pricing_issues}));
   self.qto_cost_state.price_editor=PriceEditor::default();self.drawer_open=true;self.drawer_mode=DrawerMode::Costing;self.notify("计价依据已确认并记录审计",false);Ok(())
  }
  pub(super) fn price_basis_panel(&mut self,ui:&mut Ui){
@@ -75,12 +112,17 @@ impl EngCraftDesktopApp{
    ui.separator();ui.label(crate::localize::tr(ui.ctx(),if b.fx_confirmed{"项目汇率已确认"}else{"未确认汇率，仅作估算"}));
    if b.fx_confirmed{ui.small(&b.fx_reference);ui.small(&b.fx_date);}
    if ui.button(crate::localize::tr(ui.ctx(),"编辑计价依据")).clicked(){self.begin_price_basis();}
-   if let Some(last)=self.doc.cost_audit.iter().rev().find(|r|r.get("operation").and_then(|v|v.as_str())==Some("price_basis_commit")){ui.small(last.get("project_evidence").and_then(|v|v.as_str()).unwrap_or(""));if ui.small_button(crate::localize::tr(ui.ctx(),"导出费用审计 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.cost_audit){self.save_export_file("cost_fee_audit.json",&bytes);}}}
+   if let Some(last)=self.doc.cost_audit.iter().rev().find(|r|r.get("operation").and_then(|v|v.as_str()) .is_some_and(|o|matches!(o,"price_basis_commit"|"cost_standard_currency_commit"))){ui.small(last.get("project_evidence").and_then(|v|v.as_str()).unwrap_or(""));if ui.small_button(crate::localize::tr(ui.ctx(),"导出费用审计 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(&self.doc.cost_audit){self.save_export_file("cost_fee_audit.json",&bytes);}}}
    return
   }
   let (mut preview,mut cancel,mut confirm)=(false,false,false);
   {
    let u=&mut self.qto_cost_state.price_editor;let d=u.draft.as_mut().unwrap();
+   if let Some(s)=&u.selection{
+    ui.small(crate::localize::tr(ui.ctx(),"标准或币种候选 · 保留项目费率与价格依据"));
+    ui.label(format!("{} → {}",self.doc.costing_config.standard_pack_id,s.pack));
+    ui.strong(format!("{} → {}",self.doc.costing_config.display_currency.code(),s.currency.code()));
+   }else{
    ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"价格因子"));ui.add(egui::TextEdit::singleline(&mut d.factor).desired_width(95.));});
    ui.label(crate::localize::tr(ui.ctx(),"因子依据（1=不调整）"));ui.add(egui::TextEdit::multiline(&mut d.factor_evidence).desired_rows(2).char_limit(500));
    ui.separator();ui.checkbox(&mut d.fx_active,crate::localize::tr(ui.ctx(),"使用项目汇率表"));
@@ -92,6 +134,7 @@ impl EngCraftDesktopApp{
     ui.label(crate::localize::tr(ui.ctx(),"汇率来源"));ui.add(egui::TextEdit::multiline(&mut d.fx_reference).desired_rows(2).char_limit(500));
     ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"基准日期"));ui.add(egui::TextEdit::singleline(&mut d.fx_date).hint_text("YYYY-MM-DD").desired_width(100.).char_limit(10));});
    }else{ui.small(crate::localize::tr(ui.ctx(),"跨币种仍是未确认汇率估算。"));}
+   }
    ui.label(crate::localize::tr(ui.ctx(),"计价依据变更原因"));ui.add(egui::TextEdit::multiline(&mut d.reason).desired_rows(2).char_limit(500));
    ui.horizontal_wrapped(|ui|{preview=ui.button(crate::localize::tr(ui.ctx(),"预览计价依据")).clicked();cancel=ui.small_button(crate::localize::tr(ui.ctx(),"取消计价草稿")).clicked();});
    if let Some(e)=&u.error{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"计价依据未通过")).on_hover_text(shown(ui.ctx(),e));ui.collapsing(crate::localize::tr(ui.ctx(),"错误详情"),|ui|{ui.label(shown(ui.ctx(),e));});}
@@ -99,8 +142,10 @@ impl EngCraftDesktopApp{
   if cancel{self.qto_cost_state.price_editor=PriceEditor::default();return}
   if preview{self.qto_cost_state.price_editor.preview=None;let r=self.preview_price_basis();self.qto_cost_state.price_editor.error=r.err();}
   if let Some(p)=self.qto_cost_state.price_editor.preview.clone(){let valid=self.price_current();Self::group_box(ui,crate::localize::tr(ui.ctx(),"计价依据候选 · 未确认"),|ui|{
-   ui.label(crate::localize::tr_message(ui.ctx(),format!("直接费 {} → {}",p.before.direct_cost_total,p.after.direct_cost_total)));
-   ui.strong(format!("{} → {} {}",p.before.grand_total_incl_tax,p.after.grand_total_incl_tax,p.after.currency.code()));
+   ui.label(format!("{}: {} {} → {} {}",crate::localize::tr(ui.ctx(),"直接工程费 BOQ"),p.before.direct_cost_total,p.before.currency.code(),p.after.direct_cost_total,p.after.currency.code()));
+   ui.label(format!("{}: {} {} → {} {}",crate::localize::tr(ui.ctx(),"措施/管理/利润"),p.before.indirect_and_fees_total,p.before.currency.code(),p.after.indirect_and_fees_total,p.after.currency.code()));
+   ui.label(format!("{}: {} {} → {} {}",crate::localize::tr(ui.ctx(),"税金 VAT/Tax"),p.before.tax_total,p.before.currency.code(),p.after.tax_total,p.after.currency.code()));
+   ui.strong(format!("{} {} → {} {}",p.before.grand_total_incl_tax,p.before.currency.code(),p.after.grand_total_incl_tax,p.after.currency.code()));
    if !p.after.pricing_issues.is_empty(){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("仍有 {} 项计价待核",p.after.pricing_issues.len())));}
    if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"候选已过期"));}
    confirm=ui.add_enabled(valid,egui::Button::new(crate::localize::tr(ui.ctx(),"确认计价依据"))).clicked();
@@ -158,4 +203,78 @@ mod tests{
   assert!(a.constraints.checks.iter().any(|c|c.id=="fixture-budget"&&!c.passed));assert!(a.constraints.checks.iter().any(|c|c.id=="fixture-carbon"&&c.passed));
   a.switch_module(ModuleId::Audit);capture(&mut a,"09B_zh_partial_price_carbon");
  }
+ #[test]
+ fn r02_actual_sidebar_and_ribbon_standard_currency_preview_confirm(){
+  use crate::compact_ui_tests::{full_click,capture_context};
+  let mut a=fixture();a.ui_lang=UiLang::EnUs;let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+  // Start with existing cross-currency source and an unconfirmed FX basis.
+  let rev=a.doc.revision;let old=sha(&a.doc.costing_config);
+  full_click(&mut a,&ctx,"Standard & currency");
+  let selected=format!("Display currency: USD ({})",Currency::USD.symbol());
+  full_click(&mut a,&ctx,&selected);
+  full_click(&mut a,&ctx,&format!("EUR ({})",Currency::EUR.symbol()));
+  assert!(a.price_basis_pending());assert_eq!(a.doc.costing_config.display_currency,Currency::USD);
+  a.qto_cost_state.price_editor.draft.as_mut().unwrap().reason="R02 synthetic currency selection".into();
+  click(&mut a,"Preview pricing basis");assert!(a.qto_cost_state.price_editor.error.is_some());assert!(a.qto_cost_state.price_editor.preview.is_none());
+  assert_eq!(sha(&a.doc.costing_config),old);assert_eq!(a.doc.revision,rev);capture(&mut a,"R02_en_currency_missing_fx");
+  click(&mut a,"Cancel pricing draft");assert!(!a.price_basis_pending());
+  click(&mut a,"Pricing basis");click(&mut a,"Edit pricing basis");input(&mut a);click(&mut a,"Preview pricing basis");click(&mut a,"Confirm pricing basis");
+  assert_eq!(a.cost.grand_total_incl_tax,dec!(187));
+  let fees=sha(&a.doc.costing_config.fee_items);let basis=sha(&a.doc.costing_config.pricing_basis);let source=sha(&a.doc.property_library);
+  let geom=a.doc.entities.clone();let audit=a.doc.cost_audit.clone();let rev=a.doc.revision;
+  // Real sidebar standard selector opens a separate auditable project proposal.
+  full_click(&mut a,&ctx,"Standard & currency");
+  let current=a.cost.standard_pack_name.clone();let pack=available_standard_packs().into_iter().find(|p|p.id=="cn-gb50500").unwrap();
+  full_click(&mut a,&ctx,&current);full_click(&mut a,&ctx,&pack.name);
+  assert!(a.price_basis_pending());assert_ne!(a.doc.costing_config.standard_pack_id,pack.id);
+  a.qto_cost_state.price_editor.draft.as_mut().unwrap().reason="R02 synthetic standard mapping".into();
+  click(&mut a,"Preview pricing basis");assert!(a.qto_cost_state.price_editor.preview.is_some());capture(&mut a,"R02_en_standard_preview");
+  click(&mut a,"Confirm pricing basis");assert_eq!(a.doc.costing_config.standard_pack_id,pack.id);
+  assert_eq!(sha(&a.doc.costing_config.fee_items),fees);assert_eq!(sha(&a.doc.costing_config.pricing_basis),basis);assert_eq!(a.cost.grand_total_incl_tax,dec!(187));assert_eq!(a.doc.revision,rev+1);
+  // The actual ribbon also stages instead of directly mutating the document.
+  full_click(&mut a,&ctx,"Currency");full_click(&mut a,&ctx,&format!("EUR ({})",Currency::EUR.symbol()));
+  assert!(a.price_basis_pending());assert_eq!(a.doc.costing_config.display_currency,Currency::USD);
+  a.qto_cost_state.price_editor.draft.as_mut().unwrap().reason="R02 synthetic EUR quotation basis".into();
+  click(&mut a,"Preview pricing basis");assert_eq!(a.qto_cost_state.price_editor.preview.as_ref().unwrap().after.grand_total_incl_tax,dec!(149.60));
+  a.ui_lang=UiLang::ZhCn;capture_context(&mut a,&ctx,"R02_zh_currency_preview");a.ui_lang=UiLang::EnUs;click(&mut a,"Confirm pricing basis");
+  assert_eq!(a.cost.currency,Currency::EUR);assert_eq!(a.cost.grand_total_incl_tax,dec!(149.60));assert_eq!(a.cost.direct_cost_total,dec!(120));assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.050));assert_eq!(a.doc.entities,geom);assert_eq!(sha(&a.doc.property_library),source);
+  assert_eq!(a.doc.cost_audit[0],audit[0]);assert_eq!(a.doc.cost_audit.len(),3);assert_eq!(a.doc.cost_audit[2]["operation"],"cost_standard_currency_commit");
+  capture(&mut a,"R02_en_currency_committed");
+ }
+ #[test]
+ fn r02_selection_origin_fx_and_lock_reject_without_audit(){
+  let mut a=fixture();let orig=sha(&a.doc.costing_config);
+  a.stage_cost_currency(Currency::EUR);a.qto_cost_state.price_editor.draft.as_mut().unwrap().reason="R02 missing".into();
+  assert!(a.preview_price_basis().is_err());assert_eq!(sha(&a.doc.costing_config),orig);click(&mut a,"取消计价草稿");
+  a.doc.entities[0].locked_by=Some("Reviewer".into());a.stage_cost_standard("cn-gb50500");assert!(!a.price_basis_pending());a.doc.entities[0].locked_by=None;
+  a.stage_cost_standard("cn-gb50500");a.qto_cost_state.price_editor.draft.as_mut().unwrap().reason="R02 stale".into();a.doc.revision+=1;
+  assert!(a.preview_price_basis().unwrap_err().contains("过期"));assert!(a.doc.cost_audit.is_empty());assert_eq!(sha(&a.doc.costing_config),orig);
+ }
+
+ #[test]
+ fn r02_cbs_panel_and_ribbon_standard_real_controls(){
+  use crate::compact_ui_tests::full_click;
+  let mut a=fixture();a.ui_lang=UiLang::EnUs;click(&mut a,"Pricing basis");click(&mut a,"Edit pricing basis");input(&mut a);click(&mut a,"Preview pricing basis");click(&mut a,"Confirm pricing basis");
+  let rev=a.doc.revision;let old=sha(&a.doc.costing_config);let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+  full_click(&mut a,&ctx,"CBS summary");assert_eq!(a.left_tab,LeftTab::CbsCost);
+  full_click(&mut a,&ctx,"Display currency: USD");full_click(&mut a,&ctx,"EUR");
+  assert!(a.price_basis_pending());assert_eq!(a.left_tab,LeftTab::PropertyMgr);assert_eq!(sha(&a.doc.costing_config),old);
+  a.qto_cost_state.price_editor.draft.as_mut().unwrap().reason="R02 CBS panel candidate".into();
+  click(&mut a,"Preview pricing basis");assert_eq!(a.qto_cost_state.price_editor.preview.as_ref().unwrap().after.grand_total_incl_tax,dec!(149.60));click(&mut a,"Cancel pricing draft");
+  assert_eq!(a.doc.revision,rev);assert_eq!(sha(&a.doc.costing_config),old);
+  // Ribbon standard button follows the same contract, including cancel.
+  full_click(&mut a,&ctx,"China GB50");assert!(a.price_basis_pending());assert_eq!(sha(&a.doc.costing_config),old);
+  a.qto_cost_state.price_editor.draft.as_mut().unwrap().reason="R02 ribbon standard candidate".into();
+  click(&mut a,"Preview pricing basis");assert_eq!(a.qto_cost_state.price_editor.preview.as_ref().unwrap().candidate.standard_pack_id,"cn-gb50500");click(&mut a,"Cancel pricing draft");
+  assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.cost_audit.len(),1);assert_eq!(sha(&a.doc.costing_config),old);
+  // Existing deterministic arithmetic is unchanged; visible names are truthful.
+  click(&mut a,"Cost summary");
+  let estimate=a.cost.grand_total_incl_tax;
+  assert_eq!(a.cost.risk_band.p80_estimate,(estimate*dec!(1.065)).round_dp_with_strategy(2,rust_decimal::RoundingStrategy::MidpointAwayFromZero));
+  assert_eq!(a.cost.risk_band.p90_estimate,(estimate*dec!(1.125)).round_dp_with_strategy(2,rust_decimal::RoundingStrategy::MidpointAwayFromZero));
+  assert_eq!(a.cost.whole_life_cost_30yr,estimate+a.cost.total_nrm3_30yr_opex);
+  assert!(a.project_csv().contains("not statistical quantiles"));assert!(a.project_csv().contains("not investment LCC"));
+  capture(&mut a,"R02_en_estimate_boundaries");a.ui_lang=UiLang::ZhCn;capture(&mut a,"R02_zh_estimate_boundaries");
+ }
+
 }

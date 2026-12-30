@@ -268,6 +268,68 @@ impl EngCraftDesktopApp {
         });}
     }
 
+    pub(super) fn cbs_cost_panel(&mut self,ui:&mut Ui) {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"造价体系与币种（预览确认）"), |ui| {
+            let packs = available_standard_packs();
+            let cur_pack = self.doc.costing_config.standard_pack_id.clone();
+            let mut next_pack = None;
+            egui::ComboBox::from_id_salt("cost_pack_cb")
+                .width(245.0)
+                .selected_text(&self.cost.standard_pack_name)
+                .show_ui(ui, |ui| {
+                    for p in &packs {
+                        if ui.selectable_label(p.id == cur_pack, &p.name).clicked() {
+                            next_pack = Some(p.id.clone());
+                        }
+                    }
+                });
+            if let Some(pid) = next_pack {
+                self.stage_cost_standard(&pid);
+            }
+
+            let cur = self.doc.costing_config.display_currency;
+            let mut next_cur = None;
+            egui::ComboBox::from_id_salt("currency_cb")
+                .width(245.0)
+                .selected_text(crate::localize::tr_message(ui.ctx(),format!("显示币种: {}", cur.code())))
+                .show_ui(ui, |ui| {
+                    for c in [Currency::USD, Currency::SAR, Currency::GBP, Currency::EUR, Currency::AED, Currency::CNY] {
+                        if ui.selectable_label(c == cur, c.code()).clicked() {
+                            next_cur = Some(c);
+                        }
+                    }
+                });
+            if let Some(c) = next_cur {
+                self.stage_cost_currency(c);
+            }
+        });
+
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"CBS 科目汇总"), |ui| {
+            for (k, v) in &self.cost.cbs_rollup {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(k).strong().monospace().color(SW_BLUE));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, v)).monospace().strong());
+                    });
+                });
+            }
+        });
+
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"添加自定义费用子目"), |ui| {
+            ui.text_edit_singleline(&mut self.custom_fee_name);
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.custom_fee_pct).desired_width(60.0));
+                ui.label(crate::localize::tr(ui.ctx(),"% Direct"));
+                if ui.button(crate::localize::tr(ui.ctx(),"添加")).clicked() {
+                    match qto_cost::QtoCostState::parse_fee_pct(&self.custom_fee_pct){
+                        Ok(pct)=>{let name=self.custom_fee_name.clone();let code=format!("CUSTOM-{}",self.doc.costing_config.fee_items.len()+1);self.add_quick_custom_fee(&code,&name,"Custom",pct);},
+                        Err(e)=>self.notify(e,true),
+                    }
+                }
+            });
+        });
+    }
+
     pub(super) fn cost_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[8];
         let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"费用规则",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"计价依据",SwIcon::TreeFolder)];
@@ -297,8 +359,8 @@ impl EngCraftDesktopApp {
                         .button(RichText::new(crate::localize::tr(ui.ctx(),"✓ 刷新造价")).strong().color(SW_OK))
                         .clicked()
                     {
-                        self.recompute_all();
-                        self.notify("已刷新全费用算价与 6D 全生命周期成本", false);
+                        self.refresh_document();
+                        self.notify("已刷新造价及简化维护估算", false);
                     }
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"Costing 全费用算价")).strong().size(11.5));
                 });
@@ -306,7 +368,7 @@ impl EngCraftDesktopApp {
         ui.add_space(4.0);
 
         if page==1{
-        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 计价标准与币种 (热插拔)"), |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 标准与币种（预览确认）"), |ui| {
             let packs = available_standard_packs();
             let cur_pack = self.doc.costing_config.standard_pack_id.clone();
             let mut next_pack = None;
@@ -321,9 +383,7 @@ impl EngCraftDesktopApp {
                     }
                 });
             if let Some(pid) = next_pack {
-                self.doc.costing_config.switch_standard(&pid);
-                self.recompute_all();
-                self.notify(format!("已切换造价标准体系: {pid}"), false);
+                self.stage_cost_standard(&pid);
             }
 
             let mut next_cur = self.doc.costing_config.display_currency;
@@ -347,44 +407,45 @@ impl EngCraftDesktopApp {
                     }
                 });
             if next_cur != self.doc.costing_config.display_currency {
-                self.doc.costing_config.display_currency = next_cur;
-                self.recompute_all();
-                self.notify(format!("已切换显示币种为 {:?}", next_cur), false);
+                self.stage_cost_currency(next_cur);
             }
         });
         }
 
         if page==0{
-        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 造价汇总与 30 年全生命周期 (LCC)"), |ui| {
+        Self::group_box(ui, crate::localize::tr(ui.ctx(),"2. 造价汇总与简化30年维护估算"), |ui| {
             let sym = &self.cost.currency_symbol;
             for (name,amount) in [
              ("直接工程费 BOQ",self.cost.direct_cost_total),("措施/管理/利润",self.cost.indirect_and_fees_total),
              ("不含税总造价",self.cost.grand_total_excl_tax),("税金 VAT/Tax",self.cost.tax_total),
-             ("含税总造价",self.cost.grand_total_incl_tax),("30年运维 OPEX",self.cost.total_nrm3_30yr_opex),
-             ("30年全寿命 LCC",self.cost.whole_life_cost_30yr)] {
+             ("含税总造价",self.cost.grand_total_incl_tax),("30年维护估算（未折现）",self.cost.total_nrm3_30yr_opex),
+             ("含税造价+简化维护估算",self.cost.whole_life_cost_30yr)] {
                if name=="含税总造价"{ui.separator();}
                let mut txt=RichText::new(format!("{}: {sym}{amount}",crate::localize::tr(ui.ctx(),name))).size(10.0).monospace();
                if name=="含税总造价"{txt=txt.strong().color(SW_OK);}
                ui.label(txt);
              }
+             ui.small(crate::localize::tr(ui.ctx(),"仅直接费×年维护率×30；未含折现、能源、更新或残值，非投资评价。"));
+             ui.separator();
+             ui.small(crate::localize::tr(ui.ctx(),"固定加成（非统计分位）"));
+             ui.label(format!("+6.5%: {sym}{}",self.cost.risk_band.p80_estimate));
+             ui.label(format!("+12.5%: {sym}{}",self.cost.risk_band.p90_estimate));
              ui.small(format!("{}: {} tCO2e",crate::localize::tr(ui.ctx(),"6D 隐含碳排"),self.cost.total_embodied_carbon_tco2e));
         });
         }
 
         if page==2{
         Self::group_box(ui, crate::localize::tr(ui.ctx(),"3. 费率管理与 BOQ 导出"), |ui| {
-            let mut changed = false;
-            for item in &mut self.doc.costing_config.fee_items {
+            let mut changed = None;
+            for item in &self.doc.costing_config.fee_items {
                 ui.horizontal(|ui| {
-                    if ui.checkbox(&mut item.enabled, crate::localize::tr(ui.ctx(),"")).changed() {
-                        changed = true;
+                    let mut enabled=item.enabled;
+                    if ui.checkbox(&mut enabled, RichText::new(localized_fee_label(ui.ctx(),item)).size(10.5)).on_hover_text(format!("{} · {}",item.name,item.code)).changed() {
+                        changed = Some((item.id.clone(),enabled));
                     }
-                    ui.label(RichText::new(localized_fee_label(ui.ctx(),item)).size(10.5)).on_hover_text(format!("{} · {}",item.name,item.code));
                 });
             }
-            if changed {
-                self.recompute_all();
-            }
+            if let Some((id,enabled))=changed {self.stage_fee_enabled(&id,enabled);}
             ui.separator();
             ui.horizontal(|ui| {
                 ui.add(

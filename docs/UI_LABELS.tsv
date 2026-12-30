@@ -427,3 +427,25 @@ OBJ 参照外包（非实体）	OBJ reference envelopes (not solids)
 参照外包（非实体）	Reference envelope (not a solid)
 参照	Reference
 新增 {} 个参照对象 · 外包尺寸与坐标单位 mm	Add {0} reference objects · envelope dimensions and coordinates in mm
+
+工程含锁定构件，不能确认项目级计价变更	Locked components prevent project valuation changes
+请先确认或取消其他工作候选	Confirm or cancel other pending work first
+费用规则不存在	Fee rule not found
+计价标准不存在	Cost standard not found
+项目计价汇率缺失、无效或未确认；先复核计价依据	Project FX is missing, invalid or unconfirmed; review pricing basis first
+计价依据候选已过期；重新选择标准或币种	Stale valuation proposal; choose standard or currency again
+标准或币种候选 · 保留项目费率与价格依据	Standard/currency proposal · preserve fee rules and pricing basis
+
+费用规则草稿已过期；取消后重新编辑	Stale fee draft; cancel and reopen
+计价依据草稿已过期；取消后重新编辑	Stale pricing-basis draft; cancel and reopen
+固定风险加成	Risk uplift
+维护估算	Maintenance estimate
+2. 造价汇总与简化30年维护估算	2. Cost & simplified 30-year maintenance
+30年维护估算（未折现）	30-year maintenance (undiscounted)
+含税造价+简化维护估算	Gross cost + simplified maintenance
+仅直接费×年维护率×30；未含折现、能源、更新或残值，非投资评价。	Direct cost x annual maintenance rate x 30 only; no discounting, energy, renewal or residual value; not an investment appraisal.
+已刷新造价及简化维护估算	Cost and simplified maintenance recalculated
+固定加成（非统计分位）	Fixed uplifts (not statistical quantiles)
+固定加成（非统计分位）: 基础={} | +6.5%={} | +12.5%={}	Fixed uplifts (not statistical quantiles): base={0} | +6.5%={1} | +12.5%={2}
+造价体系与币种（预览确认）	Cost standard & currency (preview/confirm)
+1. 标准与币种（预览确认）	1. Standard & currency (preview/confirm)

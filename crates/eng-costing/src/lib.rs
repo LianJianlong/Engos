@@ -9,7 +9,7 @@
 //!
 //! Includes configurable Multi-Level Cost Roll-up:
 //!   Direct BOQ (L/M/P/S) + Indirects/Preliminaries (including 4D duration-linked) +
-//!   Overheads + Testing & Inspection + Risk & Contingency (P50/P80/P90) +
+//!   Overheads + Testing & Inspection + Risk & Contingency (legacy fixed uplifts) +
 //!   Provisional Sums + Profit + VAT/Tax + Custom Fee Items + 6D Carbon & NRM3 OPEX!
 
 use eng_core::{Currency, FxRates};
@@ -637,7 +637,7 @@ pub fn evaluate_costing(
     let grand_incl =
         (grand_excl + tax_total).round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
 
-    // Deterministic P50/P80/P90 probabilistic risk confidence band (zero-float Decimal)
+    // Legacy field names retained for serialization; deterministic fixed uplifts, NOT statistical quantiles.
     let risk_band = RiskConfidenceBand {
         p50_estimate: grand_incl,
         p80_estimate: (grand_incl * dec!(1.065))
@@ -735,7 +735,7 @@ pub fn export_boq_csv_with_notes(
     }
     {
       let mut row=vec![String::new();26];row[0]=quote("GRAND_TOTAL");row[3]=quote(if report.pricing_issues.is_empty(){"TOTAL INCL TAX"}else{"PARTIAL TOTAL INCL TAX - INCOMPLETE"});row[6]=quote(report.currency.code());row[13]=report.grand_total_incl_tax.to_string();row[14]=report.total_embodied_carbon_tco2e.to_string();row[15]=report.total_nrm3_30yr_opex.to_string();
-      row[16]=quote(&format!("Fixed-factor risk P80={} / P90={} (not statistical simulation); carbon {}",report.risk_band.p80_estimate,report.risk_band.p90_estimate,if report.carbon_issues.is_empty(){"known estimate"}else{"partial estimate - review required"}));out.push_str(&row.join(","));out.push('\n');
+      row[16]=quote(&format!("Fixed risk uplifts +6.5%={} / +12.5%={} (not statistical quantiles); 30-year maintenance is undiscounted direct cost x rate x30, not investment LCC; carbon {}",report.risk_band.p80_estimate,report.risk_band.p90_estimate,if report.carbon_issues.is_empty(){"known estimate"}else{"partial estimate - review required"}));out.push_str(&row.join(","));out.push('\n');
     }
     for c in &report.carbon_lines{if !report.boq_lines.iter().any(|l|l.line_id==c.line_id){let mut row=vec![String::new();26];row[0]=quote("CARBON_ONLY");row[4]=quote(&c.entity_name);row[6]=quote(&c.unit);row[14]=c.carbon_kgco2e.to_string();row[16]=quote(&format!("{} | original quantity with allowance={} {}, factor={} kgCO2e/{}, source={} (not priced)",c.line_id,c.original_quantity_with_allowance,c.unit,c.factor_kgco2e_per_unit,c.unit,c.source));out.push_str(&row.join(","));out.push('\n');}}
     for (kind,issues) in [("CARBON_REVIEW",&report.carbon_issues),("INCOMPLETE",&report.pricing_issues)]{for issue in issues{let mut row=vec![String::new();26];row[0]=quote(kind);row[16]=quote(issue);out.push_str(&row.join(","));out.push('\n');}}

@@ -994,9 +994,7 @@ impl EngCraftDesktopApp {
             Currency::AED => Currency::CNY,
             Currency::CNY => Currency::USD,
         };
-        self.doc.costing_config.display_currency = next;
-        self.recompute_all();
-        self.notify(format!("多币种切换: 当前显示币种已切换为 {}", next.code()), false);
+        self.stage_cost_currency(next);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1540,9 +1538,7 @@ impl EngCraftDesktopApp {
                                                             _ => "北美CSI",
                                                         };
                                                         if sw_ribbon_btn(ui, SwIcon::CostingBoq, lbl, active).clicked() {
-                                                            self.doc.costing_config.switch_standard(&pack.id);
-                                                            self.recompute_all();
-                                                            self.notify(format!("已热切换造价体系: {}", pack.name), false);
+                                                            self.stage_cost_standard(&pack.id);
                                                         }
                                                     }
                                                     ui.separator();
@@ -1551,9 +1547,7 @@ impl EngCraftDesktopApp {
                                                         ui.separator();
                                                         for cur in [Currency::USD, Currency::SAR, Currency::GBP, Currency::EUR, Currency::AED, Currency::CNY] {
                                                             if ui.selectable_label(self.doc.costing_config.display_currency == cur, format!("{} ({})", cur.code(), cur.symbol())).clicked() {
-                                                                self.doc.costing_config.display_currency = cur;
-                                                                self.recompute_all();
-                                                                self.notify(format!("造价显示币种已切换为 {}", cur.code()), false);
+                                                                self.stage_cost_currency(cur);
                                                             }
                                                         }
                                                     });
@@ -1575,13 +1569,13 @@ impl EngCraftDesktopApp {
                                                         self.left_tab = LeftTab::CbsCost;
                                                     }
                                                     ui.separator();
-                                                    if sw_ribbon_btn(ui, SwIcon::ParetoChart, "风险P80/90", false).clicked() {
+                                                    if sw_ribbon_btn(ui, SwIcon::ParetoChart, "固定风险加成", false).clicked() {
                                                         self.drawer_open = true;
                                                         self.drawer_mode = DrawerMode::Costing;
-                                                        self.notify(format!("固定系数风险估算: P50={} | P80={} | P90={}", self.cost.risk_band.p50_estimate, self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate), false);
+                                                        self.notify(format!("固定加成（非统计分位）: 基础={} | +6.5%={} | +12.5%={}", self.cost.risk_band.p50_estimate, self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate), false);
                                                     }
-                                                    if sw_ribbon_btn(ui, SwIcon::CarbonLeaf, "NRM3 LCC", false).clicked() {
-                                                        self.notify(format!("{}: {}{} ({}: {}{})",crate::localize::tr(ui.ctx(),"30年全寿命 LCC"),self.cost.currency_symbol,self.cost.whole_life_cost_30yr,crate::localize::tr(ui.ctx(),"30年运维 OPEX"),self.cost.currency_symbol,self.cost.total_nrm3_30yr_opex), false);
+                                                    if sw_ribbon_btn(ui, SwIcon::CarbonLeaf, "维护估算", false).clicked() {
+                                                        self.notify(format!("{}: {}{} ({}: {}{})",crate::localize::tr(ui.ctx(),"含税造价+简化维护估算"),self.cost.currency_symbol,self.cost.whole_life_cost_30yr,crate::localize::tr(ui.ctx(),"30年维护估算（未折现）"),self.cost.currency_symbol,self.cost.total_nrm3_30yr_opex), false);
                                                     }
                                                     if sw_ribbon_btn(ui, SwIcon::BenchmarkGauge, "预算红线", false).clicked() {
                                                         self.drawer_open = true;
@@ -2127,71 +2121,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 }
                             }
 
-                            LeftTab::CbsCost => {
-                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"造价体系与币种 (热插拔)"), |ui| {
-                                    let packs = available_standard_packs();
-                                    let cur_pack = self.doc.costing_config.standard_pack_id.clone();
-                                    let mut next_pack = None;
-                                    egui::ComboBox::from_id_salt("cost_pack_cb")
-                                        .width(245.0)
-                                        .selected_text(&self.cost.standard_pack_name)
-                                        .show_ui(ui, |ui| {
-                                            for p in &packs {
-                                                if ui.selectable_label(p.id == cur_pack, &p.name).clicked() {
-                                                    next_pack = Some(p.id.clone());
-                                                }
-                                            }
-                                        });
-                                    if let Some(pid) = next_pack {
-                                        self.doc.costing_config.switch_standard(&pid);
-                                        self.recompute_all();
-                                        self.notify(format!("已切换造价体系包: {pid}"), false);
-                                    }
-
-                                    let cur = self.doc.costing_config.display_currency;
-                                    let mut next_cur = None;
-                                    egui::ComboBox::from_id_salt("currency_cb")
-                                        .width(245.0)
-                                        .selected_text(crate::localize::tr_message(ui.ctx(),format!("显示币种: {}", cur.code())))
-                                        .show_ui(ui, |ui| {
-                                            for c in [Currency::USD, Currency::SAR, Currency::GBP, Currency::EUR, Currency::AED, Currency::CNY] {
-                                                if ui.selectable_label(c == cur, c.code()).clicked() {
-                                                    next_cur = Some(c);
-                                                }
-                                            }
-                                        });
-                                    if let Some(c) = next_cur {
-                                        self.doc.costing_config.display_currency = c;
-                                        self.recompute_all();
-                                        self.notify(format!("已切换显示币种: {}", c.code()), false);
-                                    }
-                                });
-
-                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"CBS 科目汇总"), |ui| {
-                                    for (k, v) in &self.cost.cbs_rollup {
-                                        ui.horizontal(|ui| {
-                                            ui.label(RichText::new(k).strong().monospace().color(SW_BLUE));
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, v)).monospace().strong());
-                                            });
-                                        });
-                                    }
-                                });
-
-                                Self::group_box(ui, crate::localize::tr(ui.ctx(),"添加自定义费用子目"), |ui| {
-                                    ui.text_edit_singleline(&mut self.custom_fee_name);
-                                    ui.horizontal(|ui| {
-                                        ui.add(egui::TextEdit::singleline(&mut self.custom_fee_pct).desired_width(60.0));
-                                        ui.label(crate::localize::tr(ui.ctx(),"% Direct"));
-                                        if ui.button(crate::localize::tr(ui.ctx(),"添加")).clicked() {
-                                            match qto_cost::QtoCostState::parse_fee_pct(&self.custom_fee_pct){
-                                                Ok(pct)=>{let name=self.custom_fee_name.clone();let code=format!("CUSTOM-{}",self.doc.costing_config.fee_items.len()+1);self.add_quick_custom_fee(&code,&name,"Custom",pct);},
-                                                Err(e)=>self.notify(e,true),
-                                            }
-                                        }
-                                    });
-                                });
-                            }
+                            LeftTab::CbsCost => self.cbs_cost_panel(ui),
                             LeftTab::DisplayMgr => {
                                 Self::group_box(ui, crate::localize::tr(ui.ctx(),"显示管理器 (DisplayManager)"), |ui| {
                                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"场景背景亮度 (SolidWorks Scene)")).strong().size(11.0));
@@ -2541,9 +2471,9 @@ impl eframe::App for EngCraftDesktopApp {
                                                 }
                                                 ui.label(RichText::new(crate::localize::tr(ui.ctx(),"含税总造价 (Grand Total)")).strong().color(SW_OK));
                                                 ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, self.cost.grand_total_incl_tax)).monospace().strong().color(SW_OK));
-                                                ui.label(RichText::new(format!("P80={} / P90={}", self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate)).monospace().size(10.0));
+                                                ui.label(RichText::new(format!("+6.5%={} / +12.5%={}", self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate)).monospace().size(10.0));
                                                 ui.end_row();
-                                                ui.small(crate::localize::tr(ui.ctx(),"固定系数估算（非概率模拟）"));
+                                                ui.small(crate::localize::tr(ui.ctx(),"固定加成（非统计分位）"));
                                             });
                                         });
                                     },
