@@ -115,7 +115,7 @@ impl Cad {
 impl EngCraftDesktopApp{
     pub(in crate::cad) fn body_transaction_preview(&self,target:Option<&EngineeringEntity>,secondary:Option<&EngineeringEntity>)->Res<Vec<EngineeringEntity>>{
         if self.cad.op==Op::Merge { if let Some(b)=secondary{
-            if self.doc.mates.iter().any(|m|m.entity_a_id==b.id||m.entity_b_id==b.id) || self.doc.entities.iter().any(|e|e.time.predecessors.contains(&b.id)){
+            if self.doc.assembly_instances.layout.references_source(b.id)||self.doc.mates.iter().any(|m|m.entity_a_id==b.id||m.entity_b_id==b.id) || self.doc.entities.iter().any(|e|e.time.predecessors.contains(&b.id)){
                 return Err("第二实体仍有装配配合或工期前置引用；请先明确解除或改关联");
             }
             if crate::drawing::has_live_entity_reference(&self.doc,b.id){return Err("第二实体仍有工程图关联；请先处理图纸锚点");}

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 mod spatial;
-pub use spatial::{pair as spatial_pair,is_plain_solid_box,SpatialBasis,SpatialPair,axis_mate_check};
+pub use spatial::{pair as spatial_pair,is_plain_solid_box,SpatialBasis,SpatialPair,axis_mate_check,valid_bounds as valid_spatial_source};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClashPair {

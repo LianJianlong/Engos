@@ -4720,6 +4720,7 @@ impl EngCraftDesktopApp{
         self.notify("已清除未确认预览",false);
     }
     pub(super) fn context_history(&mut self,redo:bool){
+        if self.instance_mode(){self.instance_history(redo);return;}
         if self.cad.editing{
             if (if redo{&self.cad.redo}else{&self.cad.undo}).is_empty(){self.notify("没有可用的草图记录",true);}
             else{self.cad.history(redo);}
@@ -4728,6 +4729,10 @@ impl EngCraftDesktopApp{
         else{self.model_history(redo);}
     }
     pub(super) fn cad_edit_menu(&mut self,ui:&mut Ui){
+        if self.instance_mode(){
+            for (redo,name) in [(false,"撤销实例操作"),(true,"重做实例操作")]{if ui.button(name).clicked(){self.instance_history(redo);ui.close_menu();}}
+            return;
+        }
         for (redo,name) in [(false,"撤销草图"),(true,"重做草图")]{
             let available=self.cad.editing && !(if redo{&self.cad.redo}else{&self.cad.undo}).is_empty();
             if ui.add_enabled(available,egui::Button::new(name)).on_disabled_hover_text("需要对应的草图操作记录").clicked(){self.cad.history(redo);ui.close_menu();}

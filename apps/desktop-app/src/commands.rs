@@ -443,6 +443,7 @@ impl EngCraftDesktopApp {
 }
 impl EngCraftDesktopApp {
     pub(super) fn measure_clearance(&mut self) {
+        if self.instance_mode(){self.instance_clearance_report();return;}
         let Some(a) = self
             .doc
             .entities
@@ -477,6 +478,7 @@ impl EngCraftDesktopApp {
         );
     }
     pub(super) fn clash_report(&mut self) {
+        if self.instance_mode(){self.instance_interference_report();return;}
         self.refresh_document();
         let lines = self
             .constraints
@@ -500,6 +502,7 @@ impl EngCraftDesktopApp {
         );
     }
     pub(super) fn dfma_report(&mut self) {
+        if self.instance_mode(){self.notify("独立实例运输/吊装包络尚未实现；不以源构件DfMA代替",true);return;}
         self.refresh_document();
         let rows = self
             .constraints

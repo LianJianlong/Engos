@@ -582,6 +582,7 @@ impl EngCraftDesktopApp {
                 self.drawer_mode = DrawerMode::Sim;
             }
             ModuleId::Assembly => {
+                if self.assembly_state.instances.mode{self.selected_id=None;}
                 self.left_pane_visible = true;
                 self.left_tab = LeftTab::PropertyMgr;
                 self.drawer_open = true;
@@ -737,6 +738,7 @@ impl EngCraftDesktopApp {
         match recovery::write_complete(&path, bytes) {
             Ok(()) if filename.ends_with(".ecp") && self.sketch_has_draft() => self.notify(
                 format!("已保存已提交工程（未提交草图未纳入；先应用草图再保存）：{}", path.display()), true),
+            Ok(()) if filename.ends_with(".ecp") && self.instance_has_pending_preview() => self.notify(format!("已保存已提交工程（未确认的实例事务预览未纳入）：{}",path.display()),true),
             Ok(()) if filename.ends_with(".ecp") && self.unconfirmed_feature() => self.notify(format!("已保存已提交工程（未确认特征/重建预览未纳入）：{}",path.display()),true),
             Ok(()) => self.notify(format!("已成功导出至本地文件: {}", path.display()), false),
             Err(e) => self.notify(format!("写入文件失败: {e}"), true),
@@ -744,6 +746,7 @@ impl EngCraftDesktopApp {
     }
 
     fn export_format(&mut self, fmt: &str) {
+        if self.instance_mode()&&fmt!="ecp"{self.notify("当前为独立实例空间；请导出实例装配JSON，或切回设计源空间显式导出源模型/清单",true);return;}
         if fmt=="dxf" && self.active_module==ModuleId::Drawing2D{self.export_sheet(false);return;}
         match fmt {
             "ecp" => match pack_ecp_bundle(&self.export_snapshot()) {
@@ -789,6 +792,7 @@ impl EngCraftDesktopApp {
         self.sim_state.restore_cases(&doc);
         self.props_state=Default::default();
         self.assembly_state=Default::default();
+        self.assembly_state.instances.mode=!doc.assembly_instances.layout.is_empty();
         self.motion4d_state=Default::default();
         self.proposals=Default::default();
         self.cad.restore(&doc);
@@ -2680,7 +2684,8 @@ impl eframe::App for EngCraftDesktopApp {
                             });
                         }
                         DrawerMode::Assembly => {
-                            ScrollArea::both().id_salt("asm_scroll").show(ui, |ui| {
+                            if self.instance_mode(){ui.label("独立实例检查与数量统计显示在实例属性面板；源构件工程量不变。");}
+                            else{ScrollArea::both().id_salt("asm_scroll").show(ui, |ui| {
                                 ui.columns(2, |cols| {
                                     cols[0].label(RichText::new("空间碰撞与工程约束校核").strong());
                                     for c in &self.constraints.checks {
@@ -2706,7 +2711,7 @@ impl eframe::App for EngCraftDesktopApp {
                                         );
                                     }
                                 });
-                            });
+                            });}
                         }
                         DrawerMode::Vo => {
                             ScrollArea::both().id_salt("vo_scroll").show(ui, |ui| {
@@ -2775,11 +2780,16 @@ impl eframe::App for EngCraftDesktopApp {
             .show(ctx, |ui| {
                 if self.vp.mode==ViewportMode::Drawing2D {self.drawing_canvas(ui);return;}
                 if self.cad_canvas(ui){return;}
-                let preview_id=self.cad_preview().map(|e|e.id).or(self.selected_id);
-                let model_preview=self.model_scene();
-                let assembly_preview=if model_preview.is_none(){self.assembly_preview_scene()}else{None};
+                let inst_mode=self.instance_mode();
+                let preview_id=if inst_mode{self.instance_selected()}else{self.cad_preview().map(|e|e.id).or(self.selected_id)};
+                let inst_scene=self.instance_scene();
+                if inst_mode{
+                    ui.colored_label(SW_BLUE,if self.instance_has_current_preview(){"独立实例预览（未提交；源几何不变）"}else{"独立实例装配空间（不计入项目BOQ）"});
+                }
+                let model_preview=if inst_mode{None}else{self.model_scene()};
+                let assembly_preview=if model_preview.is_none()&&!inst_mode{self.assembly_preview_scene()}else{None};
                 if assembly_preview.is_some(){ui.colored_label(SW_BLUE,"装配定位预览（未提交）");}
-                let preview=model_preview.as_ref().or(assembly_preview.as_ref());
+                let preview=inst_scene.as_ref().or(model_preview.as_ref()).or(assembly_preview.as_ref());
                 let items=preview.map(|v|v.as_slice()).unwrap_or(&self.doc.entities);
                 let empty=HashSet::new();
                 vp_action = show_viewport(
@@ -2788,14 +2798,14 @@ impl eframe::App for EngCraftDesktopApp {
                     &self.doc.project_code,
                     &self.doc.sketches,
                     items,
-                    if model_preview.is_some(){&empty}else{&self.hidden_ids},
+                    if model_preview.is_some()||inst_mode{&empty}else{&self.hidden_ids},
                     &self.transparent_ids,
                     if preview.is_some(){items.len()}else{self.rollback_limit},
                     preview_id,
                     if preview.is_some(){None}else{self.active_day},
-                    self.sim_result.as_ref(),
-                    active_cmd_lbl,
-                    ghost,
+                    if inst_mode{None}else{self.sim_result.as_ref()},
+                    if inst_mode{None}else{active_cmd_lbl},
+                    if inst_mode{None}else{ghost},
                     prop_mgr_open,
                 );
             });
@@ -2853,6 +2863,8 @@ impl eframe::App for EngCraftDesktopApp {
             }
         }
 
+        // Independent instances never dispatch design source editing actions.
+        if self.instance_mode(){self.instance_dispatch(vp_action);return;}
         // Dispatch SolidWorks + Autodesk Viewport Actions
         if self.unconfirmed_feature() {
             if let ViewportAction::SelectEntity(id)=vp_action{self.pick_model_target(id);}

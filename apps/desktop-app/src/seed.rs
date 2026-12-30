@@ -489,6 +489,7 @@ pub fn build_seed_project() -> ProjectDocument {
         workflow: Default::default(),
         vo_baseline: None,
         mates: Vec::new(),
+        assembly_instances:Default::default(),
         simulation_cases: Vec::new(),
         entities,
         model_features: Vec::new(),

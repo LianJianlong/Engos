@@ -122,7 +122,7 @@ pub fn pair(a:&EngineeringEntity,b:&EngineeringEntity)->SpatialPair{
     SpatialPair{basis:SpatialBasis::LayeredPolygon,overlap_volume_m3:volume.round_dp(12),clearance_mm:clear.round_dp(6),detail:"横向层体多边形交集×重叠高度；相对毫米坐标，0.002mm数值判据；非精确曲面/B-rep".into()}
 }
 
-pub(crate) fn valid_bounds(e:&EngineeringEntity)->bool{
+pub fn valid_bounds(e:&EngineeringEntity)->bool{
     if bounds(e).is_none()||stale(e){return false;}
     if e.property_overrides.contains_key("engcraft.profile.v1"){return layers(e).is_ok();}
     // A cached CAD measurement with no underlying profile cannot independently

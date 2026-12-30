@@ -1,4 +1,5 @@
 use super::*;
+mod instances;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
@@ -29,6 +30,7 @@ impl MateLabels for MateKind {
 #[derive(Debug, Clone)]
 pub(super) struct AssemblyState {
     pub(super) draft_kind: MateKind,
+    pub(super) instances:instances::InstanceState,
     partner: Option<Uuid>,
     face: usize,
     offset: String,
@@ -41,6 +43,7 @@ impl Default for AssemblyState {
     fn default() -> Self {
         Self {
             draft_kind: MateKind::Coincident,
+            instances:Default::default(),
             partner: None,
             face: 0,
             offset: "0".into(),
@@ -94,6 +97,17 @@ impl AssemblyState {
 
 impl EngCraftDesktopApp {
     pub(super) fn assembly_ribbon(&mut self, ui: &mut Ui) {
+        if self.instance_mode(){
+            if sw_ribbon_btn(ui,SwIcon::AssemblyMates,"实例装配",true).clicked(){self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;}
+            if sw_ribbon_btn(ui,SwIcon::InsertComponent,"源构件空间",false).clicked(){self.assembly_state.instances.mode=false;self.vp.fit_next=true;}
+            if sw_ribbon_btn(ui,SwIcon::ExportArrow,"导出实例",false).clicked(){self.export_instances();}
+            if sw_ribbon_btn(ui,SwIcon::FeaStress,"刷新检查",false).clicked(){self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;self.refresh_document();}
+            if sw_ribbon_btn(ui,SwIcon::ExplodedView,"爆炸视图",self.vp.exploded_view).clicked(){self.vp.exploded_view=!self.vp.exploded_view;}
+            if sw_ribbon_btn(ui,SwIcon::SectionCut,"剖面检查",self.vp.section_view_enabled).clicked(){self.vp.section_view_enabled=!self.vp.section_view_enabled;}
+            if sw_ribbon_btn(ui,SwIcon::RefPlane,"基准面",self.vp.show_ref_planes).clicked(){self.vp.show_ref_planes=!self.vp.show_ref_planes;}
+            return;
+        }
+
         let demo_fly = self.demo_flyout_id.clone();
         let is_demo = |id: &str| demo_fly.as_deref() == Some(id);
 
@@ -238,6 +252,14 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn assembly_panel(&mut self, ui: &mut Ui) {
+        let was=self.assembly_state.instances.mode;
+        ui.horizontal(|ui|{
+            ui.selectable_value(&mut self.assembly_state.instances.mode,false,"设计构件定位");
+            ui.selectable_value(&mut self.assembly_state.instances.mode,true,"独立实例装配");
+        });
+        if was!=self.assembly_state.instances.mode{self.vp.fit_next=true;self.vp.context_menu_entity=None;if self.assembly_state.instances.mode{self.selected_id=None;}}
+        if self.assembly_state.instances.mode{self.instance_panel(ui);return;}
+
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
             .inner_margin(Margin::symmetric(6.0, 4.0))
@@ -567,6 +589,8 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn assembly_ready(&self)->Result<(),String>{
+        if self.instance_mode(){return self.independent_assembly_ready();}
+        if !self.doc.assembly_instances.layout.is_empty(){return Err("工程存在独立实例布局，切换独立实例空间完成复核".into());}
         if self.assembly_state.preview.is_some(){return Err("尚有未确认/取消的装配定位预览".into());}
         if self.doc.entities.len()<2{return Err("不足两个构件可进行装配检查，可明确跳过".into());}
         if !self.constraints.checks.iter().any(|c|c.id=="chk-spatial-clash"&&c.passed){return Err("有同时存在干涉、未证实候选或无效输入，须复核后才能标记装配完成".into());}

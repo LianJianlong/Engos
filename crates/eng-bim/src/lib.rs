@@ -373,3 +373,73 @@ pub struct AssemblyMate {
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub axis:Option<AxisMate>,
 }
+
+/// 06B independent assembly occurrences. Translation-only frames:
+/// group origins are parent-local, instance origins are group-local.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct AssemblyGroupNode {
+    pub id:Uuid,pub name:String,pub parent:Option<Uuid>,pub local_origin:FixedPoint3D,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct AssemblyOccurrence {
+    pub id:Uuid,pub name:String,pub group:Option<Uuid>,pub source_id:Uuid,
+    pub source_revision:u32,pub source_geometry_sha256:String,
+    pub local_origin:FixedPoint3D,pub fixed:bool,pub suppressed:bool,
+}
+#[derive(Debug,Clone,Default,PartialEq,Eq,Serialize,Deserialize)]
+pub struct AssemblyLayout{
+    pub groups:Vec<AssemblyGroupNode>,pub instances:Vec<AssemblyOccurrence>,pub mates:Vec<AssemblyMate>,
+}
+fn valid_instance_origin(p:FixedPoint3D)->bool{
+    [p.x,p.y,p.z].iter().all(|v|(-10_000_000_000_000_000..=10_000_000_000_000_000).contains(&v.as_nm()))
+}
+impl AssemblyLayout{
+    pub fn is_empty(&self)->bool{self.groups.is_empty()&&self.instances.is_empty()&&self.mates.is_empty()}
+    pub fn references_source(&self,id:Uuid)->bool{self.instances.iter().any(|i|i.source_id==id)}
+    pub fn group_world(&self,id:Option<Uuid>)->Result<FixedPoint3D,String>{
+        let mut world=FixedPoint3D::ORIGIN;let mut next=id;let mut seen=std::collections::BTreeSet::new();
+        while let Some(id)=next{
+            if !seen.insert(id)||seen.len()>64{return Err("装配组父子循环或深度超过64".into());}
+            let group=self.groups.iter().find(|g|g.id==id).ok_or("装配父组引用缺失")?;
+            if !valid_instance_origin(group.local_origin){return Err("组局部原点超出范围".into());}
+            world=world.translate(group.local_origin.x,group.local_origin.y,group.local_origin.z).map_err(|e|e.to_string())?;
+            next=group.parent;
+        }
+        if !valid_instance_origin(world){return Err("组世界原点超出范围".into());}
+        Ok(world)
+    }
+    pub fn world_pose(&self,node:&AssemblyOccurrence)->Result<FixedPoint3D,String>{
+        if !valid_instance_origin(node.local_origin){return Err("实例局部原点超出范围".into());}
+        let p=self.group_world(node.group)?.translate(node.local_origin.x,node.local_origin.y,node.local_origin.z).map_err(|e|e.to_string())?;
+        if !valid_instance_origin(p){return Err("实例世界原点超出范围".into());}Ok(p)
+    }
+    pub fn validate_references(&self,source_ids:&[Uuid])->Result<(),String>{
+        if self.groups.len()>512||self.instances.len()>512||self.mates.len()>1024{return Err("超过本阶段512组/512实例/1024配合边界".into());}
+        let mut ids=std::collections::BTreeSet::new();
+        for g in &self.groups{
+            if g.id.is_nil()||source_ids.contains(&g.id)||!ids.insert(g.id)||g.name.trim().is_empty(){return Err("组ID重复/无效或名称为空".into());}
+            self.group_world(Some(g.id))?;
+        }
+        for i in &self.instances{
+            if i.id.is_nil()||source_ids.contains(&i.id)||!ids.insert(i.id)||i.name.trim().is_empty(){return Err("实例ID重复/无效或名称为空".into());}
+            self.world_pose(i)?;
+        }
+        let mut relations=std::collections::BTreeSet::new();
+        for m in &self.mates{
+            let r=m.axis.as_ref().ok_or("实例关系缺少稳定轴向面引用")?;
+            if r.id.is_nil()||ids.contains(&r.id)||source_ids.contains(&r.id)||!relations.insert(r.id)||m.entity_a_id==m.entity_b_id||!self.instances.iter().any(|i|i.id==m.entity_a_id)||!self.instances.iter().any(|i|i.id==m.entity_b_id){return Err("实例配合ID或实例引用无效".into());}
+        }
+        Ok(())
+    }
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct AssemblyAuditRecord{
+    pub revision:u32,pub action:String,pub input_sha256:String,pub before_sha256:String,pub after_sha256:String,
+}
+#[derive(Debug,Clone,Default,PartialEq,Eq,Serialize,Deserialize)]
+pub struct AssemblyInstanceDocument{
+    pub revision:u32,pub layout:AssemblyLayout,pub audit:Vec<AssemblyAuditRecord>,
+}
+impl AssemblyInstanceDocument{
+    pub fn is_empty(&self)->bool{self.revision==0&&self.layout.is_empty()&&self.audit.is_empty()}
+}

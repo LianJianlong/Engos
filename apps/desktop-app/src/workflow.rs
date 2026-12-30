@@ -35,7 +35,7 @@ impl EngCraftDesktopApp {
                 "尚未运行算例"
             }
             .into(),
-            ModuleId::Assembly => format!("{} 对实体干涉/包围盒候选", self.constraints.clashes.len()),
+            ModuleId::Assembly => if self.instance_mode(){format!("独立实例布局R{} · {}实例",self.doc.assembly_instances.revision,self.doc.assembly_instances.layout.instances.len())}else{format!("{} 对实体干涉/包围盒候选",self.constraints.clashes.len())},
             ModuleId::Motion4D => format!("工期 {} 天", self.constraints.total_schedule_days),
             ModuleId::Qto => format!("{} 条清单", self.qto.lines.len()),
             ModuleId::Costing => format!("{}{} 含税{}",self.cost.currency_symbol,self.cost.grand_total_incl_tax,if self.cost.pricing_issues.is_empty(){""}else{"（不完整）"}),

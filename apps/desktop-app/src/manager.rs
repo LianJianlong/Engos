@@ -113,6 +113,7 @@ impl EngCraftDesktopApp {
         }
         let mut property_audit=None;
         if d.mode == Mode::Delete {
+            if d.ids.iter().any(|id|self.doc.assembly_instances.layout.references_source(*id)){return Err("源构件仍被独立装配实例引用；先处理实例，禁止删除源几何".into());}
             self.doc.entities.retain(|e| !d.ids.contains(&e.id));
             self.hidden_ids.retain(|id| !d.ids.contains(id));
             self.transparent_ids.retain(|id| !d.ids.contains(id));
@@ -315,6 +316,7 @@ impl EngCraftDesktopApp {
             for e in self.doc.entities.iter().filter(|e|d.ids.contains(&e.id)).take(4){ui.label(format!("{} / {} / {}",e.assembly_group,e.storey,e.name));}
             if d.mode==Mode::Delete{
                 let mates=self.doc.mates.iter().filter(|m|d.ids.contains(&m.entity_a_id)||d.ids.contains(&m.entity_b_id)).count();
+                if d.ids.iter().any(|id|self.doc.assembly_instances.layout.references_source(*id)){ui.colored_label(SW_ERR,"范围包含独立装配实例的源构件，删除将被拒绝。");}
                 let q=self.qto.lines.iter().filter(|l|d.ids.contains(&l.entity_id)).count();
                 let cost:Decimal=self.cost.boq_lines.iter().filter(|l|d.ids.contains(&l.entity_id)).map(|l|l.line_total).sum();
                 ui.colored_label(SW_ERR,format!("将移除 {mates} 条配合、{q} 条清单，涉及直接费 {} {cost}。工程图与工期将重算，仿真与变更结果失效。不会删除历史共享版本。本操作不可撤销。",self.cost.currency.code()));
@@ -694,4 +696,12 @@ mod tests {
         assert_eq!(app.doc.entities.len(), count);
         assert_eq!(app.doc.revision, rev + 3);
     }
+    #[test]
+    fn referenced_assembly_source_cannot_be_deleted(){
+        let mut a=EngCraftDesktopApp::initial();let id=a.doc.entities[0].id;let count=a.doc.entities.len();let rev=a.doc.revision;
+        a.doc.assembly_instances.layout.instances.push(eng_bim::AssemblyOccurrence{id:Uuid::new_v4(),name:"test reference".into(),group:None,source_id:id,source_revision:rev,source_geometry_sha256:"test".into(),local_origin:FixedPoint3D::ORIGIN,fixed:false,suppressed:true});
+        a.begin_edit(&[id],Mode::Delete);let d=a.manager.edit.take().unwrap();assert!(a.commit_edit(&d).unwrap_err().contains("独立装配实例"));
+        assert_eq!(a.doc.entities.len(),count);assert_eq!(a.doc.revision,rev);assert!(a.doc.entities.iter().any(|e|e.id==id));
+    }
+
 }
