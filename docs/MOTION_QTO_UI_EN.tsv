@@ -466,3 +466,7 @@ CAD原始轮廓与 {k} 缓存数量不一致	CAD source profile and cached {0} q
 装配定位预览（未提交）	Assembly positioning preview (uncommitted)
 墙体	Wall
 楼板	Slab
+动态采样证据已过期；须按当前步长重新扫描	Dynamic sampled evidence is stale; re-scan at the current interval
+历史结果（已过期）· 不用于完成、审计通过或当前导出；重新扫描。	Historical result (stale) · Not valid for completion, audit pass or current export; re-scan.
+当前步长检测证据（仅采样）	Current-interval check evidence (sampled only)
+当前导入施工场景动态采样未通过；不能导出交付包	Current imported construction motion sampling has not passed; delivery export blocked

@@ -164,7 +164,7 @@ impl EngCraftDesktopApp{
   ui.small(label(ui,"限定范围证据，非专业签章"));
   if ui.button(label(ui,"生成审计预览")).clicked(){self.preview_snapshot();}
   if self.audit_snapshot_pending()&&ui.button(label(ui,"取消审计预览")).clicked(){self.audit_state.snapshot=None;self.audit_state.error=None;}
-  let current=self.audit_state.snapshot.as_ref().is_some_and(|p|p.source==self.audit_source_digest());
+  let current=self.snapshot_current();
   if ui.add_enabled(current&&!self.audit_pending_edits(),egui::Button::new(label(ui,"冻结审计证据"))).clicked(){self.audit_state.error=self.freeze_snapshot().err();}
   if let Some(p)=self.audit_state.snapshot.clone(){
    let v=p.payload;ui.label(format!("{} {} · {} {} · {} {}",label(ui,"通过"),count(&v,"PASS"),label(ui,"复核"),count(&v,"REVIEW"),label(ui,"阻断"),count(&v,"BLOCKED")));

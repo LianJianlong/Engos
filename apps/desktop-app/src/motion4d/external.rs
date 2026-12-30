@@ -13,9 +13,9 @@ use std::io::Read;
 pub(crate) struct ExternalUi{
     pub mode:bool,collision_tab:bool,dynamic_tab:bool,path:String,space:MotionSpace,selected_task:Option<String>,target:Option<Uuid>,move_path:bool,
     waypoints:String,selected_action:Option<Uuid>,preview:Option<Proposal>,error:Option<String>,
-    instant:Option<i64>,seek:String,step_seconds:String,dynamic:Option<Scan>,static_result:Option<Scan>,
+    instant:Option<i64>,seek:String,step_seconds:String,dynamic_needs_rescan:bool,dynamic:Option<Scan>,static_result:Option<Scan>,
 }
-impl Default for ExternalUi{fn default()->Self{Self{mode:true,collision_tab:false,dynamic_tab:false,path:String::new(),space:MotionSpace::Design,selected_task:None,target:None,move_path:true,waypoints:String::new(),selected_action:None,preview:None,error:None,instant:None,seek:String::new(),step_seconds:"3600".into(),dynamic:None,static_result:None}}}
+impl Default for ExternalUi{fn default()->Self{Self{mode:true,collision_tab:false,dynamic_tab:false,path:String::new(),space:MotionSpace::Design,selected_task:None,target:None,move_path:true,waypoints:String::new(),selected_action:None,preview:None,error:None,instant:None,seek:String::new(),step_seconds:"3600".into(),dynamic_needs_rescan:false,dynamic:None,static_result:None}}}
 #[derive(Debug,Clone)]
 struct Proposal{base_revision:u32,book_sha:String,source_sha:String,draft_sha:String,record:MotionScenarioRecord}
 #[derive(Debug,Clone,serde::Serialize)]
@@ -156,6 +156,11 @@ fn collision_at(es:&[EngineeringEntity],s:Option<&MotionScenario>,t:i64,linked_o
     }}
     (out,pairs,unknown,nearest)
 }
+fn parse_step(raw:&str)->Result<i64,String>{
+    let step=raw.parse::<i64>().map_err(|_|"采样步长须整数秒")?;
+    if !(1..=86400*30).contains(&step){return Err("采样步长须1秒–30天".into())}
+    Ok(step)
+}
 fn scan(s:&MotionScenario,es:&[EngineeringEntity],interval:i64)->Result<Scan,String>{
     verify(s,es)?;if s.actions.is_empty(){return Err("先链接活动并设置动作".into())}
     if !(1..=86400*30).contains(&interval){return Err("采样步长须1秒–30天".into())}
@@ -226,10 +231,10 @@ impl EngCraftDesktopApp{
         if let Some(old)=next.current.take(){next.history.push(old)}next.current=Some(r);next.revision=next.revision.checked_add(1).ok_or("场景修订溢出")?;
         if serde_json::to_vec(&next).map_err(|e|e.to_string())?.len()>32*1024*1024{return Err("4D历史档案超过32MiB；未覆盖旧记录".into())}
         self.doc.revision=self.doc.revision.checked_add(1).ok_or("工程修订溢出")?;self.doc.imported_motion=next;self.doc.updated_at=Utc::now();self.doc.workflow.steps[6]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[6]=true;
-        let u=&mut self.motion4d_state.external;u.dynamic=None;u.static_result=None;u.selected_action=None;if new_import{u.selected_task=None;u.target=None;u.waypoints.clear();}u.error=None;self.playing_4d=false;self.sidebar.pages[6]=if new_import{1}else{2};Ok(())
+        let u=&mut self.motion4d_state.external;u.dynamic_needs_rescan=false;u.dynamic=None;u.static_result=None;u.selected_action=None;if new_import{u.selected_task=None;u.target=None;u.waypoints.clear();}u.error=None;self.playing_4d=false;self.sidebar.pages[6]=if new_import{1}else{2};Ok(())
     }
     pub(crate) fn imported_tick(&mut self){
-        if let Some(s)=self.motion_display().map(|r|&r.scenario){let (_,b)=bounds(s);let t=self.motion_time(s);let step=self.motion4d_state.external.step_seconds.parse::<i64>().ok().filter(|v|*v>0&&*v<=86400*30).unwrap_or(3600);
+        if let Some(s)=self.motion_display().map(|r|&r.scenario){let (_,b)=bounds(s);let t=self.motion_time(s);let step=match parse_step(&self.motion4d_state.external.step_seconds){Ok(v)=>v,Err(e)=>{self.playing_4d=false;self.external_error(Err(e));return;}};
             let next=t.saturating_add(step).min(b);self.motion4d_state.external.instant=Some(next);if next>=b{self.playing_4d=false}
         }else{self.playing_4d=false;}
     }
@@ -272,14 +277,46 @@ impl EngCraftDesktopApp{
         for e in &mut posed{if findings.iter().any(|f|f.a==e.id||f.b==e.id){e.color_hex="#dc2626".into();}}
         Some(posed)
     }
+    /// The one current-evidence predicate shared by UI, audit, completion and release.
+    fn current_dynamic_scan(&self)->Result<&Scan,String>{
+        let u=&self.motion4d_state.external;
+        let step=parse_step(&u.step_seconds)?;
+        if self.external_pending(){return Err("4D场景尚未确认".into())}
+        let r=self.motion_record().ok_or("须有有效导入计划与场景")?;
+        let scan=u.dynamic.as_ref().ok_or("先运行当前场景动态采样检查；不能证明连续路径安全")?;
+        if u.dynamic_needs_rescan||scan.signature!=sha(&r.scenario)||scan.interval_seconds!=Some(step){
+            return Err("动态采样证据已过期；须按当前步长重新扫描".into())
+        }
+        Ok(scan)
+    }
+    pub(crate) fn mark_motion_evidence_review(&mut self){
+        if self.doc.imported_motion.is_empty(){return}
+        for i in [6,9]{
+            if self.doc.workflow.steps[i]!=eng_bundle::StepStatus::Skipped{
+                self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;
+                self.doc.workflow.needs_review[i]=true;
+            }
+        }
+    }
+    fn edit_motion_step(&mut self,old:&str){
+        let now=&self.motion4d_state.external.step_seconds;
+        if old!=now{
+            self.motion4d_state.external.dynamic_needs_rescan=true;
+            self.playing_4d=false;
+            self.mark_motion_evidence_review();
+        }
+    }
     pub(crate) fn external_audit_evidence(&self)->serde_json::Value{
         let u=&self.motion4d_state.external;
         if let Some(r)=self.motion_record(){
             let sig=sha(&r.scenario);let t=self.motion_time(&r.scenario);
-            let dynamic=u.dynamic.as_ref().filter(|s|s.signature==sig);
+            let validity=self.current_dynamic_scan();
+            let dynamic=validity.as_ref().ok().copied();
+            let historical=if dynamic.is_none(){u.dynamic.as_ref()}else{None};
+            let requested=parse_step(&u.step_seconds).ok();
             let static_result=u.static_result.as_ref().filter(|s|s.signature==sha(&(&r.scenario,t)));
-            serde_json::json!({"state":"imported_scenario","scenario_sha256":r.sha256,"source_hash":sig,"actions":r.scenario.actions.len(),"source_tasks":r.scenario.import.tasks.len(),"time_bounds":bounds(&r.scenario),"current_time":t,"dynamic_sample_scan":dynamic,"static_snapshot":static_result,"scope":"Sampled times only; not continuous clearance proof"})
-        }else if !self.doc.imported_motion.is_empty(){serde_json::json!({"state":"stale_or_invalid_import","scope":"No valid current scenario"})}
+            serde_json::json!({"state":"imported_scenario","scenario_sha256":r.sha256,"source_hash":sig,"actions":r.scenario.actions.len(),"source_tasks":r.scenario.import.tasks.len(),"time_bounds":bounds(&r.scenario),"current_time":t,"requested_interval_seconds":requested,"dynamic_evidence_status":if dynamic.is_some(){"CURRENT"}else if historical.is_some(){"STALE"}else{"NOT_RUN"},"dynamic_evidence_issue":validity.err(),"dynamic_sample_scan":dynamic,"historical_dynamic_sample_scan":historical,"static_snapshot":static_result,"scope":"Sampled times only; not continuous clearance proof"})
+        }else if !self.doc.imported_motion.is_empty(){serde_json::json!({"state":"stale_or_invalid_import","requested_interval_seconds":parse_step(&u.step_seconds).ok(),"dynamic_evidence_status":if u.dynamic.is_some(){"STALE"}else{"NOT_RUN"},"dynamic_sample_scan":null,"historical_dynamic_sample_scan":u.dynamic,"scope":"No valid current scenario"})}
         else{
             let scene=self.motion_source(u.space).ok();let current=scene.as_ref().map(|es|scene_sha(es));
             let static_result=u.static_result.as_ref().filter(|s|current.as_ref().is_some_and(|v|v==&s.signature));
@@ -290,7 +327,7 @@ impl EngCraftDesktopApp{
         if self.external_pending(){return Err("4D场景尚未确认".into())}
         let r=self.motion_record().ok_or("须有有效导入计划与场景")?;
         if r.scenario.actions.is_empty(){return Err("尚未配置施工动作".into())}
-        let scan=self.motion4d_state.external.dynamic.as_ref().filter(|s|s.signature==sha(&r.scenario)).ok_or("先运行当前场景动态采样检查；不能证明连续路径安全")?;
+        let scan=self.current_dynamic_scan()?;
         if !scan.findings.is_empty()||scan.unknown_pairs>0||scan.truncated{return Err("采样存在碰撞、未证实几何或截断，须复核后再完成".into())}
         Ok(())
     }
@@ -299,9 +336,9 @@ impl EngCraftDesktopApp{
         if let Some(r)=self.motion_record(){
             let mut out=vec![];
             if r.scenario.actions.is_empty(){out.push("外部4D场景尚无施工动作".into());}
-            if let Some(scan)=self.motion4d_state.external.dynamic.as_ref().filter(|s|s.signature==sha(&r.scenario)){
+            if let Ok(scan)=self.current_dynamic_scan(){
                 if !scan.findings.is_empty()||scan.unknown_pairs>0||scan.truncated{out.push(format!("4D采样 {} 条重叠/候选、{} 未证实几何对；非连续安全证明",scan.findings.len(),scan.unknown_pairs));}
-            }else{out.push("外部4D当前场景尚未执行动态采样".into())}
+            }else if let Err(e)=self.current_dynamic_scan(){out.push(e);}
             out
         }else{vec!["外部4D场景来源过期或档案异常".into()]}
     }
@@ -315,8 +352,15 @@ impl EngCraftDesktopApp{
         self.motion4d_state.external.static_result=Some(Scan{signature:sig,frames:1,pairs,findings,truncated:false,sampled:false,unknown_pairs,nearest,interval_seconds:None});Ok(())
     }
     fn external_dynamic(&mut self)->Result<(),String>{
-        let r=self.motion_record().ok_or("先确认有效外部计划和动作")?;let step=self.motion4d_state.external.step_seconds.parse::<i64>().map_err(|_|"采样步长须整数秒")?;
-        let result=scan(&r.scenario,&self.motion_source(r.scenario.space)?,step)?;self.motion4d_state.external.dynamic=Some(result);Ok(())
+        self.motion4d_state.external.dynamic_needs_rescan=true;
+        self.mark_motion_evidence_review();
+        if self.external_pending(){return Err("4D场景尚未确认".into())}
+        let step=parse_step(&self.motion4d_state.external.step_seconds)?;
+        let r=self.motion_record().ok_or("先确认有效外部计划和动作")?;
+        let result=scan(&r.scenario,&self.motion_source(r.scenario.space)?,step)?;
+        self.motion4d_state.external.dynamic=Some(result);
+        self.motion4d_state.external.dynamic_needs_rescan=false;
+        Ok(())
     }
 }
 impl EngCraftDesktopApp{
@@ -373,7 +417,9 @@ impl EngCraftDesktopApp{
             ui.label(crate::localize::tr(ui.ctx(),"定位"));let w=(ui.available_width()-55.).max(60.);ui.add_sized([w,21.],egui::TextEdit::singleline(&mut self.motion4d_state.external.seek).desired_width(w-10.).hint_text(crate::localize::tr(ui.ctx(),"日期 时:分:秒")));goto=ui.button(crate::localize::tr(ui.ctx(),"跳转")).clicked();
         });
         if goto{match clock(&self.motion4d_state.external.seek){Ok(t) if (a-1..=b).contains(&t)=>{self.motion4d_state.external.instant=Some(t);self.playing_4d=false;},_=>self.motion4d_state.external.error=Some("定位时点格式错误或超出导入计划范围".into())}}
+        let old=self.motion4d_state.external.step_seconds.clone();
         ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"播放/采样步长（秒）"));ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.step_seconds).desired_width(75.));});
+        self.edit_motion_step(&old);
         ui.small(crate::localize::tr(ui.ctx(),"按外部日期回放"));
         if let Ok(es)=self.motion_source(s.space){if let Ok(posed)=pose_scene(s,&es,t){
             for e in posed.iter().filter(|e|s.actions.iter().any(|a|a.target_id==e.id)).take(8){
@@ -397,13 +443,21 @@ impl EngCraftDesktopApp{
                 ui.small(crate::localize::tr(ui.ctx(),"当前位姿 / 原模型"));
                 if ui.button(crate::localize::tr(ui.ctx(),"运行静态碰撞检测")).clicked(){let r=self.external_static();self.external_error(r);}
                 let sig=if let Some(r)=&displayed{sha(&(&r.scenario,self.motion_time(&r.scenario)))}else{self.motion_source(self.motion4d_state.external.space).map(|e|scene_sha(&e)).unwrap_or_default()};
-                if let Some(scan)=self.motion4d_state.external.static_result.clone(){if scan.signature==sig{self.show_motion_findings(ui,&scan);}else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"静态检测结果已过期，请重新运行。"));}}
+                if let Some(scan)=self.motion4d_state.external.static_result.clone(){if scan.signature==sig{self.show_motion_findings(ui,&scan,true);}else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"静态检测结果已过期，请重新运行。"));}}
             }else{
                 ui.strong(crate::localize::tr(ui.ctx(),"动态碰撞检测 · 施工动作路径采样"));
                 ui.colored_label(SW_MUTED,crate::localize::tr(ui.ctx(),"采样检测 ≠ 连续安全证明"));
+                let old=self.motion4d_state.external.step_seconds.clone();
                 ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"时间步长（秒）"));ui.add(egui::TextEdit::singleline(&mut self.motion4d_state.external.step_seconds).desired_width(80.));});
+                self.edit_motion_step(&old);
+                if let Err(e)=parse_step(&self.motion4d_state.external.step_seconds){ui.colored_label(SW_ERR,external_error_ui(ui.ctx(),&e));}
                 if ui.button(crate::localize::tr(ui.ctx(),"运行动态路径碰撞扫描")).clicked(){let r=self.external_dynamic();self.external_error(r);}
-                if let Some(scan)=self.motion4d_state.external.dynamic.clone(){if current.as_ref().is_some_and(|r|scan.signature==sha(&r.scenario)){if scan.interval_seconds!=self.motion4d_state.external.step_seconds.parse::<i64>().ok(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"步长已编辑；以下为上次检测结果，须重新扫描新步长。"));}self.show_motion_findings(ui,&scan);}else{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"动态扫描已过期，须重新计算。"));}}
+                let fresh=self.current_dynamic_scan().is_ok();
+                if let Some(scan)=self.motion4d_state.external.dynamic.clone(){
+                    if !fresh{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"历史结果（已过期）· 不用于完成、审计通过或当前导出；重新扫描。"));}
+                    else{ui.colored_label(SW_OK,crate::localize::tr(ui.ctx(),"当前步长检测证据（仅采样）"));}
+                    self.show_motion_findings(ui,&scan,fresh);
+                }
             }
         }else{
             ui.strong(crate::localize::tr(ui.ctx(),"施工模拟"));
@@ -464,7 +518,7 @@ impl EngCraftDesktopApp{
         }
         if let Some(e)=&self.motion4d_state.external.error{ui.colored_label(SW_ERR,external_error_ui(ui.ctx(),e));}
     }
-    fn show_motion_findings(&mut self,ui:&mut Ui,scan:&Scan){
+    fn show_motion_findings(&mut self,ui:&mut Ui,scan:&Scan,fresh:bool){
         if let Some(step)=scan.interval_seconds{ui.label(crate::localize::tr_message(ui.ctx(),format!("本次检测采样间隔 {} 秒，另含活动/路径边界",step)));}
         ui.label(crate::localize::tr_message(ui.ctx(),format!("{} 时点 · {} 对 · {} 冲突/候选 · {} 未证实",scan.frames,scan.pairs,scan.findings.len(),scan.unknown_pairs)));
         if let Some(n)=&scan.nearest{ui.small(crate::localize::tr_message(ui.ctx(),format!("最小净距/下界 {} mm",n.clearance_mm))).on_hover_text(format!("{} ↔ {} · {}",n.a_name,n.b_name,crate::localize::tr(ui.ctx(),n.basis.label())));}
@@ -473,9 +527,9 @@ impl EngCraftDesktopApp{
         for f in scan.findings.iter().take(40){
             ui.colored_label(SW_ERR,format!("{} ↔ {}",f.a_name,f.b_name));ui.colored_label(SW_ERR,format!("{} {} m³",crate::localize::tr(ui.ctx(),if f.basis==eng_constraints::SpatialBasis::BoundsOnly{"重叠体积上界"}else{"体积相交"}),f.overlap_m3)).on_hover_text(crate::localize::tr(ui.ctx(),f.basis.label()));ui.small(crate::localize::tr(ui.ctx(),f.basis.label()));
             ui.small(crate::localize::tr_message(ui.ctx(),format!("{} · 活动 {} / {} · 交叠外包中心 ({}, {}, {}) mm",if f.second==0{crate::localize::tr(ui.ctx(),"原模型").into()}else{clock_label(f.second)},f.task_a,f.task_b,f.location_mm[0],f.location_mm[1],f.location_mm[2])));
-            if f.second!=0&&ui.small_button(crate::localize::tr(ui.ctx(),"跳转碰撞时点")).clicked(){self.motion4d_state.external.instant=Some(f.second);self.playing_4d=false;}
+            if fresh&&f.second!=0&&ui.small_button(crate::localize::tr(ui.ctx(),"跳转碰撞时点")).clicked(){self.motion4d_state.external.instant=Some(f.second);self.playing_4d=false;}
         }
-        if ui.button(crate::localize::tr(ui.ctx(),"导出碰撞检测 JSON")).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(scan){self.save_export_file(if scan.sampled{"motion-dynamic-sampled.json"}else{"motion-static-snapshot.json"},&bytes);}}
+        if ui.add_enabled(fresh,egui::Button::new(crate::localize::tr(ui.ctx(),"导出碰撞检测 JSON"))).clicked(){if let Ok(bytes)=serde_json::to_vec_pretty(scan){self.save_export_file(if scan.sampled{"motion-dynamic-sampled.json"}else{"motion-static-snapshot.json"},&bytes);}}
     }
 }
 
@@ -500,10 +554,11 @@ mod tests{
         let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE")else{return};
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);ctx.set_pixels_per_point(1.);
         let render=|a:&mut EngCraftDesktopApp|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1440.,1100.))),..Default::default()},|ctx|{
-            a.top_bar(ctx);egui::SidePanel::left("motion-capture").exact_width(276.).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|a.motion4d_panel(ui));});
+            a.top_bar(ctx);let audit=a.active_module==ModuleId::Audit;
+            egui::SidePanel::left("motion-capture").exact_width(if audit{410.}else{276.}).show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|if audit{a.audit_panel(ui)}else{a.motion4d_panel(ui)});});
             egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx,|ui|{
-                let items=a.external_scene().unwrap_or_default();let (paths,markers,fit)=a.motion_overlays();a.vp.motion_paths=paths;a.vp.motion_markers=markers;a.vp.motion_fit_points=fit;
-                ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"施工模拟 · 当前计算位姿（红色为重叠/候选）"));
+                let items=if audit{a.doc.entities.clone()}else{a.external_scene().unwrap_or_default()};let (paths,markers,fit)=a.motion_overlays();a.vp.motion_paths=paths;a.vp.motion_markers=markers;a.vp.motion_fit_points=fit;
+                if !audit{ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"施工模拟 · 当前计算位姿（红色为重叠/候选）"));}
                 show_viewport(ui,&mut a.vp,&a.doc.project_code,&a.doc.sketches,&items,&a.hidden_ids,&a.transparent_ids,items.len(),None,None,None,None,None,true);
             });
         });
@@ -511,6 +566,98 @@ mod tests{
         let mesh=ctx.tessellate(out.shapes,out.pixels_per_point);let font=ctx.fonts(|f|f.image());let pixels:Vec<u8>=font.srgba_pixels(None).flat_map(|c|c.to_array()).collect();
         let meshes:Vec<_>=mesh.into_iter().map(|m|{let egui::epaint::Primitive::Mesh(v)=m.primitive else{panic!("capture requires vector mesh");};assert_eq!(v.texture_id,egui::TextureId::Managed(0));let vertices:Vec<_>=v.vertices.iter().map(|v|serde_json::json!([v.pos.x,v.pos.y,v.uv.x,v.uv.y,v.color.to_array()])).collect();serde_json::json!({"clip":[m.clip_rect.min.x,m.clip_rect.min.y,m.clip_rect.max.x,m.clip_rect.max.y],"vertices":vertices,"indices":v.indices})}).collect();let dir=std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1440,1100],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+    }
+    fn click_surface(a:&mut EngCraftDesktopApp,label:&str,panel:fn(&mut EngCraftDesktopApp,&mut Ui)){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1440.,2150.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|panel(a,ui));});
+        let _=run(a,vec![]);let o=run(a,vec![]);
+        let pos=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).unwrap_or_else(||panic!("missing control {label}"));
+        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+    }
+    fn edit_step(a:&mut EngCraftDesktopApp,old:&str,new:&str,which:usize){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,2150.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.motion4d_panel(ui));});
+        let _=run(a,vec![]);let o=run(a,vec![]);
+        let title=crate::localize::tr(&ctx,if which==0{"播放/采样步长（秒）"}else{"时间步长（秒）"});
+        let y=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==title=>Some(t.pos.y+t.galley.size().y*0.5),_=>None}).unwrap();
+        let pos=o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==old&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).min_by(|a,b|(a.y-y).abs().total_cmp(&(b.y-y).abs())).unwrap_or_else(||panic!("missing step field {old}"));
+        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+        let modifiers=egui::Modifiers{command:true,ctrl:true,..Default::default()};
+        let _=run(a,vec![egui::Event::Key{key:egui::Key::A,physical_key:Some(egui::Key::A),pressed:true,repeat:false,modifiers},egui::Event::Text(new.into())]);
+        assert_eq!(a.motion4d_state.external.step_seconds,new);
+    }
+    fn motion_finding(a:&EngCraftDesktopApp)->serde_json::Value{
+        a.audit_payload()["findings"].as_array().unwrap().iter().find(|f|f["code"]=="imported_motion").unwrap().clone()
+    }
+    #[test]
+    fn r05_actual_step_change_invalidates_motion_audit(){
+        use eng_bundle::StepStatus::{Done,Pending};
+        let mut a=fixture();a.doc.entities.truncate(2);a.recompute_all();let moving=a.doc.entities[0].id;
+        let p=std::env::temp_dir().join(format!("r05-{}.xer",Uuid::new_v4()));
+        let raw=super::super::imported_schedule::tests::xer();
+        let data=raw.lines().filter(|l|!l.starts_with("%R\t100\t102\t")).collect::<Vec<_>>().join("\n").replace("2027-01-04 08:00\t2027-01-04 12:00","2027-01-04 08:00:00\t2027-01-04 08:00:10");
+        std::fs::write(&p,&data).unwrap();a.motion4d_state.external.path=p.display().to_string();
+        click(&mut a,"预览导入计划");click(&mut a,"确认4D场景");
+        let task=a.motion_record().unwrap().scenario.import.tasks[0].clone();assert_eq!(task.finish_second-task.start_second,10);
+        let u=&mut a.motion4d_state.external;u.selected_task=Some("101".into());u.target=Some(moving);u.waypoints="0,0,0,0\n100,4000,0,0".into();u.move_path=true;
+        click(&mut a,"预览动作与路径");click(&mut a,"确认4D场景");click(&mut a,"动态");
+        edit_step(&mut a,"3600","10",1);click(&mut a,"运行动态路径碰撞扫描");
+        let coarse=a.motion4d_state.external.dynamic.as_ref().unwrap();assert_eq!(coarse.frames,2);assert!(coarse.findings.is_empty());assert_eq!(coarse.interval_seconds,Some(10));
+        assert_eq!(motion_finding(&a)["status"],"PASS");assert!(a.external_completion_check().is_ok());
+        capture(&mut a,"R05_zh_coarse_10s");
+        let dir=std::env::temp_dir().join(format!("r05-export-{}",Uuid::new_v4()));a.export_dir=dir.clone();
+        click(&mut a,"导出碰撞检测 JSON");let file=dir.join("motion-dynamic-sampled.json");
+        let exported:serde_json::Value=serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();assert_eq!(exported["interval_seconds"],10);std::fs::remove_file(&file).unwrap();
+        click_surface(&mut a,"完成并继续  ›",EngCraftDesktopApp::flow_bar);assert_eq!(a.doc.workflow.steps[6],Done);
+        a.switch_module(ModuleId::Audit);click_surface(&mut a,"生成审计预览",EngCraftDesktopApp::audit_snapshot_panel);
+        click_surface(&mut a,"冻结审计证据",EngCraftDesktopApp::audit_snapshot_panel);let frozen=a.doc.audit_snapshots[0].clone();
+        a.switch_module(ModuleId::Motion4D);click(&mut a,"动态");edit_step(&mut a,"10","5",1);
+        assert!(a.external_completion_check().is_err(),"changing requested interval must invalidate old scan");
+        assert_eq!(a.doc.workflow.steps[6],Pending);
+        assert_eq!(motion_finding(&a)["status"],"REVIEW");
+        let e=a.external_audit_evidence();assert_eq!(e["requested_interval_seconds"],5);assert_eq!(e["dynamic_evidence_status"],"STALE");
+        assert!(e["dynamic_sample_scan"].is_null());assert_eq!(e["historical_dynamic_sample_scan"]["interval_seconds"],10);
+        assert_eq!(a.doc.audit_snapshots[0],frozen);
+        capture(&mut a,"R05_zh_stale_10_to_5");
+        a.ui_lang=UiLang::EnUs;capture(&mut a,"R05_en_stale_10_to_5");
+        click(&mut a,"Export collision check JSON");assert!(!file.exists());
+        click_surface(&mut a,"Complete & continue ›",EngCraftDesktopApp::flow_bar);
+        assert_eq!(a.doc.workflow.steps[6],Pending);assert_eq!(a.active_module,ModuleId::Motion4D);
+        a.deliver();assert_eq!(std::fs::read_dir(&dir).unwrap().count(),0);
+        a.switch_module(ModuleId::Audit);a.sidebar.pages[9]=4;
+        click_surface(&mut a,"Preview audit evidence",EngCraftDesktopApp::audit_snapshot_panel);
+        capture(&mut a,"R05_en_audit_stale_review");
+        // Clear only the audit preview before returning to motion; frozen old snapshot remains.
+        click_surface(&mut a,"Cancel audit preview",EngCraftDesktopApp::audit_snapshot_panel);
+        a.switch_module(ModuleId::Motion4D);click(&mut a,"Dynamic");
+        // Both actual shared step controls, including the playback field, invalidate.
+        edit_step(&mut a,"5","0",0);click(&mut a,"Run dynamic path scan");
+        assert!(a.external_completion_check().is_err());assert!(motion_finding(&a)["status"]=="REVIEW");
+        assert!(a.external_audit_evidence()["requested_interval_seconds"].is_null());
+        capture(&mut a,"R05_en_invalid_0");
+        edit_step(&mut a,"0","10",0);assert!(a.external_completion_check().is_err(),"reverting the input cannot reauthorize stale evidence");
+        edit_step(&mut a,"10","5",1);click(&mut a,"Run dynamic path scan");
+        let fine=a.motion4d_state.external.dynamic.as_ref().unwrap();
+        assert_eq!(fine.interval_seconds,Some(5));assert_eq!(fine.frames,3);assert_eq!(fine.findings.len(),1);
+        assert_eq!(fine.findings[0].second,task.start_second+5);assert_eq!(fine.findings[0].overlap_m3,dec!(1));
+        assert_eq!(a.external_audit_evidence()["dynamic_evidence_status"],"CURRENT");assert!(a.external_completion_check().is_err());
+        assert_eq!(motion_finding(&a)["status"],"REVIEW");click(&mut a,"Go to collision time");
+        assert_eq!(a.motion4d_state.external.instant,Some(task.start_second+5));
+        capture(&mut a,"R05_en_fine_overlap");a.ui_lang=UiLang::ZhCn;capture(&mut a,"R05_zh_fine_overlap");
+        click(&mut a,"导出碰撞检测 JSON");let exported:serde_json::Value=serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(exported["interval_seconds"],5);assert_eq!(exported["findings"].as_array().unwrap().len(),1);
+        std::fs::remove_file(&file).unwrap();a.deliver();assert_eq!(std::fs::read_dir(&dir).unwrap().count(),0);
+        assert_eq!(a.doc.audit_snapshots[0],frozen);
+        a.switch_module(ModuleId::Audit);click_surface(&mut a,"生成审计预览",EngCraftDesktopApp::audit_snapshot_panel);
+        click_surface(&mut a,"冻结审计证据",EngCraftDesktopApp::audit_snapshot_panel);
+        assert_eq!(a.doc.audit_snapshots.len(),2);assert_eq!(a.doc.audit_snapshots[0],frozen);
+        let fresh=a.doc.audit_snapshots[1]["body"]["payload"]["findings"].as_array().unwrap().iter().find(|f|f["code"]=="imported_motion").unwrap();assert_eq!(fresh["status"],"REVIEW");assert_eq!(fresh["details"]["dynamic_sample_scan"]["interval_seconds"],5);
+        let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
+        assert!(b.external_completion_check().is_err());assert_eq!(b.doc.workflow.steps[6],Pending);assert_eq!(b.doc.audit_snapshots[0],frozen);
+        assert_eq!(b.external_audit_evidence()["dynamic_evidence_status"],"NOT_RUN");
+        std::fs::remove_dir_all(dir).unwrap();std::fs::remove_file(p).unwrap();
     }
     #[test]
     fn compact_waypoint_boxes_click_add_delete_at_minimum_width(){

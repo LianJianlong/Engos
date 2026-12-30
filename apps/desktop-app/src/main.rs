@@ -799,6 +799,9 @@ impl EngCraftDesktopApp {
         self.drawing.restore(&doc);
         self.geometry=workflow::geometry(&doc);
         self.doc = doc;
+        // Imported scans are session-only. Reopened ECPs retain frozen evidence,
+        // never a current Done status without a fresh run.
+        self.mark_motion_evidence_review();
         self.param_drafts = self.doc.params.defs.iter()
             .map(|(k, v)| (k.clone(), v.expression.clone())).collect();
         self.baseline = self.doc.vo_baseline.clone().unwrap_or_else(||eng_bundle::VoBaseline::capture(&self.doc));

@@ -381,6 +381,9 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn deliver(&mut self) {
+        if !self.doc.imported_motion.is_empty()&&self.external_completion_check().is_err(){
+            self.notify("当前导入施工场景动态采样未通过；不能导出交付包",true);return;
+        }
         let result = (|| -> Result<PathBuf, String> {
             let snapshot = self.export_snapshot();
             let bytes = pack_ecp_bundle(&snapshot).map_err(|e| e.to_string())?;
