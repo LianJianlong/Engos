@@ -181,13 +181,13 @@ impl SimState {
 
 impl EngCraftDesktopApp {
     fn sim_error(&mut self,err:impl Into<String>){
-        let e=err.into();self.sim_result=None;self.sim_state.error=Some(e.clone());self.vp.show_fea_mesh=false;self.notify(e,true);
+        let e=err.into();self.mark_analysis_review();self.sim_result=None;self.sim_state.error=Some(e.clone());self.vp.show_fea_mesh=false;self.notify(e,true);
     }
     fn sim_input_digest(ent:&EngineeringEntity,mat:&eng_props::PropertyProfile,req:&SimulationRequest,fixture:FixtureKind,mesh:MeshDensity,gravity:bool)->String{
         eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value((ent,mat,req,fixture,mesh,gravity)).expect("serializable case")).expect("serializable case"))
     }
     fn prepare_sim_domain(&mut self,domain:SimulationDomain){
-        self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
+        self.mark_analysis_review();self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
         self.vp.show_fea_mesh=false;
     }
     pub(super) fn new_sim_case(&mut self,domain:SimulationDomain){
@@ -196,7 +196,7 @@ impl EngCraftDesktopApp {
         self.prepare_sim_domain(domain);
     }
     pub(super) fn sim_run_with_state(&mut self, domain: SimulationDomain) {
-        self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);
+        self.mark_analysis_review();self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);
         if self.cad_active(){self.sim_error("请先确认或取消当前模型/草图操作");return;}
         if self.doc.simulation_cases.len()>=32{self.sim_error("工程已有32份算例记录，未覆盖历史；可另存工程后整理档案");return;}
         let Some(sel_id)=self.selected_id else{self.sim_error("请先选中一个构件再运行解析估算");return;};
@@ -414,9 +414,7 @@ impl EngCraftDesktopApp {
             self.export_solver();
         }
         if sw_ribbon_btn(ui, SwIcon::ClearX, "清除结果", false).clicked() {
-            self.sim_result = None;
-            self.sim_state.error=None;
-            self.vp.show_fea_mesh = false;
+            self.clear_current_analysis();
         }
     }
 
@@ -439,9 +437,7 @@ impl EngCraftDesktopApp {
                         self.sim_run_with_state(d);self.sidebar.pages[4]=2;page=2;
                     }
                     if ui.button(RichText::new(crate::localize::tr(ui.ctx(),"× 清除")).color(SW_ERR)).clicked() {
-                        self.sim_result = None;
-                        self.sim_state.error=None;
-                        self.vp.show_fea_mesh = false;
+                        self.clear_current_analysis();
                     }
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"Simulation 算例")).strong().size(11.5));
                 });
@@ -590,6 +586,9 @@ impl EngCraftDesktopApp {
 
         self.invalidate_case();
         if let Some(error)=&self.sim_state.error{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),error));}
+        let (status,_)=self.analysis_evidence();
+        let label=match status{"PASS"=>"当前算例有效：筛查通过（非认证）","NOT_CHECKED"=>"尚未运行当前算例","REVIEW" if self.sim_result.is_some()=>"当前算例超出筛查限值",_=>"未取得有效当前证据；历史保留，请重新运行"};
+        ui.colored_label(if status=="PASS"{SW_OK}else{SW_ERR},crate::localize::tr(ui.ctx(),label));
         if page==2&&self.sim_result.is_none(){ui.small(crate::localize::tr(ui.ctx(),"暂无有效算例结果"));}
         if let Some(sim) = self.sim_result.clone() {
             if page==2{
@@ -774,21 +773,68 @@ impl Case{
     }
 }
 impl EngCraftDesktopApp {
-    pub(super) fn invalidate_case(&mut self) {
-        if self.sim_result.is_none() {
-            return;
-        }
+    // A single read-only gate is shared by workflow, audit, delivery and display.
+    // Revalidate even between UI frames; an old result cannot be evidence merely
+    // because it is still visible in memory.
+    fn current_sim_case(&self)->Result<&Case,&'static str>{
+        let result=self.sim_result.as_ref().ok_or("当前算例未运行或已清除")?;
         let s=&self.sim_state;
-        let valid=s.history.first().is_some_and(|c|{
-            c.verified()&&c.revision==self.doc.revision&&Some(c.request.entity_id)==self.selected_id&&c.fixture==s.fixture&&c.gravity==s.gravity_enabled&&c.mesh==s.mesh&&
-            s.parse_request(c.request.entity_id).is_ok_and(|r|{
-                if r!=c.request{return false;}
-                let Some(e)=self.doc.entities.iter().find(|e|e.id==c.request.entity_id)else{return false;};
-                let Some(m)=e.property_id.as_ref().and_then(|id|self.doc.property_library.get(id))else{return false;};
-                c.source_digest.as_ref().is_some_and(|sha|sha==&Self::sim_input_digest(e,m,&r,s.fixture,s.mesh,s.gravity_enabled))
-            })
-        });
-        if !valid{self.sim_result=None;self.sim_state.error=Some("输入或模型/材料来源已变化；旧结果不再作为当前结果，历史保留".into());}
+        let c=s.history.first().ok_or("当前算例没有可核验的冻结记录")?;
+        if !c.verified()||self.doc.simulation_cases.first()!=serde_json::to_value(c).ok().as_ref(){
+            return Err("当前算例冻结记录完整性异常");
+        }
+        let result_digest=eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(result).unwrap()).unwrap());
+        if c.result_digest.as_ref()!=Some(&result_digest){return Err("当前结果与冻结算例不一致");}
+        if c.revision!=self.doc.revision||Some(c.request.entity_id)!=self.selected_id||c.fixture!=s.fixture||c.gravity!=s.gravity_enabled||c.mesh!=s.mesh{
+            return Err("当前算例来源/边界已变；须重新运行");
+        }
+        let r=s.parse_request(c.request.entity_id).map_err(|_|"当前算例输入无效；须重新运行")?;
+        if r!=c.request{return Err("当前算例输入已变；须重新运行");}
+        let e=self.doc.entities.iter().find(|e|e.id==c.request.entity_id).ok_or("当前算例目标不存在")?;
+        let m=e.property_id.as_ref().and_then(|id|self.doc.property_library.get(id)).ok_or("当前算例材料未绑定")?;
+        if c.source_digest.as_ref()!=Some(&Self::sim_input_digest(e,m,&r,s.fixture,s.mesh,s.gravity_enabled)){
+            return Err("当前算例模型/材料已变；须重新运行");
+        }
+        if self.cad_active(){return Err("存在未确认模型/草图；当前算例不可完成");}
+        if self.doc.model_features.iter().any(|f|f.applied&&f.review_reason.is_some()){return Err("当前算例模型/材料已变；须重新运行");}
+        Ok(c)
+    }
+    pub(super) fn analysis_completion_check(&self)->Result<(),String>{
+        let c=self.current_sim_case()?;
+        if !c.result.passed{return Err("当前算例超出筛查限值；不能标记完成".into());}
+        Ok(())
+    }
+    pub(super) fn analysis_evidence(&self)->(&'static str,serde_json::Value){
+        let scope="Only current selected supported analytical case; not certification or FEM";
+        match self.current_sim_case(){
+            Ok(c)=>(if c.result.passed{"PASS"}else{"REVIEW"},serde_json::json!({"state":if c.result.passed{"CURRENT_PASS"}else{"CURRENT_FAIL"},"case_id":c.id,"entity_id":c.request.entity_id,"revision":c.revision,"source_sha256":c.source_digest,"result_sha256":c.result_digest,"passed":c.result.passed,"domain":c.request.domain,"scope":scope})),
+            Err(reason)=>{
+                let s=&self.sim_state;let d=SimState::default();
+                let configured=s.domain!=d.domain||s.fixture!=d.fixture||s.mesh!=d.mesh||s.gravity_enabled!=d.gravity_enabled||s.load_input!=d.load_input||s.secondary_input!=d.secondary_input||s.structural_load_kind!=d.structural_load_kind||s.point_input!=d.point_input||s.screen_factor_input!=d.screen_factor_input||s.plate_axis!=d.plate_axis||s.plate_basis!=d.plate_basis||s.plate_first!=d.plate_first||s.plate_second!=d.plate_second||s.plate_limit!=d.plate_limit||s.corrosion_faces!=d.corrosion_faces;
+                let relevant=configured||self.sim_result.is_some()||s.error.is_some()||!self.doc.simulation_cases.is_empty()||self.doc.workflow.steps[4]==eng_bundle::StepStatus::Done||self.doc.workflow.needs_review[4];
+                (if relevant{"REVIEW"}else{"NOT_CHECKED"},serde_json::json!({"state":if relevant{"NOT_CURRENT"}else{"NOT_CHECKED"},"reason":reason,"historical_cases":self.doc.simulation_cases.len(),"passed":null,"scope":scope}))
+            }
+        }
+    }
+    pub(super) fn mark_analysis_review(&mut self){
+        for i in [4,9]{
+            if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{
+                self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;
+                self.doc.workflow.needs_review[i]=true;
+            }
+        }
+    }
+    fn clear_current_analysis(&mut self){
+        if self.sim_result.is_some()||!self.doc.simulation_cases.is_empty(){self.mark_analysis_review();}
+        self.sim_result=None;self.sim_state.error=None;self.vp.show_fea_mesh=false;
+    }
+    pub(super) fn invalidate_case(&mut self) {
+        if self.current_sim_case().is_ok(){return;}
+        if self.sim_result.is_some(){
+            self.sim_result=None;self.sim_state.error=Some("输入或模型/材料来源已变化；旧结果不再作为当前结果，历史保留".into());
+            self.vp.show_fea_mesh=false;
+        }
+        if self.analysis_evidence().0=="REVIEW"{self.doc.workflow.needs_review[4]=true;self.mark_analysis_review();}
     }
     pub(super) fn export_current_case(&mut self){
         self.invalidate_case();
@@ -997,6 +1043,87 @@ mod structural_acceptance{
         std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();
         std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1920,1400],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
     }
+    fn finding(a:&EngCraftDesktopApp)->serde_json::Value{
+        a.audit_payload()["findings"].as_array().unwrap().iter().find(|f|f["code"]=="analysis").unwrap().clone()
+    }
+    #[test]
+    fn r09_actual_workflow_no_run_blocked(){
+        let mut a=app();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"完成并继续  ›");
+        assert_ne!(a.doc.workflow.steps[4],eng_bundle::StepStatus::Done);
+    }
+    #[test]
+    fn r09_actual_fresh_audit_checks_live_inputs(){
+        let mut a=app();click(&mut a,"▶ 运行算例");
+        assert_eq!(finding(&a)["status"],"PASS");
+        a.sim_state.load_input="20".into();
+        assert_ne!(finding(&a)["status"],"PASS");
+    }
+    #[test]
+    fn r09_actual_workflow_stale_after_clear(){
+        let mut a=app();click(&mut a,"▶ 运行算例");let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"完成并继续  ›");
+        assert_eq!(a.doc.workflow.steps[4],eng_bundle::StepStatus::Done);
+        a.switch_module(ModuleId::Simulation);click(&mut a,"× 清除");
+        assert_ne!(a.doc.workflow.steps[4],eng_bundle::StepStatus::Done);
+    }
+    fn edit_load(a:&mut EngCraftDesktopApp,old:&str,new:&str){
+        a.sidebar.pages[4]=1;
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,1400.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.sim_panel(ui));});
+        let _=run(a,vec![]);let o=run(a,vec![]);
+        let title=crate::localize::tr(&ctx,SimState::param_labels(a.sim_state.domain).0);
+        let y=o.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==title=>Some(t.pos.y+t.galley.size().y*0.5),_=>None}).unwrap();
+        let pos=o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==old&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None}).min_by(|a,b|(a.y-y).abs().total_cmp(&(b.y-y).abs())).unwrap();
+        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+        let modifiers=egui::Modifiers{command:true,ctrl:true,..Default::default()};
+        let _=run(a,vec![egui::Event::Key{key:egui::Key::A,physical_key:Some(egui::Key::A),pressed:true,repeat:false,modifiers},egui::Event::Text(new.into())]);
+        assert_eq!(a.sim_state.load_input,new);
+    }
+    #[test]
+    fn r09_actual_beam_edit_repeat_freeze_and_reopen(){
+        use eng_bundle::StepStatus::{Done,Pending};
+        let mut a=app();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        capture(&mut a,"R09_zh_not_run");click(&mut a,"▶ 运行算例");
+        assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(6));
+        assert_eq!(a.sim_result.as_ref().unwrap().secondary_value,dec!(0.4286));
+        let original=a.doc.simulation_cases[0].clone();assert_eq!(finding(&a)["status"],"PASS");
+        capture(&mut a,"R09_zh_beam_current");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"完成并继续  ›");assert_eq!(a.doc.workflow.steps[4],Done);
+        a.switch_module(ModuleId::Audit);a.sidebar.pages[9]=4;crate::compact_ui_tests::click(&mut a,"生成审计预览");crate::compact_ui_tests::click(&mut a,"冻结审计证据");
+        let frozen=a.doc.audit_snapshots[0].clone();
+        a.switch_module(ModuleId::Simulation);edit_load(&mut a,"10","20");
+        assert_eq!(a.doc.workflow.steps[4],Pending);assert!(a.doc.workflow.needs_review[4]);assert_eq!(finding(&a)["status"],"REVIEW");
+        assert!(a.sim_result.is_none());assert_eq!(a.doc.simulation_cases[0],original);assert_eq!(a.doc.audit_snapshots[0],frozen);
+        capture(&mut a,"R09_zh_beam_stale");
+        a.switch_module(ModuleId::Audit);a.sidebar.pages[9]=4;crate::compact_ui_tests::click(&mut a,"生成审计预览");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R09_zh_audit_review");
+        crate::compact_ui_tests::click(&mut a,"冻结审计证据");assert_eq!(a.doc.audit_snapshots.len(),2);
+        let fresh=a.doc.audit_snapshots[1]["body"]["payload"]["findings"].as_array().unwrap().iter().find(|f|f["code"]=="analysis").unwrap();
+        assert_eq!(fresh["status"],"REVIEW");assert_eq!(a.doc.audit_snapshots[0],frozen);assert!(a.audit_completion_check().is_err());
+        a.switch_module(ModuleId::Simulation);a.ui_lang=UiLang::EnUs;capture(&mut a,"R09_en_beam_stale");
+        click(&mut a,"▶ Run case");assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(9));assert_eq!(a.sim_result.as_ref().unwrap().secondary_value,dec!(0.6667));
+        assert_eq!(finding(&a)["status"],"PASS");assert_eq!(a.doc.simulation_cases[1],original);capture(&mut a,"R09_en_beam_rerun");
+        a.ui_lang=UiLang::ZhCn;crate::compact_ui_tests::full_click(&mut a,&ctx,"完成并继续  ›");assert_eq!(a.doc.workflow.steps[4],Done);
+        let packed=pack_ecp_bundle(&a.export_snapshot()).unwrap();let (_,d)=unpack_ecp_bundle(&packed).unwrap();assert_eq!(d.simulation_cases[1],original);assert_eq!(d.audit_snapshots[0],frozen);
+        a.replace_document(d);assert_eq!(a.doc.workflow.steps[4],Pending);assert_eq!(finding(&a)["status"],"REVIEW");assert_eq!(a.doc.audit_snapshots[0],frozen);assert_eq!(a.doc.simulation_cases[1],original);
+        a.switch_module(ModuleId::Simulation);a.sidebar.pages[4]=3;capture(&mut a,"R09_zh_history_reopened");
+    }
+    #[test]
+    fn r09_actual_source_and_invalid_limit_refusal(){
+        let mut a=app();click(&mut a,"▶ 运行算例");let original=a.doc.simulation_cases[0].clone();
+        let pid=a.doc.entities[0].property_id.clone().unwrap();let rev=a.doc.revision;
+        a.doc.property_library.profiles.get_mut(&pid).unwrap().physical.youngs_modulus_mpa=dec!(200000);
+        assert_eq!(a.doc.revision,rev);assert_eq!(finding(&a)["status"],"REVIEW");a.invalidate_case();
+        click(&mut a,"▶ 运行算例");assert_eq!(finding(&a)["status"],"PASS");
+        a.sim_state.fixture=FixtureKind::FixedHinge;assert_eq!(finding(&a)["status"],"REVIEW");
+        click(&mut a,"▶ 运行算例");assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(24));
+        a.sim_state.load_input="oops".into();click(&mut a,"▶ 运行算例");assert!(a.sim_result.is_none());assert_eq!(finding(&a)["status"],"REVIEW");
+        assert_eq!(a.doc.simulation_cases.last().unwrap(),&original);
+        a.sim_state.load_input="100000".into();click(&mut a,"▶ 运行算例");assert!(!a.sim_result.as_ref().unwrap().passed);assert_eq!(finding(&a)["status"],"REVIEW");
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::compact_ui_tests::full_click(&mut a,&ctx,"完成并继续  ›");
+        assert_ne!(a.doc.workflow.steps[4],eng_bundle::StepStatus::Done);capture(&mut a,"R09_zh_fail_limit");
+    }
     #[test]
     fn analysis_i18n_actual_run_boundary_and_refusal(){
         let mut a=app();a.sidebar.pages[4]=1;
@@ -1068,6 +1195,19 @@ mod plate_acceptance{
     }
     fn set(a:&mut EngCraftDesktopApp,d:SimulationDomain,l:&str,s:&str){
         a.sim_state.set_domain(d);a.sim_state.plate_axis=Some(PlateAxis::Z);a.sim_state.plate_basis="合成验收算例：恒定均质材料和指定边界，非产品或设计值。".into();a.sim_state.load_input=l.into();a.sim_state.secondary_input=s.into();
+    }
+    #[test]
+    fn r09_actual_plate_thickness_boundary_and_history(){
+        let mut a=app();
+        set(&mut a,SimulationDomain::PhysicalThermal,"25","-5");a.sim_state.plate_first="0.1".into();a.sim_state.plate_second="0.1".into();a.sim_state.plate_limit="60".into();
+        click(&mut a,"▶ 运行算例");assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(50));assert_eq!(a.analysis_evidence().0,"PASS");
+        let old=a.doc.simulation_cases[0].clone();capture(&mut a,"R09_zh_thermal_current");
+        a.doc.entities[0].dims.height=FixedLength::from_mm(100);
+        assert_eq!(a.analysis_evidence().0,"REVIEW");a.invalidate_case();
+        click(&mut a,"▶ 运行算例");assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(75));assert_eq!(a.analysis_evidence().0,"REVIEW");assert_eq!(a.doc.simulation_cases[1],old);
+        a.ui_lang=UiLang::EnUs;capture(&mut a,"R09_en_thermal_limit");
+        a.sim_state.plate_limit="90".into();assert_eq!(a.analysis_evidence().0,"REVIEW");click(&mut a,"▶ Run case");assert_eq!(a.analysis_evidence().0,"PASS");
+        assert_eq!(a.doc.simulation_cases[2],old);
     }
     #[test]
     fn analysis_i18n_actual_three_plate_cases(){

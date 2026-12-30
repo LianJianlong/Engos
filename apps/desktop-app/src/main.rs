@@ -648,6 +648,7 @@ impl EngCraftDesktopApp {
         self.earthworks_res = self.doc.earthworks.compute_cut_fill();
         self.spatial_stats = ExactSpatialIndex::build(&self.doc.entities, FixedLength::from_m(5))
             .compute_stats(&self.doc.entities);
+        self.invalidate_case();
     }
 
     #[cfg(test)]

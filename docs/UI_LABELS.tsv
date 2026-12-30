@@ -556,3 +556,20 @@ QTO行 {} → {}；BOQ行 {} → {}；草稿 {} → {}	QTO rows {0} → {1}; BOQ
 原尺寸已变化；候选保留，取消后重新预览	Original dimension changed; candidate retained; cancel and preview again
 原标注已变化；候选保留，取消后重新预览	Original annotation changed; candidate retained; cancel and preview again
 存在待确认候选，未写入文件；先完成或取消	Pending candidate; no file written; finish or cancel first
+当前算例有效：筛查通过（非认证）	Current case: screening passed (not certification)
+尚未运行当前算例	No current case has been run
+当前算例超出筛查限值	Current case exceeds screening limits
+未取得有效当前证据；历史保留，请重新运行	No valid current evidence; history retained. Rerun.
+当前算例未运行或已清除	Current case not run or cleared
+当前算例没有可核验的冻结记录	Current case lacks verifiable frozen record
+当前算例冻结记录完整性异常	Current case frozen record integrity error
+当前结果与冻结算例不一致	Current result does not match frozen case
+当前算例来源/边界已变；须重新运行	Current case source/boundary changed; rerun required
+当前算例输入无效；须重新运行	Current case inputs invalid; rerun required
+当前算例输入已变；须重新运行	Current case inputs changed; rerun required
+当前算例目标不存在	Current case target missing
+当前算例材料未绑定	Current case material not assigned
+当前算例模型/材料已变；须重新运行	Current case model/material changed; rerun required
+存在未确认模型/草图；当前算例不可完成	Unconfirmed model/sketch; current case cannot be completed
+当前算例超出筛查限值；不能标记完成	Current case exceeds screening limits; cannot complete
+05当前解析算例失效/未通过；内部审阅交付受阻	05 current analytical case invalid/not passed; internal reviewed delivery blocked

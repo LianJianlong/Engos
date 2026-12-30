@@ -74,7 +74,8 @@ impl EngCraftDesktopApp{
   fs.push(finding("model",1,if self.doc.entities.is_empty()||!stale.is_empty(){"BLOCKED"}else{"PASS"},"提交模型及来源复核",serde_json::json!({"entities":self.doc.entities.len(),"stale_features":stale,"scope":"Current committed model, not verification of all engineering design"})));
   let (has_view,sheet_issues)=self.audit_sheet_basis();fs.push(finding("drawing",2,if !has_view||!sheet_issues.is_empty(){"REVIEW"}else{"PASS"},"工程图关联与可见视图",serde_json::json!({"has_model_view":has_view,"issues":sheet_issues})));
   fs.push(finding("material",3,if !q.material_issues.is_empty()||!q.unclassified_draft_ids.is_empty(){"BLOCKED"}else if q.lines.is_empty(){"NOT_CHECKED"}else{"PASS"},"材料及PBS/CBS分类",serde_json::json!({"material_issues":q.material_issues,"draft_ids":q.unclassified_draft_ids})));
-  fs.push(finding("analysis",4,match &self.sim_result{None=>"NOT_CHECKED",Some(v) if !v.passed||Some(v.entity_id)!=self.selected_id=>"REVIEW",Some(_)=>"PASS"},"当前选中构件解析筛查",serde_json::json!({"entity_id":self.sim_result.as_ref().map(|v|v.entity_id),"passed":self.sim_result.as_ref().map(|v|v.passed),"scope":"Only current selected supported analysis case; not certification"})));
+  let (analysis_status,analysis_evidence)=self.analysis_evidence();
+  fs.push(finding("analysis",4,analysis_status,"当前选中构件解析筛查",analysis_evidence));
   let spatial=check.checks.iter().find(|c|c.id=="chk-spatial-clash");
   let instance_issues=self.instance_review_issues();
   fs.push(finding("spatial",5,if self.doc.entities.len()<2{"NOT_CHECKED"}else if spatial.is_none_or(|c|!c.passed)||!instance_issues.is_empty(){"REVIEW"}else{"PASS"},"旧构件时段干涉与实例候选",serde_json::json!({"legacy_component_check":spatial,"instance_issues":instance_issues,"scope":"Legacy time overlap and supported geometry/candidates; separate from imported motion scan"})));

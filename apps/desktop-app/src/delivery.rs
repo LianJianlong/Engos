@@ -27,6 +27,9 @@ impl EngCraftDesktopApp{
         if d.workflow.steps[6]!=eng_bundle::StepStatus::Done{blockers.push("07施工模拟尚未完成".into());}
         if d.workflow.steps[9]!=eng_bundle::StepStatus::Done{blockers.push("10审计尚未完成".into());}
         if let Err(e)=self.audit_completion_check(){blockers.push(e);}
+        // Analysis is optional for an untested bounded scope, never silently
+        // omitted once a case was attempted or a completion claim exists.
+        if self.analysis_evidence().0=="REVIEW"{blockers.push("05当前解析算例失效/未通过；内部审阅交付受阻".into());}
         if !q.unclassified_draft_ids.is_empty(){blockers.push("存在待分类构件；正式清单不完整".into());}
         if !q.geometry_issues.is_empty()||!q.material_issues.is_empty()||!c.pricing_issues.is_empty()||!c.carbon_issues.is_empty(){blockers.push("工程量、价格或碳依据不完整".into());}
         let source=if source_status=="CURRENT"{
@@ -135,4 +138,21 @@ fn publish_directory(path:&Path,files:&BTreeMap<String,Vec<u8>>)->Result<(),Stri
     })();
     if result.is_err(){let _=std::fs::remove_dir_all(&tmp);}
     result
+}
+
+#[cfg(test)]
+#[test]
+fn r09_actual_delivery_preview_includes_unrun_configured_analysis_blocker(){
+    let mut a=EngCraftDesktopApp::blank();a.ui_lang=UiLang::EnUs;let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    assert_eq!(a.analysis_evidence().0,"NOT_CHECKED");
+    a.switch_module(ModuleId::Simulation);a.sim_state.load_input="10".into();
+    a.switch_module(ModuleId::Features);crate::compact_ui_tests::full_click(&mut a,&ctx,"File");crate::compact_ui_tests::full_click(&mut a,&ctx,"Export");crate::compact_ui_tests::full_click(&mut a,&ctx,"Complete delivery package");
+    let p=a.delivery_preview.as_ref().unwrap();
+    assert!(p.assessment.release_blockers.iter().any(|e|e.contains("05当前解析算例")));
+    assert_eq!(a.analysis_evidence().0,"REVIEW");
+    let packed=pack_ecp_bundle(&a.export_snapshot()).unwrap();let (_,d)=unpack_ecp_bundle(&packed).unwrap();assert!(d.workflow.needs_review[4]);
+    crate::compact_ui_tests::capture_context(&mut a,&ctx,"R09_en_delivery_block");
+    crate::compact_ui_tests::full_click(&mut a,&ctx,"Export internal reviewed delivery");
+    assert!(a.delivery_preview.is_some());
+    crate::compact_ui_tests::full_click(&mut a,&ctx,"Cancel delivery preview");assert!(a.delivery_preview.is_none());
 }

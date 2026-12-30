@@ -120,17 +120,7 @@ impl EngCraftDesktopApp {
         for text in self.sheet_issues() {
             rows[2].push((None, text))
         }
-        match &self.sim_result {
-            None => rows[4].push((None, "未运行当前修订算例".into())),
-            Some(s) => {
-                if !ids.contains(&s.entity_id) || Some(s.entity_id) != self.selected_id {
-                    rows[4].push((None, "算例结果与当前选择不匹配".into()))
-                }
-                if !s.passed {
-                    rows[4].push((Some(s.entity_id), "算例超出限值".into()))
-                }
-            }
-        }
+        if let Err(reason)=self.analysis_completion_check(){rows[4].push((self.selected_id,reason));}
         for m in self.doc.mates.iter().filter(|m| !m.suppressed) {
             if m.entity_a_id == m.entity_b_id
                 || !ids.contains(&m.entity_a_id)

@@ -2481,6 +2481,11 @@ impl EngCraftDesktopApp {
         // Saving/exporting a project must not silently commit a work-in-progress sketch.
         let mut snapshot = self.doc.clone();
         snapshot.recovery_cad_draft = serde_json::Value::Null;
+        // Never serialize a stale analysis completion flag even between UI frames.
+        if self.analysis_evidence().0=="REVIEW"{
+            snapshot.workflow.needs_review[4]=true;
+            for i in [4,9]{if snapshot.workflow.steps[i]==eng_bundle::StepStatus::Done{snapshot.workflow.steps[i]=eng_bundle::StepStatus::Pending;snapshot.workflow.needs_review[i]=true;}}
+        }
         snapshot
     }
     pub(super) fn recovery_snapshot(&self) -> ProjectDocument {

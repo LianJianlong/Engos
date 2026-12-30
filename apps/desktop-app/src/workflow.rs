@@ -25,18 +25,13 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn step_context(&self) -> String {
         if self.ui_lang==UiLang::EnUs{return match self.active_module{
-            ModuleId::Sketch=>format!("{} sketch records",self.doc.sketches.len()),ModuleId::Features=>format!("{} components",self.doc.entities.len()),ModuleId::Drawing2D=>format!("A3 sheet · {}",self.doc.project_code),ModuleId::Props=>format!("{} uncoded",self.qto.unclassified_draft_ids.len()),ModuleId::Simulation=>if self.sim_result.is_some(){"Analytical screening (not certification)".into()}else{"No case run".into()},ModuleId::Assembly=>if self.instance_mode(){format!("Instance layout R{} · {} instances",self.doc.assembly_instances.revision,self.doc.assembly_instances.layout.instances.len())}else{format!("{} interferences / candidates",self.constraints.clashes.len())},ModuleId::Motion4D=>if self.external_mode(){format!("Imported scenario R{} · source dates unchanged",self.doc.imported_motion.revision)}else if self.activity_mode(){format!("Activity calendar through D{} (review required)",self.activity_horizon())}else{format!("Legacy timing {} days",self.constraints.total_schedule_days)},ModuleId::Qto=>format!("{} quantity rows",self.qto.lines.len()),ModuleId::Costing=>format!("{}{} incl. tax{}",self.cost.currency_symbol,self.cost.grand_total_incl_tax,if self.cost.pricing_issues.is_empty(){""}else{" (incomplete)"}),ModuleId::Audit=>format!("{} rules to review",self.constraints.checks.iter().filter(|c|!c.passed).count()),ModuleId::Phase4Vo=>format!("Rev {} → {}",self.baseline.revision,self.doc.revision),ModuleId::SyncOperation=>format!("Project {}",self.doc.project_code),};}
+            ModuleId::Sketch=>format!("{} sketch records",self.doc.sketches.len()),ModuleId::Features=>format!("{} components",self.doc.entities.len()),ModuleId::Drawing2D=>format!("A3 sheet · {}",self.doc.project_code),ModuleId::Props=>format!("{} uncoded",self.qto.unclassified_draft_ids.len()),ModuleId::Simulation=>match self.analysis_evidence().0{"PASS"=>"Current screening passed (not certification)".into(),"REVIEW"=>"Analysis requires review".into(),_=>"No case run".into()},ModuleId::Assembly=>if self.instance_mode(){format!("Instance layout R{} · {} instances",self.doc.assembly_instances.revision,self.doc.assembly_instances.layout.instances.len())}else{format!("{} interferences / candidates",self.constraints.clashes.len())},ModuleId::Motion4D=>if self.external_mode(){format!("Imported scenario R{} · source dates unchanged",self.doc.imported_motion.revision)}else if self.activity_mode(){format!("Activity calendar through D{} (review required)",self.activity_horizon())}else{format!("Legacy timing {} days",self.constraints.total_schedule_days)},ModuleId::Qto=>format!("{} quantity rows",self.qto.lines.len()),ModuleId::Costing=>format!("{}{} incl. tax{}",self.cost.currency_symbol,self.cost.grand_total_incl_tax,if self.cost.pricing_issues.is_empty(){""}else{" (incomplete)"}),ModuleId::Audit=>format!("{} rules to review",self.constraints.checks.iter().filter(|c|!c.passed).count()),ModuleId::Phase4Vo=>format!("Rev {} → {}",self.baseline.revision,self.doc.revision),ModuleId::SyncOperation=>format!("Project {}",self.doc.project_code),};}
         match self.active_module {
             ModuleId::Sketch => format!("工程内已有 {} 条草图记录", self.doc.sketches.len()),
             ModuleId::Features => format!("{} 个构件", self.doc.entities.len()),
             ModuleId::Drawing2D => format!("图纸 A3 · {}", self.doc.project_code),
             ModuleId::Props => format!("{} 个待赋码", self.qto.unclassified_draft_ids.len()),
-            ModuleId::Simulation => if self.sim_result.is_some() {
-                "已有解析估算（非认证）"
-            } else {
-                "尚未运行算例"
-            }
-            .into(),
+            ModuleId::Simulation => match self.analysis_evidence().0{"PASS"=>"当前解析筛查通过（非认证）","REVIEW"=>"当前算例待复核",_=>"尚未运行算例"}.into(),
             ModuleId::Assembly => if self.instance_mode(){format!("独立实例布局R{} · {}实例",self.doc.assembly_instances.revision,self.doc.assembly_instances.layout.instances.len())}else{format!("{} 对实体干涉/包围盒候选",self.constraints.clashes.len())},
             ModuleId::Motion4D => if self.external_mode(){format!("导入计划场景R{} · 原日期不修改",self.doc.imported_motion.revision)}else if self.activity_mode(){format!("独立活动日历至D{}（需确认有效计划）",self.activity_horizon())}else{format!("旧构件时段 {} 天",self.constraints.total_schedule_days)},
             ModuleId::Qto => format!("{} 条清单", self.qto.lines.len()),
@@ -58,6 +53,7 @@ impl EngCraftDesktopApp {
         }
         if i==2 && mark==Done && !self.has_visible_drawing_geometry(){self.notify("空白图框尚无可见模型视图，不能标记工程图完成",true);return;}
         if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}
+        if i==4&&mark==Done{self.invalidate_case();if let Err(e)=self.analysis_completion_check(){self.notify(e,true);return;}}
         if i==5&&mark==Done{self.refresh_document();if let Err(e)=self.assembly_ready(){self.notify(e,true);return;}}
         if i==6&&mark==Done{let r=if self.external_mode()||!self.doc.imported_motion.is_empty(){self.external_completion_check()}else{self.activity_completion_check()};if let Err(e)=r{self.notify(e,true);return;}}
         if i==7&&mark==Done&&(self.qto_rule_pending()||!self.qto.material_issues.is_empty()||!self.qto.geometry_issues.is_empty()){self.notify("材料与几何/算量不完整，先修复再完成",true);return;}
@@ -196,6 +192,8 @@ mod tests {
         for j in 1..12 {
             assert_eq!(other.step_index(), j);
             if j==2{assert!(other.insert_standard_views());}
+            let skip_analysis=j==4&&other.analysis_completion_check().is_err();
+            if skip_analysis{other.mark_and_advance(Done);assert_eq!(other.step_index(),4);}
             let skip_assembly=j==5&&other.assembly_ready().is_err();
             if skip_assembly{other.mark_and_advance(Done);assert_eq!(other.step_index(),5);}
             let skip_motion=j==6&&other.external_mode()&&other.external_completion_check().is_err();
@@ -205,7 +203,7 @@ mod tests {
             let skip_vo=j==10&&other.vo_completion_check().is_err();if skip_vo{other.mark_and_advance(Done);assert_eq!(other.step_index(),10);}
             let skip_audit=j==9&&other.audit_completion_check().is_err();
             if skip_audit{other.mark_and_advance(Done);assert_eq!(other.step_index(),9);}
-            other.mark_and_advance(if j == 8||skip_assembly||skip_motion||skip_qto||skip_audit||skip_vo { Skipped } else { Done });
+            other.mark_and_advance(if j == 8||skip_analysis||skip_assembly||skip_motion||skip_qto||skip_audit||skip_vo { Skipped } else { Done });
         }
         assert!(other.doc.workflow.steps.iter().all(|m| *m != Pending));
         assert_eq!(other.step_index(), 11);
@@ -293,7 +291,10 @@ fn geometry_reopens_completed_checks_only() {
     a.doc.workflow.steps = [Done; 12];
     a.doc.workflow.steps[6] = Skipped;
     a.refresh_document();
-    assert!(!a.doc.workflow.needs_review.contains(&true));
+    // A legacy Done without a session-current passing case is not evidence.
+    assert!(a.doc.workflow.needs_review[4]&&a.doc.workflow.needs_review[9]);
+    assert_eq!(a.doc.workflow.steps[4],Pending);assert_eq!(a.doc.workflow.steps[9],Pending);
+    assert!(a.doc.workflow.needs_review.iter().enumerate().all(|(i,r)| !*r||i==4||i==9));
     a.doc.entities[0].origin.x = FixedLength::from_mm(999999);
     a.recompute_all();
     for i in [2, 4, 5, 7, 8, 9, 10] {
