@@ -645,7 +645,7 @@ impl EngCraftDesktopApp {
         if self.vp.changes.is_some(){self.vp.changes=Some(self.changed_ids());}
         self.rollback_limit = self.doc.entities.len();
         self.qto = eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
-        if self.nrm2_active() && !eng_qto::nrm2::report(&self.doc.entities,&self.doc.property_library).pending.is_empty(){for i in [7,9]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}}
+        if self.nrm2_active() && (!eng_qto::nrm2::report(&self.doc.entities,&self.doc.property_library).pending.is_empty()||!self.nrm2_extra_report().pending.is_empty()){for i in [7,9]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}}
         self.cost = evaluate_costing(
             &self.qto,
             &self.doc.property_library,

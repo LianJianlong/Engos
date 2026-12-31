@@ -513,7 +513,7 @@ NRM2 工作项目复核	NRM2 work-item review
 平板	Flat slab
 图纸/规格及施工依据	Drawing/specification and construction evidence
 确认普通结构：非槽格、非贴土浇筑、无特殊浇筑/高配筋；钢筋模板另计	Confirm ordinary structure: no coffered, ground casting, special pouring or high reinforcement; steel and formwork separate
-确认现09材料单价含计量内附加及损耗；否则单价空白	Confirm current rate includes allowances and waste; otherwise rate stays blank
+确认09单价仅混凝土，含计量内附加及损耗，钢筋模板另计；否则空白	Confirm concrete-only rate including allowances and waste, excluding bars/forms; otherwise blank
 预览NRM2映射	Preview NRM2 mapping
 确认NRM2映射	Confirm NRM2 mapping
 取消NRM2候选	Cancel NRM2 proposal
@@ -535,3 +535,19 @@ NRM2映射来源已变，须重新确认	NRM2 mapping source changed; reconfirm
 NRM2局部清单工作项目复核	Scoped NRM2 work-item review
 内部逐构件计量；NRM2规范清单请在工作项目复核中编制	Internal per-component measurement; prepare the scoped NRM2 BQ in Work-item review
 NRM2首批设计模板与构件类别不符	NRM2 first-scope template does not match model category
+NRM2 钢筋模板	NRM2 reinforcement and formwork
+独立工作项：钢筋吨、模板平方米、成洞个数；仅核指定范围，未报价	Separate items: bars in tonnes, forms in m², openings in number; reviewed scope only, unpriced
+BBS图纸编号/修订或素混凝土无筋依据	BBS drawing/revision or evidence of plain concrete
+钢筋名义线质量来源	Nominal mass per metre source
+每行：号|M低碳/H高强|等级|直径mm|S直/B弯/C曲/L箍|根数|切长mm|kg/m|Y/N带肋|弯曲限制	Row: mark|M mild/H high|grade|diameter mm|S straight/B bent/C curved/L link|count|cut mm|kg/m|Y/N deformed|restrictions
+实际模板工作面（普通模板）	Actual plain formwork face
+无需模板	No formwork required
+墙正面(Y−)	Wall front (Y−)
+墙背面(Y+)	Wall back (Y+)
+墙双面	Both wall faces
+平板底模	Slab soffit
+模板/成洞施工依据；不适用须说明	Formwork/opening evidence or reason not applicable
+底模支撑高度mm	Soffit propping height mm
+已确认成洞编号（逗号分隔）	Confirmed formed opening IDs (comma-separated)
+已核BBS及所选模板/开口依据；不含其他工项	BBS and selected formwork/openings checked; other work excluded
+NRM2钢筋模板工作项复核	Scoped NRM2 reinforcement/formwork review
