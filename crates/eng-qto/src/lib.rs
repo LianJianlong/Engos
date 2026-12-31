@@ -145,7 +145,7 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
 
     let net_area = (gross_area - deducted_area).max(Decimal::ZERO);
     let net_vol = (gross_vol - deducted_vol).max(Decimal::ZERO);
-    let formwork = match entity.category {
+    let formwork = if entity.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){Decimal::ZERO}else{match entity.category {
         EntityCategory::BimColumn => entity.dims.lateral_area_m2(),
         EntityCategory::BimBeam => {
             // Soffit + 2 sides: (W + 2*H)*L
@@ -156,7 +156,7 @@ pub fn measure_entity_exact(entity: &EngineeringEntity) -> ExactMeasures {
         EntityCategory::BimWall => (net_area * Decimal::from(2))
             .round_dp_with_strategy(6, RoundingStrategy::MidpointAwayFromZero),
         _ => Decimal::ZERO,
-    };
+    }};
 
     ExactMeasures {
         length_m: l,
@@ -181,6 +181,7 @@ pub fn measurement_trace(e:&EngineeringEntity)->Result<MeasurementTrace,String>{
     if [e.dims.length,e.dims.width,e.dims.height].iter().any(|d|!(1..=10_000_000_000_000).contains(&d.as_nm())){
         return Err("尺寸必须为正且不超过10km".into())
     }
+    if eng_bim::legacy_box_girder(e){return Err("旧箱梁截面和壁厚待核；不按实心外包计量 / Legacy box girder section unverified".into())}
     if e.is_reference_geometry(){return Err("参照几何或旧OBJ/DXF疑似包围盒，实体量未核定 / Reference geometry: solid quantity unknown".into())}
     let has_profile=e.property_overrides.contains_key("engcraft.profile.v1");
     let derived=["cad.volume_m3","cad.area_m2","cad.surface_m2"].iter().any(|k|e.property_overrides.contains_key(*k));
@@ -201,7 +202,7 @@ pub fn measurement_trace(e:&EngineeringEntity)->Result<MeasurementTrace,String>{
     let known_volume=solid_native||has_profile||e.cylinder.is_some();
     let physical=known_volume.then(||m.gross_volume_m3-openings.iter().map(|o|o.actual_volume_m3).sum::<Decimal>());
     let area_supported=if has_profile{matches!(e.category,EntityCategory::SketchExtrusion|EntityCategory::BimSlab)}else{e.cylinder.is_some()||matches!(e.category,EntityCategory::BimWall|EntityCategory::BimCurtainWall|EntityCategory::BimSlab|EntityCategory::SiteEarthworks|EntityCategory::SketchExtrusion|EntityCategory::MepDuct)};
-    let (id,source)=if let Some(r)=&opening_rule{(r.id.clone(),r.source.clone())}else if has_profile{("cad-committed-net-v1".into(),"CAD original horizontal layers numerically reconciled; numerical geometry; already net, gross-before-cut unavailable".into())}else if e.cylinder.is_some(){("native-cylinder-v1".into(),"native analytic cylinder or pipe; exact stored dimensions and fixed pi; hollow material net".into())}else if solid_native{("native-rect-solid-v1".into(),"native rectangular solid prism, not a normative measurement standard".into())}else{("native-envelope-v1".into(),"native envelope only: physical material volume/mass unknown".into())};
+    let (id,source)=if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){("box-girder-open-x-v1".into(),"Explicit X-axis uniform hollow rectangular section; net material area times length, open ends, no plates or prestress; project basis, not standard certification".into())}else if let Some(r)=&opening_rule{(r.id.clone(),r.source.clone())}else if has_profile{("cad-committed-net-v1".into(),"CAD original horizontal layers numerically reconciled; numerical geometry; already net, gross-before-cut unavailable".into())}else if e.cylinder.is_some(){("native-cylinder-v1".into(),"native analytic cylinder or pipe; exact stored dimensions and fixed pi; hollow material net".into())}else if solid_native{("native-rect-solid-v1".into(),"native rectangular solid prism, not a normative measurement standard".into())}else{("native-envelope-v1".into(),"native envelope only: physical material volume/mass unknown".into())};
     Ok(MeasurementTrace{entity_id:e.id,entity_name:e.name.clone(),category:e.category.as_str().into(),rule_id:id,rule_version:1,source,host_length_m:m.length_m,host_width_m:m.width_m,host_height_m:m.height_m,
         physical_gross_volume_m3:if has_profile||e.cylinder.is_some(){None}else{known_volume.then_some(m.gross_volume_m3)},physical_net_volume_m3:physical,contractual_net_volume_m3:known_volume.then_some(m.net_volume_m3),contractual_net_area_m2:area_supported.then_some(m.net_area_m2),openings,opening_rule})
 
@@ -229,7 +230,7 @@ pub fn run_qto_with_policy(entities:&[EngineeringEntity],prop_lib:&PropertyLibra
 
     for ent in entities {
         let line_start = lines.len();
-        if ent.is_reference_geometry(){if matches!(ent.classification,TagClassification::Draft){unclassified_draft_ids.push(ent.id);unclassified_draft_names.push(ent.name.clone());}geometry_issues.push(format!("{} [{}]: 参照几何：实体量待核 / Reference geometry: solid quantity unknown",ent.name,ent.id));continue;}
+        if ent.is_reference_geometry(){if matches!(ent.classification,TagClassification::Draft){unclassified_draft_ids.push(ent.id);unclassified_draft_names.push(ent.name.clone());}geometry_issues.push(format!("{} [{}]: {}",ent.name,ent.id,if eng_bim::legacy_box_girder(ent){"旧箱梁截面和壁厚待核；不按实心外包计量 / Legacy box girder section unverified"}else{"参照或无效几何：实体量待核 / Reference or invalid geometry: solid quantity unknown"}));continue;}
         let (pbs, cbs) = match &ent.classification {
             TagClassification::Draft => {
                 unclassified_draft_ids.push(ent.id);

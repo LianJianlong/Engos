@@ -28,7 +28,8 @@ pub struct ManualQuantityTrace {
 /// revision checks also cover exact geometry, actual layer profile and openings.
 pub fn basis_hash(e:&EngineeringEntity,t:&MeasurementTrace,profile:Option<&PropertyProfile>,raw:Decimal,waste:Decimal)->String{
     let keys=["engcraft.profile.v1","engos.reference.mesh","cad.volume_m3","cad.area_m2","cad.surface_m2","cad.source_sketch_id","cad.source_sketch_version","cad.source_sketch_stale","cad.feature_dependency_stale","qto.opening_rule","qto.opening_rule_source","qto.opening_threshold_m2"];
-    let props:Vec<_>=keys.into_iter().map(|k|(k,e.property_overrides.get(k))).collect();
+    let mut props:Vec<_>=keys.into_iter().map(|k|(k,e.property_overrides.get(k))).collect();
+    if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){props.push((eng_bim::BOX_GIRDER_KEY,e.property_overrides.get(eng_bim::BOX_GIRDER_KEY)));}
     let material=profile.map(|p|(&p.id,&p.category,p.physical.density_kg_m3,&p.cost.unit,p.cost.wastage_pct));
     let mut trace=t.clone();trace.entity_name.clear();
     let data=serde_json::to_vec(&(&e.id,&e.origin,&e.dims,&e.cylinder,&e.openings,&e.category,&e.classification,&e.property_id,props,trace,material,raw,waste)).expect("serializable takeoff basis");

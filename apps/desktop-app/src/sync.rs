@@ -392,6 +392,7 @@ impl EngCraftDesktopApp {
         if self.audit_issue_pending(){out.push("整改记录候选");}
         if self.vo_has_pending(){out.push("VO基准候选");}
         if self.ve_has_pending(){out.push("材料比选候选");}
+        if self.box_girder_pending(){out.push("箱梁参数草稿");}
         if self.proposal_has_pending(){out.push("建模提案候选");}
         if self.sync.tasks.pending(){out.push("协同任务候选");}
         out

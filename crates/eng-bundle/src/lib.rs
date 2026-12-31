@@ -167,6 +167,7 @@ pub fn model_geometry_sha256(e:&EngineeringEntity) -> String {
     if e.property_overrides.contains_key(eng_bim::REFERENCE_ENVELOPE_KEY){
         payload.push((eng_bim::REFERENCE_ENVELOPE_KEY,e.property_overrides.get(eng_bim::REFERENCE_ENVELOPE_KEY)));
     }
+    if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){payload.push((eng_bim::BOX_GIRDER_KEY,e.property_overrides.get(eng_bim::BOX_GIRDER_KEY)));}
     let bytes=serde_json::to_vec(&(&e.origin,&e.dims,&e.cylinder,&e.openings,payload)).expect("serializable geometry");
     hex::encode(Sha256::digest(bytes))
 }

@@ -41,3 +41,6 @@ VO 变更	VO variations
 已添加母线槽Draft外形；额定载流和EMC性能未验证	Added draft busway outer shape; ampacity and EMC performance are unverified.
 已添加罐体Draft示例；轴向、壁厚和压力设计待核	Added draft tank example; axis, shell thickness and pressure design need review.
 已添加管廊Draft矩形外形；各专业实际构件待核	Added draft rectangular corridor example; actual discipline components need review.
+旧箱梁截面待核 · 非核定实体	Legacy box girder section unverified · not a verified solid
+箱梁参数草稿	Box girder parameter draft
+请先确认或取消当前工作候选	Resolve the current pending candidate first

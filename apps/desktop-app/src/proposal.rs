@@ -218,6 +218,7 @@ impl EngCraftDesktopApp {
                     .show(ui, |ui| {
                         for e in &p.items {
                             ui.label(&e.name);
+                            if let Ok(g)=eng_bim::BoxGirderSpec::from_entity(e){ui.strong(format!("{} {} m² · {} m³",if crate::localize::english(ui.ctx()){"Net section / volume"}else{"净截面 / 净体积"},g.section_m2(),g.volume_m3()));ui.small(format!("X · t={} mm · {}",g.wall_mm,if crate::localize::english(ui.ctx()){"open ends; no plates"}else{"两端开口，无端板"}));ui.label(&g.evidence);}
                             let [l, w, h, x, y, z] = [
                                 e.dims.length,
                                 e.dims.width,

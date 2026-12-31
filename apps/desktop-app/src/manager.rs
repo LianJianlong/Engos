@@ -111,6 +111,7 @@ impl EngCraftDesktopApp {
         if d.mode != Mode::Copy && selected.iter().any(|e| e.locked_by.is_some()) {
             return Err("范围包含锁定构件，未进行任何修改".into());
         }
+        if d.mode!=Mode::Delete && selected.iter().any(eng_bim::legacy_box_girder){return Err("旧箱梁截面待核，禁止改名改组直至来源复核 / Legacy box girder requires section review before editing".into());}
         if d.mode!=Mode::Delete && selected.iter().any(|e|eng_bim::reference_geometry_status(e)==eng_bim::ReferenceGeometryStatus::LegacySuspect){
             return Err("旧OBJ/DXF疑似参照，禁止改名改组直至来源复核 / Legacy OBJ/DXF reference requires review before editing".into());
         }

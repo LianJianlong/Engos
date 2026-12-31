@@ -146,6 +146,9 @@ pub struct EngineeringEntity {
     pub color_hex: String,
 }
 
+mod box_girder;
+pub use box_girder::{BoxGirderSpec,BOX_GIRDER_KEY,legacy_box_girder};
+
 /// Source-only geometry is never evidence of a physical solid.
 pub const REFERENCE_ENVELOPE_KEY: &str = "engos.reference.envelope.v1";
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
@@ -171,6 +174,8 @@ pub fn reference_geometry_status(e:&EngineeringEntity)->ReferenceGeometryStatus 
     // Old imports had no protected marker. A remaining group or name is
     // sufficient to require review, not proof of their actual source bytes.
     if e.assembly_group.eq_ignore_ascii_case("OBJ")||e.name.starts_with("OBJ 参照 ")||e.assembly_group=="2D-DXF-Reconstructed"||e.name.starts_with("DXF_"){return LegacySuspect;}
+    if e.property_overrides.contains_key(BOX_GIRDER_KEY){return if BoxGirderSpec::from_entity(e).is_ok(){Native}else{InvalidProvenance};}
+    if legacy_box_girder(e){return LegacySuspect;}
     Native
 }
 impl EngineeringEntity {

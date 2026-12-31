@@ -1295,6 +1295,7 @@ impl Cad {
         if e.locked_by.is_some() {
             return Err("构件已锁定，请先解锁");
         }
+        if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){return Err("箱梁专用截面不支持通用实体特征编辑；需重新建立已核参数候选");}
         let mut body = Body::load(&e)?;
         if matches!(self.op,Op::Cut|Op::Hole)&&!self.through&&self.depth>=body.height(){return Err("盲切/盲孔深度必须小于实体高度；贯穿须明确选择");}
         let depth = if self.through {
@@ -5021,6 +5022,7 @@ pub(crate) fn quarter_turn_instance_shape(source:&EngineeringEntity,turns:u8)->R
     if turns>3{return Err("实例朝向须为0/90/180/270°".into());}
     let mut local=source.clone();local.origin=FixedPoint3D::ORIGIN;
     if turns==0{return Ok(local);}
+    if local.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){return Err("箱梁仅验证X轴朝向；旋转实例需独立截面变换验证".into());}
     if eng_constraints::is_plain_solid_box(&local){
         if turns%2==1{std::mem::swap(&mut local.dims.length,&mut local.dims.width);}
         return Ok(local);

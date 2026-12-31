@@ -299,6 +299,7 @@ pub(super) struct Job {
 }
 impl EngCraftDesktopApp {
     fn committed_exchange_sources(&self,selected:bool)->Result<Vec<EngineeringEntity>,String>{
+        if self.box_girder_pending()||self.proposal_has_pending(){return Err("先确认或取消建模候选，再导出已提交实体".into());}
         if self.cad_active()||self.sketch_has_draft()||self.unconfirmed_feature(){return Err("先应用或取消CAD草稿/特征预览，再导出已提交实体".into());}
         if selected{self.doc.entities.iter().find(|e|Some(e.id)==self.selected_id).cloned().map(|e|vec![e]).ok_or("请选择要交换的构件".into())}
         else{Ok(self.doc.entities.clone())}
@@ -668,4 +669,26 @@ mod verified_exchange_tests {
         let dir=test_directory();let path=dir.join("actual.step");let es=vec![wall(),slab];execute_with_python("write_step",path.clone(),es.clone(),0.,python.clone()).unwrap();let bytes=std::fs::read(&path).unwrap();assert!(String::from_utf8_lossy(&bytes).contains("AP242"));let rows=execute_with_python("read_step",path.clone(),vec![],0.,python.clone()).unwrap();assert_eq!(rows.len(),2);let mut volumes=rows.iter().map(|e|e.property_overrides["cad.volume_m3"].parse::<f64>().unwrap()).collect::<Vec<_>>();volumes.sort_by(f64::total_cmp);assert!((volumes[0]-2.875).abs()<1e-8&&(volumes[1]-3.).abs()<1e-8);assert!(rows.iter().all(|e|e.property_overrides.contains_key(MESH)));assert!(execute_with_python("write_step",path.clone(),es,0.,python).is_err());assert_eq!(std::fs::read(&path).unwrap(),bytes);
         if let Some(output)=std::env::var_os("ENGOS_STEP_TEST_OUTPUT"){let d=PathBuf::from(output);std::fs::create_dir_all(&d).unwrap();std::fs::write(d.join("I01_actual.step"),bytes).unwrap();std::fs::write(d.join("I01_step_evidence.json"),serde_json::to_vec_pretty(&rows).unwrap()).unwrap();}
     }
+}
+
+#[cfg(test)]
+mod r14a_export_tests{
+ use super::*;use crate::compact_ui_tests::{stable_dialog_click as click,capture};
+ #[test]
+ fn r14a_actual_ifc_dxf_menu_and_legacy_refusal(){
+  let e=crate::box_girder::fixture();let mut a=EngCraftDesktopApp::blank();a.doc.entities=vec![e.clone()];a.recompute_all();a.switch_module(ModuleId::Features);a.selected_id=Some(e.id);a.export_dir=std::env::temp_dir().join(format!("engos-r14a-{}",Uuid::new_v4()));std::fs::create_dir_all(&a.export_dir).unwrap();
+  let ctx=egui::Context::default();install_solidworks_theme(&ctx);click(&mut a,&ctx,"文件");click(&mut a,&ctx,"导出");click(&mut a,&ctx,"IFC 4.3 实体（本机）");assert_eq!(a.manager.report.as_ref().unwrap().0,"IFC 4.3 实体导出");let ifc=a.export_dir.join("model_ifc43.ifc");assert!(ifc.exists());capture(&mut a,"R14A_zh_ifc");a.manager.report=None;
+  click(&mut a,&ctx,"文件");click(&mut a,&ctx,"导出");click(&mut a,&ctx,"模型水平截面 DXF（源坐标）");assert_eq!(a.manager.report.as_ref().unwrap().0,"模型水平截面DXF导出");let dxf=a.export_dir.join("model_horizontal_sections.dxf");assert!(dxf.exists());capture(&mut a,"R14A_zh_dxf");a.manager.report=None;
+  let v=eng_interop::validate_solid_export(&[e.clone()]).unwrap();assert_eq!(v[0].net_volume_m3,dec!(25.76));assert_eq!(v[0].solid_items,4);
+  let section=eng_interop::export_dxf_sections(&[e.clone()],&[]).unwrap();assert_eq!(section.evidence.len(),4);assert_eq!(section.evidence.iter().map(|s|s.area_mm2.unwrap()*(s.z_high_mm-s.z_low_mm)).sum::<Decimal>()/dec!(1000000000),dec!(25.76));
+  assert_eq!(section.evidence[1].area_mm2,Some(dec!(2800000)));assert_eq!(section.evidence[2].area_mm2,Some(dec!(2800000)));assert!(section.evidence.iter().all(|s|s.source_id==e.id.to_string()));
+  let bytes=std::fs::read(&ifc).unwrap();let mut old=e.clone();old.property_overrides.clear();old.name="Prestressed Box Girder #99".into();a.doc.entities=vec![old];a.recompute_all();a.export_format("ifc");assert_eq!(a.manager.report.as_ref().unwrap().0,"IFC 4.3 导出阻断");assert_eq!(std::fs::read(&ifc).unwrap(),bytes);assert_eq!(std::fs::read_dir(&a.export_dir).unwrap().count(),2);capture(&mut a,"R14A_zh_legacy_ifc_blocked");
+  if let Some(dir)=std::env::var_os("ENGOS_R14A_OUTPUT"){let d=PathBuf::from(dir);std::fs::create_dir_all(&d).unwrap();std::fs::copy(ifc,d.join("box.ifc")).unwrap();std::fs::copy(dxf,d.join("box.dxf")).unwrap();std::fs::write(d.join("dxf-evidence.json"),serde_json::to_vec_pretty(&section.evidence).unwrap()).unwrap();}
+  std::fs::remove_dir_all(&a.export_dir).unwrap();
+ }
+ #[test]
+ #[ignore="requires explicit real CAD adapter interpreter"]
+ fn r14a_real_step_adapter_only_verified_material_geometry(){
+  let e=crate::box_girder::fixture();let python=PathBuf::from(std::env::var_os("ENGOS_TEST_CAD_PYTHON").expect("explicit CAD interpreter"));let dir=std::env::temp_dir().join(format!("engos-r14a-step-{}",Uuid::new_v4()));std::fs::create_dir_all(&dir).unwrap();let p=dir.join("box.step");execute_with_python("write_step",p.clone(),vec![e.clone()],0.,python.clone()).unwrap();let rows=execute_with_python("read_step",p.clone(),vec![],0.,python).unwrap();assert_eq!(rows.len(),4);let mut volumes=rows.iter().map(|e|e.property_overrides["cad.volume_m3"].parse::<f64>().unwrap()).collect::<Vec<_>>();volumes.sort_by(f64::total_cmp);let actual=volumes.iter().sum::<f64>();assert!((actual-25.76).abs()<1e-8,"{actual}");assert!((volumes[0]-3.92).abs()<1e-8&&(volumes[1]-3.92).abs()<1e-8&&(volumes[2]-8.96).abs()<1e-8&&(volumes[3]-8.96).abs()<1e-8,"{volumes:?}");assert!(rows.iter().all(|e|e.is_reference_geometry()));if let Some(d)=std::env::var_os("ENGOS_R14A_OUTPUT"){let d=PathBuf::from(d);std::fs::create_dir_all(&d).unwrap();std::fs::copy(&p,d.join("box.step")).unwrap();std::fs::write(d.join("step-readback.json"),serde_json::to_vec_pretty(&rows).unwrap()).unwrap();}std::fs::remove_dir_all(dir).unwrap();
+ }
 }

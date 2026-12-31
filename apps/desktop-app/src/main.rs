@@ -18,6 +18,7 @@ mod compact_ui;
 mod localize;
 #[cfg(test)] mod compact_ui_tests;
 mod manager;
+mod box_girder;
 mod proposal;
 mod audit;
 mod exchange;
@@ -356,6 +357,7 @@ struct EngCraftDesktopApp {
     dxf_text: String,
     vo_report: Option<VariationOrderReport>,
     vo_state:ai_vo::VoUi,
+    box_girder:box_girder::BoxGirderUi,
     pareto_report: Option<ParetoOptimizationReport>,
     ve_state:ai_vo::VeUi,
     custom_fee_name: String,
@@ -482,6 +484,7 @@ impl EngCraftDesktopApp {
             dxf_text: String::new(),
             vo_report: None,
             vo_state:Default::default(),
+            box_girder:Default::default(),
             pareto_report: None,
             ve_state:Default::default(),
             custom_fee_name: "BIM/Digital Twin Handover Fee".into(),
@@ -817,6 +820,7 @@ impl EngCraftDesktopApp {
         self.sim_result = None;
         self.vo_report = None;
         self.vo_state=Default::default();
+        self.box_girder=Default::default();
         self.pareto_report = None;
         self.ve_state=Default::default();
         self.playing_4d = false;
@@ -1099,8 +1103,7 @@ impl EngCraftDesktopApp {
             }
             // 桥梁工程
             "bridge_box_girder" => {
-                self.spawn_quick_entity("Prestressed Box Girder", "Bridge-Super", EntityCategory::BimBeam, 1000, 3400, 4800, 14000, 3200, 1800, "mat-rc-c40", "#475569", None);
-                self.notify("已添加箱梁Draft矩形外形；空腔、壁厚、预应力及工程量待核", false);
+                self.open_box_girder();
             }
             "bridge_pier" => {
                 self.spawn_quick_entity("Bridge Pier & Cap Beam", "Bridge-Sub", EntityCategory::BimColumn, 7200, 3900, 0, 1800, 2200, 4800, "mat-rc-c40", "#64748b", None);
@@ -1383,7 +1386,7 @@ impl EngCraftDesktopApp {
                                                     ui.separator();
                                                     ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("{} — 快速参数构件", crate::localize::industry_label(self.active_industry,self.ui_lang)))).strong().size(11.0).color(SW_BLUE));
                                                     ui.separator();
-                                                    ui.small(if self.ui_lang==UiLang::EnUs{"Legacy examples: directly add draft geometry. Verify dimensions, material and quantity; not certified equipment or detailed sectional geometry."}else{"旧模板：直接添加Draft示例；尺寸、材料、数量需复核，非核定设备或详细截面。"});
+                                                    ui.small(if self.ui_lang==UiLang::EnUs{"Legacy examples directly add drafts except hollow box girder, which requires preview/confirmation. Review dimensions, materials and quantities."}else{"旧模板直接添加Draft示例；空心箱梁需预览确认。尺寸、材料、数量需复核。"});
                                                     ui.horizontal_wrapped(|ui|{match self.active_industry {
                                                         IndustrySector::SitePlanning => {
                                                             if crate::icons::action_button(ui,SwIcon::ExtrudeBoss,"挡土墙示例（构造待核）",true,false).clicked() { self.spawn_industry_preset("site_retaining_wall"); }
@@ -1405,7 +1408,7 @@ impl EngCraftDesktopApp {
                                                             if crate::icons::action_button(ui,SwIcon::ExtrudeCut,"道路排水沟槽示例",true,false).clicked() { self.spawn_industry_preset("site_trench"); }
                                                         }
                                                         IndustrySector::Bridge => {
-                                                            if crate::icons::action_button(ui,SwIcon::ShellHollow,"箱梁外包尺寸示例（截面待核）",true,false).clicked() { self.spawn_industry_preset("bridge_box_girder"); }
+                                                            if crate::icons::action_button(ui,SwIcon::ShellHollow,"新建矩形空心箱梁",true,false).clicked() { self.spawn_industry_preset("bridge_box_girder"); }
                                                             if crate::icons::action_button(ui,SwIcon::InsertComponent,"桥墩矩形示例（盖梁待核）",true,false).clicked() { self.spawn_industry_preset("bridge_pier"); }
                                                             if crate::icons::action_button(ui,SwIcon::FeaStress,"静力解析（仅实心矩形梁）",true,false).clicked() { self.run_sim_for_selected(SimulationDomain::PhysicalStructural); }
                                                         }
@@ -1419,7 +1422,7 @@ impl EngCraftDesktopApp {
                                                             if crate::icons::action_button(ui,SwIcon::TreeAssembly,"综合管廊外形示例",true,false).clicked() { self.spawn_industry_preset("integrated_corridor"); }
                                                             if crate::icons::action_button(ui,SwIcon::DrawingSheet,"C40剪力墙示例",true,false).clicked() { self.spawn_industry_preset("bim_shear_wall"); }
                                                             if crate::icons::action_button(ui,SwIcon::AssemblyMates,"水泵撬块外形示例",true,false).clicked() { self.spawn_industry_preset("mfg_pump_skid"); }
-                                                            if crate::icons::action_button(ui,SwIcon::ShellHollow,"箱梁外包尺寸示例（截面待核）",true,false).clicked() { self.spawn_industry_preset("bridge_box_girder"); }
+                                                            if crate::icons::action_button(ui,SwIcon::ShellHollow,"新建矩形空心箱梁",true,false).clicked() { self.spawn_industry_preset("bridge_box_girder"); }
                                                         }
                                                     }});
                                                 },
@@ -1758,6 +1761,7 @@ impl eframe::App for EngCraftDesktopApp {
         self.manager_windows(ctx);
         self.workspace_guard_window(ctx);
         self.review_window(ctx);
+        self.box_girder_window(ctx);
         self.proposal_window(ctx);
         self.delivery_window(ctx);
         self.poll_exchange(ctx);
