@@ -551,3 +551,11 @@ BBS图纸编号/修订或素混凝土无筋依据	BBS drawing/revision or eviden
 已确认成洞编号（逗号分隔）	Confirmed formed opening IDs (comma-separated)
 已核BBS及所选模板/开口依据；不含其他工项	BBS and selected formwork/openings checked; other work excluded
 NRM2钢筋模板工作项复核	Scoped NRM2 reinforcement/formwork review
+NRM2 工作项计价	NRM2 work-item pricing
+NRM2局部清单独立报价	Scoped NRM2 independent quotations
+独立工作项：钢筋吨、模板平方米、成洞个数；09独立报价	Independent steel tonnes, formwork square metres and opening counts; separate quotes in 09
+旧逐构件VO估算，不是NRM2分组清单变更计价	Legacy component VO estimate, not NRM2 grouped valuation
+旧逐构件估算核对，非NRM2报价	Legacy component estimate check, not NRM2 quotation
+旧估算总造价	Legacy estimated total
+旧估算含税总造价	Legacy estimated total incl. tax
+旧逐构件估算，NRM2独立报价另列	Legacy component estimate; separate NRM2 quotation

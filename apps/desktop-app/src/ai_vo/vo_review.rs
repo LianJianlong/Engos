@@ -47,7 +47,7 @@ impl EngCraftDesktopApp{
  fn vo_record_payload(&self)->Result<serde_json::Value,String>{
   if !self.vo_report_current(){return Err("变更候选已过期；重新核算".into());}
   let r=self.vo_report.as_ref().unwrap();
-  Ok(serde_json::json!({"project_id":self.doc.project_id,"baseline_id":self.baseline.id,"baseline_revision":self.baseline.revision,"baseline_recorded_at":self.baseline.recorded_at,"baseline_reason":self.baseline.reason,"baseline_sha256":self.baseline.source_sha256,"formal_baseline":self.baseline.formal_for(&self.doc.project_id),"comparison_source_sha256":self.vo_compare_source(),"current_revision":self.doc.revision,"report":r,"status":if r.reconciliation.pricing_complete&&r.reconciliation.carbon_complete&&self.baseline.formal_for(&self.doc.project_id){"ESTIMATE_RECONCILED"}else{"REVIEW_PENDING"},"scope":"Internal estimate; not contractual VO approval"}))
+  Ok(serde_json::json!({"project_id":self.doc.project_id,"baseline_id":self.baseline.id,"baseline_revision":self.baseline.revision,"baseline_recorded_at":self.baseline.recorded_at,"baseline_reason":self.baseline.reason,"baseline_sha256":self.baseline.source_sha256,"formal_baseline":self.baseline.formal_for(&self.doc.project_id),"comparison_source_sha256":self.vo_compare_source(),"current_revision":self.doc.revision,"report":r,"status":if r.reconciliation.pricing_complete&&r.reconciliation.carbon_complete&&self.baseline.formal_for(&self.doc.project_id){"ESTIMATE_RECONCILED"}else{"REVIEW_PENDING"},"scope":if self.nrm2_active(){"Legacy component estimate only; not NRM2 grouped work-item valuation or contractual VO approval"}else{"Internal estimate; not contractual VO approval"}}))
  }
  pub(crate) fn freeze_vo_estimate(&mut self)->Result<(),String>{
   if self.vo_other_pending()||self.vo_has_pending(){return Err("请先确认或取消当前编辑".into());}
@@ -78,7 +78,7 @@ impl EngCraftDesktopApp{
   self.vo_state.draft.as_mut().expect("baseline preview").reason="Synthetic baseline acceptance".into();self.confirm_vo_baseline().unwrap();
  }
  pub(crate) fn vo_review_panel(&mut self,ui:&mut egui::Ui){
-  ui.label(l(ui,"变更估算，非商务批准"));
+  ui.label(l(ui,"变更估算，非商务批准"));if self.nrm2_active(){ui.colored_label(SW_ERR,l(ui,"旧逐构件VO估算，不是NRM2分组清单变更计价"));}
   ui.label(format!("R{} → R{} · {}",self.baseline.revision,self.doc.revision,self.cost.currency.code()));
   if self.doc.vo_baseline.is_none(){ui.colored_label(Color32::GRAY,l(ui,"未锁定 · 临时基准"));}
   else if self.baseline.formal_for(&self.doc.project_id){ui.colored_label(SW_OK,l(ui,"基准档案摘要一致"));ui.small(self.baseline.recorded_at.map(|d|d.format("%F %R UTC").to_string()).unwrap_or_default());ui.small(&self.baseline.reason);}

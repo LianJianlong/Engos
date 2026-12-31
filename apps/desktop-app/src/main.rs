@@ -646,6 +646,7 @@ impl EngCraftDesktopApp {
         self.rollback_limit = self.doc.entities.len();
         self.qto = eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
         if self.nrm2_active() && (!eng_qto::nrm2::report(&self.doc.entities,&self.doc.property_library).pending.is_empty()||!self.nrm2_extra_report().pending.is_empty()){for i in [7,9]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}}
+        if self.nrm2_active() && (self.nrm2_schedule().unpriced>0||!self.nrm2_schedule().measurement.pending.is_empty()||!self.nrm2_extra_report().pending.is_empty()) {for i in [8,9]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}}
         self.cost = evaluate_costing(
             &self.qto,
             &self.doc.property_library,
@@ -1856,7 +1857,7 @@ impl eframe::App for EngCraftDesktopApp {
                         );
                         ui.separator();
                         ui.label(
-                            RichText::new(format!("{}: {}{}",crate::localize::tr(ui.ctx(),"总造价"),self.cost.currency_symbol,self.cost.grand_total_incl_tax))
+                            RichText::new(format!("{}: {}{}",crate::localize::tr(ui.ctx(),if self.nrm2_active(){"旧估算总造价"}else{"总造价"}),self.cost.currency_symbol,self.cost.grand_total_incl_tax))
                                 .strong()
                                 .color(SW_OK)
                                 .monospace()
@@ -2364,7 +2365,7 @@ impl eframe::App for EngCraftDesktopApp {
                                                     ui.label(RichText::new(crate::localize::tr_engine(ui.ctx(),&f.basis_label)).monospace().size(10.0).color(SW_MUTED)).on_hover_text(format!("{} · {} · {}",f.id,f.base_amount.map(|v|format!("{} {}",v,self.cost.currency.code())).unwrap_or_default(),f.dependency_ids.join(", ")));
                                                     ui.end_row();
                                                 }
-                                                ui.label(RichText::new(crate::localize::tr(ui.ctx(),"含税总造价 (Grand Total)")).strong().color(SW_OK));
+                                                ui.label(RichText::new(crate::localize::tr(ui.ctx(),if self.nrm2_active(){"旧估算含税总造价"}else{"含税总造价 (Grand Total)"})).strong().color(SW_OK));
                                                 ui.label(RichText::new(format!("{}{}", self.cost.currency_symbol, self.cost.grand_total_incl_tax)).monospace().strong().color(SW_OK));
                                                 ui.label(RichText::new(format!("+6.5%={} / +12.5%={}", self.cost.risk_band.p80_estimate, self.cost.risk_band.p90_estimate)).monospace().size(10.0));
                                                 ui.end_row();
