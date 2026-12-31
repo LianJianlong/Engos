@@ -25,7 +25,7 @@ AI 助手	AI assistant	打开AI建模任务窗格。	Open the AI modelling task 
 参考点	Reference point	创建独立捕捉参考点，不参与面积。	Create a snap reference point, excluded from area.	选择后点击目标位置。	Select tool and click location.	定位后续轮廓的中心。	Locate the centre of a later profile.
 剪裁实体	Trim	按相邻交点剪去线段。	Trim a segment between neighbouring intersections.	点击需剪除的线段并检查轮廓。	Click the segment to trim and inspect the profile.	删除超出矩形边界的线段。	Trim a line beyond rectangle edges.
 高级曲线	Advanced curves	打开三点圆、椭圆和弧槽口菜单。	Open three-point circle, ellipse and arc-slot menu.	点击下拉图标，选对应曲线并按控制点绘制。	Open flyout, choose a curve and pick control points.	三点圆通过三个非共线点。	A circle through three non-collinear points.
-几何关系	Geometric relations	为选定对象设置局部约束。	Set local constraints for selected sketch objects.	选对象，在左栏指定约束与参考对象。	Select geometry, choose constraint and reference in the left pane.	设置两条线垂直。	Constrain two lines perpendicular.
+几何关系	Geometric relations	为选定对象设置局部约束。	Set local constraints for selected sketch objects.	选对象，在左栏指定约束与参考对象。	Select geometry, choose constraint and reference in the left pane.	如两直线共线，或圆与较早有向基准直线左侧相切。	For example, make two lines collinear or a circle tangent on the left of an earlier directed line.
 草图圆角	Sketch fillet	在草图边角创建圆弧过渡。	Create a rounded transition in a sketch.	选相邻对象，左栏输入半径并确认。	Select adjacent geometry, set radius and confirm.	圆角半径10mm。	Create a 10 mm radius fillet.
 草图倒角	Sketch chamfer	在草图拐角切出直线过渡。	Chamfer a sketch corner with a straight edge.	选角部对象，设置尺寸并确认。	Select corner geometry, set size and confirm.	给矩形角做10mm倒角。	Chamfer a rectangle corner by 10 mm.
 等距实体	Offset entities	创建草图对象等距线。	Create offset sketch geometry.	选对象，在左栏指定偏移距离和方向。	Select object, enter offset distance and direction.	向内偏10mm形成内轮廓。	Offset inward by 10 mm.

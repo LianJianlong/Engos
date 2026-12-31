@@ -897,3 +897,9 @@ CAD交换后台任务运行中	CAD exchange job is already running.
 图纸册图号重复，须明确唯一图号	Duplicate drawing numbers in the book; specify unique numbers.
 图纸册冻结档案超过32 MiB；不覆盖历史	Drawing-book frozen records exceed 32 MiB; originals retained.
 仅可移除未编辑且未冻结的空白图纸	Only an untouched, unissued blank sheet may be removed.
+共线	Collinear
+圆-直线相切（左侧）	Circle-line tangent (left)
+圆-直线相切（右侧）	Circle-line tangent (right)
+以有向参照直线的无限延长线为基准，左/右侧固定；直径可独立修改。	Infinite directed datum line; fixed left/right side, independent diameter.
+起终点在同一参照直线，长度独立；不要求线段相接。	Both ends lie on the same datum; independent length, no endpoint joining.
+参照直线长度无效	Invalid datum line length

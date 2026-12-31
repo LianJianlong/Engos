@@ -453,3 +453,8 @@ fn ui04e_actual_catalogue_target_and_invalid_save_form(){
  for _ in 0..10{let _=render(&mut a,vec![]);}let o=render(&mut a,vec![]);dump(&ctx,o,"UI04E_catalogue_zh_preview");let p=crate::action_help::test_position(&ctx,"取消").unwrap();for pressed in [true,false]{let _=render(&mut a,vec![egui::Event::PointerMoved(p),egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}assert!(!a.proposal_has_pending());assert_eq!(serde_json::to_value(&a.doc).unwrap(),before);
  let mut f=EngCraftDesktopApp::blank();f.ui_lang=UiLang::EnUs;let before=serde_json::to_value(&f.doc).unwrap();let ctx=egui::Context::default();install_solidworks_theme(&ctx);stable_dialog_click(&mut f,&ctx,"File");stable_dialog_click(&mut f,&ctx,"Save as / switch project file");let o=full_frame(&mut f,&ctx,vec![]);dump(&ctx,o,"UI04E_save_form_en_disabled");stable_dialog_click(&mut f,&ctx,"另存为新文件");assert_eq!(serde_json::to_value(&f.doc).unwrap(),before);assert!(!f.export_dir.exists());
 }
+
+pub(crate) fn full_has_label(a:&mut EngCraftDesktopApp,ctx:&egui::Context,name:&str)->bool{
+    for _ in 0..8{let _=full_frame(a,ctx,vec![]);}
+    let o=full_frame(a,ctx,vec![]);label_pos(&o,name).is_some()
+}

@@ -184,6 +184,30 @@ enum Rule {
     Equal,
     Coincident,
     Concentric,
+    // Directional local relations; tangent side is explicit relative to the
+    // earlier line's start->end, not guessed on subsequent recomputations.
+    Collinear,
+    TangentLeft,
+    TangentRight,
+}
+impl Rule {
+    fn requires_reference(self)->bool {
+        matches!(self,Self::Equal|Self::Coincident|Self::Concentric|Self::Parallel|Self::Perp|Self::Collinear|Self::TangentLeft|Self::TangentRight)
+    }
+    fn compatible(self, kind:Tool)->bool {
+        match self {
+            Self::Free|Self::Fixed=>true,
+            Self::Equal=>matches!(kind,Line|Circle),
+            Self::Concentric|Self::TangentLeft|Self::TangentRight=>kind==Circle,
+            _=>kind==Line,
+        }
+    }
+    fn target_kind(self,kind:Tool)->Tool {
+        if matches!(self,Self::TangentLeft|Self::TangentRight){Line}else{kind}
+    }
+    fn tangent_side(self)->Option<f64> {
+        match self {Self::TangentLeft=>Some(1.),Self::TangentRight=>Some(-1.),_=>None}
+    }
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Curve {
@@ -418,8 +442,8 @@ fn local_freedom(c: &Curve) -> Option<usize> {
         _ => return None,
     };
     let relation = match c.rule {
-        Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Equal => 1,
-        Rule::Coincident | Rule::Concentric => 2,
+        Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Equal | Rule::TangentLeft | Rule::TangentRight => 1,
+        Rule::Coincident | Rule::Concentric | Rule::Collinear => 2,
         _ => 0,
     };
     Some(base.saturating_sub(relation + usize::from(c.dimension_expr.is_some())))
@@ -458,11 +482,11 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
         }
         let a = c.pts[0];
         let d = c.pts[1] - a;
-        let requires_ref = matches!(c.rule, Rule::Equal | Rule::Coincident | Rule::Concentric | Rule::Parallel | Rule::Perp);
+        let requires_ref = c.rule.requires_reference();
         let target = if requires_ref {
             let index = if let Some(id) = c.reference_id { prior.iter().position(|v| v.id == id) } else { c.reference };
             let index = index.ok_or("几何约束引用对象不存在或顺序无效")?;
-            let target = prior.get(index).filter(|target| target.kind == c.kind)
+            let target = prior.get(index).filter(|target| target.kind == c.rule.target_kind(c.kind))
                 .ok_or("请先选择较早创建且类型兼容的参考对象")?;
             c.reference = Some(index);
             c.reference_id = Some(target.id);
@@ -473,13 +497,7 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
             None
         };
         let reference = || target.ok_or("未选择参考对象");
-        let compatible = match c.rule {
-            Rule::Free | Rule::Fixed => true,
-            Rule::Equal => matches!(c.kind, Line | Circle),
-            Rule::Concentric => c.kind == Circle,
-            _ => c.kind == Line,
-        };
-        if !compatible { return Err("该对象不支持选定的几何约束"); }
+        if !c.rule.compatible(c.kind) { return Err("该对象不支持选定的几何约束"); }
         match c.rule {
             Rule::Horizontal => c.pts[1] = a + p(len(d) * d.x.signum(), 0.),
             Rule::Vertical => c.pts[1] = a + p(0., len(d) * d.y.signum()),
@@ -497,6 +515,27 @@ fn solve(cs: &mut [Curve]) -> Res<()> {
             Rule::Equal => {
                 let n = reference()?.measure();
                 c.resize(n);
+            }
+            Rule::Collinear | Rule::TangentLeft | Rule::TangentRight => {
+                // The supporting infinite line is the datum, even if its visible
+                // finite segment is shorter than the projected contact point.
+                let t=reference()?;
+                let v=t.pts[1]-t.pts[0];
+                let length=len(v);
+                if !length.is_finite() || length<0.001{return Err("参照直线长度无效");}
+                let u=v*(1./length);let n=rot(u);
+                let from=a-t.pts[0];
+                let projection=t.pts[0]+u*(from.x*u.x+from.y*u.y);
+                if let Some(side)=c.rule.tangent_side(){
+                    let radius=len(d);
+                    // Anchor the first sampled polygon vertex at the exact
+                    // analytic tangency contact, rather than approximating it.
+                    c.pts[0]=projection+n*(side*radius);
+                    c.pts[1]=projection;
+                }else{
+                    let sign=if u.x*d.x+u.y*d.y<0.{-1.}else{1.};
+                    c.pts[0]=projection;c.pts[1]=projection+u*(len(d)*sign);
+                }
             }
             Rule::Parallel | Rule::Perp => {
                 let t = reference()?;
@@ -995,7 +1034,7 @@ impl Default for Drawing {
 }
 fn supports_dimension_expression(c: &Curve) -> bool {
     matches!(c.kind, Line | Rect | Center | Circle | Ellipse)
-        && matches!(c.rule, Rule::Free | Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Coincident | Rule::Concentric)
+        && matches!(c.rule, Rule::Free | Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Coincident | Rule::Concentric | Rule::Collinear | Rule::TangentLeft | Rule::TangentRight)
 }
 fn validate_drawing(d: &mut Drawing) -> Res<()> {
     if d.id.is_nil() { d.id = Uuid::new_v4(); }
@@ -2315,6 +2354,7 @@ impl Cad {
                 else { changed |= ui.checkbox(&mut c.construction,crate::localize::tr(ui.ctx(),"构造线")).changed(); }
                 let old = c.rule;
                 egui::ComboBox::from_id_salt("constraint")
+                    .height(300.)
                     .selected_text(crate::localize::tr(ui.ctx(),rule_name(old)))
                     .show_ui(ui, |ui| {
                         for rule in [
@@ -2322,48 +2362,43 @@ impl Cad {
                             Rule::Fixed,
                             Rule::Horizontal,
                             Rule::Vertical,
+                            Rule::Collinear,
                             Rule::Coincident,
                             Rule::Parallel,
                             Rule::Perp,
                             Rule::Equal,
                             Rule::Concentric,
+                            Rule::TangentLeft,
+                            Rule::TangentRight,
                         ] {
-                            let enabled = match rule {
-                                Rule::Free | Rule::Fixed => true,
-                                Rule::Horizontal | Rule::Vertical => c.kind == Line,
-                                Rule::Concentric => {
-                                    c.kind == Circle && prior.iter().any(|r| r.kind == Circle)
-                                }
-                                Rule::Equal => {
-                                    matches!(c.kind, Circle | Line)
-                                        && prior.iter().any(|r| r.kind == c.kind)
-                                }
-                                _ => c.kind == Line && prior.iter().any(|r| r.kind == Line),
-                            };
+                            let enabled = rule.compatible(c.kind) && (!rule.requires_reference() || prior.iter().any(|r| r.kind == rule.target_kind(c.kind)));
                             if enabled {
                                 ui.selectable_value(&mut c.rule, rule, crate::localize::tr(ui.ctx(),rule_name(rule)));
                             }
                         }
                     });
                 changed |= old != c.rule;
-                if matches!(
-                    c.rule,
-                    Rule::Equal | Rule::Coincident | Rule::Concentric | Rule::Parallel | Rule::Perp
-                ) {
-                    if old != c.rule {
-                        c.reference = prior.iter().rposition(|r| r.kind == c.kind);
+                if c.rule.requires_reference() {
+                    let target_kind=c.rule.target_kind(c.kind);
+                    if old != c.rule && (old.target_kind(c.kind)!=target_kind || !old.requires_reference()) {
+                        c.reference = prior.iter().rposition(|r| r.kind == target_kind);
                         c.reference_id = c.reference.map(|j| prior[j].id);
                     }
                     egui::ComboBox::from_id_salt("constraint-target")
                         .selected_text(crate::localize::tr_message(ui.ctx(),format!("参考 #{}",c.reference.unwrap_or(0)+1)))
                         .show_ui(ui, |ui| {
-                            for (j, t) in prior.iter().enumerate().filter(|(_, r)| r.kind == c.kind)
+                            for (j, t) in prior.iter().enumerate().filter(|(_, r)| r.kind == target_kind)
                             {
                                 if ui.selectable_value(&mut c.reference, Some(j), format!("#{} {}", j + 1, crate::localize::tr(ui.ctx(),t.kind.title()))).changed() {
                                     c.reference_id = Some(t.id); changed = true;
                                 }
                             }
                         });
+                }
+                if c.rule.tangent_side().is_some() {
+                    ui.small(crate::localize::tr(ui.ctx(),"以有向参照直线的无限延长线为基准，左/右侧固定；直径可独立修改。"));
+                }else if c.rule==Rule::Collinear {
+                    ui.small(crate::localize::tr(ui.ctx(),"起终点在同一参照直线，长度独立；不要求线段相接。"));
                 }
                 if c.kind!=RefPoint { changed |= ui.checkbox(&mut c.dim, crate::localize::tr(ui.ctx(),"显示尺寸标注")).changed(); }
             }
@@ -2500,6 +2535,9 @@ fn rule_name(r: Rule) -> &'static str {
         Rule::Equal => "等长 / 等径",
         Rule::Coincident => "起点重合于参考终点",
         Rule::Concentric => "同心",
+        Rule::Collinear => "共线",
+        Rule::TangentLeft => "圆-直线相切（左侧）",
+        Rule::TangentRight => "圆-直线相切（右侧）",
     }
 }
 
@@ -5044,4 +5082,75 @@ fn r13_opening_display_material_layers_match_physical_quantity(){
     let body=native_opening_body(&e).unwrap();assert_eq!(body.0.len(),1);assert_eq!(body.0[0].area.0[0].interiors().len(),1);assert!((body.volume()/1e9-2.875).abs()<1e-10);
     let triangles=body.0[0].area.0[0].earcut_triangles_iter().collect::<Vec<_>>();let net=triangles.iter().map(|t|t.unsigned_area()).sum::<f64>();assert!((net-11_500_000.).abs()<1e-6);
     e.openings[0].orientation=None;assert!(native_opening_body(&e).is_err());
+}
+
+#[test]
+fn r17b_actual_missing_tangent_and_collinear_choices(){
+    use crate::compact_ui_tests::{full_click,full_has_label,capture,click};
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Sketch);a.cad.start(Line);
+    let original_doc=serde_json::to_value(&a.doc).unwrap();
+    a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(4000.,0.)).unwrap();
+    let mut d=a.cad.drawing.clone();d.curves[0].construction=true;a.cad.change(d).unwrap();
+    let datum=a.cad.drawing.curves[0].id;
+    a.cad.start(Circle);a.cad.place(p(2000.,900.)).unwrap();a.cad.place(p(2500.,900.)).unwrap();a.cad.selected=Some(1);a.sidebar.pages[0]=1;
+    let id=a.cad.drawing.curves[1].id;let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    full_click(&mut a,&ctx,"几何关系 · 自由");
+    assert!(full_has_label(&mut a,&ctx,"圆-直线相切（左侧）"),"actual Circle geometry relation list lacks tangency to earlier line");
+    full_click(&mut a,&ctx,"圆-直线相切（左侧）");
+    assert_eq!(a.cad.drawing.curves[1].rule,Rule::TangentLeft);
+    assert_eq!(a.cad.drawing.curves[1].reference_id,Some(datum));
+    assert_eq!(a.cad.drawing.curves[1].pts[0],p(2000.,500.));assert_eq!(a.cad.drawing.curves[1].pts[1],p(2000.,0.));
+    assert_eq!(local_freedom(&a.cad.drawing.curves[1]),Some(2));
+    capture(&mut a,"R17B_zh_tangent_left");
+    a.ui_lang=UiLang::EnUs;capture(&mut a,"R17B_en_tangent_left");
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"Circle-line tangent (left)");full_click(&mut a,&ctx,"Circle-line tangent (right)");
+    assert_eq!(a.cad.drawing.curves[1].pts[0],p(2000.,-500.));assert_eq!(a.cad.drawing.curves[1].reference_id,Some(datum));
+    capture(&mut a,"R17B_en_tangent_right");
+    a.ui_lang=UiLang::ZhCn;let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"圆-直线相切（右侧）");full_click(&mut a,&ctx,"圆-直线相切（左侧）");
+    // The dimensional expression remains independent of the positional relation.
+    a.cad.bind_selected_dimension("1000").unwrap();
+    a.cad.start(Line);a.cad.place(p(500.,800.)).unwrap();a.cad.place(p(1500.,800.)).unwrap();a.cad.selected=Some(2);
+    let mut d=a.cad.drawing.clone();d.curves[2].construction=true;a.cad.change(d).unwrap();a.cad.start(Pick);a.cad.selected=Some(2);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"几何关系 · 自由");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R17B_zh_collinear_choices");assert!(full_has_label(&mut a,&ctx,"共线"));full_click(&mut a,&ctx,"共线");
+    let line=&a.cad.drawing.curves[2];assert_eq!(line.reference_id,Some(datum));assert_eq!(line.pts,vec![p(500.,0.),p(1500.,0.)]);assert_eq!(local_freedom(line),Some(2));
+    capture(&mut a,"R17B_zh_collinear");
+    // Finite segment may end before the contact: analytic datum is infinite.
+    let mut d=a.cad.drawing.clone();d.curves[0].pts=vec![p(0.,100.),p(1000.,100.)];a.cad.change(d).unwrap();
+    assert_eq!(a.cad.drawing.curves[1].pts[0],p(2000.,600.));assert_eq!(a.cad.drawing.curves[1].pts[1],p(2000.,100.));assert_eq!(a.cad.drawing.curves[2].pts,vec![p(500.,100.),p(1500.,100.)]);
+    a.cad.selected=Some(1);capture(&mut a,"R17B_zh_reference_follow");
+    let before=a.cad.drawing.clone();a.cad.remove(0);assert!(a.cad.message.contains("仍被"));assert!(a.cad.drawing==before);
+    let mut bad=before.clone();bad.curves[1].reference_id=Some(id);assert!(a.cad.change(bad).is_err());assert!(a.cad.drawing==before);
+    let mut bad=before.clone();bad.curves[0].pts[1]=bad.curves[0].pts[0];assert!(a.cad.change(bad).is_err());assert!(a.cad.drawing==before);
+    let mut fix=before.clone();fix.curves[0].rule=Rule::Fixed;a.cad.change(fix).unwrap();let fixed=a.cad.drawing.clone();let mut bad=fixed.clone();bad.curves[0].pts[0].y+=20.;assert!(a.cad.change(bad).is_err());assert!(a.cad.drawing==fixed);
+    a.cad.history(false);assert!(a.cad.drawing==before);a.cad.history(true);assert!(a.cad.drawing==fixed);
+    assert!(a.doc.entities.is_empty());
+    let area=128.*0.5*500_f64.powi(2)*(TAU/128.).sin();let measured_area=a.cad.profile().unwrap().unsigned_area();println!("R17B actual polygon area={measured_area:.12} vs independently calculated {area:.12}");assert!((measured_area-area).abs()<0.001,"polygon area error beyond 0.001 mm2");
+    // Draft was not applied or silently written by changing a geometric relation.
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),original_doc);click(&mut a,"应用草图");assert!(!a.sketch_has_draft());assert_eq!(a.cad.drawing.version,1);
+    click(&mut a,"拉伸");assert_eq!(a.active_module,ModuleId::Features);a.cad.depth=1000.;capture(&mut a,"R17B_zh_extrude_preview");assert!(a.cad_preview().is_some());assert!(a.doc.entities.is_empty());
+    click(&mut a,"✓ 确认特征  Enter");assert_eq!(a.doc.entities.len(),1);
+    let entity=a.doc.entities[0].clone();assert_eq!(entity.property_overrides["cad.source_sketch_id"],a.cad.drawing.id.to_string());assert_eq!(entity.property_overrides["cad.source_sketch_version"],"1");
+    assert_eq!(serde_json::from_str::<Vec<Uuid>>(&entity.property_overrides["cad.source_sketch_curve_ids"]).unwrap(),vec![id]);
+    let actual:f64=eng_qto::measure_entity_exact(&entity).net_volume_m3.to_string().parse().unwrap();let expected=area*1000./1e9;
+    assert!((actual-expected).abs()<1e-8,"actual {actual}, expected numerical polygon {expected}");assert!(actual<PI*0.25);
+    let report=eng_qto::run_qto(&a.doc.entities,&eng_props::PropertyLibrary::default());assert!(report.lines.is_empty());assert_eq!(report.unclassified_draft_ids,vec![entity.id]);
+    println!("R17B 128-sided area={area:.9} mm2; 1000mm extrusion QTO={actual:.12} m3 expected={expected:.12} analytic cylinder={:.12}",PI*0.25);
+    capture(&mut a,"R17B_zh_committed");
+    let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();let mut restored=Cad::default();restored.restore(&doc);
+    assert!(restored.storage_error.is_none());assert_eq!(restored.drawing.curves[1].id,id);assert_eq!(restored.drawing.curves[1].reference_id,Some(datum));assert_eq!(restored.drawing.curves[1].rule,Rule::TangentLeft);assert_eq!(restored.drawing.curves[1].pts[0],p(2000.,600.));assert_eq!(restored.drawing.curves[2].rule,Rule::Collinear);assert_eq!(eng_qto::measure_entity_exact(&doc.entities[0]).net_volume_m3,eng_qto::measure_entity_exact(&entity).net_volume_m3);
+    a.edit_entity_source_sketch(entity.id);let mut d=a.cad.drawing.clone();d.curves[1].dimension_expr=Some("1200".into());a.cad.change(d).unwrap();assert_eq!(a.cad.drawing.curves[1].pts[0],p(2000.,700.));click(&mut a,"应用草图");assert_eq!(a.doc.entities[0].property_overrides["cad.source_sketch_stale"],"true");assert_eq!(eng_qto::measure_entity_exact(&a.doc.entities[0]).net_volume_m3,eng_qto::measure_entity_exact(&entity).net_volume_m3);
+}
+
+#[test]
+fn r17b_rotated_datum_reference_directions_and_invalid_profile(){
+    let mut c=Cad::default();let mut datum=Curve::new(Line,vec![p(100.,100.),p(400.,500.)]);datum.construction=true;
+    let mut line=Curve::new(Line,vec![p(250.,300.),p(340.,420.)]);line.rule=Rule::Collinear;line.reference_id=Some(datum.id);line.dimension_expr=Some("150".into());line.construction=true;
+    let mut circ=Curve::new(Circle,vec![p(250.,300.),p(275.,300.)]);circ.rule=Rule::TangentLeft;circ.reference_id=Some(datum.id);circ.dimension_expr=Some("50".into());
+    let mut d=c.drawing.clone();d.curves=vec![datum,line,circ];c.change(d).unwrap();let n=p(-0.8,0.6);let u=p(0.6,0.8);let a=c.drawing.curves[0].pts[0];
+    let offset=c.drawing.curves[2].pts[0]-a;assert!((offset.x*n.x+offset.y*n.y-25.).abs()<1e-8);let t=c.drawing.curves[2].pts[1]-a;assert!((t.x*n.x+t.y*n.y).abs()<1e-8);assert!((c.drawing.curves[1].measure()-150.).abs()<1e-8);
+    let v=c.drawing.curves[1].pts[1]-c.drawing.curves[1].pts[0];assert!((v.x*u.y-v.y*u.x).abs()<1e-8);
+    let mut bad=c.drawing.clone();bad.curves[2].reference_id=Some(Uuid::new_v4());assert!(c.change(bad).is_err());
+    let mut bad=c.drawing.clone();bad.curves[1].rule=Rule::TangentLeft;assert!(c.change(bad).is_err());
+    let mut bad=c.drawing.clone();bad.curves[2].dimension_expr=Some("0".into());assert!(c.change(bad).is_err());
+    let mut d=c.drawing.clone();d.curves[1].construction=false;c.change(d).unwrap();assert!(c.profile().is_err(),"open collinear path cannot magically become a closed profile");
 }
