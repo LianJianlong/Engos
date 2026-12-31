@@ -567,6 +567,8 @@ pub struct MotionWaypoint{pub progress_ppm:u32,pub origin:FixedPoint3D}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub enum ImportedMotionKind{
     InstallAtFinish,TranslatePath{waypoints:Vec<MotionWaypoint>},
+    /// Terminal visibility event at the imported finish; never deletes source geometry.
+    RemoveAtFinish,
 }
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct ImportedMotionAction{

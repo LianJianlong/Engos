@@ -499,3 +499,9 @@ CAD原始轮廓与 {k} 缓存数量不一致	CAD source profile and cached {0} q
 确认重绑新场景	Confirm rebound scene
 取消重绑审阅	Cancel rebind review
 移除后可手动创建新动作，不自动替换目标。	After removal, create a new action manually; no automatic target substitution.
+拆除完工隐藏	Hide on removal finish
+保持原位或最后位姿至拆除完工；之后隐藏，不删除源模型	Retain original or last pose until removal finish; then hide, without deleting the source model
+拆除为终止动作；拆除后不得追加动作	Removal is terminal; no later action is allowed for this target
+拆除活动与前一动作时间重叠	Removal overlaps or ends at the same instant as the previous action
+拆除完工 · 已从施工场景隐藏	Removal complete · hidden from construction scene
+拆除另含完工前1秒及完工时点；非连续安全证明	Removal also samples one second before finish and at finish; not continuous clearance proof

@@ -141,6 +141,7 @@ impl EngCraftDesktopApp{
                     if let Some(t)=t{ui.small(format!("UID {}\n{} → {}",t.key,clock_label(t.start_second),clock_label(t.finish_second)));}
                     ui.collapsing(crate::localize::tr(ui.ctx(),"动作UUID / SHA / 世界路径"),|ui|{
                         ui.small(format!("Action {}\nTarget {}\nSHA {}",a.id,a.target_id,a.target_geometry_sha256));
+                        ui.label(crate::localize::tr(ui.ctx(),action_label(&a.kind)));
                         if let Some(n)=d.current_members.iter().find(|e|e.id==a.target_id){ui.small(format!("SHA → {}\nZ quarter turns: {}",n.geometry_sha256,n.quarter_turns.as_deref().unwrap_or("0")));}
                         if let ImportedMotionKind::TranslatePath{waypoints}=&a.kind{for w in waypoints{ui.small(format!("{}% · {}",Decimal::from(w.progress_ppm)/dec!(10000),point_text(w.origin)));}}
                     });
