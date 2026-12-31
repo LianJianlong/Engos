@@ -211,10 +211,10 @@ mod tests{
  fn fixture()->EngCraftDesktopApp{
   let mut a=EngCraftDesktopApp::blank();let src=seed::build_seed_project();let mut e=src.entities.iter().find(|e|e.category==EntityCategory::BimWall).unwrap().clone();
   e.id=Uuid::new_v4();e.name="Synthetic 客户原名 A".into();e.dims=ExactDimension3D::from_mm(1000,1000,1000);e.origin=FixedPoint3D::ORIGIN;e.cylinder=None;e.openings.clear();e.param_bindings=Default::default();e.property_overrides.clear();
-  let mut m=src.property_library.get("mat-concrete-c35").unwrap().clone();m.id="synthetic-corrective".into();m.physical.density_kg_m3=dec!(2000);m.cost.unit="m3".into();m.cost.currency=Currency::USD;m.cost.labor_rate=Decimal::ZERO;m.cost.material_rate=dec!(100);m.cost.plant_rate=Decimal::ZERO;m.cost.subcontract_rate=Decimal::ZERO;m.cost.wastage_pct=Decimal::ZERO;m.carbon.embodied_carbon_kgco2e_per_unit=dec!(50);e.property_id=Some(m.id.clone());a.doc.property_library.profiles.insert(m.id.clone(),m);
+  let mut m=src.property_library.get("mat-concrete-c35").unwrap().clone();m.id="synthetic-corrective".into();m.name="Finnish ready-mix C35/45 concrete only".into();m.physical.density_kg_m3=dec!(2000);m.cost.unit="m3".into();m.cost.currency=Currency::USD;m.cost.labor_rate=Decimal::ZERO;m.cost.material_rate=dec!(100);m.cost.plant_rate=Decimal::ZERO;m.cost.subcontract_rate=Decimal::ZERO;m.cost.wastage_pct=Decimal::ZERO;m.carbon.embodied_carbon_kgco2e_per_unit=dec!(336);eng_props::carbon_source::bind(&mut m,"FI-SYKE-1.01.012-7000001107","Synthetic Finnish ready-mix concrete only; no reinforcement in this model").unwrap();e.property_id=Some(m.id.clone());a.doc.property_library.profiles.insert(m.id.clone(),m);
   if let TagClassification::Classified{ref mut cbs,..}=e.classification{cbs.unit="m3".into();cbs.composite_recipe=None;}
   a.doc.entities=vec![e];a.doc.costing_config.display_currency=Currency::USD;a.doc.costing_config.fee_items.clear();
-  a.doc.audit_rules.push(eng_constraints::CustomRuleSpec{id:"synthetic-carbon-cap".into(),title:"Synthetic 40kg screen".into(),metric:"total_carbon_tco2e".into(),max_limit:dec!(0.04),version:1,unit:"tCO2e".into(),evidence:"Synthetic project threshold, not legal".into(),enabled:true});
+  a.doc.audit_rules.push(eng_constraints::CustomRuleSpec{id:"synthetic-carbon-cap".into(),title:"Synthetic 250kg screen".into(),metric:"total_carbon_tco2e".into(),max_limit:dec!(0.25),version:1,unit:"tCO2e".into(),evidence:"Synthetic project threshold, not legal".into(),enabled:true});
   a.recompute_all();a.switch_module(ModuleId::Audit);a
  }
  fn input(a:&mut EngCraftDesktopApp,actor:&str,note:&str){
@@ -224,13 +224,13 @@ mod tests{
  fn commit(a:&mut EngCraftDesktopApp){click(a,"预览整改记录");assert!(a.audit_state.issues.preview.is_some(),"{:?}",a.audit_state.issues.error);click(a,"确认整改记录");assert!(!a.audit_issue_pending(),"{:?}",a.audit_state.issues.error);}
  #[test]
  fn actual_action_assign_submit_return_verify_fresh_evidence_and_ecp(){
-  let mut a=fixture();assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.05));freeze(&mut a);
+  let mut a=fixture();assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.336));freeze(&mut a);
   let orig=a.doc.audit_snapshots[0].clone();assert_eq!(finding(&orig,"project_rules").unwrap()["status"],"REVIEW");
   let source=a.audit_source_digest();let rev=a.doc.revision;let model=a.doc.entities.clone();
   click(&mut a,"整改跟踪");
   let ctx=egui::Context::default();install_solidworks_theme(&ctx);
   full_click(&mut a,&ctx,"选择冻结发现项");full_click(&mut a,&ctx,"项目自定义阈值");full_click(&mut a,&ctx,"分派整改");
-  assert!(a.audit_issue_pending());assert!(a.collaboration_pending().contains(&"整改记录候选"));input(&mut a,"Coordinator","Reduce verified source carbon below synthetic 40kg threshold");
+  assert!(a.audit_issue_pending());assert!(a.collaboration_pending().contains(&"整改记录候选"));input(&mut a,"Coordinator","Reduce verified source carbon below synthetic 250kg threshold");
   {let d=a.audit_state.issues.draft.as_mut().unwrap();d.owner="Engineer A / 责任原名".into();d.due="not a date".into();}
   assert!(a.issue_preview().is_err());a.audit_state.issues.draft.as_mut().unwrap().due=(Utc::now().date_naive()+chrono::Days::new(10)).format("%Y-%m-%d").to_string();
   click(&mut a,"预览整改记录");assert!(a.audit_state.issues.preview.is_some());capture(&mut a,"10B_zh_assign_preview");
@@ -242,11 +242,11 @@ mod tests{
   click(&mut a,"复核关闭");input(&mut a,"Engineer A / 责任原名","Self review invalid");assert!(a.issue_preview().unwrap_err().contains("复核人"));
   input(&mut a,"Reviewer B","Original failing evidence cannot close");click(&mut a,"预览整改记录");assert!(a.audit_state.issues.error.as_ref().unwrap().contains("未通过"));capture(&mut a,"10B_zh_verify_refused");click(&mut a,"取消整改候选");
   click(&mut a,"退回整改");input(&mut a,"Reviewer B","No passing evidence; correct source and submit again");commit(&mut a);
-  // Known answer: 0.5 m³ @ 50 kg/m³ -> 25kg, below 40kg.
-  a.doc.entities[0].dims.length=FixedLength::from_mm(500);a.recompute_all();assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.025));assert_eq!(a.cost.direct_cost_total,dec!(50));
-  click(&mut a,"提交整改");input(&mut a,"Engineer A / 责任原名","Synthetic geometry reduced to 0.5m3; 25kg estimate");commit(&mut a);
+  // Known answer: 0.5 m³ @ 336 kg/m³ -> 168kg, below 250kg.
+  a.doc.entities[0].dims.length=FixedLength::from_mm(500);a.recompute_all();assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.168));assert_eq!(a.cost.direct_cost_total,dec!(50));
+  click(&mut a,"提交整改");input(&mut a,"Engineer A / 责任原名","Synthetic geometry reduced to 0.5m3; 168kg estimate");commit(&mut a);
   freeze(&mut a);assert_eq!(finding(a.doc.audit_snapshots.last().unwrap(),"project_rules").unwrap()["status"],"PASS");assert_eq!(a.doc.audit_snapshots[0],orig);
-  click(&mut a,"整改跟踪");click(&mut a,"复核关闭");input(&mut a,"Reviewer B","Latest independent frozen threshold PASS; 25kg < 40kg");
+  click(&mut a,"整改跟踪");click(&mut a,"复核关闭");input(&mut a,"Reviewer B","Latest independent frozen threshold PASS; 168kg < 250kg");
   click(&mut a,"预览整改记录");assert!(a.audit_state.issues.preview.is_some());capture(&mut a,"10B_zh_verify_preview");a.ui_lang=UiLang::EnUs;capture(&mut a,"10B_en_verify_preview");click(&mut a,"Confirm action record");
   let rows=record_rows(&a.doc).unwrap();assert_eq!(rows.len(),1);assert_eq!(rows.values().next().unwrap().body.action,Action::Verify);assert_eq!(a.doc.audit_issue_events.len(),5);
   assert!(a.audit_issue_completion().is_ok());assert!(a.audit_completion_check().is_err(),"Other unverified engineering findings cannot be certified by one closed action");

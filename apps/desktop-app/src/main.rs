@@ -655,8 +655,8 @@ impl EngCraftDesktopApp {
         // A newly failed carbon cap must invalidate any old completed audit,
         // including legacy ECPs frozen under display-rounded threshold logic.
         if self.doc.workflow.steps[9]==eng_bundle::StepStatus::Done
-            && self.doc.audit_rules.iter().any(|r|r.enabled&&r.metric=="total_carbon_tco2e"
-                &&self.constraints.checks.iter().any(|c|c.id==r.id&&!c.passed)){
+            && (!self.cost.carbon_authority_complete()||self.doc.audit_rules.iter().any(|r|r.enabled&&r.metric=="total_carbon_tco2e"
+                &&self.constraints.checks.iter().any(|c|c.id==r.id&&!c.passed))){
             self.doc.workflow.steps[9]=eng_bundle::StepStatus::Pending;
             self.doc.workflow.needs_review[9]=true;
         }

@@ -641,3 +641,9 @@ JSON毫米单位；Engos非执行预览，非SolidCraft脚本。	JSON millimetre
 商业净体积（项目规则）	Commercial net volume (project rule)
 无效剖切设置 · 已停止剖切显示	Invalid section settings · section display suspended
 碳阈值按当前估算源量×因子之和判断，不按显示舍入值；非认证。	Carbon cap uses sum of source quantity × factor, not rounded display; not certification.
+材料碳来源（A1–A3）及维护输入	Material carbon source (A1–A3) and maintenance inputs
+仅材料A1–A3；不含A4/A5/B/C/D、全寿命或产品EPD认证。	Material A1–A3 only; excludes A4/A5/B/C/D, whole-life or product EPD certification.
+碳来源待核：仅试算，不得作为权威审计通过。	Carbon authority pending: estimate only; cannot pass authority audit.
+已绑定可追溯通用A1–A3来源；非产品EPD。	Traceable generic A1–A3 source bound; not a product EPD.
+确认芬兰项目及材料适用性；预拌混凝土不含钢筋，钢筋另计；请输入依据。	Confirm Finnish project and material applicability; ready-mix excludes reinforcement, measured separately. Enter evidence.
+当前材料身份/单位无匹配权威记录；C35/45仅普通预拌混凝土，钢筋另计。	No matching authority record for the material identity/unit; C35/45 ordinary ready-mix only, reinforcement separately.

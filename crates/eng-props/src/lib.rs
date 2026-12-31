@@ -3,6 +3,7 @@
 //! Multi-Domain Built-in Property Library (Physical, Chemical, Electromagnetic, Cost, 6D Carbon, Custom)
 //! plus Rule-Based Tree-Linked Batch Assignment Engine. Zero-float Decimal storage throughout.
 
+pub mod carbon_source;
 use eng_core::Currency;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -58,7 +59,7 @@ impl CostProps {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CarbonProps {
-    /// RICS WLCA embodied carbon factor (Modules A1-A3) in kgCO2e per unit.
+    /// Embodied carbon estimate input in kgCO2e per unit; A1-A3 authority requires separate verified source binding.
     pub embodied_carbon_kgco2e_per_unit: Decimal,
     pub design_life_years: u32,
     pub annual_maintenance_pct: Decimal, // NRM3 OPEX link (% of CAPEX/year)

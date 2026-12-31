@@ -460,6 +460,7 @@ pub struct CarbonEstimateLine{
     pub line_id:String,pub entity_id:Uuid,pub entity_name:String,pub unit:String,
     pub original_quantity_with_allowance:Decimal,pub factor_kgco2e_per_unit:Decimal,
     pub carbon_kgco2e:Decimal,pub source:String,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub authority:Option<eng_props::carbon_source::Evidence>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RiskConfidenceBand {
@@ -494,6 +495,13 @@ pub struct CostSummaryReport {
 }
 
 impl CostSummaryReport {
+    /// Source authority is separate from availability of an estimated numeric amount.
+    pub fn carbon_authority_complete(&self)->bool{
+        !self.carbon_lines.is_empty()&&self.carbon_issues.is_empty()&&self.carbon_lines.iter().all(|l|l.authority.is_some())
+    }
+    pub fn carbon_authority_issues(&self)->Vec<String>{
+        self.carbon_lines.iter().filter(|l|l.authority.is_none()).map(|l|format!("{} / {}: no verified applicable A1-A3 source; estimate only",l.entity_name,l.line_id)).collect()
+    }
     /// Threshold basis: source quantities and factors as used by the carbon
     /// estimate, before rounding kg lines or the displayed tonne subtotal.
     /// This does not change quantity policy, price/VO history or EPD scope.
@@ -553,7 +561,7 @@ pub fn evaluate_costing(
                 external_carbon=if config.quantity_precision.is_some(){qty*c.factor_kgco2e_per_unit}else{(qty*c.factor_kgco2e_per_unit).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero)};
                 total_carbon_kg+=external_carbon;
                 carbon_basis_description=format!("external evidenced quantity {} {} × {} kgCO2e/{}; factor evidence: {}; main carbon scope: {}",qty,q.unit,c.factor_kgco2e_per_unit,q.unit,c.evidence,t.carbon_boundary_evidence);
-                carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:qty,factor_kgco2e_per_unit:c.factor_kgco2e_per_unit,carbon_kgco2e:external_carbon,source:carbon_basis_description.clone()});
+                carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:qty,factor_kgco2e_per_unit:c.factor_kgco2e_per_unit,carbon_kgco2e:external_carbon,source:carbon_basis_description.clone(),authority:None});
             }else{
                 let reason=if !main_carbon_current{"主项碳边界已变化；独立碳待重新复核"}else{t.carbon_reason.as_deref().unwrap_or("子项独立碳因子或依据缺失")};
                 carbon_issues.push(format!("{} / {}: {reason}",q.entity_name,q.line_id));
@@ -573,12 +581,20 @@ pub fn evaluate_costing(
             if p.profile_id!=prof.id||p.profile_sha256!=eng_qto::composite::price_hash(prof){pricing_issues.push(format!("{} / {}: 子项价格档案已变更，待重新复核",q.entity_name,q.line_id));continue;}
         }
         let (l_r,m_r,p_r,s_r,src_cur,carbon_factor,opex_pct)=(prof.cost.labor_rate,prof.cost.material_rate,prof.cost.plant_rate,prof.cost.subcontract_rate,prof.cost.currency,prof.carbon.embodied_carbon_kgco2e_per_unit,prof.carbon.annual_maintenance_pct);
-        let carbon_quantity=q.model_billable_quantity.unwrap_or(q.billable_quantity);
         let carbon_kg=if external.is_some(){external_carbon}else{
-            let carbon_kg=if config.quantity_precision.is_some(){carbon_quantity*carbon_factor}else{(carbon_quantity*carbon_factor).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero)};
+            // The SYKE source is material-stage only. Its quantity is installed
+            // physical material, not commercial deduction/waste (A5 is separate).
+            let authority=eng_props::carbon_source::evidence(prof).and_then(|e| {
+                let v=qto.measurement_traces.iter().find(|t|t.entity_id==q.entity_id)?.physical_net_volume_m3?;
+                let qty=if q.unit=="kg"{v.checked_mul(prof.physical.density_kg_m3)?}else if q.unit=="m3"{v}else{return None};
+                if qty<=Decimal::ZERO{return None;}Some((e,qty))
+            });
+            let carbon_quantity=authority.as_ref().map(|(_,qty)|*qty).unwrap_or_else(||q.model_billable_quantity.unwrap_or(q.billable_quantity));
+            let carbon_kg=if authority.is_some()||config.quantity_precision.is_some(){carbon_quantity*carbon_factor}else{(carbon_quantity*carbon_factor).round_dp_with_strategy(2,RoundingStrategy::MidpointAwayFromZero)};
             total_carbon_kg+=carbon_kg;
-            carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:carbon_quantity,factor_kgco2e_per_unit:carbon_factor,carbon_kgco2e:carbon_kg,source:prof.source_description().to_owned()});
-            carbon_basis_description=format!("{} {} (original measured quantity/material allowance) × {} kgCO2e/{}; source: {}; not verified EPD",carbon_quantity,q.unit,carbon_factor,q.unit,prof.source_description());
+            let source=authority.as_ref().map(|(e,_)|format!("{} / {} / {} / {} / {} / installed physical material; {}",e.publisher,e.dataset_version,e.resource_id,e.resource_version,e.module,e.report_url)).unwrap_or_else(||format!("Estimate only, authority unverified: {}",prof.source_description()));
+            carbon_basis_description=format!("{} {} × {} kgCO2e/{}; source: {}; not verified product EPD",carbon_quantity,q.unit,carbon_factor,q.unit,source);
+            carbon_lines.push(CarbonEstimateLine{line_id:q.line_id.clone(),entity_id:q.entity_id,entity_name:q.entity_name.clone(),unit:q.unit.clone(),original_quantity_with_allowance:carbon_quantity,factor_kgco2e_per_unit:carbon_factor,carbon_kgco2e:carbon_kg,source,authority:authority.map(|(e,_)|e)});
             carbon_kg
         };
         if let Some(reason)=q.precision.as_ref().and_then(|p|p.price_reason.as_ref()){pricing_issues.push(format!("{} / {}: {reason}",q.entity_name,q.line_id));continue;}

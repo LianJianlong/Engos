@@ -334,6 +334,7 @@ impl EngCraftDesktopApp {
         let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"费用规则",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"计价依据",SwIcon::TreeFolder)];
         crate::compact_ui::tree(ui,"算价",&nodes,&mut page);self.sidebar.pages[8]=page;ui.separator();
 
+        if !self.cost.carbon_authority_complete(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"碳来源待核：仅试算，不得作为权威审计通过。"));}
         if !self.cost.carbon_issues.is_empty(){ui.small(crate::localize::tr_message(ui.ctx(),format!("碳估算待核 {} 项",self.cost.carbon_issues.len())));}
         if !self.cost.pricing_issues.is_empty(){
             ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),format!("计价待核 {} 项 · 非完整预算",self.cost.pricing_issues.len())));

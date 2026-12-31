@@ -882,7 +882,7 @@ mod tests{
     fn r07_actual_xml_reviewed_delivery_roundtrip(){
         let mut a=EngCraftDesktopApp::blank();let src=seed::build_seed_project();let mut e=src.entities.iter().find(|e|e.category==EntityCategory::BimWall).unwrap().clone();
         e.id=Uuid::new_v4();e.name="Reviewed synthetic wall".into();e.dims=ExactDimension3D::from_mm(1000,1000,1000);e.origin=FixedPoint3D::ORIGIN;e.cylinder=None;e.openings.clear();e.param_bindings=Default::default();e.property_overrides.clear();
-        let mut m=src.property_library.get("mat-concrete-c35").unwrap().clone();m.id="synthetic-delivery".into();m.physical.density_kg_m3=dec!(2000);m.cost.unit="m3".into();m.cost.currency=Currency::USD;m.cost.labor_rate=Decimal::ZERO;m.cost.material_rate=dec!(100);m.cost.plant_rate=Decimal::ZERO;m.cost.subcontract_rate=Decimal::ZERO;m.cost.wastage_pct=Decimal::ZERO;m.carbon.embodied_carbon_kgco2e_per_unit=dec!(50);e.property_id=Some(m.id.clone());a.doc.property_library.profiles.insert(m.id.clone(),m);
+        let mut m=src.property_library.get("mat-concrete-c35").unwrap().clone();m.id="synthetic-delivery".into();m.name="Finnish ready-mix C35/45 concrete only".into();m.physical.density_kg_m3=dec!(2000);m.cost.unit="m3".into();m.cost.currency=Currency::USD;m.cost.labor_rate=Decimal::ZERO;m.cost.material_rate=dec!(100);m.cost.plant_rate=Decimal::ZERO;m.cost.subcontract_rate=Decimal::ZERO;m.cost.wastage_pct=Decimal::ZERO;m.carbon.embodied_carbon_kgco2e_per_unit=dec!(336);eng_props::carbon_source::bind(&mut m,"FI-SYKE-1.01.012-7000001107","Synthetic Finnish project: ready-mix C35/45 concrete only, no reinforcement in this model").unwrap();e.property_id=Some(m.id.clone());a.doc.property_library.profiles.insert(m.id.clone(),m);
         if let TagClassification::Classified{ref mut cbs,..}=e.classification{cbs.unit="m3".into();cbs.composite_recipe=None;}
         a.doc.entities=vec![e];a.doc.costing_config.display_currency=Currency::USD;a.doc.costing_config.fee_items.clear();a.recompute_all();
         let ctx=egui::Context::default();install_solidworks_theme(&ctx);a.switch_module(ModuleId::Drawing2D);crate::compact_ui_tests::full_click(&mut a,&ctx,"标准三视图");
@@ -899,12 +899,11 @@ mod tests{
         let (_,d)=unpack_ecp_bundle(&std::fs::read(dir.join("project.ecp")).unwrap()).unwrap();assert_eq!(d.audit_snapshots[0],frozen);assert_eq!(d.imported_motion,a.doc.imported_motion);
         assert_eq!(a.doc.audit_snapshots[0],frozen);assert_eq!(a.qto.lines.len(),1);assert_eq!(a.cost.grand_total_incl_tax,dec!(100));
         // R15: the same otherwise releasable current imported scene and drawing,
-        // now with a lower carbon cap. The rounded display remains 0.050 t;
-        // source products 0.05049 t require REVIEW and isolate the new blocker.
+        // now with a lower carbon cap. The pinned source remains 0.336 t;
+        // cap 0.3359 t requires REVIEW and isolates the new blocker.
         a.ui_lang=UiLang::ZhCn;
-        a.doc.property_library.profiles.get_mut("synthetic-delivery").unwrap().carbon.embodied_carbon_kgco2e_per_unit=dec!(50.49);
-        a.doc.audit_rules.push(eng_constraints::CustomRuleSpec{id:"r15-delivery-carbon-cap".into(),title:"R15 Carbon cap".into(),metric:"total_carbon_tco2e".into(),max_limit:dec!(0.050),version:1,unit:"tCO2e".into(),evidence:"Synthetic project threshold, not certification".into(),enabled:true});
-        a.recompute_all();assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.050));assert_eq!(a.cost.carbon_threshold_tco2e(),Some(dec!(0.05049)));assert!(a.external_completion_check().is_ok());
+        a.doc.audit_rules.push(eng_constraints::CustomRuleSpec{id:"r15-delivery-carbon-cap".into(),title:"R15 Carbon cap".into(),metric:"total_carbon_tco2e".into(),max_limit:dec!(0.3359),version:1,unit:"tCO2e".into(),evidence:"Synthetic project threshold, not certification".into(),enabled:true});
+        a.recompute_all();assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.336));assert_eq!(a.cost.carbon_threshold_tco2e(),Some(dec!(0.336)));assert!(a.external_completion_check().is_ok());
         assert_eq!(a.doc.workflow.steps[9],eng_bundle::StepStatus::Pending);assert_eq!(a.doc.workflow.steps[6],eng_bundle::StepStatus::Done);
         a.switch_module(ModuleId::Audit);click_surface(&mut a,"生成审计预览",EngCraftDesktopApp::audit_snapshot_panel);
         click_surface(&mut a,"冻结审计证据",EngCraftDesktopApp::audit_snapshot_panel);
@@ -914,6 +913,16 @@ mod tests{
         a.switch_module(ModuleId::Features);r07_menu(&mut a,&ctx,"全套工程交付包");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R15_zh_delivery_block");
         crate::compact_ui_tests::full_click(&mut a,&ctx,"导出内部审阅交付包");assert_eq!(r07_packages(&a).len(),1);assert_eq!(a.doc.audit_snapshots[0],frozen);
         crate::compact_ui_tests::full_click(&mut a,&ctx,"取消交付预览");
+        // R16A: a loose numeric cap alone and a URL are not authority.
+        a.doc.audit_rules[0].max_limit=dec!(0.4);let profile=a.doc.property_library.profiles.get_mut("synthetic-delivery").unwrap();
+        profile.custom.remove(eng_props::carbon_source::KEY);profile.custom.insert("engos.source.reference".into(),eng_props::carbon_source::DATA_URL.into());
+        a.recompute_all();assert!(!a.cost.carbon_authority_complete());assert_eq!(a.cost.carbon_threshold_tco2e(),Some(dec!(0.336)));assert!(a.external_completion_check().is_ok());
+        assert!(a.constraints.checks.iter().find(|c|c.id=="r15-delivery-carbon-cap").unwrap().passed);
+        let fresh=a.audit_payload();for code in ["carbon","project_rules"]{assert_eq!(fresh["findings"].as_array().unwrap().iter().find(|f|f["code"]==code).unwrap()["status"],"REVIEW");}
+        a.switch_module(ModuleId::Audit);click_surface(&mut a,"生成审计预览",EngCraftDesktopApp::audit_snapshot_panel);
+        click_surface(&mut a,"冻结审计证据",EngCraftDesktopApp::audit_snapshot_panel);assert!(a.audit_completion_check().is_err());assert_eq!(a.doc.audit_snapshots[0],frozen);
+        a.switch_module(ModuleId::Features);r07_menu(&mut a,&ctx,"全套工程交付包");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R16A_zh_authority_delivery_block");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出内部审阅交付包");assert_eq!(r07_packages(&a).len(),1);crate::compact_ui_tests::full_click(&mut a,&ctx,"取消交付预览");
         // New interval invalidates live audit and formal release, never historical bytes.
         a.ui_lang=UiLang::ZhCn;a.switch_module(ModuleId::Motion4D);click(&mut a,"动态");edit_step(&mut a,"3600","7200",1);
         a.switch_module(ModuleId::Features);r07_menu(&mut a,&ctx,"全套工程交付包");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_zh_audit_stale_block");

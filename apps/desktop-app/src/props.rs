@@ -88,6 +88,8 @@ pub(super) struct PropsState {
     pub(super) wastage_pct: String,
     // Carbon
     pub(super) embodied_carbon: String,
+    carbon_source_key:String,
+    carbon_scope_confirmation:String,
     pub(super) design_life: String,
     pub(super) annual_maint_pct: String,
     // Custom key-value drafts
@@ -143,6 +145,8 @@ impl Default for PropsState {
             subcontract_rate: "0.30".into(),
             wastage_pct: "5.0".into(),
             embodied_carbon: "1.55".into(),
+            carbon_source_key:String::new(),
+            carbon_scope_confirmation:String::new(),
             design_life: "50".into(),
             annual_maint_pct: "1.2".into(),
             new_custom_key: String::new(),
@@ -194,6 +198,9 @@ impl PropsState {
         self.subcontract_rate = prof.cost.subcontract_rate.to_string();
         self.wastage_pct = prof.cost.wastage_pct.to_string();
         self.embodied_carbon = prof.carbon.embodied_carbon_kgco2e_per_unit.to_string();
+        let authority=eng_props::carbon_source::binding(prof);
+        self.carbon_source_key=authority.as_ref().map(|b|b.key.clone()).unwrap_or_default();
+        self.carbon_scope_confirmation=authority.map(|b|b.applicability).unwrap_or_default();
         self.design_life = prof.carbon.design_life_years.to_string();
         self.annual_maint_pct = prof.carbon.annual_maintenance_pct.to_string();
     }
@@ -265,6 +272,13 @@ impl PropsState {
         };
         if !self.source_reference.trim().is_empty(){profile.custom.insert("engos.source.reference".into(),self.source_reference.trim().into());}
         profile.validate()?;
+        use eng_props::carbon_source as cs;
+        if self.carbon_source_key.is_empty(){profile.custom.remove(cs::KEY);}
+        else{
+            let same=cs::binding(base).is_some_and(|b|b.key==self.carbon_source_key&&b.applicability==self.carbon_scope_confirmation);
+            if !same{cs::bind(&mut profile,&self.carbon_source_key,&self.carbon_scope_confirmation)?;}
+            if cs::evidence(&profile).is_none(){return Err("Pinned carbon binding changed; remove or explicitly reselect and confirm applicability".into());}
+        }
         Ok(profile)
     }
 }
@@ -281,7 +295,7 @@ impl EngCraftDesktopApp {
         let Some(base)=self.doc.property_library.get(id) else{return true;};
         let mut original=self.props_state.clone();original.load_from_profile(base);
         let draft=&self.props_state;
-        let equal=[(&draft.mat_name,&original.mat_name),(&draft.mat_category,&original.mat_category),(&draft.source_reference,&original.source_reference),(&draft.density,&original.density),(&draft.youngs,&original.youngs),(&draft.poisson,&original.poisson),(&draft.yield_str,&original.yield_str),(&draft.thermal_k,&original.thermal_k),(&draft.specific_heat,&original.specific_heat),(&draft.thermal_exp,&original.thermal_exp),(&draft.composition,&original.composition),(&draft.corrosion_class,&original.corrosion_class),(&draft.ph_min,&original.ph_min),(&draft.ph_max,&original.ph_max),(&draft.corrosion_rate,&original.corrosion_rate),(&draft.fire_rating,&original.fire_rating),(&draft.elec_cond,&original.elec_cond),(&draft.rel_perm,&original.rel_perm),(&draft.rel_permit,&original.rel_permit),(&draft.loss_tan,&original.loss_tan),(&draft.shielding_db,&original.shielding_db),(&draft.cost_unit,&original.cost_unit),(&draft.labor_rate,&original.labor_rate),(&draft.material_rate,&original.material_rate),(&draft.plant_rate,&original.plant_rate),(&draft.subcontract_rate,&original.subcontract_rate),(&draft.wastage_pct,&original.wastage_pct),(&draft.embodied_carbon,&original.embodied_carbon),(&draft.design_life,&original.design_life),(&draft.annual_maint_pct,&original.annual_maint_pct)].iter().all(|(a,b)|a==b);
+        let equal=[(&draft.carbon_source_key,&original.carbon_source_key),(&draft.carbon_scope_confirmation,&original.carbon_scope_confirmation),(&draft.mat_name,&original.mat_name),(&draft.mat_category,&original.mat_category),(&draft.source_reference,&original.source_reference),(&draft.density,&original.density),(&draft.youngs,&original.youngs),(&draft.poisson,&original.poisson),(&draft.yield_str,&original.yield_str),(&draft.thermal_k,&original.thermal_k),(&draft.specific_heat,&original.specific_heat),(&draft.thermal_exp,&original.thermal_exp),(&draft.composition,&original.composition),(&draft.corrosion_class,&original.corrosion_class),(&draft.ph_min,&original.ph_min),(&draft.ph_max,&original.ph_max),(&draft.corrosion_rate,&original.corrosion_rate),(&draft.fire_rating,&original.fire_rating),(&draft.elec_cond,&original.elec_cond),(&draft.rel_perm,&original.rel_perm),(&draft.rel_permit,&original.rel_permit),(&draft.loss_tan,&original.loss_tan),(&draft.shielding_db,&original.shielding_db),(&draft.cost_unit,&original.cost_unit),(&draft.labor_rate,&original.labor_rate),(&draft.material_rate,&original.material_rate),(&draft.plant_rate,&original.plant_rate),(&draft.subcontract_rate,&original.subcontract_rate),(&draft.wastage_pct,&original.wastage_pct),(&draft.embodied_carbon,&original.embodied_carbon),(&draft.design_life,&original.design_life),(&draft.annual_maint_pct,&original.annual_maint_pct)].iter().all(|(a,b)|a==b);
         !equal&&draft.build_profile(base).map_or(true,|p|p!=*base)
     }
     pub(super) fn material_mutation_guard(&self,own_draft:bool)->Result<(),String>{
@@ -854,8 +868,9 @@ impl EngCraftDesktopApp {
             PropDimTab::Carbon => {
                 Self::group_box(
                     ui,
-                    crate::localize::tr(ui.ctx(),"6D 隐含碳因子与全生命周期 (WLCA/NRM3)"),
+                    crate::localize::tr(ui.ctx(),"材料碳来源（A1–A3）及维护输入"),
                     |ui| {
+                        self.carbon_source_panel(ui);
                         Self::prop_row(
                             ui,
                             "隐含碳 (kgCO2e/单位):",
@@ -991,6 +1006,30 @@ impl EngCraftDesktopApp {
                 ui.add(egui::TextEdit::singleline(buf).desired_width(110.0));
             });
         });
+    }
+
+    fn carbon_source_panel(&mut self,ui:&mut egui::Ui){
+        use eng_props::carbon_source as cs;
+        ui.small(crate::localize::tr(ui.ctx(),"仅材料A1–A3；不含A4/A5/B/C/D、全寿命或产品EPD认证。"));
+        let committed=self.props_state.loaded_profile_id.as_ref().and_then(|id|self.doc.property_library.get(id)).and_then(cs::evidence);
+        if committed.is_none()||self.material_has_pending(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"碳来源待核：仅试算，不得作为权威审计通过。"));}
+        else{ui.colored_label(SW_OK,crate::localize::tr(ui.ctx(),"已绑定可追溯通用A1–A3来源；非产品EPD。"));}
+        if let Some(record)=cs::records().into_iter().find(|r|r.applicable(&self.props_state.mat_category,&self.props_state.cost_unit,&self.props_state.mat_name)){
+            ui.label(format!("SYKE FI · {} / v{}",record.id,record.version));
+            ui.small(record.name);
+            ui.small(format!("A1-A3 Conservative {} kg CO2e/kg · {} kg/{} → {} kg CO2e/{}",record.conservative,record.kg_per_unit,record.unit,record.factor(),record.unit));
+            ui.small(format!("DB {} / 2026-12-15",cs::DATA_VERSION));
+            if crate::icons::action_button(ui,SwIcon::TreeMaterial,"选择SYKE碳因子",true,false).clicked(){
+                self.props_state.carbon_source_key=record.key.into();self.props_state.embodied_carbon=record.factor().to_string();self.props_state.carbon_scope_confirmation.clear();self.props_state.preview=None;
+            }
+        }else{ui.small(crate::localize::tr(ui.ctx(),"当前材料身份/单位无匹配权威记录；C35/45仅普通预拌混凝土，钢筋另计。"));}
+        if !self.props_state.carbon_source_key.is_empty(){
+            ui.small(crate::localize::tr(ui.ctx(),"确认芬兰项目及材料适用性；预拌混凝土不含钢筋，钢筋另计；请输入依据。"));
+            ui.add(egui::TextEdit::multiline(&mut self.props_state.carbon_scope_confirmation).desired_rows(2));
+            if crate::icons::action_button(ui,SwIcon::ClearX,"移除碳来源绑定",true,false).clicked(){
+                self.props_state.carbon_source_key.clear();self.props_state.carbon_scope_confirmation.clear();self.props_state.preview=None;
+            }
+        }
     }
 
     fn props_apply_bar(&mut self, ui: &mut Ui) {
@@ -1216,6 +1255,57 @@ mod material_acceptance{
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{name}.rgba")),pixels).unwrap();
         std::fs::write(dir.join(format!("{name}.json")),serde_json::to_vec(&serde_json::json!({"size":[1600,1000],"atlas_size":font.size,"meshes":meshes})).unwrap()).unwrap();
+    }
+    fn r16_click(a:&mut EngCraftDesktopApp,label:&str){
+        let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
+        let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(465.,1500.))),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.props_dimension_editor(ui));});
+        for _ in 0..8{let _=run(a,vec![]);}
+        let mut pos=crate::action_help::test_position(&ctx,label).unwrap_or_else(||panic!("missing actual source control {label}"));
+        for _ in 0..4{let _=run(a,vec![egui::Event::PointerMoved(pos)]);pos=crate::action_help::test_position(&ctx,label).unwrap_or(pos);}
+        for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+    }
+    #[test]
+    fn r16a_actual_pinned_syke_material_source_preview_and_reopen(){
+        use eng_props::carbon_source as cs;
+        let mut a=app();let pid=a.doc.entities[0].property_id.clone().unwrap();
+        a.doc.entities[0].dims=ExactDimension3D::from_mm(1000,1000,1000);
+        let m=a.doc.property_library.profiles.get_mut(&pid).unwrap();m.name="Finnish load-bearing steel example".into();m.physical.density_kg_m3=dec!(7850);m.carbon.embodied_carbon_kgco2e_per_unit=dec!(1.55);
+        m.custom.insert("engos.source.reference".into(),cs::DATA_URL.into()); // URL alone must not qualify
+        a.recompute_all();a.props_sync_selected_profile();a.props_state.load_from_profile(a.doc.property_library.get(&pid).unwrap());
+        a.props_state.active_tab=PropDimTab::Carbon;let base=a.doc.property_library.get(&pid).unwrap().clone();
+        assert_eq!(a.qto.total_mass_kg,dec!(7850));let old_cost=a.cost.direct_cost_total;
+        assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(12.776));assert!(!a.cost.carbon_authority_complete());capture(&mut a,"R16A_zh_unverified");
+        r16_click(&mut a,"选择SYKE碳因子");assert_eq!(a.props_state.embodied_carbon,"3");assert!(a.material_preview().is_err());assert_eq!(a.doc.property_library.get(&pid).unwrap(),&base);
+        r16_click(&mut a,"丢弃材料修改");assert_eq!(a.props_state.embodied_carbon,"1.55");assert!(a.props_state.carbon_source_key.is_empty());
+        r16_click(&mut a,"选择SYKE碳因子");a.props_state.carbon_scope_confirmation="Finnish project: generic load-bearing steel, installed material; not a product EPD".into();
+        a.doc.entities[0].locked_by=Some("reviewer".into());assert!(a.material_preview().is_err());a.doc.entities[0].locked_by=None;
+        r16_click(&mut a,"预览材料修改");let preview=a.props_state.preview.as_ref().unwrap();
+        assert_eq!(preview.old_totals[2],dec!(12.776));assert_eq!(preview.new_totals[2],dec!(23.550));assert_eq!(preview.new_totals[1],old_cost);assert_eq!(a.doc.property_library.get(&pid).unwrap(),&base);
+        capture(&mut a,"R16A_zh_preview_steel");a.ui_lang=UiLang::EnUs;capture(&mut a,"R16A_en_preview_steel");a.ui_lang=UiLang::ZhCn;
+        r16_click(&mut a,"✓ 应用六维属性修改");assert!(a.cost.carbon_authority_complete());assert_eq!(a.cost.carbon_lines[0].original_quantity_with_allowance,dec!(7850));assert_eq!(a.cost.carbon_lines[0].authority.as_ref().unwrap().resource_id,7000000297);assert_eq!(a.cost.direct_cost_total,old_cost);
+        assert!(a.doc.material_audit.last().unwrap()["after"]["custom"][cs::KEY].is_string());capture(&mut a,"R16A_zh_bound_steel");
+        let payload=a.audit_payload();assert_eq!(payload["findings"].as_array().unwrap().iter().find(|f|f["code"]=="carbon").unwrap()["status"],"PASS");
+        let bundle=pack_ecp_bundle(&a.export_snapshot()).unwrap();let (_,d)=unpack_ecp_bundle(&bundle).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(d);assert!(b.cost.carbon_authority_complete());
+        b.selected_id=Some(b.doc.entities[0].id);b.switch_module(ModuleId::Props);b.props_sync_selected_profile();b.props_state.active_tab=PropDimTab::Carbon;
+        b.props_state.embodied_carbon="2.5".into();assert!(b.material_preview().is_err());assert!(b.cost.carbon_authority_complete());
+        b.props_cancel_material_edits();r16_click(&mut b,"移除碳来源绑定");r16_click(&mut b,"预览材料修改");r16_click(&mut b,"✓ 应用六维属性修改");
+        assert!(!b.cost.carbon_authority_complete());assert_eq!(b.cost.direct_cost_total,old_cost);assert_eq!(b.doc.property_library.get(&pid).unwrap().carbon.embodied_carbon_kgco2e_per_unit,dec!(3));
+        b.doc.property_library.profiles.get_mut(&pid).unwrap().custom.insert("engos.source.reference".into(),cs::DATA_URL.into());b.recompute_all();assert!(!b.cost.carbon_authority_complete());capture(&mut b,"R16A_zh_removed");
+    }
+    #[test]
+    fn r16a_actual_concrete_conversion_and_scope(){
+        use eng_props::carbon_source as cs;
+        let mut a=app();let pid=a.doc.entities[0].property_id.clone().unwrap();
+        a.doc.entities[0].dims=ExactDimension3D::from_mm(1000,1000,1000);
+        let mut p=a.doc.property_library.get("mat-concrete-c35").unwrap().clone();p.id=pid.clone();p.name="Finnish ready-mix C35/45 concrete only".into();p.cost.wastage_pct=dec!(3);p.custom.insert("engos.source.reference".into(),"Synthetic priced component; SYKE carbon source separately confirmed".into());
+        a.doc.property_library.upsert(p);if let TagClassification::Classified{ref mut cbs,..}=a.doc.entities[0].classification{cbs.unit="m3".into();}
+        a.recompute_all();a.props_state.load_from_profile(a.doc.property_library.get(&pid).unwrap());a.props_state.active_tab=PropDimTab::Carbon;
+        let price=a.cost.direct_cost_total;assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.294));r16_click(&mut a,"选择SYKE碳因子");
+        a.props_state.carbon_scope_confirmation="Finnish ready-mix C35/45, excludes reinforcement (separate material if present)".into();
+        r16_click(&mut a,"预览材料修改");assert_eq!(a.props_state.preview.as_ref().unwrap().new_totals[2],dec!(0.336));capture(&mut a,"R16A_zh_preview_concrete");
+        r16_click(&mut a,"✓ 应用六维属性修改");let e=a.cost.carbon_lines[0].authority.as_ref().unwrap();assert_eq!(e.resource_id,7000001107);assert_eq!(e.conservative_kg_per_kg,dec!(0.14));assert_eq!(e.kg_per_model_unit,dec!(2400));assert_eq!(e.applied_factor,dec!(336));assert_eq!(a.cost.carbon_lines[0].original_quantity_with_allowance,dec!(1));assert_eq!(a.cost.direct_cost_total,price);assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.336));assert!(a.cost.carbon_authority_complete());
+        a.ui_lang=UiLang::EnUs;capture(&mut a,"R16A_en_bound_concrete");a.ui_lang=UiLang::ZhCn;
+        let p=a.doc.property_library.get(&pid).unwrap();assert!(cs::evidence(p).is_some());
     }
     #[test]
     fn locked_shared_source_can_be_cloned_for_unlocked_entity_only(){
