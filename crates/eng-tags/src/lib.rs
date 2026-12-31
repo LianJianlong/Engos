@@ -372,8 +372,8 @@ pub fn default_paired_templates() -> Vec<PairedTagTemplate> {
         });
     }
     templates.push(PairedTagTemplate{id:"tpl-tank-shell-local".into(),label:"罐体壳体质量（本地待核） / Tank shell mass (local, review)".into(),discipline:"Project-local candidate, not certified Uniclass/NRM".into(),uniclass_code:"Pr_LOCAL_TANK_SHELL".into(),role:"MEP".into(),cbs_code:"CBS-LOCAL.TANK-SHELL".into(),nrm_work_section:"LOCAL-TANK-SHELL".into(),boq_description:"Project-local tank shell material mass; classification and rates require review".into(),unit:"kg".into(),composite_recipe:None});
-    for (id,label,code) in [("slab","平板混凝土 / Slab concrete","02"),("wall","墙体混凝土 / Wall concrete","05")]{
-        templates.push(PairedTagTemplate{id:format!("tpl-nrm2-ws11-{id}"),label:format!("NRM2 WS11/{code} {label} · 08 review"),discipline:"Local design classification; NRM2 measurement review required; no claimed Uniclass certification".into(),uniclass_code:format!("Ss_LOCAL_WS11_{code}"),role:"STR".into(),cbs_code:format!("CBS-LOCAL.WS11-{code}"),nrm_work_section:format!("LOCAL-WS11-{code}-REVIEW"),boq_description:format!("{label}; concrete only, separate reinforcement/formwork; confirm NRM2 scope in module 08"),unit:"m3".into(),composite_recipe:None});
+    for (id,label,code) in [("slab","平板混凝土 / Slab concrete","02"),("wall","墙体混凝土 / Wall concrete","05"),("beam","水平梁混凝土 / Beam concrete","02-BEAM"),("column","方柱混凝土 / Column concrete","05-COL")]{
+        templates.push(PairedTagTemplate{id:format!("tpl-nrm2-ws11-{id}"),label:format!("NRM2 WS11/{} {label} · 08 review",code.split('-').next().unwrap()),discipline:"Local design classification; NRM2 measurement review required; no claimed Uniclass certification".into(),uniclass_code:format!("Ss_LOCAL_WS11_{code}"),role:"STR".into(),cbs_code:format!("CBS-LOCAL.WS11-{code}"),nrm_work_section:format!("LOCAL-WS11-{code}-REVIEW"),boq_description:format!("{label}; concrete only, separate reinforcement/formwork; confirm NRM2 scope in module 08"),unit:"m3".into(),composite_recipe:None});
     }
     templates
 }

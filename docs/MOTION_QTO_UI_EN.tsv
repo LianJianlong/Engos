@@ -565,3 +565,16 @@ NRM2变更候选	NRM2 valuation candidate
 NRM2 局部审阅交付	NRM2 scoped review delivery
 NRM2交付审阅候选	NRM2 scope delivery review candidate
 NRM2局部商业审阅交付	Scoped NRM2 commercial review delivery
+2022重刊 · 11.2板/梁 · 11.5墙/方柱 · 非完整清单	2022 reissue · 11/2 slabs/beams · 11/5 walls/square columns · not full BQ
+水平梁	Horizontal beam
+方柱	Square column
+非适用普通混凝土构件或几何来源待核	Unsupported ordinary concrete member or geometry source requires review
+梁柱仅支持无开洞、实心矩形水平梁或方形直柱	Only opening-free solid rectangular horizontal beams or square vertical columns
+梁柱与其他结构包络存在正体积交集，须先明确非重叠计量范围	Frame member overlaps another structural envelope; resolve non-overlapping measurement boundaries
+结构构件尺寸无效，先核几何	Invalid structural dimensions; verify geometry first
+结构构件坐标超界	Structural coordinates out of range
+独立梁两侧及底面	Isolated beam sides and soffit
+独立方柱四侧	Isolated square column four sides
+独立梁柱模板不接受其他工作面或洞口输入	Isolated frame formwork does not accept other faces or opening inputs
+独立梁柱模板工作面与已确认构件类型不一致	Isolated frame work face conflicts with confirmed member type
+所选独立梁柱模板面有结构接触，须按实际工作面另行复核	Selected isolated-member form face contacts another structure; review actual work face separately

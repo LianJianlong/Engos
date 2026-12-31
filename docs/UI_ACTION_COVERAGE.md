@@ -29,3 +29,5 @@ R17K 10 scope review preview, freeze, cancel and scoped package export use seman
 - R17L 12C: project membership ribbon/tree, enable preview, member change preview, confirmation and cancel use icon-only bilingual help. Existing shared operation controls retain transaction checks; membership restrictions are scoped to local SQLite, not direct file access.
 
 - R17M 12D: separate icon-only ribbon, send/receive preview, confirm/cancel; local path and SHA fields are explicit text inputs, sender/receiver mode selectors are named; prior history/task panel layout retained.
+
+- R17N: 01/02/04/08 NRM2 beam and square-column choices are named selectors (not action text); existing preview/confirm/cancel/export icon controls and bilingual help reused. New faces available only for beam/column targets.

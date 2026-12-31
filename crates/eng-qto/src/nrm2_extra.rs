@@ -11,7 +11,7 @@ pub enum Steel{Mild,High}
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
 pub enum Form{Straight,Bent,Curved,Link}
 #[derive(Debug,Clone,Copy,PartialEq,Eq,Serialize,Deserialize)]
-pub enum Face{NotRequired,WallFront,WallBack,WallBoth,SlabSoffit}
+pub enum Face{NotRequired,WallFront,WallBack,WallBoth,SlabSoffit,IsolatedBeam,IsolatedColumn}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct Bar{pub mark:String,pub steel:Steel,pub grade:String,pub diameter_mm:u32,pub form:Form,pub count:u32,pub cut_length_mm:Decimal,pub kg_per_m:Decimal,pub deformed:bool,pub restriction:String}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
@@ -61,6 +61,18 @@ pub fn measure_bound(e:&EngineeringEntity,p:&PropertyProfile,b:&Binding)->Result
    out.push(row(item,1,Some(l2),"t",en,zh,exact,physical,serde_json::json!({"bar":bar,"measured_length_mm":length,"bbs_ref":i.bbs_ref,"mass_ref":i.mass_ref,"basis":"Reviewed nominal bar mass; accessories and rate inclusions not separately inferred"})));
  }
  let [l,w,h]=m.measured_dims_mm;
+ if matches!(i.face,Face::IsolatedBeam|Face::IsolatedColumn){
+   if i.propping_mm.is_some()||!i.formed_opening_ids.is_empty()||!e.openings.is_empty(){return Err("独立梁柱模板不接受其他工作面或洞口输入".into());}
+   let [pl,pw,ph]=[e.dims.length,e.dims.width,e.dims.height].map(|v|v.to_decimal_mm());
+   let (item,en,zh,exact,physical)=match (i.face,m.binding.inputs.kind){
+    (Face::IsolatedBeam,Kind::Beam)=>(19,format!("Plain formwork | Isolated rectangular beam, two sides and soffit | {} × {} mm",w,h),format!("普通模板｜独立矩形梁两侧及底面｜{} × {} mm",w,h),l*(h*dec!(2)+w)/dec!(1000000),pl*(ph*dec!(2)+pw)/dec!(1000000)),
+    (Face::IsolatedColumn,Kind::Column)=>(22,format!("Plain formwork | Isolated square column, four sides | {} × {} mm",l,w),format!("普通模板｜独立方柱四侧｜{} × {} mm",l,w),(l+w)*dec!(2)*h/dec!(1000000),(pl+pw)*dec!(2)*ph/dec!(1000000)),
+    _=>return Err("独立梁柱模板工作面与已确认构件类型不一致".into()),
+   };
+   if exact<=Decimal::ZERO||physical<=Decimal::ZERO{return Err("模板工作面面积无效".into());}
+   out.push(row(item,1,None,"m2",en,zh,exact,physical,serde_json::json!({"face":i.face,"face_count":if item==19{3}else{4},"column_count":if item==22{Some(1)}else{None},"form_ref":i.form_ref,"measured_dims_mm":[l,w,h],"scope":"Explicit isolated regular member faces; ends, top, attached/upstand and special/permanent formwork excluded"})));
+   return Ok(out);
+ }
  let (face_count,item,l1,l2,thickness,face_mm,physical_face,face_desc_en,face_desc_zh)=match i.face{
    Face::NotRequired=>{if i.propping_mm.is_some()||!i.formed_opening_ids.is_empty(){return Err("无模板范围与输入冲突".into())}return Ok(out)},
    Face::WallFront|Face::WallBack|Face::WallBoth if m.binding.inputs.kind==Kind::Wall=>{
@@ -100,11 +112,11 @@ pub fn report(entities:&[EngineeringEntity],lib:&PropertyLibrary)->Report{
  let duplicate=entities.iter().filter_map(|e|if !seen.insert(e.id){Some(e.id)}else{None}).collect::<BTreeSet<_>>();
  for e in entities{
    if !e.property_overrides.contains_key(nrm2::KEY)&&!e.property_overrides.contains_key(nrm2::INTENT_KEY)&&!e.property_overrides.contains_key(KEY){continue;}
-   let result=(||{if duplicate.contains(&e.id){return Err("构件UUID重复".into());}let p=e.property_id.as_deref().and_then(|id|lib.get(id)).ok_or("缺材料")?;let b=decode(e)?;let r=measure_bound(e,p,&b)?;Ok((b,r))})();
+   let result=(||{if duplicate.contains(&e.id){return Err("构件UUID重复".into());}let p=e.property_id.as_deref().and_then(|id|lib.get(id)).ok_or("缺材料")?;let cb=nrm2::decode(e)?;nrm2::member_clear(e,cb.inputs.kind,entities)?;let b=decode(e)?;if matches!(b.input.face,Face::IsolatedBeam|Face::IsolatedColumn){nrm2::member_form_clear(e,cb.inputs.kind,entities)?;}let r=measure_bound(e,p,&b)?;Ok((b,r))})();
    match result{Ok((b,r))=>{bindings.push((e.id,b));rows.extend(r)},Err(reason)=>pending.push(nrm2::Pending{entity_id:e.id,name:e.name.clone(),reason})}
  }
  let mut grouped=BTreeMap::<String,Group>::new();
  for r in &rows{let key=sha(&(r.item,r.level1,r.level2,&r.unit,&r.en,&r.zh));let g=grouped.entry(key.clone()).or_insert_with(||Group{id:key,item:r.item,level1:r.level1,level2:r.level2,unit:r.unit.clone(),en:r.en.clone(),zh:r.zh.clone(),exact:Decimal::ZERO,quantity:Decimal::ZERO,physical:Decimal::ZERO,source_ids:vec![]});g.exact+=r.exact;g.physical+=r.physical;if !g.source_ids.contains(&r.source_id){g.source_ids.push(r.source_id);}}
- let groups=grouped.into_values().map(|mut g|{g.source_ids.sort();let rounded=g.exact.round_dp_with_strategy(if g.unit=="t"{2}else{0},RoundingStrategy::MidpointAwayFromZero);g.quantity=if g.unit=="t"{rounded}else{rounded.max(Decimal::ONE)};g}).collect();
- Report{rows,groups,pending,bindings,scope:"WS11 independently reviewed BBS bars 33/34, vertical wall faces 23 with confirmed openings 24, flat soffit 16. Excluded other formwork, accessories, mesh, prestress and other work sections. Not whole tender BQ; no added rates or carbon allowances."}
+ let groups=grouped.into_values().map(|mut g|{g.source_ids.sort();if g.item==22{g.en.push_str(&format!(" | nr {}",g.source_ids.len()));g.zh.push_str(&format!("｜柱数 {}",g.source_ids.len()));}let rounded=g.exact.round_dp_with_strategy(if g.unit=="t"{2}else{0},RoundingStrategy::MidpointAwayFromZero);g.quantity=if g.unit=="t"{rounded}else{rounded.max(Decimal::ONE)};g}).collect();
+ let frame=rows.iter().any(|r|matches!(r.item,19|22));Report{rows,groups,pending,bindings,scope:if frame{"WS11 reviewed BBS 33/34, wall faces 23/openings 24, flat soffit 16, isolated rectangular beam sides/soffit 19 and isolated square column sides 22 (nr stated). Other formwork, accessories, mesh, prestress and other sections excluded. Not whole tender BQ."}else{"WS11 independently reviewed BBS bars 33/34, vertical wall faces 23 with confirmed openings 24, flat soffit 16. Excluded other formwork, accessories, mesh, prestress and other work sections. Not whole tender BQ; no added rates or carbon allowances."}}
 }

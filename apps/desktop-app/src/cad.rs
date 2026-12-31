@@ -2635,7 +2635,7 @@ impl EngCraftDesktopApp {
         use eng_qto::nrm2::{Intent,Kind};
         ui.strong(crate::localize::tr(ui.ctx(),"NRM2 设计意向"));ui.small(crate::localize::tr(ui.ctx(),"草图先选工作项目，保留原名称和UUID；实体仍须复核"));
         let old=self.cad.drawing.clone();let mut choice=self.cad.drawing.nrm2_intent.clone();
-        ui.horizontal_wrapped(|ui|{if ui.selectable_label(choice.is_none(),crate::localize::tr(ui.ctx(),"未设定")).clicked(){choice=None;}for kind in [Kind::Slab,Kind::Wall]{if ui.selectable_label(choice.as_ref().is_some_and(|i|i.kind==kind),format!("11/{} · {}",kind.item(),crate::localize::tr(ui.ctx(),kind.label()))).clicked(){let old=choice.take();choice=Some(Intent{kind,grade:old.as_ref().map(|x|x.grade.clone()).unwrap_or_default(),location:old.as_ref().map(|x|x.location.clone()).unwrap_or_default()});}}});
+        ui.horizontal_wrapped(|ui|{if ui.selectable_label(choice.is_none(),crate::localize::tr(ui.ctx(),"未设定")).clicked(){choice=None;}for kind in [Kind::Slab,Kind::Wall,Kind::Beam,Kind::Column]{if ui.selectable_label(choice.as_ref().is_some_and(|i|i.kind==kind),format!("11/{} · {}",kind.item(),crate::localize::tr(ui.ctx(),kind.label()))).clicked(){let old=choice.take();choice=Some(Intent{kind,grade:old.as_ref().map(|x|x.grade.clone()).unwrap_or_default(),location:old.as_ref().map(|x|x.location.clone()).unwrap_or_default()});}}});
         if let Some(i)=&mut choice{ui.label(crate::localize::tr(ui.ctx(),"混凝土等级（可待核）"));ui.text_edit_singleline(&mut i.grade);ui.label(crate::localize::tr(ui.ctx(),"工程部位"));ui.text_edit_singleline(&mut i.location);ui.label(i.suggested_name());}
         if choice.as_ref().is_some_and(|i|!i.valid()){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"NRM2设计意向字段超界"));return;}
         if choice!=old.nrm2_intent{self.cad.push(old);self.cad.drawing.nrm2_intent=choice;}
@@ -5214,4 +5214,25 @@ fn r17g_real_sketch_intent_to_draft_body(){
     a.switch_module(ModuleId::Qto);click(&mut a,"NRM2 工作项目复核");click(&mut a,"读取选中NRM2构件");a.nrm2_test_complete_design_review();click(&mut a,"预览NRM2映射");capture(&mut a,"R17G_zh_08_from_sketch");click(&mut a,"确认NRM2映射");
     let r=a.nrm2_schedule();assert!(r.measurement.pending.is_empty(),"{:?}",r.measurement.pending);assert_eq!(r.measurement.groups[0].bill_quantity_m3,dec!(7));assert_eq!(r.measurement.rows[0].physical_net_m3,dec!(7.2));assert_eq!(r.measurement.rows[0].entity_id,e.id);assert_eq!(a.doc.entities[0].property_overrides["cad.source_sketch_id"],id.to_string());
 
+}
+
+#[test]
+fn r17n_real_beam_column_design_intent_and_classification(){
+ use crate::compact_ui_tests::{click,capture,full_click};
+ use eng_qto::nrm2::{Kind,INTENT_KEY};
+ for (kind,l,w,h,choice,tpl,expected) in [
+  (Kind::Beam,4000.,300.,600.,"11/2 · 水平梁","tpl-nrm2-ws11-beam",dec!(0.72)),
+  (Kind::Column,400.,400.,3000.,"11/5 · 方柱","tpl-nrm2-ws11-column",dec!(0.48))
+ ]{
+  let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Sketch);a.cad.start(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(l,w)).unwrap();let id=a.cad.drawing.id;
+  click(&mut a,"NRM2 设计意向");click(&mut a,choice);let i=a.cad.drawing.nrm2_intent.as_mut().unwrap();i.grade="C35/45".into();i.location="L01 Zone A".into();assert_eq!(i.kind,kind);
+  capture(&mut a,if kind==Kind::Beam{"R17N_zh_beam_intent"}else{"R17N_zh_column_intent"});click(&mut a,"应用草图");click(&mut a,"拉伸");a.cad.depth=h;capture(&mut a,if kind==Kind::Beam{"R17N_zh_beam_extrude"}else{"R17N_zh_column_extrude"});
+  let c=a.cad_preview().unwrap_or_else(||panic!("op {} {:?}",a.cad.op.title(),a.cad.preview_error));assert_eq!(c.category,kind.category());assert!(c.name.contains(&format!("WS11/{:02}",kind.item())));assert!(a.doc.entities.is_empty());click(&mut a,"✓ 确认特征  Enter");
+  let e=a.doc.entities[0].clone();assert_eq!(eng_qto::measure_entity_exact(&e).net_volume_m3,expected);assert_eq!(e.property_overrides["cad.source_sketch_id"],id.to_string());assert_eq!(serde_json::from_str::<eng_qto::nrm2::Intent>(&e.property_overrides[INTENT_KEY]).unwrap().kind,kind);
+  let mut mat=seed::build_seed_project().property_library.get("mat-concrete-c35").unwrap().clone();mat.id="synthetic-r17n-concrete".into();mat.name="C35/45 concrete only".into();mat.chemical.composition="Synthetic cement aggregate".into();a.doc.property_library.profiles.insert(mat.id.clone(),mat.clone());
+  a.switch_module(ModuleId::Props);a.selected_id=Some(e.id);a.assign_material(e.id,mat.id.clone());let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"确认批配");assert_eq!(a.doc.entities[0].property_id,Some(mat.id.clone()));
+  a.selected_tpl_idx=default_paired_templates().iter().position(|t|t.id==tpl);assert!(a.selected_tpl_idx.is_some());a.preview_current_classification();full_click(&mut a,&ctx,"确认批配");assert_eq!(a.doc.entities[0].id,e.id);assert!(a.doc.entities[0].classification.cbs().unwrap().cbs_code.contains(if kind==Kind::Beam{"02-BEAM"}else{"05-COL"}));
+  a.switch_module(ModuleId::Qto);click(&mut a,"NRM2 工作项目复核");click(&mut a,"读取选中NRM2构件");a.nrm2_test_complete_design_review();click(&mut a,"预览NRM2映射");capture(&mut a,if kind==Kind::Beam{"R17N_zh_beam_concrete"}else{"R17N_zh_column_concrete"});click(&mut a,"确认NRM2映射");let r=a.nrm2_schedule();assert!(r.measurement.pending.is_empty(),"{:?}",r.measurement.pending);assert_eq!(r.measurement.rows[0].physical_net_m3,expected);assert_eq!(r.measurement.rows[0].measured_net_m3,expected);assert_eq!(r.measurement.rows[0].item,kind.item());assert_eq!(r.measurement.groups[0].bill_quantity_m3,Decimal::ONE);
+  let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();assert_eq!(doc.entities[0].id,e.id);assert_eq!(eng_qto::nrm2::report(&doc.entities,&doc.property_library),r.measurement);
+ }
 }
