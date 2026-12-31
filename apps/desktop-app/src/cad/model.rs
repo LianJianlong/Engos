@@ -16,6 +16,7 @@ pub(super) struct Model {
     pub angle: f64,
     pub copies: Vec<EngineeringEntity>,
     pub merge_target: Option<Uuid>,
+    pub difference_preview_inputs: Option<[EngineeringEntity;2]>,
     pub midpoint: bool,
     pub merge: bool,
     pub counterbore: bool,
@@ -55,7 +56,7 @@ impl Op {
 }
 impl Op {
     fn code(self)->&'static str { match self {
-        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::CircularPattern=>"circular_pattern_z",Self::Mirror=>"mirror",Self::Split=>"split_body_horizontal",Self::Merge=>"merge_bodies",
+        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::CircularPattern=>"circular_pattern_z",Self::Mirror=>"mirror",Self::Split=>"split_body_horizontal",Self::Merge=>"merge_bodies",Self::Subtract=>"subtract_bodies",
     }}
     fn uses_sketch(self)->bool {matches!(self,Self::Boss|Self::Revolve|Self::Sweep|Self::Loft|Self::Rib|Self::Cut)}
 }
@@ -104,6 +105,7 @@ impl Cad {
             Op::Mirror=>json!({"normal_axis":axis,"plane_coordinate_mm":self.elevation}),
             Op::Split=>json!({"world_z_mm":self.elevation,"retain_lower_id":true}),
             Op::Merge=>json!({"secondary_entity_id":self.model.merge_target,"retain_primary_id":true,"union":"layered_boolean"}),
+            Op::Subtract=>json!({"consumed_tool_id":self.model.merge_target,"retain_primary_id":true,"difference":"horizontal_layer_boolean"}),
             Op::None=>serde_json::Value::Null,
         }
     }
@@ -293,7 +295,7 @@ impl EngCraftDesktopApp {
             self.doc
                 .entities
                 .iter()
-                .filter(|v| v.id != e.id && !(self.cad.op==Op::Merge && Some(v.id)==self.cad.model.merge_target) && !self.hidden_ids.contains(&v.id))
+                .filter(|v| v.id != e.id && !(matches!(self.cad.op,Op::Merge|Op::Subtract) && Some(v.id)==self.cad.model.merge_target) && !self.hidden_ids.contains(&v.id))
                 .cloned()
                 .collect()
         } else {
@@ -321,7 +323,7 @@ impl EngCraftDesktopApp {
         if self.sketch_has_draft()||self.pending_sketch_edit(){return Err("草图有未应用修改".into());}
         let preview=self.cad.preview.clone().ok_or_else(||self.cad.preview_error.clone().unwrap_or_else(||"没有可提交的有效预览".into()))?;
         let op=self.cad.op;let adds=self.cad.adds_body();let copies=op.copies();
-        if matches!(op,Op::Split|Op::Merge){return self.confirm_body_transaction(preview);}
+        if matches!(op,Op::Split|Op::Merge|Op::Subtract){return self.confirm_body_transaction(preview);}
         let mut outputs=vec![preview]; if copies {outputs.extend(self.cad.model.copies.iter().cloned());}
         let previous=self.selected_id;
         let target=if adds {None}else{Some(self.doc.entities.iter().find(|e|Some(e.id)==previous).ok_or("请选择有效目标构件")?.clone())};
@@ -389,7 +391,7 @@ impl EngCraftDesktopApp {
         for f in &self.doc.model_features {
             if !unique.insert(f.id){duplicate.insert(f.id);}
             if f.applied {
-                if f.operation=="merge_bodies" {for i in &f.inputs{if !f.outputs.iter().any(|o|o.entity_id==i.entity_id){latest.remove(&i.entity_id);consumed.insert(i.entity_id,f.id);}}}
+                if matches!(f.operation.as_str(),"merge_bodies"|"subtract_bodies") {for i in &f.inputs{if !f.outputs.iter().any(|o|o.entity_id==i.entity_id){latest.remove(&i.entity_id);consumed.insert(i.entity_id,f.id);}}}
                 for o in &f.outputs{latest.insert(o.entity_id,f.id);consumed.remove(&o.entity_id);}
             }
         }
@@ -415,7 +417,8 @@ impl EngCraftDesktopApp {
                 }
             }}
             if f.applied&&reason.is_none()&&f.operation=="circular_pattern_z"&&f.inputs.iter().any(|i|current.get(&i.entity_id).is_none_or(|(digest,_)|digest!=&i.geometry_sha256)){reason=Some("圆周阵列原件几何已变化或缺失；副本须重新复核".into());}
-            if f.applied&&reason.is_none()&&f.operation=="merge_bodies"&&self.doc.entities.iter().any(|e|consumed.get(&e.id)==Some(&f.id)){reason=Some("已消耗的合并输入被重新引入".into());}
+            if f.applied&&reason.is_none()&&matches!(f.operation.as_str(),"merge_bodies"|"subtract_bodies")&&self.doc.entities.iter().any(|e|consumed.get(&e.id)==Some(&f.id)){reason=Some(if f.operation=="merge_bodies"{"已消耗的合并输入被重新引入"}else{"已消耗的实体输入被重新引入"}.into());}
+            if f.applied&&reason.is_none()&&f.operation=="subtract_bodies"&&!body_transaction::difference_history_valid(f){reason=Some("实体差集历史输入快照缺失或不一致".into());}
             if f.applied&&reason.is_none(){for o in &f.outputs{
                 if latest.get(&o.entity_id)!=Some(&f.id){continue;}
                 match current.get(&o.entity_id){
@@ -463,7 +466,7 @@ impl EngCraftDesktopApp {
                     if let Some(ref r)=f.review_reason{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),r));}
                     if let Some(ref sk)=f.sketch{ui.label(crate::localize::tr_message(ui.ctx(),format!("来源草图 {} / v{}",sk.sketch_id,sk.version)));if crate::icons::action_button(ui,crate::icons::SwIcon::SearchGlass,"定位此特征来源草图",true,false).clicked(){self.locate_feature_source(f.id);}}
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("前置特征：{}",f.predecessors.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))));
-                    if let Some(params)=f.parameters.as_object(){for(k,v)in params{ui.small(format!("{k}: {v}"));}}
+                    if let Some(params)=f.parameters.as_object(){for(k,v)in params{if f.operation=="subtract_bodies"&&k=="input_snapshots"{ui.small(crate::localize::tr(ui.ctx(),"两个输入完整快照保存在ECP，不展开大型层体数据。"));for i in &f.inputs{ui.small(format!("{} · {} m³ · SHA256 {}",i.entity_id,i.net_volume_m3,i.geometry_sha256));}}else{ui.small(format!("{k}: {v}"));}}}
                     for o in &f.outputs{ui.small(crate::localize::tr_message(ui.ctx(),format!("输出 {} · 体积 {} m³",o.entity_id,o.net_volume_m3)));}
                 });
             }
@@ -908,6 +911,7 @@ mod tests {
             Op::Mirror,
             Op::Split,
             Op::Merge,
+            Op::Subtract,
         ] {
             click(&mut a, op.title());
             assert!(a.cad.op == op, "{}", op.title());

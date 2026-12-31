@@ -903,3 +903,29 @@ CAD交换后台任务运行中	CAD exchange job is already running.
 以有向参照直线的无限延长线为基准，左/右侧固定；直径可独立修改。	Infinite directed datum line; fixed left/right side, independent diameter.
 起终点在同一参照直线，长度独立；不要求线段相接。	Both ends lie on the same datum; independent length, no endpoint joining.
 参照直线长度无效	Invalid datum line length
+实体差集	Solid difference
+选择草稿刀具体	Select draft cutting solid
+选定目标保留ID与业务属性；仅消耗未赋码、未绑定材料且无引用的草稿刀具体。	Keep target ID/business attributes; consume only an unclassified, unassigned, unreferenced draft tool.
+三维实际层区间差集；无交集、完全切除、断开实体或未知几何不得确认。刀具不是新构件。	Actual 3D layered difference; no overlap, total removal, separated solid or unknown geometry cannot confirm. Tool is not a new component.
+确认后删除草稿刀具体，历史输入快照保留。取消则两实体不变。	Confirm removes the draft tool and preserves input snapshots. Cancel leaves both solids unchanged.
+目标原净量 {before:.9} m³	Original target net {0} m³
+刀具体净量 {tool:.9} m³	Tool net {0} m³
+真实交集扣除 {:.9} m³	Actual intersection deduction {0} m³
+差集剩余净量 {after:.9} m³	Remaining difference net {0} m³
+确认差集并消耗刀具体	Confirm difference and consume tool
+差集仅支持已核实心矩形或连续水平层体；参照、过期、专用截面或未知实体拒绝	Difference requires verified rectangular or continuous layered solids; reject reference, stale, special or unknown geometry
+差集刀具必须是未赋码、未关联材料、工期或自定义业务属性的草稿	The cutting tool must be a draft without classification, material, schedule or custom business properties
+差集输入快照无效	Invalid difference input snapshot
+差集输入快照过大	Difference input snapshot too large
+差集层数超过128，需独立几何内核	Difference exceeds 128 layers; dedicated geometry kernel needed
+差集目标存在空层	Target contains an empty layer
+差集将完全移除或分离实体/截面；请用明确分割或修改刀具	Difference would remove or separate the solid/section; use explicit split or edit the tool
+刀具体与目标无有效体积交集	Cutting solid has no positive-volume intersection with target
+差集净体积守恒校验失败	Difference net volume reconciliation failed
+刀具体仍是其它实体的前置来源；不可消耗	Cutting solid is a predecessor of another solid and cannot be consumed
+差集输入已变化；请重新预览	Difference inputs changed; preview again
+已消耗的实体输入被重新引入	A consumed solid input was reintroduced
+实体差集历史输入快照缺失或不一致	Solid difference input snapshots missing or mismatched
+差集相对坐标超出数值层体范围	Difference relative coordinates exceed numerical layer bounds
+两个输入完整快照保存在ECP，不展开大型层体数据。	Both full input snapshots are stored in ECP; large layer data is not expanded here.
+差集输入身份重复或缺失	Difference input identity duplicated or missing

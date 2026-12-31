@@ -16,7 +16,7 @@ pub const ICON_GREY_LIGHT: Color32 = Color32::from_rgb(206, 214, 224);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwIcon {
-    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody, Trash, ZoomIn, ZoomOut, Move, Copy, Lock, Play, Chain, ExtendLine, SplitLine, Pause, StepForward, First, Last, Up, Down, StandardRics, StandardCn, StandardCsi, StaticClash, DynamicScan,
+    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody, SubtractBody, Trash, ZoomIn, ZoomOut, Move, Copy, Lock, Play, Chain, ExtendLine, SplitLine, Pause, StepForward, First, Last, Up, Down, StandardRics, StandardCn, StandardCsi, StaticClash, DynamicScan,
     // Standard Toolbar
     WelcomeHome,
     NewDoc,
@@ -185,6 +185,12 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
             for (a,b) in [(0.13,0.41),(0.59,0.87)]{painter.rect(Rect::from_min_max(p(a,0.24),p(b,0.76)),Rounding::ZERO,ICON_BLUE_LIGHT,sb);}
             if icon==SwIcon::SplitBody{painter.line_segment([p(0.5,0.09),p(0.5,0.91)],Stroke::new(1.6_f32,ICON_RED));}
             else{painter.line_segment([p(0.31,0.5),p(0.69,0.5)],Stroke::new(2.2_f32,ICON_GREEN));painter.circle_filled(p(0.5,0.5),w*0.10,ICON_GREEN);}
+        }
+        SwIcon::SubtractBody=>{
+            // Blue retained stock, red hatched cutter; subtraction minus.
+            painter.rect_filled(Rect::from_min_max(p(0.10,0.24),p(0.68,0.40)),Rounding::ZERO,ICON_BLUE_LIGHT);painter.rect_filled(Rect::from_min_max(p(0.10,0.40),p(0.40,0.72)),Rounding::ZERO,ICON_BLUE_LIGHT);painter.add(Shape::closed_line(vec![p(0.10,0.24),p(0.68,0.24),p(0.68,0.40),p(0.40,0.40),p(0.40,0.72),p(0.10,0.72)],sb));
+            painter.rect_stroke(Rect::from_min_max(p(0.40,0.40),p(0.85,0.84)),Rounding::ZERO,Stroke::new(1.7_f32,ICON_RED));
+            painter.line_segment([p(0.51,0.62),p(0.74,0.62)],Stroke::new(2_f32,ICON_RED));
         }
         SwIcon::Trash=>{
             painter.rect(Rect::from_min_max(p(0.26,0.31),p(0.74,0.88)),Rounding::same(1.),Color32::from_rgb(255,235,235),Stroke::new(1.4_f32,ICON_RED));

@@ -103,23 +103,80 @@ fn merge(a:&EngineeringEntity,b:&EngineeringEntity)->Res<Vec<EngineeringEntity>>
     checked_body(&out)?;
     Ok(vec![out])
 }
+// Only geometry independently supported by current spatial/export kernels is
+// eligible. In particular, never infer a solid from an equipment envelope.
+fn difference_source(e:&EngineeringEntity)->Res<Body>{
+    if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY)||e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY)||e.is_reference_geometry()||["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true")) || (!eng_constraints::is_plain_solid_box(e)&&(!e.property_overrides.contains_key(KEY)||!eng_constraints::valid_spatial_source(e))) {
+        return Err("差集仅支持已核实心矩形或连续水平层体；参照、过期、专用截面或未知实体拒绝");
+    }
+    checked_body(e)
+}
+fn subtract(a:&EngineeringEntity,b:&EngineeringEntity)->Res<Vec<EngineeringEntity>>{
+    if a.id==b.id||a.id.is_nil()||b.id.is_nil(){return Err("请选择两个不同实体");}
+    if b.classification.is_classified()||b.property_id.is_some()||b.time!=Default::default()||!custom_properties(b).is_empty(){return Err("差集刀具必须是未赋码、未关联材料、工期或自定义业务属性的草稿");}
+    let x=difference_source(a)?;let mut y=difference_source(b)?;
+    if serde_json::to_vec(&[a,b]).map_err(|_|"差集输入快照无效")?.len()>16_000_000{return Err("差集输入快照过大");}
+    let dz=mm(b.origin.z)-mm(a.origin.z);let delta=origin(b)-origin(a);
+    if [delta.x,delta.y,dz].iter().any(|v|!v.is_finite()||v.abs()>1e7){return Err("差集相对坐标超出数值层体范围");}
+    for l in &mut y.0 {l.lo+=dz;l.hi+=dz;l.area=l.area.map_coords(|q|q+delta);}
+    let mut cuts:Vec<_>=x.0.iter().flat_map(|l|[l.lo,l.hi]).chain(y.0.iter().flat_map(|l|[l.lo,l.hi]).filter(|z|0.<*z&&*z<x.height())).collect();
+    cuts.sort_by(f64::total_cmp);cuts.dedup_by(|a,b|(*a-*b).abs()<1e-8);
+    if cuts.len()>129{return Err("差集层数超过128，需独立几何内核");}
+    let mut layers=Vec::new();let mut overlap=0.;
+    for w in cuts.windows(2){
+        let mid=(w[0]+w[1])*0.5;
+        let l=x.0.iter().find(|l|l.lo<=mid&&mid<l.hi).ok_or("差集目标存在空层")?;
+        let area=if let Some(r)=y.0.iter().find(|l|l.lo<=mid&&mid<l.hi){
+            overlap+=l.area.intersection(&r.area).unsigned_area()*(w[1]-w[0]);l.area.difference(&r.area)
+        }else{l.area.clone()};
+        // No empty layer or multiple disjoint polygons: no implicit deletion,
+        // splitting or identity reassignment. Existing Split handles full slices.
+        if area.0.len()!=1||!area.is_valid()||area.unsigned_area()<=1e-5{return Err("差集将完全移除或分离实体/截面；请用明确分割或修改刀具");}
+        layers.push(Layer{lo:w[0],hi:w[1],area});
+    }
+    if overlap<=1e-3{return Err("刀具体与目标无有效体积交集");}
+    let body=Body(layers);let expected=x.volume()-overlap;
+    if expected<=1e-5||(body.volume()-expected).abs()>expected.max(1.)*1e-9{return Err("差集净体积守恒校验失败");}
+    let mut out=a.clone();body.store(&mut out)?;
+    difference_source(&out)?; // prove downstream layer topology and quantities
+    let removed=eng_qto::measure_entity_exact(a).net_volume_m3-eng_qto::measure_entity_exact(&out).net_volume_m3;
+    if removed<=Decimal::ZERO||removed>eng_qto::measure_entity_exact(b).net_volume_m3+dec!(0.000000001){return Err("差集净体积守恒校验失败");}
+    Ok(vec![out])
+}
+/// Persist both original input objects (one will leave the live project), and
+/// detect tampering or invalid identity/digests when reading the ECP history.
+pub(super) fn difference_history_valid(f:&eng_bundle::ModelFeatureRecord)->bool{
+    let Some(raw)=f.parameters.get("input_snapshots")else{return false;};
+    let Ok(bytes)=serde_json::to_vec(raw)else{return false;};
+    if bytes.len()>16_000_000||f.parameters.get("input_snapshots_sha256").and_then(|v|v.as_str())!=Some(eng_bundle::sha256_bytes(&bytes).as_str()){return false;}
+    let Ok(items)=serde_json::from_value::<Vec<EngineeringEntity>>(raw.clone())else{return false;};
+    if !(items.len()==2&&f.inputs.len()==2&&f.outputs.len()==1&&items[0].id!=items[1].id&&f.outputs[0].entity_id==items[0].id&&f.parameters.get("consumed_tool_id")==Some(&serde_json::json!(items[1].id))&&items.iter().zip(&f.inputs).all(|(e,i)|feature_geometry(e)==*i)){return false;}
+    let (Ok(before),Ok(tool),Ok(after))=(f.inputs[0].net_volume_m3.parse::<Decimal>(),f.inputs[1].net_volume_m3.parse::<Decimal>(),f.outputs[0].net_volume_m3.parse::<Decimal>())else{return false;};
+    let removed=before-after;
+    after>Decimal::ZERO&&removed>Decimal::ZERO&&removed<=tool+dec!(0.000000001)&&f.parameters.get("removed_volume_m3").and_then(|v|v.as_str()).and_then(|v|v.parse::<Decimal>().ok())==Some(removed)
+}
 impl Cad {
     pub(in crate::cad) fn body_transaction(&self,target:Option<&EngineeringEntity>,secondary:Option<&EngineeringEntity>)->Res<Vec<EngineeringEntity>> {
         let a=target.ok_or("请选择第一实体")?;
         match self.op{
             Op::Split=>if self.elevation.is_finite()&&self.elevation.abs()<=1e7{split(a,self.elevation)}else{Err("分割标高无效")},
             Op::Merge=>merge(a,secondary.ok_or("请选择第二实体")?),
+            Op::Subtract=>subtract(a,secondary.ok_or("选择草稿刀具体")?),
             _=>Err("请选择分割或合并"),
         }
     }
 }
 impl EngCraftDesktopApp{
     pub(in crate::cad) fn body_transaction_preview(&self,target:Option<&EngineeringEntity>,secondary:Option<&EngineeringEntity>)->Res<Vec<EngineeringEntity>>{
-        if self.cad.op==Op::Merge { if let Some(b)=secondary{
+        if self.cad.op==Op::Subtract&&target.into_iter().chain(secondary).any(|e|self.doc.entities.iter().filter(|v|v.id==e.id).count()!=1){return Err("差集输入身份重复或缺失");}
+        if matches!(self.cad.op,Op::Merge|Op::Subtract) { if let Some(b)=secondary{
             if self.doc.activity_schedule.references_source(b.id)||self.doc.assembly_instances.layout.references_source(b.id)||self.doc.mates.iter().any(|m|m.entity_a_id==b.id||m.entity_b_id==b.id) || self.doc.entities.iter().any(|e|e.time.predecessors.contains(&b.id)){
                 return Err("第二实体仍有装配配合或工期前置引用；请先明确解除或改关联");
             }
             if crate::drawing::has_live_entity_reference(&self.doc,b.id){return Err("第二实体仍有工程图关联；请先处理图纸锚点");}
+            if self.cad.op==Op::Subtract&&self.doc.model_features.iter().any(|f|f.applied&&f.inputs.iter().any(|i|i.entity_id==b.id)&&f.outputs.iter().any(|o|o.entity_id!=b.id)){
+                return Err("刀具体仍是其它实体的前置来源；不可消耗");
+            }
         }}
         self.cad.body_transaction(target,secondary)
     }
@@ -127,8 +184,9 @@ impl EngCraftDesktopApp{
         let op=self.cad.op;
         let primary=self.selected_id.ok_or("请选择实体")?;
         let i=self.doc.entities.iter().position(|v|v.id==primary).ok_or("第一实体不存在")?;
-        let j=if op==Op::Merge {Some(self.doc.entities.iter().position(|v|Some(v.id)==self.cad.model.merge_target).ok_or("第二实体不存在")?)}else{None};
+        let j=if matches!(op,Op::Merge|Op::Subtract) {Some(self.doc.entities.iter().position(|v|Some(v.id)==self.cad.model.merge_target).ok_or("第二实体不存在")?)}else{None};
         let inputs:Vec<_>=std::iter::once(i).chain(j).map(|k|self.doc.entities[k].clone()).collect();
+        if op==Op::Subtract&&self.cad.model.difference_preview_inputs.as_ref().is_none_or(|old|old.as_slice()!=inputs.as_slice()){return Err("差集输入已变化；请重新预览".into());}
         let mut outputs=vec![preview];outputs.extend(self.cad.model.copies.iter().cloned());
         let fresh=self.body_transaction_preview(inputs.first(),inputs.get(1))?;
         // Recompute actual union/split at confirmation: even out-of-band
@@ -150,6 +208,7 @@ impl EngCraftDesktopApp{
         let id=Uuid::new_v4();
         for e in &mut outputs{e.property_overrides.insert("cad.latest_feature_id".into(),id.to_string());e.property_overrides.remove("cad.feature_dependency_stale");}
         let mut parameters=self.cad.feature_parameters();
+        if op==Op::Subtract{parameters["input_snapshots"]=serde_json::to_value(&inputs).map_err(|_|"差集输入快照无效")?;let bytes=serde_json::to_vec(&parameters["input_snapshots"]).map_err(|_|"差集输入快照无效")?;if bytes.len()>16_000_000{return Err("差集输入快照过大".into());}parameters["input_snapshots_sha256"]=serde_json::json!(eng_bundle::sha256_bytes(&bytes));parameters["removed_volume_m3"]=serde_json::json!((eng_qto::measure_entity_exact(&inputs[0]).net_volume_m3-eng_qto::measure_entity_exact(&outputs[0]).net_volume_m3).to_string());}
         parameters["input_bim"]=serde_json::Value::Array(inputs.iter().map(|e|serde_json::json!({"entity_id":e.id,"name":e.name,"storey":e.storey,"group":e.assembly_group,"category":e.category,"material_id":e.property_id,"classification":e.classification,"time":e.time})).collect());
         parameters["output_bim"]=serde_json::Value::Array(outputs.iter().map(|e|serde_json::json!({"entity_id":e.id,"name":e.name,"storey":e.storey,"group":e.assembly_group,"category":e.category,"material_id":e.property_id,"classification":e.classification})).collect());
         let predecessor_versions=predecessors.iter().map(|id|{let f=self.doc.model_features.iter().find(|f|f.id==*id).unwrap();eng_bundle::ModelFeatureVersionRef{id:*id,version:f.version}}).collect();
@@ -168,7 +227,7 @@ impl EngCraftDesktopApp{
         if self.cad.model.undo.len()>20{self.cad.model.undo.remove(0);}
         self.cad.model.redo.clear();
         self.selected_id=Some(primary);self.hidden_ids.remove(&primary);
-        self.cad.op=Op::None;self.cad.preview=None;self.cad.preview_error=None;self.cad.preview_key=None;self.cad.model.copies.clear();
+        self.cad.op=Op::None;self.cad.preview=None;self.cad.preview_error=None;self.cad.preview_key=None;self.cad.model.copies.clear();self.cad.model.difference_preview_inputs=None;
         self.invalidate_model_reports();self.recompute_all();self.vp.fit_next=true;self.left_tab=LeftTab::FeaturePbs;
         self.notify(format!("已完成{} · 特征 {}",op.title(),id),false);
         Ok(())
@@ -322,4 +381,79 @@ mod tests{
         a.doc.mates.clear();a.model_history(true);assert_eq!(a.doc.entities.len(),1);
         assert_eq!(quantity(&a.doc.entities[0]),dec!(0.000900000));
     }
+}
+
+#[test]
+fn r17c_actual_solid_difference_ribbon_and_history(){
+    use crate::compact_ui_tests::{full_click,capture,capture_context,click};
+    fn quantity(e:&EngineeringEntity)->Decimal{eng_qto::measure_entity_exact(e).net_volume_m3}
+    fn create_box(a:&mut EngCraftDesktopApp,name:&str,lo:P,hi:P,z:f64,depth:f64,target:bool){
+        if a.doc.cad_sketch.is_null(){a.cad_open(Rect);}else{a.new_working_sketch();a.cad.start(Rect);}
+        a.cad.place(lo).unwrap();a.cad.place(hi).unwrap();let mut d=a.cad.drawing.clone();d.z=z;a.cad.change(d).unwrap();
+        click(a,"应用草图");click(a,"拉伸");a.cad.depth=depth;a.cad.elevation=z;a.cad.model.name=name.into();
+        if target{a.cad.model.category=Some(EntityCategory::BimBeam);a.cad.model.material=Some("mat-steel-s355".into());}
+        capture(a,if target{"R17C_zh_stock"}else{"R17C_zh_tool"});assert!(a.cad_preview().is_some());click(a,"✓ 确认特征  Enter");assert!(a.cad.op==Op::None);
+    }
+    let mut a=EngCraftDesktopApp::blank();create_box(&mut a,"STOCK 2000×2000×2000",p(0.,0.),p(2000.,2000.),0.,2000.,true);
+    create_box(&mut a,"TOOL 1000×1000×2000",p(500.,500.),p(1500.,1500.),500.,2000.,false);
+    // Explicit synthetic classification of target, not a real project BOQ.
+    a.doc.entities[0].classification=TagClassification::Classified{pbs:eng_tags::PbsTag::new("EPC01",eng_tags::RibaStage::S4TechnicalDesign,"L01","Ss_30_10_30_25","STR",1,"Synthetic stock").unwrap(),cbs:eng_tags::CbsTag::new("rics-nrm-intl","CBS-02.2.1","NRM2-11.2.1","Synthetic stock","m3",None).unwrap()};
+    a.selected_id=Some(a.doc.entities[0].id);a.recompute_all();
+    let before=a.doc.entities.clone();let (target,tool)=(before[0].id,before[1].id);let tool_label=format!("{} · {}",before[1].name,&tool.to_string()[..8]);
+    assert_eq!(quantity(&before[0]),dec!(8));assert_eq!(quantity(&before[1]),dec!(2));assert!(before[0].classification.is_classified());assert!(before[1].property_id.is_none());
+    let base=a.doc.model_features.iter().map(|f|f.id).collect::<Vec<_>>();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    full_click(&mut a,&ctx,"实体差集");assert!(a.cad.op==Op::Subtract);assert!(a.cad.preview.is_none());
+    full_click(&mut a,&ctx,"选择草稿刀具体");full_click(&mut a,&ctx,&tool_label);capture_context(&mut a,&ctx,"R17C_zh_preview");assert_eq!(a.cad.model.merge_target,Some(tool));assert_eq!(quantity(a.cad_preview().unwrap()),dec!(6.5));assert_eq!(a.doc.entities,before);
+    assert_eq!(a.model_scene().unwrap().len(),1);assert_eq!(a.cad_preview().unwrap().id,target);
+    // Out-of-band input identity/metadata modification with same geometry must
+    // not consume a tool under an earlier shown preview even at same revision.
+    let key=a.cad.preview_key.unwrap();a.doc.entities[1].name.push_str(" changed");assert!(a.confirm_model_feature(key).unwrap_err().contains("输入已变化"));a.doc.entities[1].name=before[1].name.clone();
+    click(&mut a,"取消  Esc");assert!(a.cad.op==Op::None);assert_eq!(a.doc.entities,before);assert_eq!(a.doc.model_features.len(),2);
+    a.ui_lang=UiLang::EnUs;let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"Solid difference");full_click(&mut a,&ctx,"Select draft cutting solid");full_click(&mut a,&ctx,&tool_label);capture_context(&mut a,&ctx,"R17C_en_preview");
+    assert_eq!(quantity(a.cad_preview().unwrap()),dec!(6.5));assert_eq!(a.doc.entities,before);full_click(&mut a,&ctx,"Confirm difference and consume tool");
+    assert!(a.cad.op==Op::None);assert_eq!(a.doc.entities.len(),1);let result=a.doc.entities[0].clone();assert_eq!(result.id,target);assert_eq!(result.classification,before[0].classification);assert_eq!(result.property_id,before[0].property_id);assert_eq!(quantity(&result),dec!(6.5));
+    let body=Body::load(&result).unwrap();assert_eq!(body.0.len(),2);assert!((body.0[0].area.unsigned_area()-4_000_000.).abs()<0.001);assert!((body.0[1].area.unsigned_area()-3_000_000.).abs()<0.001);assert_eq!(body.0[1].area.0[0].interiors().len(),1);assert_eq!((body.0[1].lo,body.0[1].hi),(500.,2000.));
+    let f=a.doc.model_features.last().unwrap().clone();assert_eq!(f.operation,"subtract_bodies");assert_eq!(f.predecessors,base);assert_eq!(f.inputs.len(),2);assert_eq!(f.outputs[0].entity_id,target);assert_eq!(f.parameters["consumed_tool_id"],serde_json::json!(tool));assert_eq!(f.parameters["removed_volume_m3"].as_str().unwrap().parse::<Decimal>().unwrap(),dec!(1.5));assert!(difference_history_valid(&f));assert!(f.review_reason.is_none(),"{:?}",f.review_reason);assert!(!result.property_overrides.contains_key("cad.feature_dependency_stale"));
+    a.ui_lang=UiLang::ZhCn;capture(&mut a,"R17C_zh_committed");
+    let qto=eng_qto::run_qto(&a.doc.entities,&a.doc.property_library);assert_eq!(qto.total_classified_entities,1);assert!(qto.unclassified_draft_ids.is_empty());assert_eq!(qto.measurement_traces[0].physical_net_volume_m3,Some(dec!(6.5)));
+    let ifc=eng_interop::export_ifc43("R17C synthetic",std::slice::from_ref(&result)).unwrap();assert_eq!(ifc.evidence.len(),1);assert_eq!(ifc.evidence[0].entity_id,target);assert!((ifc.evidence[0].net_volume_m3-dec!(6.5)).abs()<dec!(0.00000001));assert_eq!(ifc.evidence[0].solid_items,2);
+    let dxf=eng_interop::export_dxf_sections(std::slice::from_ref(&result),&[]).unwrap();assert_eq!(dxf.evidence.len(),2);assert_eq!(dxf.evidence[0].area_mm2.unwrap().round_dp(3),dec!(4000000));assert_eq!(dxf.evidence[1].area_mm2.unwrap().round_dp(3),dec!(3000000));
+    let boundary=eng_constraints::spatial_pair(&result,&before[1]);assert_eq!(boundary.basis,eng_constraints::SpatialBasis::BoundsOnly);assert!(boundary.detail.contains("容差"));
+    let mut probe=before[1].clone();probe.id=Uuid::new_v4();probe.property_overrides.clear();probe.origin=FixedPoint3D::from_mm(600,600,600);probe.dims=ExactDimension3D::from_mm(800,800,1000);
+    let cp=eng_constraints::spatial_pair(&result,&probe);assert_eq!(cp.basis,eng_constraints::SpatialBasis::LayeredPolygon);assert_eq!(cp.overlap_volume_m3,Decimal::ZERO);assert!((cp.clearance_mm-dec!(100)).abs()<dec!(0.002),"{:?}",cp);
+    // Separate slender beam proves genuine geometry ineligibility, not merely
+    // the cube's unsupported span-to-depth ratio.
+    let mut stock=before[0].clone();stock.id=Uuid::new_v4();stock.property_overrides.clear();stock.dims=ExactDimension3D::from_mm(4000,200,200);
+    let mut cutter=before[1].clone();cutter.id=Uuid::new_v4();cutter.property_overrides.clear();cutter.origin=FixedPoint3D::from_mm(1000,50,100);cutter.dims=ExactDimension3D::from_mm(1000,100,200);
+    let cut_beam=subtract(&stock,&cutter).unwrap().remove(0);assert_eq!(quantity(&stock),dec!(0.16));assert_eq!(quantity(&cut_beam),dec!(0.15));
+    let req=eng_sim::SimulationRequest{entity_id:stock.id,domain:eng_sim::SimulationDomain::PhysicalStructural,load_param:dec!(10),secondary_param:dec!(250),structural_load_kind:Default::default(),structural_point_kn:Decimal::ZERO,structural_screen_factor:dec!(1.5),plate:None};
+    assert!(eng_sim::run_case(&stock,&a.doc.property_library,&req,eng_sim::Support::Simple,false,10).is_ok());let sim=eng_sim::run_case(&cut_beam,&a.doc.property_library,&req,eng_sim::Support::Simple,false,10).unwrap_err();assert!(sim.contains("孔洞")||sim.contains("外轮廓"),"{sim}");
+    let request=eng_phase4::MaterialScreeningRequest{entity_id:stock.id,materials:vec![eng_phase4::MaterialEvidence{material_id:"mat-steel-s355".into(),physical_basis:"Synthetic".into(),price_basis:"Synthetic".into(),price_date:"2026-12-31".into(),carbon_basis:"Synthetic".into()}],depths_mm:vec![dec!(200)],valuation_currency:eng_core::Currency::USD,support:eng_sim::Support::Simple,load_kind:Default::default(),uniform_load:dec!(10),point_load_kn:Decimal::ZERO,gravity:false,deflection_denominator:dec!(250),screen_factor:dec!(1.5),engineering_basis:"Synthetic".into(),budget_cap:None,carbon_cap_kg:None,limits_basis:String::new()};
+    let cfg=eng_costing::CostingConfig::default();let fx=eng_core::FxRates::default();let review=eng_phase4::run_pareto_optimization(&cut_beam,&a.doc.property_library,&cfg,&fx,&request).unwrap();assert!(!review.candidates[0].structural_passed&&!review.candidates[0].feasible);
+    if let Some(dir)=std::env::var_os("ENGOS_R17C_EXPORT_DIR"){let dir=std::path::PathBuf::from(dir);std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join("R17C_difference.ifc"),ifc.text).unwrap();std::fs::write(dir.join("R17C_difference.dxf"),dxf.text).unwrap();std::fs::write(dir.join("R17C_feature.json"),serde_json::to_vec_pretty(&f).unwrap()).unwrap();}
+    let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.doc).unwrap()).unwrap();let mut restored=EngCraftDesktopApp::blank();restored.doc=doc;restored.cad.restore(&restored.doc);restored.refresh_model_feature_reviews();assert!(restored.doc.model_features.last().unwrap().review_reason.is_none());assert_eq!(restored.doc.entities[0].id,target);assert_eq!(quantity(&restored.doc.entities[0]),dec!(6.5));
+    let rec=restored.doc.model_features.last_mut().unwrap();rec.parameters["input_snapshots"][1]["id"]=serde_json::json!(Uuid::new_v4());restored.refresh_model_feature_reviews();assert!(restored.doc.model_features.last().unwrap().review_reason.is_some());assert_eq!(restored.doc.entities[0].property_overrides["cad.feature_dependency_stale"],"true");
+    a.model_history(false);assert_eq!(a.doc.entities.len(),2);assert_eq!(quantity(&a.doc.entities[0]),dec!(8));assert_eq!(a.doc.entities[1].id,tool);assert!(!a.doc.model_features.last().unwrap().applied);a.model_history(true);assert_eq!(a.doc.entities.len(),1);assert_eq!(quantity(&a.doc.entities[0]),dec!(6.5));assert!(a.doc.model_features.last().unwrap().applied);
+    let source_tool=a.doc.model_features[1].sketch.as_ref().unwrap().sketch_id;a.select_committed_sketch(source_tool);a.cad_open(Pick);let mut d=a.cad.drawing.clone();d.curves[0].resize(1100.);a.cad.change(d).unwrap();click(&mut a,"应用草图");assert_eq!(quantity(&a.doc.entities[0]),dec!(6.5));assert_eq!(a.doc.entities[0].property_overrides["cad.feature_dependency_stale"],"true");assert!(a.doc.model_features.last().unwrap().review_reason.is_some());
+    println!("R17C target=8.0 m3 tool=2.0 m3 intersection=1.5 m3 remaining=6.5 m3; cross sections 4.0/3.0 m2; cavity probe clearance=100mm, former cutter boundary remains conservative candidate; IFC/DXF true layers; slender notched beam 0.16→0.15m3, 05/11 rejected unsupported screening; ECP/source edit and undo/redo verified");
+}
+
+#[test]
+fn r17c_actual_difference_rejects_nonmaterial_or_destructive_candidates(){
+    let mut a=seed::build_seed_project().entities[1].clone();a.category=EntityCategory::BimBeam;a.id=Uuid::new_v4();a.origin=FixedPoint3D::ORIGIN;a.dims=ExactDimension3D::from_mm(2000,2000,2000);a.param_bindings=Default::default();a.property_overrides.clear();a.openings.clear();a.cylinder=None;a.locked_by=None;
+    let mut b=a.clone();b.id=Uuid::new_v4();b.classification=TagClassification::Draft;b.property_id=None;b.time=Default::default();b.origin=FixedPoint3D::from_mm(500,500,500);b.dims=ExactDimension3D::from_mm(1000,1000,2000);
+    assert!(subtract(&a,&b).is_ok());assert!(subtract(&a,&a).is_err());
+    let mut no=b.clone();no.origin=FixedPoint3D::from_mm(2000,500,500);assert!(subtract(&a,&no).unwrap_err().contains("无有效体积交集"));
+    let mut tiny=b.clone();tiny.dims=ExactDimension3D{length:FixedLength::from_nm(50_000),width:FixedLength::from_nm(50_000),height:FixedLength::from_nm(50_000)};assert!(subtract(&a,&tiny).is_err());
+    let mut all=b.clone();all.origin=FixedPoint3D::ORIGIN;all.dims=a.dims;assert!(subtract(&a,&all).is_err());
+    let mut split=b.clone();split.origin=FixedPoint3D::from_mm(500,0,0);split.dims=ExactDimension3D::from_mm(1000,2000,2000);assert!(subtract(&a,&split).is_err());
+    let mut bad=b.clone();bad.property_id=Some("mat-steel-s355".into());assert!(subtract(&a,&bad).is_err());bad=b.clone();bad.classification=a.classification.clone();assert!(subtract(&a,&bad).is_err());bad=b.clone();bad.category=EntityCategory::MepEquipment;assert!(subtract(&a,&bad).is_err());bad=b.clone();bad.property_overrides.insert("cad.source_sketch_stale".into(),"true".into());assert!(subtract(&a,&bad).is_err());
+    let mut bad=b.clone();bad.locked_by=Some("reviewer".into());assert!(subtract(&a,&bad).is_err());let mut bad=b.clone();bad.time.start_day=2;assert!(subtract(&a,&bad).is_err());
+    let mut app=EngCraftDesktopApp::blank();app.doc.entities=vec![a.clone(),b.clone()];app.selected_id=Some(a.id);app.switch_module(ModuleId::Features);let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::compact_ui_tests::full_click(&mut app,&ctx,"实体差集");app.cad.model.merge_target=Some(b.id);
+    // Duplicate stable IDs must never select or consume an ambiguous input.
+    app.doc.entities.push(b.clone());assert_eq!(app.body_transaction_preview(Some(&app.doc.entities[0]),Some(&app.doc.entities[1])).unwrap_err(),"差集输入身份重复或缺失");app.doc.entities.pop();
+    // Actual app preview is refused if the tool has an incoming project reference.
+    app.doc.entities[0].time.predecessors.push(b.id);crate::compact_ui_tests::capture(&mut app,"R17C_zh_referenced_tool_refused");assert!(app.cad.preview.is_none());assert!(app.cad.preview_error.as_deref().unwrap().contains("引用"));assert_eq!(app.doc.entities.len(),2);
+    app.doc.entities[0].time.predecessors.clear();app.doc.entities[1].origin=FixedPoint3D::from_mm(2000,500,500);crate::compact_ui_tests::capture(&mut app,"R17C_zh_no_intersection_refused");assert!(app.cad.preview.is_none());assert!(app.cad.preview_error.as_deref().unwrap().contains("无有效体积交集"));assert_eq!(app.doc.entities.len(),2);
+    crate::compact_ui_tests::click(&mut app,"取消  Esc");assert_eq!(app.doc.entities.len(),2);assert!(app.cad.op==Op::None);
 }
