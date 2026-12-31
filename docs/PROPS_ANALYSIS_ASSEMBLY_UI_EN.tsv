@@ -781,3 +781,14 @@ ECP保存各自输入和历史引用；重开需逐项复算。	ECP stores indep
 全册存在未运行、未通过或过期算例，不能标记完成	Book has unrun, failed or stale cases; cannot mark complete
 当前工作算例解析筛查（算例册逐项）	Current analytical working cases (all book entries)
 05当前解析算例失效/未通过；算例册逐项复核，内部审阅交付受阻	05 current analysis stale or failed; all book cases require review, internal reviewed delivery blocked
+预览联动平移	Preview linked translation
+联动平移配合实例	Translate mated occurrences together
+活动配合连通实例同位移，父组与方向不变	Active mated component translates together; parents and orientations stay unchanged
+联动平移保留每个实例原父组，不允许改组	Linked translation retains original parent groups; reparenting is not supported
+没有活动配合连通实例，请使用单实例移动	No active connected mates; use individual occurrence move
+联动仅支持已验证的轴向配合	Linked translation supports verified axis mates only
+配合已失效，请先复核后再联动	Mate is invalid; review before linked translation
+联动包含固定或抑制实例，整组拒绝	Connected component includes a fixed or suppressed occurrence; entire move rejected
+联动包含锁定源，整组拒绝	Connected component includes a locked source; entire move rejected
+联动局部坐标超界	Linked local coordinate exceeds range
+先取消或确认联动平移预览	Confirm or cancel linked translation preview first

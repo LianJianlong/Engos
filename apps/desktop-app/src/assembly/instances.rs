@@ -19,8 +19,8 @@ impl Default for InstanceState{
 #[derive(Clone,Debug)]
 struct LayoutChange{before:AssemblyLayout,after:AssemblyLayout,sources:String}
 #[derive(Clone,Debug,serde::Serialize)]
-enum Op{Group,MoveGroup,DeleteGroup,Insert,Duplicate,LinearPattern,MirrorY,Move,Rotate,Rebind,Fix,Suppress,Delete,Mate,ToggleMate(Uuid),DeleteMate(Uuid)}
-impl Op{fn label(&self)->&'static str{match self{Self::Group=>"建立装配组",Self::MoveGroup=>"调整组局部原点",Self::DeleteGroup=>"删除空组",Self::Insert=>"插入源构件实例",Self::Duplicate=>"复制独立实例",Self::LinearPattern=>"独立实例线性阵列",Self::MirrorY=>"对称长方体镜像",Self::Move=>"移动实例",Self::Rotate=>"旋转实例朝向",Self::Rebind=>"更新源版本绑定",Self::Fix=>"切换实例固定",Self::Suppress=>"切换实例抑制",Self::Delete=>"删除实例",Self::Mate=>"建立轴向实例配合",Self::ToggleMate(_)=>"暂停/恢复实例配合",Self::DeleteMate(_)=>"删除实例配合"}}}
+enum Op{Group,MoveGroup,DeleteGroup,Insert,Duplicate,LinearPattern,MirrorY,Move,MoveLinked,Rotate,Rebind,Fix,Suppress,Delete,Mate,ToggleMate(Uuid),DeleteMate(Uuid)}
+impl Op{fn label(&self)->&'static str{match self{Self::Group=>"建立装配组",Self::MoveGroup=>"调整组局部原点",Self::DeleteGroup=>"删除空组",Self::Insert=>"插入源构件实例",Self::Duplicate=>"复制独立实例",Self::LinearPattern=>"独立实例线性阵列",Self::MirrorY=>"对称长方体镜像",Self::Move=>"移动实例",Self::MoveLinked=>"联动平移配合实例",Self::Rotate=>"旋转实例朝向",Self::Rebind=>"更新源版本绑定",Self::Fix=>"切换实例固定",Self::Suppress=>"切换实例抑制",Self::Delete=>"删除实例",Self::Mate=>"建立轴向实例配合",Self::ToggleMate(_)=>"暂停/恢复实例配合",Self::DeleteMate(_)=>"删除实例配合"}}}
 #[derive(Clone,Debug)]
 struct Plan{rev:u32,source:String,input:String,layout:AssemblyLayout,op:Op,selected:Option<Uuid>,group:Option<Uuid>,blockers:Vec<String>,before:Report,after:Report}
 #[derive(Clone,Debug,serde::Serialize)]
@@ -142,12 +142,14 @@ impl EngCraftDesktopApp{
     pub(crate) fn instance_mode(&self)->bool{self.active_module==ModuleId::Assembly&&self.assembly_state.instances.mode}
     pub(crate) fn instance_selected(&self)->Option<Uuid>{let s=&self.assembly_state.instances;if self.instance_pattern_pending()&&self.instance_plan_current(){s.plan.as_ref().and_then(|p|p.selected)}else{s.selected}}
     pub(crate) fn instance_pick(&mut self,id:Uuid){
+        if self.assembly_state.instances.plan.as_ref().is_some_and(|p|matches!(p.op,Op::MoveLinked)){self.notify("先取消或确认联动平移预览",true);return;}
         if self.instance_pattern_pending(){self.notify("先取消或确认阵列/镜像",true);return;}
         if let Some(i)=self.doc.assembly_instances.layout.instances.iter().find(|i|i.id==id){
             let s=&mut self.assembly_state.instances;s.selected=Some(id);s.group=i.group;s.source=Some(i.source_id);s.name=i.name.clone();s.coords=coords_fields(i.local_origin);s.turns=i.quarter_turns;s.plan=None;
         }
     }
     fn instance_select_group(&mut self,id:Option<Uuid>){
+        if self.assembly_state.instances.plan.as_ref().is_some_and(|p|matches!(p.op,Op::MoveLinked)){self.notify("先取消或确认联动平移预览",true);return;}
         if self.instance_pattern_pending(){self.notify("先取消或确认阵列/镜像",true);return;}
         let s=&mut self.assembly_state.instances;s.group=id;s.plan=None;
         if let Some(g)=self.doc.assembly_instances.layout.groups.iter().find(|g|Some(g.id)==id){s.name=g.name.clone();s.coords=coords_fields(g.local_origin);s.turns=0;}
@@ -199,6 +201,7 @@ impl EngCraftDesktopApp{
         self.vp.context_menu_entity=None;
     }
     fn prepare_instance(&mut self,op:Op){
+        if self.assembly_state.instances.plan.as_ref().is_some_and(|p|matches!(p.op,Op::MoveLinked))||matches!(op,Op::MoveLinked)&&self.assembly_state.instances.plan.is_some(){self.notify("先取消或确认当前实例预览",true);return;}
         if self.instance_pattern_pending()&&!matches!(op,Op::LinearPattern|Op::MirrorY){self.notify("先取消或确认阵列/镜像",true);return;}
         self.assembly_state.instances.plan=None;self.assembly_state.instances.error=None;
         match self.plan_instance(op){
@@ -255,6 +258,36 @@ impl EngCraftDesktopApp{
                 // Move is expressed in target group-local coordinates; group selection
                 // is explicit and may change the parent of this instance.
                 l.group_world(s.group)?;l.instances[i].group=s.group;l.instances[i].local_origin=parse_origin(&s.coords)?;
+            }
+            Op::MoveLinked=>{
+                if self.collaboration_pending().iter().any(|r|*r!="装配事务"){return Err("请先确认或取消其他工作候选".into());}
+                let a=&l.instances[ix()?];
+                if a.group!=s.group{return Err("联动平移保留每个实例原父组，不允许改组".into());}
+                let delta=parse_origin(&s.coords)?.relative_to(&a.local_origin).map_err(|e|e.to_string())?;
+                let mut ids=BTreeSet::from([a.id]);
+                // Only active persisted mates propagate. Fixed orientations and every
+                // relative world translation remain unchanged; this is not a DOF solver.
+                loop{
+                    let n=ids.len();
+                    for m in l.mates.iter().filter(|m|!m.suppressed){
+                        if ids.contains(&m.entity_a_id)||ids.contains(&m.entity_b_id){ids.insert(m.entity_a_id);ids.insert(m.entity_b_id);}
+                    }
+                    if ids.len()==n{break;}
+                }
+                if ids.len()<2{return Err("没有活动配合连通实例，请使用单实例移动".into());}
+                for m in l.mates.iter().filter(|m|!m.suppressed&&ids.contains(&m.entity_a_id)){
+                    let axis=m.axis.as_ref().ok_or("联动仅支持已验证的轴向配合")?;
+                    if before.issues.contains_key(&format!("mate:{}",axis.id)){return Err("配合已失效，请先复核后再联动".into());}
+                }
+                for i in l.instances.iter().filter(|i|ids.contains(&i.id)){
+                    if i.fixed||i.suppressed{return Err("联动包含固定或抑制实例，整组拒绝".into());}
+                    if self.doc.entities.iter().any(|e|e.id==i.source_id&&e.locked_by.is_some()){return Err("联动包含锁定源，整组拒绝".into());}
+                    materialize(i,&l,&self.doc.entities)?;
+                }
+                for i in l.instances.iter_mut().filter(|i|ids.contains(&i.id)){
+                    i.local_origin=i.local_origin.translate(delta.x,delta.y,delta.z).map_err(|e|e.to_string())?;
+                    if [i.local_origin.x,i.local_origin.y,i.local_origin.z].iter().any(|v|v.to_decimal_mm().abs()>dec!(1000000000)){return Err("联动局部坐标超界".into());}
+                }
             }
             Op::Rotate=>{
                 let idx=ix()?;let i=&l.instances[idx];
@@ -341,6 +374,9 @@ impl EngCraftDesktopApp{
             if self.collaboration_pending().iter().any(|r|*r!="装配事务"){return Err("请先确认或取消其他工作候选".into());}
             let d=self.assembly_state.instances.pattern.as_ref().ok_or("请选择阵列/镜像")?;
             (pattern::audit_action(d),sha(&(&p.source,&p.input)))
+        }else if matches!(p.op,Op::MoveLinked){
+            if self.collaboration_pending().iter().any(|r|*r!="装配事务"){return Err("请先确认或取消其他工作候选".into());}
+            (p.op.label().into(),sha(&(&p.source,&p.input)))
         }else{(p.op.label().into(),p.source.clone())};
         self.append_layout(p.layout,action,input)?;
         let s=&mut self.assembly_state.instances;s.plan=None;s.pattern=None;s.undo.push(h);s.redo.clear();s.selected=p.selected;s.group=p.group;
@@ -448,7 +484,7 @@ impl EngCraftDesktopApp{
             });
             if crate::icons::action_button(ui,crate::icons::SwIcon::Reopen,"预览旋转实例",true,false).clicked(){todo=Some(Op::Rotate);}
             ui.horizontal_wrapped(|ui|{
-                for (b,o) in [("预览新组",Op::Group),("预览移动组",Op::MoveGroup),("预览删除空组",Op::DeleteGroup),("预览插入实例",Op::Insert),("预览复制实例",Op::Duplicate),("预览移动实例",Op::Move),("预览更新源绑定",Op::Rebind),("预览固定/解固",Op::Fix),("预览抑制/恢复",Op::Suppress),("预览删除实例",Op::Delete)]{if crate::icons::action_button(ui,match b{"预览新组"=>SwIcon::TreeFolder,"预览移动组"=>SwIcon::Move,"预览删除空组"=>SwIcon::Trash,"预览插入实例"=>SwIcon::InsertComponent,"预览复制实例"=>SwIcon::Copy,"预览移动实例"=>SwIcon::ExplodedView,"预览更新源绑定"=>SwIcon::Chain,"预览固定/解固"=>SwIcon::Lock,"预览抑制/恢复"=>SwIcon::EyeHidden,_=>SwIcon::ClearX},b,true,false).clicked(){todo=Some(o);}}
+                for (b,o) in [("预览新组",Op::Group),("预览移动组",Op::MoveGroup),("预览删除空组",Op::DeleteGroup),("预览插入实例",Op::Insert),("预览复制实例",Op::Duplicate),("预览移动实例",Op::Move),("预览联动平移",Op::MoveLinked),("预览更新源绑定",Op::Rebind),("预览固定/解固",Op::Fix),("预览抑制/恢复",Op::Suppress),("预览删除实例",Op::Delete)]{if crate::icons::action_button(ui,match b{"预览新组"=>SwIcon::TreeFolder,"预览移动组"=>SwIcon::Move,"预览删除空组"=>SwIcon::Trash,"预览插入实例"=>SwIcon::InsertComponent,"预览复制实例"=>SwIcon::Copy,"预览移动实例"=>SwIcon::ExplodedView,"预览联动平移"=>SwIcon::AssemblyMates,"预览更新源绑定"=>SwIcon::Chain,"预览固定/解固"=>SwIcon::Lock,"预览抑制/恢复"=>SwIcon::EyeHidden,_=>SwIcon::ClearX},b,true,false).clicked(){todo=Some(o);}}
             });
         });
         }
@@ -481,6 +517,12 @@ impl EngCraftDesktopApp{
                 ui.label(crate::localize::tr_message(ui.ctx(),format!("实例已知模型体积 {} → {} m³（不入项目BOQ）",p.before.instance_known_volume_m3.round_dp(6),p.after.instance_known_volume_m3.round_dp(6))));
                 if let Some(g)=p.layout.groups.iter().find(|g|Some(g.id)==p.group){ui.small(crate::localize::tr_message(ui.ctx(),format!("组 {} 局部 {} | 世界 {}",g.name,coords_text(g.local_origin),p.layout.group_world(Some(g.id)).map(coords_text).unwrap_or_else(|_|crate::localize::tr(ui.ctx(),"无效").into()))));}
                 if let Some(row)=p.after.rows.iter().find(|i|Some(i.id)==p.selected){ui.small(crate::localize::tr_message(ui.ctx(),format!("候选局部 {} | 世界 {}",coords_text(row.local),row.world.map(coords_text).unwrap_or_else(||crate::localize::tr(ui.ctx(),"无效").into()))));ui.label(crate::localize::tr_message(ui.ctx(),format!("世界 Z 朝向 {}°",u16::from(row.quarter_turns)*90)));}
+                if matches!(p.op,Op::MoveLinked){
+                    ui.label(crate::localize::tr(ui.ctx(),"活动配合连通实例同位移，父组与方向不变"));
+                    for row in &p.after.rows{if let Some(old)=p.before.rows.iter().find(|r|r.id==row.id){if old.world!=row.world{
+                        ui.small(format!("{} | {} → {}",row.name,old.world.map(coords_text).unwrap_or_default(),row.world.map(coords_text).unwrap_or_default()));
+                    }}}
+                }
                 if !p.after.clashes.is_empty(){ui.small(crate::localize::tr(ui.ctx(),"红色相交；橙色未证实候选；蓝色为当前选择。"));}
                 for b in p.blockers.iter().filter(|b|!b.starts_with("新引入/增加相交或候选：")){ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),b));}
                 for c in p.after.clashes.iter().filter(|c|increased_clash(c,&p.before)){
@@ -639,6 +681,63 @@ mod tests{
         let dir=std::env::temp_dir().join(format!("engos-06b-{}",Uuid::new_v4()));a.export_dir=dir.clone();let sha=whole_signature(&a.doc);a.export_instances();
         let v:serde_json::Value=serde_json::from_slice(&std::fs::read(dir.join(format!("assembly-instances-r{}-{}.json",a.doc.assembly_instances.revision,&sha[..12]))).unwrap()).unwrap();assert_eq!(v["source_sha256"],sha);assert_eq!(v["report"]["resolved"],2);assert_eq!(v["audit_valid"],true);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn r17e_real_icon_hover_shift_option_release(){
+        let mut a=app();a.sidebar.pages[5]=11;
+        let doc=serde_json::to_value(&a.doc).unwrap();
+        for en in [false,true]{
+            a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,a.ui_lang);
+            let mut time=0.;let mut frame=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.7;ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,1700.))),events,modifiers,time:Some(time),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.assembly_panel(ui));})};
+            let labels=|o:egui::FullOutput|o.shapes.into_iter().filter_map(|s|match s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+            for _ in 0..4{let _=frame(&mut a,vec![],Default::default());}
+            let title=if en{"Preview linked translation"}else{"预览联动平移"};assert!(!labels(frame(&mut a,vec![],Default::default())).contains(&title.into()));
+            let p=crate::action_help::test_position(&ctx,"预览联动平移").unwrap();let _=frame(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());
+            for _ in 0..4{let _=frame(&mut a,vec![],Default::default());}
+            let l=labels(frame(&mut a,vec![],Default::default()));assert!(l.contains(&title.into()));assert!(!l.contains(&(if en{"How to use"}else{"操作指南"}).into()));
+            let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..4{let _=frame(&mut a,vec![],mods);}
+            let l=labels(frame(&mut a,vec![],mods));for h in if en{["Function","How to use","Example"]}else{["功能","操作指南","功能示例"]}{assert!(l.contains(&h.into()),"missing {h}: {l:?}");}
+            let h=crate::action_help::lookup("预览联动平移",en).unwrap();for key in [h.function,h.steps,h.example]{assert!(l.contains(&key.into()),"missing detail: {key}");}
+            let l=labels(frame(&mut a,vec![],Default::default()));assert!(!l.contains(&(if en{"How to use"}else{"操作指南"}).into()));
+        }
+        assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);assert!(a.assembly_state.instances.plan.is_none());
+    }
+    #[test]
+    fn r17e_actual_linked_translation_cross_group_conflict_reopen(){
+        let mut a=app();let source=a.doc.entities[0].clone();let q=serde_json::to_value(&a.qto).unwrap();
+        fields(&mut a,"Parent A","1000","0","0");commit(&mut a,"预览新组");let ga=a.assembly_state.instances.group.unwrap();
+        a.assembly_state.instances.source=Some(source.id);fields(&mut a,"A","0","0","0");commit(&mut a,"预览插入实例");let ai=a.instance_selected().unwrap();
+        a.instance_select_group(None);fields(&mut a,"Parent B","2000","0","0");commit(&mut a,"预览新组");let gb=a.assembly_state.instances.group.unwrap();
+        a.assembly_state.instances.source=Some(source.id);fields(&mut a,"B","250","0","0");commit(&mut a,"预览插入实例");let bi=a.instance_selected().unwrap();
+        a.assembly_state.instances.partner=Some(ai);a.assembly_state.instances.gap="125".into();commit(&mut a,"预览实例轴向配合");
+        a.instance_select_group(None);a.assembly_state.instances.source=Some(source.id);fields(&mut a,"C","3250","0","0");commit(&mut a,"预览插入实例");let ci=a.instance_selected().unwrap();
+        a.assembly_state.instances.partner=Some(bi);a.assembly_state.instances.gap="125".into();commit(&mut a,"预览实例轴向配合");
+        a.instance_select_group(None);a.assembly_state.instances.source=Some(source.id);fields(&mut a,"Obstacle","7375","0","0");commit(&mut a,"预览插入实例");let oi=a.instance_selected().unwrap();
+        a.r17e_test_import_static_scene();let motion=a.doc.imported_motion.clone();
+        let old=a.doc.assembly_instances.clone();let orig=a.instance_scene_for_motion().unwrap();
+        let pos=|es:&[EngineeringEntity],id|es.iter().find(|e|e.id==id).unwrap().origin.x.to_decimal_mm();
+        assert_eq!([pos(&orig,ai),pos(&orig,bi),pos(&orig,ci),pos(&orig,oi)],[dec!(1000),dec!(2125),dec!(3250),dec!(7375)]);
+        a.instance_pick(ai);fields(&mut a,"A","2000","0","0");click(&mut a,"实例与位姿");click(&mut a,"预览移动实例");
+        assert!(!a.assembly_state.instances.plan.as_ref().unwrap().blockers.is_empty());assert!(a.commit_instance().is_err());assert_eq!(a.doc.assembly_instances,old);capture(&mut a,"R17E_zh_existing_single_block");click(&mut a,"取消实例预览");
+        click(&mut a,"实例与位姿");click(&mut a,"预览联动平移");let p=a.assembly_state.instances.plan.as_ref().unwrap();assert!(p.blockers.is_empty(),"{:?}",p.blockers);assert_eq!([pos(&p.after.entities,ai),pos(&p.after.entities,bi),pos(&p.after.entities,ci),pos(&p.after.entities,oi)],[dec!(3000),dec!(4125),dec!(5250),dec!(7375)]);assert_eq!(a.doc.assembly_instances,old);capture(&mut a,"R17E_zh_linked_preview");
+        click(&mut a,"取消实例预览");assert_eq!(a.doc.assembly_instances,old);click(&mut a,"实例与位姿");click(&mut a,"预览联动平移");
+        a.assembly_state.instances.coords[0]="2001".into();assert!(a.commit_instance().is_err());assert_eq!(a.doc.assembly_instances,old);click(&mut a,"取消实例预览");
+        a.assembly_state.instances.coords[0]="2000".into();a.doc.workflow.steps[6]=eng_bundle::StepStatus::Done;click(&mut a,"实例与位姿");click(&mut a,"预览联动平移");click(&mut a,"确认实例事务");
+        let current=a.doc.assembly_instances.clone();let es=a.instance_scene_for_motion().unwrap();assert_eq!([pos(&es,ai),pos(&es,bi),pos(&es,ci),pos(&es,oi)],[dec!(3000),dec!(4125),dec!(5250),dec!(7375)]);assert_eq!(current.layout.mates,old.layout.mates);assert_eq!(current.layout.groups,old.layout.groups);assert_eq!(current.layout.instances[0].group,Some(ga));assert_eq!(current.layout.instances[1].group,Some(gb));assert_eq!(a.doc.entities,vec![source.clone()]);assert_eq!(serde_json::to_value(&a.qto).unwrap(),q);assert_eq!(a.doc.workflow.steps[6],eng_bundle::StepStatus::Pending);assert!(a.independent_assembly_ready().is_ok());assert_eq!(a.doc.imported_motion,motion);a.r17e_test_assert_motion_stale();
+        a.ui_lang=UiLang::EnUs;a.sidebar.pages[5]=12;capture(&mut a,"R17E_en_committed_mates");a.ui_lang=UiLang::ZhCn;
+        a.context_history(false);assert_eq!(a.doc.assembly_instances.layout,old.layout);a.context_history(true);assert_eq!(a.doc.assembly_instances.layout,current.layout);
+        let packed=pack_ecp_bundle(&a.export_snapshot()).unwrap();a.replace_document(unpack_ecp_bundle(&packed).unwrap().1);a.switch_module(ModuleId::Assembly);assert_eq!(a.doc.assembly_instances.layout,current.layout);assert!(validate_audit(&a.doc.assembly_instances).is_ok());
+        a.instance_pick(ai);fields(&mut a,"A","4000","0","0");click(&mut a,"实例与位姿");click(&mut a,"预览联动平移");let p=a.assembly_state.instances.plan.as_ref().unwrap();assert!(!p.blockers.is_empty());assert!(p.after.clashes.iter().any(|c|c.overlap_volume_m3==dec!(0.875)));capture(&mut a,"R17E_zh_collision_block");assert!(a.commit_instance().is_err());click(&mut a,"取消实例预览");
+        a.instance_pick(bi);commit(&mut a,"预览固定/解固");a.instance_pick(ai);fields(&mut a,"A","3000","0","0");click(&mut a,"实例与位姿");click(&mut a,"预览联动平移");assert!(a.assembly_state.instances.plan.is_none());assert!(a.assembly_state.instances.error.as_ref().unwrap().contains("固定"));capture(&mut a,"R17E_zh_fixed_reject");
+        a.instance_pick(bi);commit(&mut a,"预览固定/解固");a.instance_pick(ai);fields(&mut a,"A","2500","0","0");a.doc.entities[0].locked_by=Some("reviewer".into());click(&mut a,"实例与位姿");click(&mut a,"预览联动平移");assert!(a.assembly_state.instances.error.as_ref().unwrap().contains("锁定"));a.doc.entities[0].locked_by=None;
+        a.doc.entities[0].dims.height=FixedLength::from_mm(1200);click(&mut a,"预览联动平移");assert!(a.assembly_state.instances.plan.is_none());
+        assert_eq!(a.doc.assembly_instances.layout.mates,old.layout.mates);
+        a.doc.entities[0].dims.height=FixedLength::from_mm(1000);
+        let paused=old.layout.mates[1].axis.as_ref().unwrap().id;a.prepare_instance(Op::ToggleMate(paused));a.commit_instance().unwrap();
+        a.instance_pick(ai);fields(&mut a,"A","1500","0","0");a.ui_lang=UiLang::EnUs;click(&mut a,"Instance & pose");click(&mut a,"Preview linked translation");
+        let p=a.assembly_state.instances.plan.as_ref().unwrap();assert!(p.blockers.is_empty(),"{:?}",p.blockers);assert_eq!([pos(&p.after.entities,ai),pos(&p.after.entities,bi),pos(&p.after.entities,ci),pos(&p.after.entities,oi)],[dec!(2500),dec!(3625),dec!(5250),dec!(7375)]);capture(&mut a,"R17E_en_paused_edge_preview");click(&mut a,"Confirm instance transaction");
+        assert_eq!(a.doc.entities,vec![source]);assert_eq!(serde_json::to_value(&a.qto).unwrap(),q);
+        if let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE"){let d=std::path::PathBuf::from(dir);let report=a.current_instance_report();std::fs::write(d.join("R17E_verified_layout.json"),serde_json::to_vec_pretty(&serde_json::json!({"initial":old,"linked":current,"paused_linked":a.doc.assembly_instances,"report":report})).unwrap()).unwrap();}
     }
     #[test]
     fn graph_integrity_preview_staleness_and_layer_occurrences(){

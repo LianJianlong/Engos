@@ -929,6 +929,26 @@ mod tests{
         crate::compact_ui_tests::full_click(&mut a,&ctx,"导出内部审阅交付包");assert_eq!(r07_packages(&a).len(),1);assert_eq!(a.doc.audit_snapshots[0],frozen);
         crate::compact_ui_tests::full_click(&mut a,&ctx,"取消交付预览");std::fs::remove_dir_all(&a.export_dir).unwrap();std::fs::remove_file(p).unwrap();
     }
+    impl EngCraftDesktopApp{
+        pub(crate) fn r17e_test_import_static_scene(&mut self){
+            // Real XER import and actual explicitly supplied synthetic motion path.
+            self.switch_module(ModuleId::Motion4D);self.motion4d_state.external.space=MotionSpace::Assembly;
+            let p=std::env::temp_dir().join(format!("r17e-{}.xer",Uuid::new_v4()));
+            std::fs::write(&p,super::super::imported_schedule::tests::xer()).unwrap();self.motion4d_state.external.path=p.display().to_string();
+            click(self,"预览导入计划");click(self,"确认4D场景");
+            let id=self.instance_scene_for_motion().unwrap()[0].id;
+            let u=&mut self.motion4d_state.external;u.selected_task=Some("101".into());u.target=Some(id);u.waypoints="0,1000,0,0\n100,-3000,0,0".into();u.move_path=true;
+            click(self,"预览动作与路径");click(self,"确认4D场景");
+            click(self,"动态");click(self,"运行动态路径碰撞扫描");
+            assert!(self.external_completion_check().is_ok());assert_eq!(self.motion_record().unwrap().scenario.space,MotionSpace::Assembly);
+            self.switch_module(ModuleId::Assembly);std::fs::remove_file(p).unwrap();
+        }
+        pub(crate) fn r17e_test_assert_motion_stale(&mut self){
+            self.switch_module(ModuleId::Motion4D);assert!(self.motion_record().is_none());assert!(self.external_completion_check().is_err());
+            assert!(self.external_audit_evidence()["dynamic_sample_scan"].is_null());assert_eq!(self.external_audit_evidence()["state"],"stale_or_invalid_import");
+            capture(self,"R17E_zh_4d_stale");self.switch_module(ModuleId::Assembly);
+        }
+    }
     #[test]
     fn r06_actual_ribbon_rebind_add_rotate_delete_and_reopen(){
         let mut a=fixture();a.doc.entities.truncate(1);a.recompute_all();let source=a.doc.entities[0].clone();
