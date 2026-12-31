@@ -459,7 +459,13 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
         }
 
         // ===== DRAWING COMMANDMANAGER =====
-        SwIcon::DrawingSheet | SwIcon::ViewPaletteIcon => {
+        SwIcon::DrawingSheet => {
+            painter.add(Shape::convex_polygon(vec![p(0.18,0.07),p(0.68,0.07),p(0.85,0.25),p(0.85,0.92),p(0.18,0.92)],Color32::WHITE,sb));
+            painter.line_segment([p(0.68,0.07),p(0.68,0.25)],sblue);painter.line_segment([p(0.68,0.25),p(0.85,0.25)],sblue);
+            painter.rect_stroke(Rect::from_min_max(p(0.29,0.36),p(0.73,0.69)),Rounding::ZERO,sblue);
+            painter.line_segment([p(0.29,0.79),p(0.72,0.79)],s1);
+        }
+        SwIcon::ViewPaletteIcon => {
             painter.rect(Rect::from_min_max(p(0.10, 0.14), p(0.90, 0.86)), Rounding::ZERO, Color32::WHITE, s1);
             painter.rect(Rect::from_min_max(p(0.18, 0.22), p(0.48, 0.48)), Rounding::ZERO, ICON_BLUE_LIGHT, Stroke::new(1.0_f32, ICON_BLUE_DARK));
             painter.rect(Rect::from_min_max(p(0.18, 0.54), p(0.48, 0.78)), Rounding::ZERO, ICON_GREY_LIGHT, Stroke::new(1.0_f32, ICON_GREY));

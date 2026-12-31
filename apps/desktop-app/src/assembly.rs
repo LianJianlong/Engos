@@ -274,8 +274,7 @@ impl EngCraftDesktopApp {
             .rounding(Rounding::same(3.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .button(RichText::new(crate::localize::tr(ui.ctx(),"✓ 刷新校验")).strong().color(SW_OK))
+                    if crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"✓ 刷新校验",true,false)
                         .clicked()
                     {
                         self.refresh_document();

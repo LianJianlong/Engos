@@ -1025,7 +1025,7 @@ impl EngCraftDesktopApp {
                 length: FixedLength::from_mm(2600),
             }),
         );
-        self.notify("旋转凸台已生成: Ø1400×2600mm SS316L 压力缓冲罐 (Exact-nm)", false);
+        self.notify("已添加罐体Draft示例；轴向、壁厚和压力设计待核", false);
     }
 
     fn create_lofted_duct_feature(&mut self) {
@@ -1069,7 +1069,7 @@ impl EngCraftDesktopApp {
             // 地块规划
             "site_retaining_wall" => {
                 self.spawn_quick_entity("Site Retaining Wall", "Site-Civil", EntityCategory::BimWall, 200, 200, 0, 14000, 450, 2800, "mat-rc-c40", "#64748b", None);
-                self.notify("地块规划: 已生成 14m 悬臂式钢筋混凝土挡土墙 (Exact-nm)", false);
+                self.notify("已添加挡土墙Draft矩形示例；悬臂及基础构造待核", false);
             }
             "site_trench" => {
                 self.spawn_quick_entity("Site Utility Trench", "Site-Civil", EntityCategory::SiteEarthworks, 1200, 900, -600, 12000, 1600, 900, "mat-fill-gran", "#0ea5e9", None);
@@ -1086,39 +1086,39 @@ impl EngCraftDesktopApp {
             }
             "bim_curtain_wall" => {
                 self.spawn_quick_entity("Unitized Glass Curtain Wall", "Envelope", EntityCategory::BimCurtainWall, 1200, 1200, 300, 13600, 180, 4500, "mat-pir-panel", "#38bdf8", None);
-                self.notify("建筑结构: 已生成单元式玻璃幕墙立面 13600×4500mm", false);
+                self.notify("已添加幕墙Draft矩形示例；玻璃及框材构造待核", false);
             }
             // 道路工程
             "road_subgrade" => {
                 self.spawn_quick_entity("Road Asphalt Carriageway", "Road-Corridor", EntityCategory::BimSlab, 0, 1200, 0, 18000, 7500, 650, "mat-rc-c40", "#334155", None);
-                self.notify("道路工程: 已生成 7.5m 双向两车道沥青路基结构层", false);
+                self.notify("已添加路面Draft矩形层示例；实际材料和分层待核", false);
             }
             "road_barrier" => {
                 self.spawn_quick_entity("Road Concrete Jersey Barrier", "Road-Corridor", EntityCategory::BimWall, 0, 8800, 650, 18000, 500, 1100, "mat-rc-c40", "#94a3b8", None);
-                self.notify("道路工程: 已生成 18m 混凝土防撞护栏 (Jersey Barrier)", false);
+                self.notify("已添加护栏Draft矩形示例；Jersey截面待核", false);
             }
             // 桥梁工程
             "bridge_box_girder" => {
                 self.spawn_quick_entity("Prestressed Box Girder", "Bridge-Super", EntityCategory::BimBeam, 1000, 3400, 4800, 14000, 3200, 1800, "mat-rc-c40", "#475569", None);
-                self.notify("桥梁工程: 已生成 14m 跨预应力混凝土箱梁 (3200×1800mm)", false);
+                self.notify("已添加箱梁Draft矩形外形；空腔、壁厚、预应力及工程量待核", false);
             }
             "bridge_pier" => {
                 self.spawn_quick_entity("Bridge Pier & Cap Beam", "Bridge-Sub", EntityCategory::BimColumn, 7200, 3900, 0, 1800, 2200, 4800, "mat-rc-c40", "#64748b", None);
-                self.notify("桥梁工程: 已生成桥墩及盖梁 1800×2200×4800mm", false);
+                self.notify("已添加桥墩Draft矩形示例；盖梁构造待核", false);
             }
             // 制造业 / 机电撬块
             "mfg_pump_skid" => {
                 self.spawn_quick_entity("Prefab Pump Skid Module", "MEP-Skids", EntityCategory::MepSkidFrame, 9600, 2600, 300, 4800, 2200, 2200, "mat-s355-steel", "#0284c7", None);
-                self.notify("制造业: 已生成 4800×2200×2200mm 模块化水泵钢结构撬块 (满足 40ft DfMA)", false);
+                self.notify("已添加水泵撬块Draft外形；设备及框材配置待核", false);
             }
             "mfg_busway" => {
                 self.spawn_quick_entity("3200A EMC Busway Trunking", "MEP-Elec", EntityCategory::MepCableTray, 2400, 6400, 3600, 10400, 420, 280, "mat-cu-busway", "#d97706", None);
-                self.notify("制造业: 已生成 3200A 屏蔽铜母线槽 (EMC SE≥65dB)", false);
+                self.notify("已添加母线槽Draft外形；额定载流和EMC性能未验证", false);
             }
             // 综合管廊
             _ => {
                 self.spawn_quick_entity("Multi-Utility Corridor Module", "Integrated-MEP", EntityCategory::MepSkidFrame, 3000, 4800, 300, 9000, 2600, 2400, "mat-s355-steel", "#0d9488", None);
-                self.notify("综合工程: 已生成全专业综合管廊模块 (建筑+暖通+给排水+强电)", false);
+                self.notify("已添加管廊Draft矩形外形；各专业实际构件待核", false);
             }
         }
     }
@@ -1383,44 +1383,45 @@ impl EngCraftDesktopApp {
                                                     ui.separator();
                                                     ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("{} — 快速参数构件", crate::localize::industry_label(self.active_industry,self.ui_lang)))).strong().size(11.0).color(SW_BLUE));
                                                     ui.separator();
-                                                    match self.active_industry {
+                                                    ui.small(if self.ui_lang==UiLang::EnUs{"Legacy examples: directly add draft geometry. Verify dimensions, material and quantity; not certified equipment or detailed sectional geometry."}else{"旧模板：直接添加Draft示例；尺寸、材料、数量需复核，非核定设备或详细截面。"});
+                                                    ui.horizontal_wrapped(|ui|{match self.active_industry {
                                                         IndustrySector::SitePlanning => {
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 14m 悬臂式挡土墙 (Exact-nm)")).clicked() { self.spawn_industry_preset("site_retaining_wall"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 12m 综合管网土方沟槽")).clicked() { self.spawn_industry_preset("site_trench"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"刷新竖向标高与挖填方平衡")).clicked() {
+                                                            if crate::icons::action_button(ui,SwIcon::ExtrudeBoss,"挡土墙示例（构造待核）",true,false).clicked() { self.spawn_industry_preset("site_retaining_wall"); }
+                                                            if crate::icons::action_button(ui,SwIcon::ExtrudeCut,"综合沟槽示例",true,false).clicked() { self.spawn_industry_preset("site_trench"); }
+                                                            if crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"刷新竖向标高与挖填方平衡",true,false).clicked() {
                                                                 self.recompute_all();
                                                                 self.notify(format!("土方平衡: 挖 {}m³ / 填 {}m³", self.earthworks_res.cut_volume_m3, self.earthworks_res.fill_volume_m3), false);
                                                             }
                                                         }
                                                         IndustrySector::BuildingStructure => {
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 C40 核心剪力墙 (6000×300×4500)")).clicked() { self.spawn_industry_preset("bim_shear_wall"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 13.6m 跨框架主梁 (400×750)")).clicked() { self.spawn_industry_preset("bim_beam"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成单元式玻璃幕墙立面")).clicked() { self.spawn_industry_preset("bim_curtain_wall"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"当前墙体原生贯通洞口 1200×1000（待计量复核）")).clicked() { self.add_opening_cut_selected(); }
+                                                            if crate::icons::action_button(ui,SwIcon::DrawingSheet,"C40剪力墙示例",true,false).clicked() { self.spawn_industry_preset("bim_shear_wall"); }
+                                                            if crate::icons::action_button(ui,SwIcon::ExtrudeBoss,"矩形主梁示例",true,false).clicked() { self.spawn_industry_preset("bim_beam"); }
+                                                            if crate::icons::action_button(ui,SwIcon::Grid,"幕墙矩形示例（构造待核）",true,false).clicked() { self.spawn_industry_preset("bim_curtain_wall"); }
+                                                            if crate::icons::action_button(ui,SwIcon::HoleWizard,"当前墙体原生贯通洞口 1200×1000（待计量复核）",true,false).clicked() { self.add_opening_cut_selected(); }
                                                         }
                                                         IndustrySector::Roadway => {
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 7.5m 双向沥青路基结构层")).clicked() { self.spawn_industry_preset("road_subgrade"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 18m 混凝土防撞护栏 (Jersey)")).clicked() { self.spawn_industry_preset("road_barrier"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成道路排水管沟 (Exact-nm)")).clicked() { self.spawn_industry_preset("site_trench"); }
+                                                            if crate::icons::action_button(ui,SwIcon::DrawingSheet,"路面矩形层示例（材料待核）",true,false).clicked() { self.spawn_industry_preset("road_subgrade"); }
+                                                            if crate::icons::action_button(ui,SwIcon::ExtrudeBoss,"防撞护栏示例（截面待核）",true,false).clicked() { self.spawn_industry_preset("road_barrier"); }
+                                                            if crate::icons::action_button(ui,SwIcon::ExtrudeCut,"道路排水沟槽示例",true,false).clicked() { self.spawn_industry_preset("site_trench"); }
                                                         }
                                                         IndustrySector::Bridge => {
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 14m 跨预应力箱梁 (3200×1800)")).clicked() { self.spawn_industry_preset("bridge_box_girder"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成桥墩与盖梁 (1800×2200×4800)")).clicked() { self.spawn_industry_preset("bridge_pier"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"静力解析（仅实心矩形梁）")).clicked() { self.run_sim_for_selected(SimulationDomain::PhysicalStructural); }
+                                                            if crate::icons::action_button(ui,SwIcon::ShellHollow,"箱梁外包尺寸示例（截面待核）",true,false).clicked() { self.spawn_industry_preset("bridge_box_girder"); }
+                                                            if crate::icons::action_button(ui,SwIcon::InsertComponent,"桥墩矩形示例（盖梁待核）",true,false).clicked() { self.spawn_industry_preset("bridge_pier"); }
+                                                            if crate::icons::action_button(ui,SwIcon::FeaStress,"静力解析（仅实心矩形梁）",true,false).clicked() { self.run_sim_for_selected(SimulationDomain::PhysicalStructural); }
                                                         }
                                                         IndustrySector::Manufacturing => {
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成模块化水泵钢撬块 (40ft DfMA)")).clicked() { self.spawn_industry_preset("mfg_pump_skid"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 DN200 SS316L 扫描管线")).clicked() { self.create_swept_pipe_feature(); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 Ø1400 旋转压力缓冲罐")).clicked() { self.create_revolved_tank_feature(); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 3200A 屏蔽铜母线槽 (EMC)")).clicked() { self.spawn_industry_preset("mfg_busway"); }
+                                                            if crate::icons::action_button(ui,SwIcon::AssemblyMates,"水泵撬块外形示例",true,false).clicked() { self.spawn_industry_preset("mfg_pump_skid"); }
+                                                            if crate::icons::action_button(ui,SwIcon::SweepBoss,"DN200直管示例",true,false).clicked() { self.create_swept_pipe_feature(); }
+                                                            if crate::icons::action_button(ui,SwIcon::RevolveBoss,"Ø1400罐体示例（轴向待核）",true,false).clicked() { self.create_revolved_tank_feature(); }
+                                                            if crate::icons::action_button(ui,SwIcon::FeaEmc,"母线槽外形示例（性能待核）",true,false).clicked() { self.spawn_industry_preset("mfg_busway"); }
                                                         }
                                                         IndustrySector::Comprehensive => {
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成全专业综合管廊模块")).clicked() { self.spawn_industry_preset("integrated_corridor"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 C40 核心剪力墙 (BIM)")).clicked() { self.spawn_industry_preset("bim_shear_wall"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成模块化水泵撬块 (MEP)")).clicked() { self.spawn_industry_preset("mfg_pump_skid"); }
-                                                            if ui.button(crate::localize::tr(ui.ctx(),"生成 14m 预应力箱梁 (Bridge)")).clicked() { self.spawn_industry_preset("bridge_box_girder"); }
+                                                            if crate::icons::action_button(ui,SwIcon::TreeAssembly,"综合管廊外形示例",true,false).clicked() { self.spawn_industry_preset("integrated_corridor"); }
+                                                            if crate::icons::action_button(ui,SwIcon::DrawingSheet,"C40剪力墙示例",true,false).clicked() { self.spawn_industry_preset("bim_shear_wall"); }
+                                                            if crate::icons::action_button(ui,SwIcon::AssemblyMates,"水泵撬块外形示例",true,false).clicked() { self.spawn_industry_preset("mfg_pump_skid"); }
+                                                            if crate::icons::action_button(ui,SwIcon::ShellHollow,"箱梁外包尺寸示例（截面待核）",true,false).clicked() { self.spawn_industry_preset("bridge_box_girder"); }
                                                         }
-                                                    }
+                                                    }});
                                                 },
                                             );
                                             ui.separator();
@@ -1436,12 +1437,12 @@ impl EngCraftDesktopApp {
                                                 ModuleId::Qto => {
                                                     // Authentic SOLIDWORKS Evaluate + Zero-Float NRM2 QTO Toolbar (13 Tools)
                                                     sw_ribbon_flyout_btn(ui, "fly_qto_meas", SwIcon::QtoMeasure, "测量", false, is_demo("qto_meas"), |ui| {
-                                                        if ui.button(crate::localize::tr(ui.ctx(),"精确三维尺寸测量 (Exact-nm)")).clicked() {
+                                                        if crate::icons::action_button(ui,SwIcon::QtoMeasure,"构件尺寸测量",true,false).clicked() {
                                                             if let Some(sel) = self.selected_id.and_then(|id| self.doc.entities.iter().find(|e| e.id == id)) {
                                                                 self.notify(format!("精确测量 ({}): L={}mm × W={}mm × H={}mm", sel.name, sel.dims.length.to_decimal_mm(), sel.dims.width.to_decimal_mm(), sel.dims.height.to_decimal_mm()), false);
                                                             } else {self.notify("请先选择待测构件",true);}
                                                         }
-                                                        if ui.button(crate::localize::tr(ui.ctx(),"空间最小净距 / 干涉检测")).clicked() { self.measure_clearance(); }
+                                                        if crate::icons::action_button(ui,SwIcon::ClearanceCheck,"空间最小净距 / 干涉检测",true,false).clicked() { self.measure_clearance(); }
                                                     });
                                                     if sw_ribbon_btn(ui, SwIcon::MassScale, "质量属性", false).clicked() {
                                                         self.drawer_open = true;
@@ -1526,11 +1527,11 @@ impl EngCraftDesktopApp {
                                                     sw_ribbon_flyout_btn(ui, "fly_cost_fee", SwIcon::InsertComponent, "新增费用", false, is_demo("cost_fee"), |ui| {
                                                         ui.label(RichText::new(crate::localize::tr(ui.ctx(),"快捷追加工程费用子目")).strong().size(11.0).color(SW_BLUE));
                                                         ui.separator();
-                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 间接与措施费 (Indirects 3.5%)")).clicked() { self.add_quick_custom_fee("CUST-IND", "Site Indirects & Preliminaries", "Indirects", dec!(3.5)); }
-                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 企业管理费 (Management 4.0%)")).clicked() { self.add_quick_custom_fee("CUST-MGT", "HQ Management Overhead", "Overheads", dec!(4.0)); }
-                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 风险包干费 (Risk 5.0%)")).clicked() { self.add_quick_custom_fee("CUST-RSK", "EPC Risk & Escalation", "Risk", dec!(5.0)); }
-                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 试验检测费 (Testing 1.2%)")).clicked() { self.add_quick_custom_fee("CUST-TST", "Third-Party NDT & Commissioning", "Testing", dec!(1.2)); }
-                                                        if ui.button(crate::localize::tr(ui.ctx(),"+ 暂列金 / 利润 (Provisional 2.0%)")).clicked() { self.add_quick_custom_fee("CUST-PRV", "Employer Provisional Sum", "Provisional", dec!(2.0)); }
+                                                        if crate::icons::action_button(ui,SwIcon::TreeFolder,"间接与措施费候选 3.5%",true,false).clicked() { self.add_quick_custom_fee("CUST-IND", "Site Indirects & Preliminaries", "Indirects", dec!(3.5)); }
+                                                        if crate::icons::action_button(ui,SwIcon::CostingBoq,"企业管理费候选 4.0%",true,false).clicked() { self.add_quick_custom_fee("CUST-MGT", "HQ Management Overhead", "Overheads", dec!(4.0)); }
+                                                        if crate::icons::action_button(ui,SwIcon::RuleBolt,"风险包干费候选 5.0%",true,false).clicked() { self.add_quick_custom_fee("CUST-RSK", "EPC Risk & Escalation", "Risk", dec!(5.0)); }
+                                                        if crate::icons::action_button(ui,SwIcon::ProbeSensor,"试验检测费候选 1.2%",true,false).clicked() { self.add_quick_custom_fee("CUST-TST", "Third-Party NDT & Commissioning", "Testing", dec!(1.2)); }
+                                                        if crate::icons::action_button(ui,SwIcon::CurrencyFx,"暂列金候选 2.0%",true,false).clicked() { self.add_quick_custom_fee("CUST-PRV", "Employer Provisional Sum", "Provisional", dec!(2.0)); }
                                                     });
                                                     if sw_ribbon_btn(ui, SwIcon::DualTags, "CBS汇总", self.left_tab == LeftTab::CbsCost).clicked() {
                                                         self.left_pane_visible = true;
@@ -1625,6 +1626,62 @@ impl EngCraftDesktopApp {
                         );
                     });
             });
+    }
+}
+
+impl EngCraftDesktopApp {
+    pub(crate) fn welcome_window(&mut self,ctx:&egui::Context){
+        if self.welcome_open {
+            let mut open = self.welcome_open;
+            egui::Window::new(crate::localize::tr(ctx,"欢迎使用 Engos")).id(egui::Id::new("engos-welcome-dialog"))
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .show(ctx, |ui| {
+                    ui.menu_button(crate::localize::tr(ui.ctx(),"新建空白工程"),|ui|{
+                        ui.label(crate::localize::tr(ui.ctx(),"确认后保护当前已确认工程；未确认候选将阻止操作。"));
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::NewDoc,"确认新建空白工程",true,false).clicked(){self.start_project();self.welcome_open=false;ui.close_menu();}
+                    });
+                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"选择文档与工程视图模式 (零浮点 i128 nm 内核):")).strong());
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if sw_ribbon_btn(ui, SwIcon::ExtrudeBoss, "零件 / 特征", false).clicked() {
+                            self.vp.mode = ViewportMode::Single3D;
+                            self.switch_module(ModuleId::Features);
+                            self.welcome_open = false;
+                        }
+                        if sw_ribbon_btn(ui, SwIcon::AssemblyMates, "装配体", false).clicked() {
+                            self.vp.mode = ViewportMode::Single3D;
+                            self.switch_module(ModuleId::Assembly);
+                            self.welcome_open = false;
+                        }
+                        if sw_ribbon_btn(ui, SwIcon::DrawingSheet, "2D工程图", false).clicked() {
+                            self.switch_module(ModuleId::Drawing2D);
+                            self.welcome_open = false;
+                        }
+                        if sw_ribbon_btn(ui, SwIcon::QuadViews, "3D四视图", false).clicked() {
+                            self.vp.mode = ViewportMode::QuadView3D;
+                            self.welcome_open = false;
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::OpenFolder,"打开本地工程包 (.ecp)",true,false).clicked() {
+                            self.load_local_ecp();
+                            self.welcome_open = false;
+                        }
+                        if crate::icons::action_button(ui,crate::icons::SwIcon::AiSparkCube,"AI 自然语言快速建模",true,false).clicked() {
+                            self.task_tab = TaskTab::Ai;
+                            self.welcome_open = false;
+                        }
+                    });
+                });
+            if !open {
+                self.welcome_open = false;
+            }
+        }
     }
 }
 
@@ -1849,10 +1906,8 @@ impl eframe::App for EngCraftDesktopApp {
                                     self.left_tab = LeftTab::DisplayMgr;
                                 }
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let dp_arrow = if self.display_pane_open { "«" } else { "»" };
-                                    if ui
-                                        .small_button(RichText::new(dp_arrow).strong().size(11.0))
-                                        .on_hover_text(crate::localize::tr(ui.ctx(),"展开 / 折叠 Display Pane 显示窗格"))
+                                    let dp_icon = if self.display_pane_open { SwIcon::Previous } else { SwIcon::StepForward };
+                                    if sw_icon_btn(ui,dp_icon,14.,self.display_pane_open,"展开 / 折叠 Display Pane 显示窗格")
                                         .clicked()
                                     {
                                         self.display_pane_open = !self.display_pane_open;
@@ -1948,7 +2003,7 @@ impl eframe::App for EngCraftDesktopApp {
                                             ui.label(RichText::new(&k).monospace().size(10.5));
                                             let buf = self.param_drafts.entry(k.clone()).or_default();
                                             ui.add(egui::TextEdit::singleline(buf).desired_width(82.0));
-                                            if ui.small_button(crate::localize::tr(ui.ctx(),"应用")).clicked() {
+                                            if crate::icons::action_button_target(ui,SwIcon::CheckOk,"应用参数表达式",&k,"应用",true,false).clicked() {
                                                 apply_req = Some((k.clone(), buf.clone()));
                                             }
                                         });
@@ -2022,13 +2077,13 @@ impl eframe::App for EngCraftDesktopApp {
                                         .color(SW_MUTED),
                                     );
                                     ui.horizontal(|ui| {
-                                        if ui.button(crate::localize::tr(ui.ctx(),"全部显示")).clicked() {
+                                        if crate::icons::action_button(ui,SwIcon::EyeVisible,"全部显示",true,false).clicked() {
                                             self.hidden_ids.clear();
                                         }
-                                        if ui.button(crate::localize::tr(ui.ctx(),"重置透明")).clicked() {
+                                        if crate::icons::action_button(ui,SwIcon::BeachBallAppearance,"重置透明",true,false).clicked() {
                                             self.transparent_ids.clear();
                                         }
-                                        if ui.button(crate::localize::tr(ui.ctx(),"回退复位")).clicked() {
+                                        if crate::icons::action_button(ui,SwIcon::Redo,"回退复位",true,false).clicked() {
                                             self.rollback_limit = self.doc.entities.len();
                                         }
                                     });
@@ -2093,7 +2148,7 @@ impl eframe::App for EngCraftDesktopApp {
                                 };
                                 ui.label(RichText::new(crate::localize::tr(ui.ctx(),title)).strong());
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.small_button("×").clicked() {
+                                    if sw_icon_btn(ui,SwIcon::ClearX,14.,false,"关闭任务窗格").clicked() {
                                         self.task_tab = TaskTab::None;
                                     }
                                     let pin_lbl = if self.task_pinned { "已固定" } else { "固定" };
@@ -2111,23 +2166,23 @@ impl eframe::App for EngCraftDesktopApp {
                                 Self::group_box(ui, crate::localize::tr(ui.ctx(),"标准工程视图与多视口切换"), |ui| {
                                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"参考 SOLIDWORKS View Palette，一键切换视图或生成 2D 工程图：")).size(10.5).color(SW_MUTED));
                                     ui.add_space(4.0);
-                                    if ui.button(crate::localize::tr(ui.ctx(),"■ 打开 2D 工程图图纸 (ISO A3 三视图)")).clicked() {
+                                    if crate::icons::action_button(ui,SwIcon::DrawingSheet,"打开工程图工作区",true,false).clicked() {
                                         self.switch_module(ModuleId::Drawing2D);
                                     }
-                                    if ui.button(crate::localize::tr(ui.ctx(),"■ 切换 3D 四视图分屏 (Quad Viewport)")).clicked() {
+                                    if crate::icons::action_button(ui,SwIcon::QuadViews,"打开3D四视图",true,false).clicked() {
                                         self.vp.mode = ViewportMode::QuadView3D;
                                     }
                                     ui.separator();
                                     ui.horizontal(|ui| {
-                                        if ui.button(crate::localize::tr(ui.ctx(),"等轴测 (ISO)")).clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.reset_home(); }
-                                        if ui.button(crate::localize::tr(ui.ctx(),"俯视 (Top)")).clicked() { self.vp.orient([0,0,1]); }
+                                        if crate::icons::action_button(ui,SwIcon::ViewCubeIcon,"等轴测 (ISO)",true,false).clicked() { self.vp.mode = ViewportMode::Single3D; self.vp.reset_home(); }
+                                        if crate::icons::action_button(ui,SwIcon::RefPlane,"俯视 (Top)",true,false).clicked() { self.vp.orient([0,0,1]); }
                                     });
                                     ui.horizontal(|ui| {
-                                        if ui.button(crate::localize::tr(ui.ctx(),"前视 (Front)")).clicked() { self.vp.orient([0,-1,0]); }
-                                        if ui.button(crate::localize::tr(ui.ctx(),"右视 (Right)")).clicked() { self.vp.orient([1,0,0]); }
+                                        if crate::icons::action_button(ui,SwIcon::ProjectedView,"前视 (Front)",true,false).clicked() { self.vp.orient([0,-1,0]); }
+                                        if crate::icons::action_button(ui,SwIcon::DatumFeature,"右视 (Right)",true,false).clicked() { self.vp.orient([1,0,0]); }
                                     });
                                     ui.separator();
-                                    if ui.button(crate::localize::tr(ui.ctx(),"模型水平截面 DXF（源坐标）")).clicked() {
+                                    if crate::icons::action_button(ui,SwIcon::DxfConvert,"模型水平截面 DXF（源坐标）",true,false).clicked() {
                                         self.export_format("dxf-sections");
                                     }
                                 });
@@ -2146,10 +2201,10 @@ impl eframe::App for EngCraftDesktopApp {
                                     }
                                     ui.separator();
                                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"快捷实体显示控制")).strong().size(11.0));
-                                    if ui.button(crate::localize::tr(ui.ctx(),"切换 Z 向剖面视图 (Section View)")).clicked() {
+                                    if crate::icons::action_button(ui,SwIcon::SectionCut,"切换 Z 向剖面视图 (Section View)",true,false).clicked() {
                                         self.vp.section_view_enabled = !self.vp.section_view_enabled;
                                     }
-                                    if ui.button(crate::localize::tr(ui.ctx(),"恢复全部隐藏与半透明实体")).clicked() {
+                                    if crate::icons::action_button(ui,SwIcon::EyeVisible,"恢复全部隐藏与半透明实体",true,false).clicked() {
                                         self.hidden_ids.clear();
                                         self.transparent_ids.clear();
                                         self.rollback_limit = self.doc.entities.len();
@@ -2168,7 +2223,7 @@ impl eframe::App for EngCraftDesktopApp {
                             TaskTab::Dxf => {
                                 Self::group_box(ui, crate::localize::tr(ui.ctx(),"2D DXF 矢量解析 → 参数化 3D"), |ui| {
                                     ui.add(egui::TextEdit::multiline(&mut self.dxf_text).font(egui::TextStyle::Monospace).desired_rows(12).desired_width(f32::INFINITY));
-                                    if ui.button(crate::localize::tr(ui.ctx(),"预览 DXF 重建")).clicked(){self.preview_dxf(&self.dxf_text.clone());}
+                                    if crate::icons::action_button(ui,SwIcon::DxfConvert,"预览 DXF 重建",true,false).clicked(){self.preview_dxf(&self.dxf_text.clone());}
                                     self.proposal_controls(ui);
                                 });
                             }
@@ -2387,8 +2442,8 @@ impl eframe::App for EngCraftDesktopApp {
                                         cols[0].label(RichText::new(crate::localize::tr_message(&loc_ctx,format!("{}: {} {} (筛查限值 {})",crate::localize::tr_message(&loc_ctx,&sim.primary_metric_name),sim.primary_value,sim.primary_unit,sim.allowable_limit))).monospace().strong().color(if sim.passed { SW_OK } else { SW_ERR }));
                                         cols[0].label(RichText::new(format!("{}: {} {}", crate::localize::tr_message(&loc_ctx,&sim.secondary_metric_name),sim.secondary_value, sim.secondary_unit)).monospace());
                                         cols[0].label(crate::localize::tr_message(&loc_ctx,&sim.summary));
-                                        if cols[0].button(crate::localize::tr(&loc_ctx,if sim.plate.is_some(){"导出解析计算明细"}else{"导出未执行的复核模板"})).clicked(){self.export_solver();}
-                                        if cols[0].button(crate::localize::tr(&loc_ctx,"导出完整计算记录 JSON")).clicked(){self.export_current_case();}
+                                        if crate::icons::action_button(&mut cols[0],SwIcon::ExportArrow,if sim.plate.is_some(){"导出解析计算明细"}else{"导出未执行的复核模板"},true,false).clicked(){self.export_solver();}
+                                        if crate::icons::action_button(&mut cols[0],SwIcon::SaveDisk,"导出完整计算记录 JSON",true,false).clicked(){self.export_current_case();}
                                         cols[1].label(RichText::new(crate::localize::tr(&loc_ctx,if sim.plate.is_some(){"解析计算记录（非有限元结果）"}else{"未执行的外部求解器模板（非求解结果）"})).strong());
                                         cols[1].add(
                                             egui::TextEdit::multiline(&mut sim.solver_deck_preview.clone())
@@ -2518,58 +2573,7 @@ impl eframe::App for EngCraftDesktopApp {
                 );
             });
 
-        // Official SOLIDWORKS 2026 Welcome Dialog Box (Part / Assembly / Drawing Quick Switcher)
-        if self.welcome_open {
-            let mut open = self.welcome_open;
-            egui::Window::new(crate::localize::tr(ctx,"欢迎使用 Engos")).id(egui::Id::new("engos-welcome-dialog"))
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-                .show(ctx, |ui| {
-                    ui.menu_button(crate::localize::tr(ui.ctx(),"新建空白工程"),|ui|{
-                        ui.label(crate::localize::tr(ui.ctx(),"确认后保护当前已确认工程；未确认候选将阻止操作。"));
-                        if crate::icons::action_button(ui,crate::icons::SwIcon::NewDoc,"确认新建空白工程",true,false).clicked(){self.start_project();ui.close_menu();}
-                    });
-                    ui.label(RichText::new(crate::localize::tr(ui.ctx(),"选择文档与工程视图模式 (零浮点 i128 nm 内核):")).strong());
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        if sw_ribbon_btn(ui, SwIcon::ExtrudeBoss, "零件 / 特征", false).clicked() {
-                            self.vp.mode = ViewportMode::Single3D;
-                            self.switch_module(ModuleId::Features);
-                            self.welcome_open = false;
-                        }
-                        if sw_ribbon_btn(ui, SwIcon::AssemblyMates, "装配体", false).clicked() {
-                            self.vp.mode = ViewportMode::Single3D;
-                            self.switch_module(ModuleId::Assembly);
-                            self.welcome_open = false;
-                        }
-                        if sw_ribbon_btn(ui, SwIcon::DrawingSheet, "2D工程图", false).clicked() {
-                            self.switch_module(ModuleId::Drawing2D);
-                            self.welcome_open = false;
-                        }
-                        if sw_ribbon_btn(ui, SwIcon::QuadViews, "3D四视图", false).clicked() {
-                            self.vp.mode = ViewportMode::QuadView3D;
-                            self.welcome_open = false;
-                        }
-                    });
-                    ui.add_space(6.0);
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        if crate::icons::action_button(ui,crate::icons::SwIcon::OpenFolder,"打开本地工程包 (.ecp)",true,false).clicked() {
-                            self.load_local_ecp();
-                            self.welcome_open = false;
-                        }
-                        if crate::icons::action_button(ui,crate::icons::SwIcon::AiSparkCube,"AI 自然语言快速建模",true,false).clicked() {
-                            self.task_tab = TaskTab::Ai;
-                            self.welcome_open = false;
-                        }
-                    });
-                });
-            if !open {
-                self.welcome_open = false;
-            }
-        }
+        self.welcome_window(ctx);
 
         // Independent instances never dispatch design source editing actions.
         if self.external_mode(){if let ViewportAction::SelectEntity(id)=vp_action{self.selected_id=Some(id);}return;}

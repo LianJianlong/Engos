@@ -14,9 +14,7 @@ impl EngCraftDesktopApp {
                     .chars()
                     .all(|c| c.is_alphanumeric() || "_- ".contains(c));
             let file = format!("{base}.ecp");
-            if ui
-                .add_enabled(valid, egui::Button::new(crate::localize::tr(ui.ctx(),"另存为新文件")))
-                .clicked()
+            if crate::icons::action_button_target(ui,SwIcon::SaveDisk,"另存为新文件",&file,crate::localize::tr(ui.ctx(),"另存为新文件"),valid,false).clicked()
             {
                 let result = (|| -> Result<(), String> {
                     let bytes =
@@ -33,12 +31,7 @@ impl EngCraftDesktopApp {
                 }
                 ui.close_menu();
             }
-            if ui
-                .add_enabled(
-                    valid && self.export_dir.join(&file).is_file(),
-                    egui::Button::new(crate::localize::tr(ui.ctx(),"打开此文件")),
-                )
-                .clicked()
+            if crate::icons::action_button_target(ui,SwIcon::OpenFolder,"打开此文件",&file,crate::localize::tr(ui.ctx(),"打开此文件"),valid && self.export_dir.join(&file).is_file(),false).clicked()
             {
                 self.open_project(file);
                 ui.close_menu();

@@ -469,7 +469,7 @@ impl EngCraftDesktopApp {
                                                     key = k.into();
                                                     val = value.clone();
                                                 }
-                                                if ui.small_button(crate::localize::tr(ui.ctx(),"删除")).clicked() {
+                                                if crate::icons::action_button_target(ui,SwIcon::Trash,"删除构件自定义字段",k,crate::localize::tr(ui.ctx(),"删除"),true,false).clicked() {
                                                     action = Some((k.to_owned(), None));
                                                 }
                                             });
@@ -485,7 +485,7 @@ impl EngCraftDesktopApp {
                                             .hint_text(crate::localize::tr(ui.ctx(),"属性值"))
                                             .desired_width(f32::INFINITY),
                                     );
-                                    if ui.small_button(crate::localize::tr(ui.ctx(),"添加 / 更新同名属性")).clicked() {
+                                    if crate::icons::action_button_target(ui,SwIcon::CheckOk,"添加 / 更新同名属性",&key,crate::localize::tr(ui.ctx(),"添加 / 更新同名属性"),true,false).clicked() {
                                         action = Some((key.clone(), Some(val.clone())));
                                     }
                                     if let Some((name, value)) = action {
@@ -624,7 +624,8 @@ fn tree_branches_expand_for_each_component() {
         frame(vec![]);
     }
     let out = frame(vec![]);
-    assert!(out.shapes.iter().any(
+    assert!(crate::action_help::test_position(&ctx,"添加 / 更新同名属性").is_some());
+    assert!(!out.shapes.iter().any(
         |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("更新同名属性"))
     ));
     assert_eq!(a.selected_id, Some(e.id));

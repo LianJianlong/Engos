@@ -49,7 +49,9 @@ impl EngCraftDesktopApp {
                         continue;
                     }
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button(crate::localize::tr(ui.ctx(),name)).clicked() {
+                        let target=crate::localize::tr(ui.ctx(),name).to_owned();
+                        ui.label(&target);
+                        if crate::icons::action_button_target(ui,SwIcon::InsertComponent,"预览设计库占位", &target,&target,true,false).clicked() {
                             let [x, y, z] = self.catalog.position.map(i128::from);
                             let e = EngineeringEntity {
                                 id: Uuid::new_v4(),
@@ -87,7 +89,7 @@ impl EngCraftDesktopApp {
         ui.separator();
         ui.strong(crate::localize::tr(ui.ctx(),"材料与费率"));
         ui.small(crate::localize::tr(ui.ctx(),"概算示例的物性、碳排与费率未经核定，请按项目实际修订。"));
-        if ui.button(crate::localize::tr(ui.ctx(),"补充缺失的内置材料")).clicked() {
+        if crate::icons::action_button(ui,SwIcon::NewDoc,"补充缺失的内置材料",true,false).clicked() {
             let profiles = &mut self.doc.property_library.profiles;
             let old = profiles.len();
             for (k, v) in eng_props::PropertyLibrary::default().profiles {

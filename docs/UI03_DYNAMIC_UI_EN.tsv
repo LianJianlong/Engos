@@ -31,3 +31,13 @@ VO 变更	VO variations
 临时构件	Temporary component
 永久构件	Permanent component
 预览导入	Preview import
+已添加挡土墙Draft矩形示例；悬臂及基础构造待核	Added draft rectangular retaining-wall example; cantilever and footing details need review.
+已添加幕墙Draft矩形示例；玻璃及框材构造待核	Added draft rectangular curtain-wall example; glazing and framing need review.
+已添加路面Draft矩形层示例；实际材料和分层待核	Added draft rectangular road layer; actual material and layers need review.
+已添加护栏Draft矩形示例；Jersey截面待核	Added draft rectangular barrier example; Jersey section needs review.
+已添加箱梁Draft矩形外形；空腔、壁厚、预应力及工程量待核	Added draft box-girder outer dimensions; void, wall thickness, prestressing and quantities need review.
+已添加桥墩Draft矩形示例；盖梁构造待核	Added draft rectangular pier example; cap beam details need review.
+已添加水泵撬块Draft外形；设备及框材配置待核	Added draft pump-skid outer shape; equipment and framing need review.
+已添加母线槽Draft外形；额定载流和EMC性能未验证	Added draft busway outer shape; ampacity and EMC performance are unverified.
+已添加罐体Draft示例；轴向、壁厚和压力设计待核	Added draft tank example; axis, shell thickness and pressure design need review.
+已添加管廊Draft矩形外形；各专业实际构件待核	Added draft rectangular corridor example; actual discipline components need review.

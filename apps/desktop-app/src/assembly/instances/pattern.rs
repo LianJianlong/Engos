@@ -157,13 +157,13 @@ impl EngCraftDesktopApp{
    }
    ui.small(crate::localize::tr(ui.ctx(),"独立UUID · 不继承PBS/CBS或施工身份 · 不计项目BOQ"));
    ui.horizontal_wrapped(|ui|{
-    if ui.button(crate::localize::tr(ui.ctx(),"预览阵列/镜像")).clicked(){requested=Some(d.kind.op());}
-    if ui.button(crate::localize::tr(ui.ctx(),"取消阵列/镜像")).clicked(){cancel=true;}
+    if crate::icons::action_button(ui,crate::icons::SwIcon::SearchGlass,"预览阵列/镜像",true,false).clicked(){requested=Some(d.kind.op());}
+    if crate::icons::action_button(ui,crate::icons::SwIcon::ClearX,"取消阵列/镜像",true,false).clicked(){cancel=true;}
    });
   }else{
    ui.small(crate::localize::tr(ui.ctx(),"选中独立实例，再选择线性阵列或镜像。"));
-   if ui.button(crate::localize::tr(ui.ctx(),"线性阵列")).clicked(){self.begin_instance_pattern(false);}
-   if ui.button(crate::localize::tr(ui.ctx(),"镜像零件")).clicked(){self.begin_instance_pattern(true);}
+   if crate::icons::action_button(ui,crate::icons::SwIcon::LinearPattern,"线性阵列",true,false).clicked(){self.begin_instance_pattern(false);}
+   if crate::icons::action_button(ui,crate::icons::SwIcon::MirrorFeature,"镜像零件",true,false).clicked(){self.begin_instance_pattern(true);}
   }
   if cancel{self.cancel_instance_pattern();}
   requested

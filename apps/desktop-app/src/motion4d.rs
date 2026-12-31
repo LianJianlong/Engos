@@ -448,9 +448,7 @@ impl EngCraftDesktopApp {
                 if crate::icons::action_button(ui,crate::icons::SwIcon::BenchmarkGauge,"预览关键路径",true,false).clicked() {
                     self.schedule_action(false);
                 }
-                if ui
-                    .small_button("按依赖重排全部工期")
-                    .on_hover_text(crate::localize::tr(ui.ctx(),"保留各任务时长，独立任务从第 1 天并行开始"))
+                if crate::icons::action_button(ui,crate::icons::SwIcon::RebuildTrafficLight,"按依赖重排全部工期",true,false)
                     .clicked()
                 {
                     self.schedule_action(true);
