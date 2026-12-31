@@ -206,6 +206,9 @@ pub struct ProjectDocument {
     pub imported_motion:eng_bim::ImportedMotionDocument,
     #[serde(default, skip_serializing_if="Vec::is_empty")]
     pub simulation_cases: Vec<serde_json::Value>,
+    /// Independent editable case slots; frozen run evidence remains above.
+    #[serde(default,skip_serializing_if="serde_json::Value::is_null")]
+    pub simulation_casebook:serde_json::Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vo_baseline: Option<VoBaseline>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] pub vo_baseline_history:Vec<VoBaseline>,

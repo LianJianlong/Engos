@@ -2548,6 +2548,7 @@ impl EngCraftDesktopApp {
         // Saving/exporting a project must not silently commit a work-in-progress sketch.
         let mut snapshot = self.doc.clone();
         snapshot.recovery_cad_draft = serde_json::Value::Null;
+        snapshot.simulation_casebook=self.simulation_book_snapshot();
         // Never serialize a stale analysis completion flag even between UI frames.
         if self.analysis_evidence().0=="REVIEW"{
             snapshot.workflow.needs_review[4]=true;

@@ -200,6 +200,7 @@ pub(super) fn blank_document()->ProjectDocument{
         activity_schedule:Default::default(),
         imported_motion:Default::default(),
         simulation_cases:Vec::new(),
+        simulation_casebook:serde_json::Value::Null,
         vo_baseline:None,vo_baseline_history:vec![],vo_records:vec![],ve_records:vec![],
         entities:Vec::new(),
         earthworks:eng_bim::SiteEarthworksGrid{

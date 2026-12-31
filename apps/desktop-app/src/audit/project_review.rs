@@ -57,7 +57,7 @@ impl EngCraftDesktopApp{
  }
  pub(crate) fn audit_source_digest(&self)->String{
   let mut snapshot=self.export_snapshot();snapshot.audit_snapshots.clear();snapshot.audit_issue_events.clear();let mut v=serde_json::to_value(snapshot).unwrap();
-  if let Some(m)=v.as_object_mut(){m.remove("audit_snapshots");m.remove("updated_at");m.remove("workflow");if let Some(book)=self.canonical_drawing_book(){m.insert("drawing".into(),book);}}
+  if let Some(m)=v.as_object_mut(){m.remove("audit_snapshots");m.remove("updated_at");m.remove("workflow");if let Some(book)=self.canonical_drawing_book(){m.insert("drawing".into(),book);}if let Some(book)=self.canonical_analysis_book(){m.insert("simulation_casebook".into(),book);}}
   sha(&v)
  }
  pub(crate) fn audit_snapshot_pending(&self)->bool{self.audit_state.snapshot.is_some()}
@@ -76,7 +76,7 @@ impl EngCraftDesktopApp{
   fs.push(finding("drawing",2,if !has_view||!sheet_issues.is_empty(){"REVIEW"}else{"PASS"},"工程图关联与可见视图",sheet_evidence));
   fs.push(finding("material",3,if !q.material_issues.is_empty()||!q.unclassified_draft_ids.is_empty(){"BLOCKED"}else if q.lines.is_empty(){"NOT_CHECKED"}else{"PASS"},"材料及PBS/CBS分类",serde_json::json!({"material_issues":q.material_issues,"draft_ids":q.unclassified_draft_ids})));
   let (analysis_status,analysis_evidence)=self.analysis_evidence();
-  fs.push(finding("analysis",4,analysis_status,"当前选中构件解析筛查",analysis_evidence));
+  fs.push(finding("analysis",4,analysis_status,"当前工作算例解析筛查（算例册逐项）",analysis_evidence));
   let spatial=check.checks.iter().find(|c|c.id=="chk-spatial-clash");
   let instance_issues=self.instance_review_issues();
   fs.push(finding("spatial",5,if self.doc.entities.len()<2{"NOT_CHECKED"}else if spatial.is_none_or(|c|!c.passed)||!instance_issues.is_empty(){"REVIEW"}else{"PASS"},"旧构件时段干涉与实例候选",serde_json::json!({"legacy_component_check":spatial,"instance_issues":instance_issues,"scope":"Legacy time overlap and supported geometry/candidates; separate from imported motion scan"})));

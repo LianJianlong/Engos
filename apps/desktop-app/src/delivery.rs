@@ -29,7 +29,7 @@ impl EngCraftDesktopApp{
         if let Err(e)=self.audit_completion_check(){blockers.push(e);}
         // Analysis is optional for an untested bounded scope, never silently
         // omitted once a case was attempted or a completion claim exists.
-        if self.analysis_evidence().0=="REVIEW"{blockers.push("05当前解析算例失效/未通过；内部审阅交付受阻".into());}
+        if self.analysis_evidence().0=="REVIEW"{blockers.push("05当前解析算例失效/未通过；算例册逐项复核，内部审阅交付受阻".into());}
         if !q.unclassified_draft_ids.is_empty(){blockers.push("存在待分类构件；正式清单不完整".into());}
         if !q.geometry_issues.is_empty()||!q.material_issues.is_empty()||!c.pricing_issues.is_empty()||!c.carbon_issues.is_empty(){blockers.push("工程量、价格或碳依据不完整".into());}
         let source=if source_status=="CURRENT"{

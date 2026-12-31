@@ -495,6 +495,7 @@ pub fn build_seed_project() -> ProjectDocument {
         activity_schedule:Default::default(),
         imported_motion:Default::default(),
         simulation_cases: Vec::new(),
+        simulation_casebook:serde_json::Value::Null,
         entities,
         model_features: Vec::new(),
         earthworks: SiteEarthworksGrid::sample_site(),

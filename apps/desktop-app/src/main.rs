@@ -825,7 +825,7 @@ impl EngCraftDesktopApp {
             .map(|(k, v)| (k.clone(), v.expression.clone())).collect();
         self.baseline = self.doc.vo_baseline.clone().unwrap_or_else(||eng_bundle::VoBaseline::capture(&self.doc));
         self.vp.changes=None;
-        self.selected_id = self.doc.entities.first().map(|e| e.id);
+        self.selected_id = self.analysis_book_target().unwrap_or_else(||self.doc.entities.first().map(|e|e.id)).filter(|id|self.doc.entities.iter().any(|e|e.id==*id));
         self.hidden_ids.clear();
         self.transparent_ids.clear();
         self.sim_result = None;
@@ -880,7 +880,7 @@ impl EngCraftDesktopApp {
         self.navigate(ModuleId::Simulation);
         if self.active_module!=ModuleId::Simulation{return;}
         self.selected_id=Some(sel_id);
-        self.new_sim_case(domain);
+        if !self.new_sim_case(domain){return;}
         self.notify("请配置当前构件的算例边界与依据，再明确运行；不会复用其他构件载荷",false);
     }
 

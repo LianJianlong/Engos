@@ -1,4 +1,5 @@
 use super::*;
+mod casebook;
 use rust_decimal::Decimal;
 use eng_sim::{StructuralLoadKind,PlateAxis,PlateBoundary,PlateRequest,PlateDetail,PlateTrace};
 use std::str::FromStr;
@@ -71,6 +72,10 @@ pub(super) struct SimState {
     error:Option<String>,
     pub(super) probe_idx: usize,
     history: Vec<Case>,
+    book:Option<casebook::Book>,
+    book_error:Option<String>,
+    book_name:String,
+    session_runs:std::collections::HashSet<Uuid>,
 }
 
 impl Default for SimState {
@@ -89,6 +94,7 @@ impl Default for SimState {
             error:None,
             probe_idx: 5,
             history: Vec::new(),
+            book:None,book_error:None,book_name:String::new(),session_runs:Default::default(),
         }
     }
 }
@@ -98,10 +104,11 @@ impl SimState {
         self.history = doc
             .simulation_cases
             .iter()
-            .take(32)
+            .take(if doc.simulation_casebook.is_null(){32}else{casebook::MAX_RUNS})
             .filter_map(|v| serde_json::from_value(v.clone()).ok())
             .collect();
         if self.history.len()!=doc.simulation_cases.len(){self.error=Some("部分历史算例无法解析；原始ECP记录已保留".into());}
+        self.restore_book(&doc.simulation_casebook);
     }
     pub(super) fn set_domain(&mut self, domain: SimulationDomain) {
         if self.domain != domain {
@@ -181,25 +188,28 @@ impl SimState {
 
 impl EngCraftDesktopApp {
     fn sim_error(&mut self,err:impl Into<String>){
-        let e=err.into();self.mark_analysis_review();self.sim_result=None;self.sim_state.error=Some(e.clone());self.vp.show_fea_mesh=false;self.notify(e,true);
+        let e=err.into();self.retire_active_run();self.mark_analysis_review();self.sim_result=None;self.sim_state.error=Some(e.clone());self.vp.show_fea_mesh=false;self.sync_working_book();self.notify(e,true);
     }
     fn sim_input_digest(ent:&EngineeringEntity,mat:&eng_props::PropertyProfile,req:&SimulationRequest,fixture:FixtureKind,mesh:MeshDensity,gravity:bool)->String{
         eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value((ent,mat,req,fixture,mesh,gravity)).expect("serializable case")).expect("serializable case"))
     }
-    fn prepare_sim_domain(&mut self,domain:SimulationDomain){
-        self.mark_analysis_review();self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
-        self.vp.show_fea_mesh=false;
+    fn prepare_sim_domain(&mut self,domain:SimulationDomain)->bool{
+        if self.sim_state.book.is_some(){return if self.sim_state.domain==domain{true}else{self.create_working_case(domain)};}
+        self.retire_active_run();self.mark_analysis_review();self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;
+        self.vp.show_fea_mesh=false;true
     }
-    pub(super) fn new_sim_case(&mut self,domain:SimulationDomain){
-        let history=std::mem::take(&mut self.sim_state.history);
-        self.sim_state=SimState::default();self.sim_state.history=history;
-        self.prepare_sim_domain(domain);
+    pub(super) fn new_sim_case(&mut self,domain:SimulationDomain)->bool{
+        self.create_working_case(domain)
     }
     pub(super) fn sim_run_with_state(&mut self, domain: SimulationDomain) {
-        self.mark_analysis_review();self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);
+        if self.sim_state.book_error.is_some(){self.notify("算例册记录无效；原始ECP数据保留，禁止覆盖或作为当前证据",true);return;}
+        self.retire_active_run();self.mark_analysis_review();self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);self.sync_working_book();
         if self.cad_active(){self.sim_error("请先确认或取消当前模型/草图操作");return;}
-        if self.doc.simulation_cases.len()>=32{self.sim_error("工程已有32份算例记录，未覆盖历史；可另存工程后整理档案");return;}
-        let Some(sel_id)=self.selected_id else{self.sim_error("请先选中一个构件再运行解析估算");return;};
+        let limit=if self.sim_state.book.is_some(){casebook::MAX_RUNS}else{32};
+        if self.doc.simulation_cases.len()>=limit{self.sim_error(format!("工程已有{limit}份算例记录，未覆盖历史；可另存工程后整理档案"));return;}
+        let Some(sel_id)=self.analysis_target() else{self.sim_error("请先选中一个构件再运行解析估算");return;};
+        if self.doc.entities.iter().filter(|e|e.id==sel_id).count()>1{self.sim_error("当前算例目标身份重复");return;}
+        self.selected_id=Some(sel_id);
         let Some(ent)=self.doc.entities.iter().find(|e|e.id==sel_id).cloned()else{self.sim_error("目标构件已不存在");return;};
         let req=match self.sim_state.parse_request(sel_id){Ok(r)=>r,Err(e)=>{self.sim_error(e);return;}};
         let Some(mat)=ent.property_id.as_ref().and_then(|id|self.doc.property_library.get(id)).cloned()else{self.sim_error("请先在04属性绑定有效材料");return;};
@@ -207,14 +217,15 @@ impl EngCraftDesktopApp {
         let n=match self.sim_state.mesh{MeshDensity::Coarse=>4,MeshDensity::Standard=>10,MeshDensity::FineCurvature=>40};
         let mut res=match eng_sim::run_case(&ent,&self.doc.property_library,&req,support,self.sim_state.gravity_enabled,n){Ok(r)=>r,Err(e)=>{self.sim_error(e);return;}};
         let case_id=Uuid::new_v4();
-        if res.plate.is_some(){res.deck_filename=format!("plate-r{}-{}-calculation.json",self.doc.revision,case_id);}
+        let slot_id=self.active_slot();let slot_run=slot_id.map(|id|self.sim_state.history.iter().filter(|c|c.slot_id==Some(id)).count() as u32+1);
+        if res.plate.is_some(){res.deck_filename=format!("plate-r{}-{}-calculation.json",self.doc.revision,case_id);}else if slot_id.is_some(){res.deck_filename=format!("beam-r{}-{}-UNEXECUTED.inp",self.doc.revision,case_id);}
         self.sim_state.probe_idx=res.contour_samples.len()/2;
         let digest=Self::sim_input_digest(&ent,&mat,&req,self.sim_state.fixture,self.sim_state.mesh,self.sim_state.gravity_enabled);
         let result_digest=eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(&res).unwrap()).unwrap());
-        let case=Case{id:case_id,material:mat,dims:ent.dims,created:Utc::now(),version:env!("CARGO_PKG_VERSION").into(),revision:self.doc.revision,
+        let case=Case{id:case_id,slot_id,slot_run,material:mat,dims:ent.dims,created:Utc::now(),version:env!("CARGO_PKG_VERSION").into(),revision:self.doc.revision,
             request:req,fixture:self.sim_state.fixture,mesh:self.sim_state.mesh,gravity:self.sim_state.gravity_enabled,result:res.clone(),source_digest:Some(digest),source_entity:Some(ent),result_digest:Some(result_digest)};
         let Ok(value)=serde_json::to_value(&case)else{self.sim_error("算例存档失败");return;};
-        self.doc.simulation_cases.insert(0,value);self.doc.updated_at=Utc::now();self.sim_state.history.insert(0,case);
+        self.doc.simulation_cases.insert(0,value);self.doc.updated_at=Utc::now();self.sim_state.history.insert(0,case);self.record_book_run(case_id);self.sync_working_book();
         self.notify(format!("解析筛查完成：{} {}；非有限元求解或工程认证",res.primary_value,res.primary_unit),!res.passed);
         self.sim_result=Some(res);self.drawer_open=true;self.drawer_mode=DrawerMode::Sim;
         self.vp.show_fea_mesh=false;
@@ -293,8 +304,7 @@ impl EngCraftDesktopApp {
             is_demo("sim_load"),
             |ui| {
                 if ui.button(crate::localize::tr(ui.ctx(),"示例均布压强 8.5 kN/m²（非设计值）")).clicked() {
-                    self.sim_state
-                        .set_domain(SimulationDomain::PhysicalStructural);
+                    if !self.prepare_sim_domain(SimulationDomain::PhysicalStructural){return;}
                     self.sim_state.structural_load_kind=StructuralLoadKind::PressureKnm2;
                     self.sim_state.load_input = "8.5".into();
                     self.left_pane_visible = true;
@@ -302,8 +312,7 @@ impl EngCraftDesktopApp {
                     self.notify("外部载荷: 已设置 8.5 kN/m² 均布活载", false);
                 }
                 if ui.button(crate::localize::tr(ui.ctx(),"示例均布压强 18.0 kN/m²（非设计值）")).clicked() {
-                    self.sim_state
-                        .set_domain(SimulationDomain::PhysicalStructural);
+                    if !self.prepare_sim_domain(SimulationDomain::PhysicalStructural){return;}
                     self.sim_state.structural_load_kind=StructuralLoadKind::PressureKnm2;
                     self.sim_state.load_input = "18.0".into();
                     self.left_pane_visible = true;
@@ -325,8 +334,8 @@ impl EngCraftDesktopApp {
                     );
                 }
                 if ui.button(crate::localize::tr(ui.ctx(),"温度边界设置（Thermal）")).clicked() {
-                    self.sim_state.set_domain(SimulationDomain::PhysicalThermal);
-                    self.sim_state.load_input.clear();self.sim_state.secondary_input.clear();
+                    if !self.prepare_sim_domain(SimulationDomain::PhysicalThermal){return;}
+                    if self.sim_state.book.is_none(){self.sim_state.load_input.clear();self.sim_state.secondary_input.clear();}
                     self.left_tab=LeftTab::PropertyMgr;self.left_pane_visible=true;
                 }
             },
@@ -420,7 +429,7 @@ impl EngCraftDesktopApp {
 
     pub(super) fn sim_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[4];
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"目标与类型",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"边界与荷载",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(2,"结果",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(3,"算例历史",SwIcon::TreeFolder)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"目标与类型",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"边界与荷载",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(2,"结果",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(3,"算例历史",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(4,"算例册",SwIcon::TreeFolder)];
         crate::compact_ui::tree(ui,"仿真",&nodes,&mut page);self.sidebar.pages[4]=page;ui.separator();
 
         Frame::none()
@@ -444,11 +453,12 @@ impl EngCraftDesktopApp {
         ui.add_space(4.0);
 
         let sel_name = self
-            .selected_id
+            .analysis_target()
             .and_then(|id| self.doc.entities.iter().find(|e| e.id == id))
             .map(|e| e.name.clone())
             .unwrap_or_else(|| crate::localize::tr(ui.ctx(),"未选中构件").into());
 
+        if let Some(e)=self.sim_state.book.as_ref().and_then(|b|b.active()){ui.small(format!("{} · {}",e.name,sel_name));}
         if page==0{
         Self::group_box(ui, crate::localize::tr(ui.ctx(),"1. 算例类型与目标构件"), |ui| {
             ui.label(
@@ -456,7 +466,7 @@ impl EngCraftDesktopApp {
                     .strong()
                     .size(10.5),
             );
-            if let Some(e)=self.selected_id.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)){
+            if let Some(e)=self.analysis_target().and_then(|id|self.doc.entities.iter().find(|e|e.id==id)){
                 let d=e.dims;
                 if [d.length,d.width,d.height].iter().all(|v|v.as_nm()>0&&v.as_nm()<=100_000_000_000){
                     ui.small(crate::localize::tr_message(ui.ctx(),format!("模型外形 {} × {} × {} mm（截面须经轮廓校验）",d.length.to_decimal_mm(),d.width.to_decimal_mm(),d.height.to_decimal_mm())));
@@ -577,9 +587,12 @@ impl EngCraftDesktopApp {
         });
         }
 
+        if page==4{self.casebook_panel(ui);}
         self.invalidate_case();
         if let Some(error)=&self.sim_state.error{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),error));}
-        let (status,_)=self.analysis_evidence();
+        let (aggregate,_)=self.analysis_evidence();
+        let status=if self.sim_state.book.is_some(){match self.current_sim_case(){Ok(c) if c.result.passed=>"PASS",Ok(_)=>"REVIEW",Err(_)=>"REVIEW"}}else{aggregate};
+        if self.sim_state.book.is_some(){ui.colored_label(if aggregate=="PASS"{SW_OK}else{SW_ERR},crate::localize::tr(ui.ctx(),if aggregate=="PASS"{"全册当前解析筛查通过（非认证）"}else{"全册存在未运行、未通过或过期算例"}));}
         let label=match status{"PASS"=>"当前算例有效：筛查通过（非认证）","NOT_CHECKED"=>"尚未运行当前算例","REVIEW" if self.sim_result.is_some()=>"当前算例超出筛查限值",_=>"未取得有效当前证据；历史保留，请重新运行"};
         ui.colored_label(if status=="PASS"{SW_OK}else{SW_ERR},crate::localize::tr(ui.ctx(),label));
         if page==2&&self.sim_result.is_none(){ui.small(crate::localize::tr(ui.ctx(),"暂无有效算例结果"));}
@@ -620,7 +633,7 @@ impl EngCraftDesktopApp {
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("材料 {} · E={} MPa · fy={} MPa",t.material_id,t.youngs_mpa,t.yield_mpa)));
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("密度 {} kg/m³",t.density_kg_m3)));
                     ui.small(crate::localize::tr_message(ui.ctx(),format!("来源：{}（未独立核证）",t.material_source)));
-                    if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(crate::localize::tr_message(ui.ctx(),format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str())));}}
+                    if let Ok(c)=self.current_sim_case(){if let Some(sha)=&c.source_digest{ui.small(crate::localize::tr_message(ui.ctx(),format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str())));}}
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("外载 {} + 自重 {} = {} N/m",t.applied_line_n_m.round_dp(3),t.self_weight_n_m.round_dp(3),t.total_line_n_m.round_dp(3))));
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("集中力 {} N · x={}m",t.point_load_n,t.point_x_m)));
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("支反力 左 {} / 右 {} N",t.vertical_reaction_left_n.round_dp(3),t.vertical_reaction_right_n.round_dp(3))));
@@ -629,7 +642,7 @@ impl EngCraftDesktopApp {
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("弯曲筛查系数 {} / 剪切 {}",t.bending_factor.map(|v|v.round_dp(3).to_string()).unwrap_or("无荷载 N/A".into()),t.shear_factor.map(|v|v.round_dp(3).to_string()).unwrap_or("无荷载 N/A".into()))));
                     ui.collapsing(crate::localize::tr(ui.ctx(),"计算模型及边界"),|ui|{for a in &t.assumptions{ui.small(crate::localize::tr_message(ui.ctx(),a));}});
                     beam_plots(ui,t);
-                }else if let Some(t)=&sim.plate{plate_result_ui(ui,t);plate_plot(ui,t,&sim.contour_samples);if let Some(c)=self.sim_state.history.first(){if let Some(sha)=&c.source_digest{ui.small(crate::localize::tr_message(ui.ctx(),format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str())));}}}else{ui.small(crate::localize::tr(ui.ctx(),"旧版估算（非本阶段验证方法）"));}
+                }else if let Some(t)=&sim.plate{plate_result_ui(ui,t);plate_plot(ui,t,&sim.contour_samples);if let Ok(c)=self.current_sim_case(){if let Some(sha)=&c.source_digest{ui.small(crate::localize::tr_message(ui.ctx(),format!("来源 R{} · 输入 SHA-256 {}…",c.revision,sha.chars().take(12).collect::<String>().as_str())));}}}else{ui.small(crate::localize::tr(ui.ctx(),"旧版估算（非本阶段验证方法）"));}
                 if !sim.contour_samples.is_empty() {
                     ui.separator();
                     let max_idx = sim.contour_samples.len().saturating_sub(1);
@@ -741,6 +754,8 @@ mod tests {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Case {
     id: Uuid,
+    #[serde(default,skip_serializing_if="Option::is_none")] slot_id:Option<Uuid>,
+    #[serde(default,skip_serializing_if="Option::is_none")] slot_run:Option<u32>,
     material: eng_props::PropertyProfile,
     dims: eng_core::ExactDimension3D,
     created: chrono::DateTime<Utc>,
@@ -772,6 +787,12 @@ impl EngCraftDesktopApp {
     fn current_sim_case(&self)->Result<&Case,&'static str>{
         let result=self.sim_result.as_ref().ok_or("当前算例未运行或已清除")?;
         let s=&self.sim_state;
+        if let Some(e)=s.book.as_ref().and_then(|b|b.active()){
+            let c=self.verified_book_case(e)?;
+            let digest=eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(result).unwrap()).unwrap());
+            if c.result_digest.as_ref()!=Some(&digest){return Err("当前结果与冻结算例不一致");}
+            return Ok(c);
+        }
         let c=s.history.first().ok_or("当前算例没有可核验的冻结记录")?;
         if !c.verified()||self.doc.simulation_cases.first()!=serde_json::to_value(c).ok().as_ref(){
             return Err("当前算例冻结记录完整性异常");
@@ -793,11 +814,13 @@ impl EngCraftDesktopApp {
         Ok(c)
     }
     pub(super) fn analysis_completion_check(&self)->Result<(),String>{
+        if let Some((status,_))=self.book_evidence(){return if status=="PASS"{Ok(())}else{Err("全册存在未运行、未通过或过期算例，不能标记完成".into())};}
         let c=self.current_sim_case()?;
         if !c.result.passed{return Err("当前算例超出筛查限值；不能标记完成".into());}
         Ok(())
     }
     pub(super) fn analysis_evidence(&self)->(&'static str,serde_json::Value){
+        if let Some(book)=self.book_evidence(){return book;}
         let scope="Only current selected supported analytical case; not certification or FEM";
         match self.current_sim_case(){
             Ok(c)=>(if c.result.passed{"PASS"}else{"REVIEW"},serde_json::json!({"state":if c.result.passed{"CURRENT_PASS"}else{"CURRENT_FAIL"},"case_id":c.id,"entity_id":c.request.entity_id,"revision":c.revision,"source_sha256":c.source_digest,"result_sha256":c.result_digest,"passed":c.result.passed,"domain":c.request.domain,"scope":scope})),
@@ -818,21 +841,22 @@ impl EngCraftDesktopApp {
         }
     }
     fn clear_current_analysis(&mut self){
-        if self.sim_result.is_some()||!self.doc.simulation_cases.is_empty(){self.mark_analysis_review();}
-        self.sim_result=None;self.sim_state.error=None;self.vp.show_fea_mesh=false;
+        if self.sim_result.is_some()||!self.doc.simulation_cases.is_empty()||self.sim_state.book.is_some(){self.mark_analysis_review();}
+        self.retire_active_run();self.sim_result=None;self.sim_state.error=None;self.vp.show_fea_mesh=false;self.sync_working_book();
     }
     pub(super) fn invalidate_case(&mut self) {
-        if self.current_sim_case().is_ok(){return;}
-        if self.sim_result.is_some(){
+        self.sync_working_book();
+        if self.current_sim_case().is_ok()&&self.sim_state.book.is_none(){return;}
+        if self.current_sim_case().is_err()&&self.sim_result.is_some(){
             self.sim_result=None;self.sim_state.error=Some("输入或模型/材料来源已变化；旧结果不再作为当前结果，历史保留".into());
-            self.vp.show_fea_mesh=false;
+            self.vp.show_fea_mesh=false;self.sync_working_book();
         }
         if self.analysis_evidence().0=="REVIEW"{self.doc.workflow.needs_review[4]=true;self.mark_analysis_review();}
     }
     pub(super) fn export_current_case(&mut self){
         self.invalidate_case();
         if self.sim_result.is_none(){self.notify("没有有效当前算例；请重新运行",true);return;}
-        if let Some(c)=self.sim_state.history.first(){let name=format!("case-r{}-{}.json",c.revision,c.id);match serde_json::to_vec_pretty(c){Ok(bytes)=>self.save_export_file(&name,&bytes),Err(e)=>self.notify(e.to_string(),true)}}
+        if let Ok(c)=self.current_sim_case(){let name=format!("case-r{}-{}.json",c.revision,c.id);match serde_json::to_vec_pretty(c){Ok(bytes)=>self.save_export_file(&name,&bytes),Err(e)=>self.notify(e.to_string(),true)}}
     }
     fn prop_sim_row(ui:&mut Ui,label:&str,value:&mut String){
         ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),label));ui.add(egui::TextEdit::singleline(value).desired_width(90.));});
@@ -850,6 +874,7 @@ impl EngCraftDesktopApp {
             return;
         }
         self.selected_id = Some(c.request.entity_id);
+        if self.sim_state.book.is_some()&&!self.create_working_case(c.request.domain){return;}
         let s = &mut self.sim_state;
         s.domain = c.request.domain;
         s.load_input = c.request.load_param.to_string();
@@ -1259,4 +1284,66 @@ mod plate_acceptance{
         assert!(a.sim_result.is_none());assert!(a.sim_state.load_input.is_empty());assert!(a.sim_state.plate_axis.is_none());assert_eq!(a.sim_state.history.len(),5);
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[test]
+fn r17d_actual_new_case_preserves_independent_working_cases(){
+    use crate::compact_ui_tests::{full_click,capture,capture_context,click};
+    use eng_bundle::StepStatus::{Done,Pending};
+    fn analysis(a:&EngCraftDesktopApp)->serde_json::Value{a.audit_payload()["findings"].as_array().unwrap().iter().find(|f|f["code"]=="analysis").unwrap().clone()}
+    fn pick(a:&mut EngCraftDesktopApp,ctx:&egui::Context,id:Uuid,status:&str){
+        full_click(a,ctx,if a.ui_lang==UiLang::EnUs{"Working case book"}else{"算例册"});
+        let name=a.sim_state.book.as_ref().unwrap().entries.iter().find(|e|e.id==id).unwrap().name.clone();
+        full_click(a,ctx,&format!("{status} {name} · {}",&id.to_string()[..8]));
+    }
+    let mut a=EngCraftDesktopApp::blank();let mut beam=seed::build_seed_project().entities[1].clone();beam.id=Uuid::new_v4();beam.name="Synthetic beam A 4m".into();beam.category=EntityCategory::BimBeam;beam.origin=FixedPoint3D::ORIGIN;beam.dims=ExactDimension3D::from_mm(4000,200,200);beam.cylinder=None;beam.openings.clear();beam.property_overrides.clear();beam.param_bindings=Default::default();beam.classification=TagClassification::Draft;beam.property_id=Some("mat-steel-s355".into());beam.time=Default::default();
+    let mut plate=beam.clone();plate.id=Uuid::new_v4();plate.name="Synthetic plate B 200mm".into();plate.category=EntityCategory::BimSlab;plate.origin=FixedPoint3D::from_mm(5000,0,0);plate.dims=ExactDimension3D::from_mm(4000,3000,200);
+    let mut material=a.doc.property_library.get("mat-steel-s355").unwrap().clone();material.id="test-r17d-thermal".into();material.name="Synthetic acceptance material (not product)".into();material.custom.insert("engos.source.reference".into(),"Synthetic conductivity 0.5 W/mK, not verified product".into());material.physical.thermal_conductivity_w_mk=dec!(0.5);plate.property_id=Some(material.id.clone());a.doc.property_library.upsert(material);
+    let (beam_id,plate_id)=(beam.id,plate.id);a.doc.entities=vec![beam,plate];a.selected_id=Some(beam_id);a.recompute_all();a.switch_module(ModuleId::Simulation);a.sim_state.load_input="10".into();a.sim_state.gravity_enabled=false;a.sim_state.point_input="4".into();
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"新算例");full_click(&mut a,&ctx,"2. 物理 — 热力算例 (Thermal)");
+    assert_eq!(a.sim_state.domain,SimulationDomain::PhysicalThermal);full_click(&mut a,&ctx,"算例册");let book=a.sim_state.book.as_ref().unwrap();assert_eq!(book.entries.len(),2);let (beam_slot,plate_slot)=(book.entries[0].id,book.entries[1].id);assert_ne!(beam_slot,plate_slot);assert_eq!(a.doc.simulation_cases.len(),0);
+    // New case uses the current target until explicitly rebound; old slot stays
+    // independent. The baseline's unrun 10kN/m2 working input survives.
+    a.selected_id=Some(plate_id);full_click(&mut a,&ctx,"绑定当前选中构件");assert_eq!(a.analysis_book_target(),Some(Some(plate_id)));assert_eq!(a.sim_state.book.as_ref().unwrap().entries[0].target,Some(beam_id));
+    a.sim_state.book_name="Thermal B".into();full_click(&mut a,&ctx,"保存算例名称");capture_context(&mut a,&ctx,"R17D_zh_book_unrun");
+    pick(&mut a,&ctx,beam_slot,"!");assert_eq!(a.sim_state.load_input,"10");assert_eq!(a.selected_id,Some(beam_id));assert!(a.sim_result.is_none());a.sim_state.book_name="Structural A".into();full_click(&mut a,&ctx,"保存算例名称");
+    click(&mut a,"▶ 运行算例");let first=a.current_sim_case().unwrap().clone();assert_eq!(first.slot_id,Some(beam_slot));assert_eq!(first.slot_run,Some(1));assert_eq!(first.result.primary_value,dec!(6));assert_eq!(first.result.secondary_value,dec!(0.4286));assert!(first.result.passed);assert_eq!(analysis(&a)["status"],"REVIEW");capture(&mut a,"R17D_zh_beam_current_other_unrun");
+    full_click(&mut a,&ctx,"完成并继续  ›");assert_ne!(a.doc.workflow.steps[4],Done);
+    pick(&mut a,&ctx,plate_slot,"!");assert_eq!(a.selected_id,Some(plate_id));assert!(a.sim_state.load_input.is_empty());a.sim_state.plate_axis=Some(PlateAxis::Z);a.sim_state.plate_basis="Synthetic acceptance, not design or product evidence".into();a.sim_state.load_input="25".into();a.sim_state.secondary_input="-5".into();a.sim_state.plate_first="0.1".into();a.sim_state.plate_second="0.1".into();a.sim_state.plate_limit="40".into();
+    click(&mut a,"▶ 运行算例");let failed=a.current_sim_case().unwrap().clone();assert_eq!(failed.slot_id,Some(plate_slot));assert_eq!(failed.slot_run,Some(1));assert_eq!(failed.result.primary_value,dec!(50));assert_eq!(failed.result.secondary_value,dec!(600));assert!(!failed.result.passed);assert_eq!(analysis(&a)["status"],"REVIEW");capture(&mut a,"R17D_zh_thermal_fail");
+    pick(&mut a,&ctx,beam_slot,"✓");assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(6));assert_eq!(a.current_sim_case().unwrap().id,first.id);assert_ne!(a.sim_state.history[0].id,first.id);assert_eq!(a.sim_state.load_input,"10");assert_eq!(analysis(&a)["status"],"REVIEW");capture(&mut a,"R17D_zh_pass_active_failed_other");
+    let dir=std::env::temp_dir().join(format!("engos-r17d-{}",Uuid::new_v4()));a.export_dir=dir.clone();a.export_current_case();let path=dir.join(format!("case-r{}-{}.json",first.revision,first.id));let raw_before=std::fs::read(&path).unwrap();let restored:Case=serde_json::from_slice(&raw_before).unwrap();assert_eq!(restored.id,first.id);assert!(restored.verified());a.export_solver();assert!(std::fs::read_to_string(dir.join(&first.result.deck_filename)).unwrap().contains("NOT EXECUTED"));
+    full_click(&mut a,&ctx,"完成并继续  ›");assert_ne!(a.doc.workflow.steps[4],Done);
+    pick(&mut a,&ctx,plate_slot,"×");assert_eq!(a.sim_state.plate_limit,"40");a.sim_state.plate_limit="60".into();click(&mut a,"▶ 运行算例");let passed=a.current_sim_case().unwrap().clone();assert_eq!(passed.slot_run,Some(2));assert!(passed.result.passed);assert_eq!(passed.result.primary_value,dec!(50));assert_eq!(analysis(&a)["status"],"PASS");
+    a.ui_lang=UiLang::EnUs;let en=egui::Context::default();install_solidworks_theme(&en);full_click(&mut a,&en,"Working case book");capture_context(&mut a,&en,"R17D_en_all_pass");assert_eq!(analysis(&a)["details"]["cases"].as_array().unwrap().len(),2);
+    // Selection only must not invalidate the all-book digest.
+    let audit=a.audit_payload();pick(&mut a,&en,beam_slot,"✓");assert_eq!(a.audit_payload(),audit);
+    a.ui_lang=UiLang::ZhCn;let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"完成并继续  ›");assert_eq!(a.doc.workflow.steps[4],Done);
+    a.switch_module(ModuleId::Audit);a.sidebar.pages[9]=4;click(&mut a,"生成审计预览");click(&mut a,"冻结审计证据");let frozen=a.doc.audit_snapshots[0].clone();capture(&mut a,"R17D_zh_audit_book");
+    // Independently edit the other material at the same project revision. A
+    // passing active beam cannot hide stale evidence of the inactive plate.
+    let rev=a.doc.revision;a.doc.property_library.profiles.get_mut("test-r17d-thermal").unwrap().physical.thermal_conductivity_w_mk=dec!(1);assert_eq!(a.doc.revision,rev);assert_eq!(analysis(&a)["status"],"REVIEW");a.invalidate_case();assert_eq!(a.doc.workflow.steps[4],Pending);assert_eq!(a.doc.audit_snapshots[0],frozen);assert_eq!(a.current_sim_case().unwrap().id,first.id);
+    a.doc.property_library.profiles.get_mut("test-r17d-thermal").unwrap().physical.thermal_conductivity_w_mk=dec!(0.5);assert_eq!(analysis(&a)["status"],"REVIEW");
+    a.switch_module(ModuleId::Simulation);pick(&mut a,&ctx,plate_slot,"!");assert!(a.sim_result.is_none());assert_eq!(a.sim_state.plate_limit,"60");click(&mut a,"▶ 运行算例");assert_eq!(analysis(&a)["status"],"PASS");
+    // Preserve unrun raw invalid text within the working case without falsely
+    // marking it solved, and restore both slots and original frozen exports.
+    a.sim_state.plate_limit="oops".into();let working=a.export_snapshot();let old_history=working.simulation_cases.clone();let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&working).unwrap()).unwrap();assert_eq!(doc.simulation_casebook,working.simulation_casebook);a.replace_document(doc);
+    assert_eq!(a.sim_state.plate_limit,"oops");assert_eq!(a.selected_id,Some(plate_id));assert!(a.sim_result.is_none());assert_eq!(analysis(&a)["status"],"REVIEW");assert_eq!(a.doc.simulation_cases,old_history);assert_eq!(a.doc.audit_snapshots[0],frozen);assert_eq!(std::fs::read(&path).unwrap(),raw_before);
+    a.switch_module(ModuleId::Simulation);a.sidebar.pages[4]=4;capture(&mut a,"R17D_zh_reopen_history");pick(&mut a,&ctx,beam_slot,"!");assert_eq!(a.sim_state.load_input,"10");assert!(a.sim_result.is_none());click(&mut a,"▶ 运行算例");assert_eq!(analysis(&a)["status"],"REVIEW");
+    pick(&mut a,&ctx,plate_slot,"!");assert_eq!(a.sim_state.plate_limit,"oops");click(&mut a,"▶ 运行算例");assert!(a.sim_result.is_none());assert_eq!(analysis(&a)["status"],"REVIEW");
+    a.ui_lang=UiLang::EnUs;a.switch_module(ModuleId::Features);let en=egui::Context::default();install_solidworks_theme(&en);full_click(&mut a,&en,"File");full_click(&mut a,&en,"Export");full_click(&mut a,&en,"Complete delivery package");assert!(a.delivery_preview.is_some());capture_context(&mut a,&en,"R17D_en_delivery_block");full_click(&mut a,&en,"Export internal reviewed delivery");assert!(a.delivery_preview.is_some());full_click(&mut a,&en,"Cancel delivery preview");
+    a.switch_module(ModuleId::Simulation);a.sim_state.plate_limit="60".into();click(&mut a,"▶ Run case");assert_eq!(analysis(&a)["status"],"PASS");assert_eq!(a.doc.simulation_cases.last().unwrap(),&serde_json::to_value(&first).unwrap());let count=a.doc.simulation_cases.len();click(&mut a,"Clear case result");assert!(a.sim_result.is_none());assert_eq!(a.doc.simulation_cases.len(),count);assert_eq!(analysis(&a)["status"],"REVIEW");let en2=egui::Context::default();install_solidworks_theme(&en2);pick(&mut a,&en2,beam_slot,"✓");assert_eq!(a.sim_result.as_ref().unwrap().primary_value,dec!(6));pick(&mut a,&en2,plate_slot,"!");click(&mut a,"▶ Run case");assert_eq!(analysis(&a)["status"],"PASS");
+    println!("R17D case A structural 6 MPa, 0.4286mm; case B thermal 50 W/m2, 600W (<60 pass, >40 fail); all-book gate and selected historical export, source stale and ECP independent reopen verified");
+    let mut cross=a.export_snapshot();let old_slots=cross.simulation_casebook["entries"].as_array().unwrap().clone();cross.simulation_casebook["entries"][0]["last_run"]=old_slots[1]["last_run"].clone();cross.simulation_casebook["entries"][1]["last_run"]=serde_json::Value::Null;let mut bad=EngCraftDesktopApp::blank();bad.replace_document(cross.clone());assert!(bad.sim_state.book_error.is_some());assert_eq!(bad.export_snapshot().simulation_casebook,cross.simulation_casebook);
+    if let Some(dir)=std::env::var_os("ENGOS_R17D_EXPORT_DIR"){let dir=std::path::PathBuf::from(dir);std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join("R17D_book.json"),serde_json::to_vec_pretty(&a.export_snapshot().simulation_casebook).unwrap()).unwrap();std::fs::write(dir.join("R17D_runs.json"),serde_json::to_vec_pretty(&a.doc.simulation_cases).unwrap()).unwrap();std::fs::write(dir.join("R17D_frozen_audit.json"),serde_json::to_vec_pretty(&frozen).unwrap()).unwrap();}
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn r17d_case_book_capacity_blank_removal_and_malformed_reopen(){
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Simulation);let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    for _ in 0..casebook::MAX_WORKING{assert!(a.new_sim_case(SimulationDomain::PhysicalStructural));}
+    let snapshot=a.export_snapshot().simulation_casebook;assert_eq!(a.sim_state.book.as_ref().unwrap().entries.len(),8);assert!(!a.new_sim_case(SimulationDomain::PhysicalThermal));assert_eq!(a.export_snapshot().simulation_casebook,snapshot);
+    a.sidebar.pages[4]=4;crate::compact_ui_tests::full_click(&mut a,&ctx,"移除未运行空白算例");assert_eq!(a.sim_state.book.as_ref().unwrap().entries.len(),7);
+    let mut doc=a.export_snapshot();doc.simulation_casebook["entries"][1]["id"]=doc.simulation_casebook["entries"][0]["id"].clone();let malformed=doc.simulation_casebook.clone();a.replace_document(doc);assert!(a.sim_state.book_error.is_some());assert_eq!(a.analysis_evidence().0,"REVIEW");assert!(!a.new_sim_case(SimulationDomain::PhysicalStructural));assert_eq!(a.export_snapshot().simulation_casebook,malformed);assert!(a.analysis_completion_check().is_err());
 }

@@ -758,3 +758,26 @@ DfMA 40尺高柜运输包络校核	DfMA 40 ft high-cube transport envelope
 新引入/增加相交或候选：{} ↔ {} · {} · {} m³	New/increased overlap or candidate: {0} ↔ {1} · {2} · {3} m³
 红色相交；橙色未证实候选；蓝色为当前选择。	Red: interference; orange: unverified candidate; blue: current selection.
 新增/增加相交或候选	New or increased overlap/candidate
+算例册	Working case book
+算例册记录无效；原始ECP数据保留，禁止覆盖或作为当前证据	Invalid working case book; original ECP data retained, no overwrite or current evidence
+算例册最多8项；未覆盖任何算例	Case book supports up to 8 cases; none overwritten
+请选择有效且唯一的构件	Select a valid unique component
+算例尚未运行	Case has not been run
+历史结果保留；当前会话须重新运行	Historical result retained; rerun in this session
+算例冻结记录缺失	Frozen case record missing
+算例冻结记录完整性异常	Frozen case record integrity mismatch
+当前算例目标身份重复	Duplicate current case target UUID
+所有工作算例均纳入05/10核查；历史结果不等于当前。	All working cases enter 05/10 review; historical results are not current.
+顶部新算例创建独立算例；旧版冻结历史保留。	Create independent cases from the top New Case menu; legacy frozen history retained.
+当前结果	Current result
+历史结果（非当前）	Historical result (not current)
+当前工作算例名称	Active working case name
+保存算例名称	Save case name
+绑定当前选中构件	Bind selected component
+移除未运行空白算例	Remove untouched unrun case
+ECP保存各自输入和历史引用；重开需逐项复算。	ECP stores independent inputs and history references; rerun each after reopening.
+全册当前解析筛查通过（非认证）	All book cases currently pass screening (not certification)
+全册存在未运行、未通过或过期算例	Book has unrun, failed or stale cases
+全册存在未运行、未通过或过期算例，不能标记完成	Book has unrun, failed or stale cases; cannot mark complete
+当前工作算例解析筛查（算例册逐项）	Current analytical working cases (all book entries)
+05当前解析算例失效/未通过；算例册逐项复核，内部审阅交付受阻	05 current analysis stale or failed; all book cases require review, internal reviewed delivery blocked
