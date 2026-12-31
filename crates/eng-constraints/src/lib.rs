@@ -295,6 +295,7 @@ pub fn evaluate_constraints(
     // unit-mismatched and evidence-free rules are never evaluated as zero.
     let mut ids=std::collections::BTreeMap::new();for r in custom_rules{*ids.entry(r.id.as_str()).or_insert(0usize)+=1;}
     let draft_entities=entities.iter().any(|e|!e.classification.is_classified());
+    let carbon_threshold=cost.carbon_threshold_tco2e();
     for r in custom_rules.iter().filter(|r|r.enabled){
         let invalid=if ids.get(r.id.as_str()).copied().unwrap_or(0)!=1{Some("duplicate project rule ID".to_owned())}
           else if let Err(e)=r.validate(){Some(e)}
@@ -306,7 +307,7 @@ pub fn evaluate_constraints(
         }
         let actual=match r.metric.as_str(){
             "grand_total_incl_tax"=>cost.grand_total_incl_tax,
-            "total_carbon_tco2e"=>cost.total_embodied_carbon_tco2e,
+            "total_carbon_tco2e"=>carbon_threshold.unwrap_or(cost.total_embodied_carbon_tco2e),
             "max_duration_days"=>Decimal::from(total_schedule_days),
             "clash_count"=>Decimal::from(hard_clashes as u64),
             _=>unreachable!("metric validated above"),
@@ -314,7 +315,7 @@ pub fn evaluate_constraints(
         let empty=entities.is_empty();
         let incomplete=empty||match r.metric.as_str(){
             "grand_total_incl_tax"=>draft_entities||cost.boq_lines.is_empty()||!cost.pricing_issues.is_empty(),
-            "total_carbon_tco2e"=>draft_entities||cost.carbon_lines.is_empty()||!cost.carbon_issues.is_empty(),
+            "total_carbon_tco2e"=>draft_entities||carbon_threshold.is_none(),
             "clash_count"=>invalid_bounds>0,
             _=>false,
         };
@@ -327,7 +328,9 @@ pub fn evaluate_constraints(
           }}
           else if passed{"Within custom engineering threshold".into()}
           else{format!("Exceeded limit by {}",(actual-r.max_limit).normalize())};
-        let actual_value=if incomplete{format!("{actual} {} (partial; basis unconfirmed)",r.unit)}else{format!("{actual} {}",r.unit)};
+        let actual_value=if r.metric=="total_carbon_tco2e"&&carbon_threshold.is_none(){"Not evaluated".into()}
+          else if incomplete{format!("{actual} {} (partial; basis unconfirmed)",r.unit)}
+          else if r.metric=="total_carbon_tco2e"{format!("{} {}",actual.normalize(),r.unit)}else{format!("{actual} {}",r.unit)};
         checks.push(ConstraintCheckResult{id:r.id.clone(),kind:"CUSTOM".into(),title:r.title.clone(),passed,actual_value,threshold,message});
     }
 

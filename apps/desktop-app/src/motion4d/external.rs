@@ -898,6 +898,22 @@ mod tests{
         let csv=std::fs::read_to_string(dir.join("imported-motion-source-dates.csv")).unwrap();assert!(csv.contains("MS-Project-XML"));assert!(csv.contains("2027-01-04 08:00:00,2027-01-04 12:00:00"));
         let (_,d)=unpack_ecp_bundle(&std::fs::read(dir.join("project.ecp")).unwrap()).unwrap();assert_eq!(d.audit_snapshots[0],frozen);assert_eq!(d.imported_motion,a.doc.imported_motion);
         assert_eq!(a.doc.audit_snapshots[0],frozen);assert_eq!(a.qto.lines.len(),1);assert_eq!(a.cost.grand_total_incl_tax,dec!(100));
+        // R15: the same otherwise releasable current imported scene and drawing,
+        // now with a lower carbon cap. The rounded display remains 0.050 t;
+        // source products 0.05049 t require REVIEW and isolate the new blocker.
+        a.ui_lang=UiLang::ZhCn;
+        a.doc.property_library.profiles.get_mut("synthetic-delivery").unwrap().carbon.embodied_carbon_kgco2e_per_unit=dec!(50.49);
+        a.doc.audit_rules.push(eng_constraints::CustomRuleSpec{id:"r15-delivery-carbon-cap".into(),title:"R15 Carbon cap".into(),metric:"total_carbon_tco2e".into(),max_limit:dec!(0.050),version:1,unit:"tCO2e".into(),evidence:"Synthetic project threshold, not certification".into(),enabled:true});
+        a.recompute_all();assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.050));assert_eq!(a.cost.carbon_threshold_tco2e(),Some(dec!(0.05049)));assert!(a.external_completion_check().is_ok());
+        assert_eq!(a.doc.workflow.steps[9],eng_bundle::StepStatus::Pending);assert_eq!(a.doc.workflow.steps[6],eng_bundle::StepStatus::Done);
+        a.switch_module(ModuleId::Audit);click_surface(&mut a,"生成审计预览",EngCraftDesktopApp::audit_snapshot_panel);
+        click_surface(&mut a,"冻结审计证据",EngCraftDesktopApp::audit_snapshot_panel);
+        let fresh=a.audit_payload();let rows=fresh["findings"].as_array().unwrap();let blockers=rows.iter().filter(|r|matches!(r["status"].as_str(),Some("REVIEW"|"BLOCKED"))).collect::<Vec<_>>();
+        assert_eq!(blockers.len(),1,"{blockers:?}");assert_eq!(blockers[0]["code"],"project_rules");assert!(a.audit_completion_check().is_err());assert_eq!(a.doc.audit_snapshots[0],frozen);
+        click_surface(&mut a,"完成并继续  ›",EngCraftDesktopApp::flow_bar);assert_eq!(a.doc.workflow.steps[9],eng_bundle::StepStatus::Pending);
+        a.switch_module(ModuleId::Features);r07_menu(&mut a,&ctx,"全套工程交付包");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R15_zh_delivery_block");
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"导出内部审阅交付包");assert_eq!(r07_packages(&a).len(),1);assert_eq!(a.doc.audit_snapshots[0],frozen);
+        crate::compact_ui_tests::full_click(&mut a,&ctx,"取消交付预览");
         // New interval invalidates live audit and formal release, never historical bytes.
         a.ui_lang=UiLang::ZhCn;a.switch_module(ModuleId::Motion4D);click(&mut a,"动态");edit_step(&mut a,"3600","7200",1);
         a.switch_module(ModuleId::Features);r07_menu(&mut a,&ctx,"全套工程交付包");crate::compact_ui_tests::capture_context(&mut a,&ctx,"R07_zh_audit_stale_block");

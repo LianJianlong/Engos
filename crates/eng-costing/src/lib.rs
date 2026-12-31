@@ -493,6 +493,20 @@ pub struct CostSummaryReport {
     #[serde(default)] pub carbon_issues:Vec<String>,
 }
 
+impl CostSummaryReport {
+    /// Threshold basis: source quantities and factors as used by the carbon
+    /// estimate, before rounding kg lines or the displayed tonne subtotal.
+    /// This does not change quantity policy, price/VO history or EPD scope.
+    pub fn carbon_threshold_tco2e(&self) -> Option<Decimal> {
+        if self.carbon_lines.is_empty() || !self.carbon_issues.is_empty() { return None; }
+        let kg = self.carbon_lines.iter().try_fold(Decimal::ZERO, |sum, line| {
+            if line.original_quantity_with_allowance < Decimal::ZERO || line.factor_kgco2e_per_unit < Decimal::ZERO { return None; }
+            sum.checked_add(line.original_quantity_with_allowance.checked_mul(line.factor_kgco2e_per_unit)?)
+        })?;
+        kg.checked_div(dec!(1000))
+    }
+}
+
 pub fn evaluate_costing(
     qto: &QtoReport,
     prop_lib: &PropertyLibrary,

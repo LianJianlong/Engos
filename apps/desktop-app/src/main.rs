@@ -652,6 +652,14 @@ impl EngCraftDesktopApp {
             &self.fx,
         );
         self.constraints = evaluate_constraints(&self.doc.entities, &self.cost, &self.doc.audit_rules);
+        // A newly failed carbon cap must invalidate any old completed audit,
+        // including legacy ECPs frozen under display-rounded threshold logic.
+        if self.doc.workflow.steps[9]==eng_bundle::StepStatus::Done
+            && self.doc.audit_rules.iter().any(|r|r.enabled&&r.metric=="total_carbon_tco2e"
+                &&self.constraints.checks.iter().any(|c|c.id==r.id&&!c.passed)){
+            self.doc.workflow.steps[9]=eng_bundle::StepStatus::Pending;
+            self.doc.workflow.needs_review[9]=true;
+        }
         self.earthworks_res = self.doc.earthworks.compute_cut_fill();
         self.spatial_stats = ExactSpatialIndex::build(&self.doc.entities, FixedLength::from_m(5))
             .compute_stats(&self.doc.entities);

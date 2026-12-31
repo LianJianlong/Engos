@@ -640,3 +640,4 @@ JSON毫米单位；Engos非执行预览，非SolidCraft脚本。	JSON millimetre
 实体净量未知 · 不以包络代替	Solid net quantity unknown · envelope not substituted
 商业净体积（项目规则）	Commercial net volume (project rule)
 无效剖切设置 · 已停止剖切显示	Invalid section settings · section display suspended
+碳阈值按当前估算源量×因子之和判断，不按显示舍入值；非认证。	Carbon cap uses sum of source quantity × factor, not rounded display; not certification.

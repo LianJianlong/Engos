@@ -92,7 +92,11 @@ impl EngCraftDesktopApp{
   let carbon_sum:Decimal=cost.carbon_lines.iter().map(|l|l.carbon_kgco2e).sum();
   fs.push(finding("carbon",8,if !cost.carbon_issues.is_empty()||cost.carbon_lines.is_empty()||!q.unclassified_draft_ids.is_empty(){"REVIEW"}else{"PASS"},"独立碳估算依据",serde_json::json!({"known_estimate_kg":carbon_sum,"issues":cost.carbon_issues,"scope":"Original model material allowance estimate and separately evidenced external composite quantities; not verified product EPD"})));
   let rules=check.checks.iter().filter(|c|c.kind.starts_with("CUSTOM")).collect::<Vec<_>>();
-  fs.push(finding("project_rules",9,if rules.is_empty(){"NOT_CHECKED"}else if rules.iter().any(|r|!r.passed){"REVIEW"}else{"PASS"},"项目自定义阈值",serde_json::json!({"checks":rules,"rules":self.doc.audit_rules,"scope":"Project-defined thresholds, not statutory/RIBA compliance"})));
+  let mut rule_evidence=serde_json::json!({"checks":rules,"rules":self.doc.audit_rules,"scope":"Project-defined thresholds, not statutory/RIBA compliance"});
+  if self.doc.audit_rules.iter().any(|r|r.enabled&&r.metric=="total_carbon_tco2e"){
+    rule_evidence["carbon_threshold_basis"]=serde_json::json!({"algorithm":"CARBON_SOURCE_PRODUCT_SUM_V1","threshold_tco2e":cost.carbon_threshold_tco2e(),"report_display_tco2e":cost.total_embodied_carbon_tco2e,"source_lines_sha256":sha(&cost.carbon_lines),"source_rows":cost.carbon_lines.iter().map(|l|serde_json::json!({"line_id":l.line_id,"entity_id":l.entity_id,"quantity":l.original_quantity_with_allowance,"unit":l.unit,"factor_kg_per_unit":l.factor_kgco2e_per_unit,"product_kg":l.original_quantity_with_allowance.checked_mul(l.factor_kgco2e_per_unit)})).collect::<Vec<_>>(),"scope":"Current carbon estimate inputs; sum products before display rounding; prior quantity policy preserved; not verified EPD"});
+  }
+  fs.push(finding("project_rules",9,if rules.is_empty(){"NOT_CHECKED"}else if rules.iter().any(|r|!r.passed){"REVIEW"}else{"PASS"},"项目自定义阈值",rule_evidence));
   fs.push(finding("vo",10,if self.baseline.formal_for(&self.doc.project_id)&&self.vo_report_current()&&self.vo_report.as_ref().is_some_and(|r|r.reconciliation.pricing_complete&&r.reconciliation.carbon_complete&&r.revised_revision==self.doc.revision&&r.baseline_revision==self.baseline.revision&&r.pricing_issues.is_empty()&&r.carbon_issues.is_empty()){"PASS"}else{"NOT_CHECKED"},"当前修订变更核算",serde_json::json!({"baseline_revision":self.baseline.revision,"current_result":self.vo_report.as_ref().map(|r|r.revised_revision)})));
   serde_json::json!({"project_id":self.doc.project_id,"project_code":self.doc.project_code,"revision":self.doc.revision,"source_sha256":source,"findings":fs,"constraint_checks":check.checks,"scope":"Internal bounded evidence review; not a legal or professional compliance certificate"})
  }
@@ -147,6 +151,7 @@ impl EngCraftDesktopApp{
     }
    });
    ui.horizontal(|ui|{ui.label(label(ui,"项目限值"));ui.add(egui::TextEdit::singleline(d.values.entry(id.clone()).or_default()).desired_width(80.0));if r.metric=="grand_total_incl_tax"{egui::ComboBox::from_id_salt("audit-unit").selected_text(&r.unit).show_ui(ui,|ui|{for u in ["USD","EUR","GBP","CNY","SAR","AED"]{ui.selectable_value(&mut r.unit,u.into(),u);}});}else{ui.label(&r.unit);}});
+   if r.metric=="total_carbon_tco2e"{ui.small(label(ui,"碳阈值按当前估算源量×因子之和判断，不按显示舍入值；非认证。"));}
    ui.label(label(ui,"阈值依据"));ui.text_edit_multiline(&mut r.evidence);
    if crate::icons::action_button(ui,SwIcon::Trash,"删除候选规则",true,false).clicked(){d.rules.retain(|r|r.id!=id);d.values.remove(&id);self.audit_state.selected_rule=None;self.audit_state.rule_preview=None;}
   }}
@@ -228,6 +233,55 @@ mod tests{
   a.doc.entities[0].dims.length=FixedLength::from_mm(2000);a.recompute_all();assert_ne!(old["body"]["payload"]["source_sha256"].as_str(),Some(a.audit_source_digest().as_str()));assert_eq!(a.doc.audit_snapshots[0],old);capture(&mut a,"10A_zh_historical");
   let bytes=pack_ecp_bundle(&a.export_snapshot()).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);assert_eq!(b.doc.audit_snapshots[0],old);assert_eq!(b.doc.audit_rule_events.len(),2);assert_eq!(b.doc.audit_rules,a.doc.audit_rules);assert_eq!(b.cost.grand_total_incl_tax,dec!(200));assert!(b.audit_completion_check().is_err());
   b.doc.audit_snapshots[0]["body"]["payload"]["revision"]=serde_json::json!(999);assert!(b.audit_completion_check().unwrap_err().contains("摘要"));
+ }
+ #[test]
+ fn r15_actual_carbon_threshold_exact_evidence_not_rounded_display(){
+  let mut a=fixture();
+  a.doc.property_library.profiles.get_mut("synthetic-audit").unwrap().carbon.embodied_carbon_kgco2e_per_unit=dec!(50.49);
+  a.recompute_all();assert_eq!(a.cost.grand_total_incl_tax,dec!(100));assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.050));
+  assert_eq!(a.cost.carbon_lines[0].original_quantity_with_allowance,dec!(1));assert_eq!(a.cost.carbon_lines[0].factor_kgco2e_per_unit,dec!(50.49));
+  click(&mut a,"项目阈值");click(&mut a,"编辑项目规则");click(&mut a,"新增项目规则");
+  input(&mut a,"total_carbon_tco2e","tCO2e","0.050","Carbon cap 0.050");let rule=a.audit_state.selected_rule.clone().unwrap();
+  click(&mut a,"预览项目规则");
+  let c=a.audit_state.rule_preview.as_ref().unwrap().checks.iter().find(|c|c.id==rule).unwrap();
+  eprintln!("R15 actual preview: passed={} actual={} message={}",c.passed,c.actual_value,c.message);
+  assert!(!c.passed,"Carbon factor 50.49 kg at 1 m3 exceeds 0.050 t cap, even if display rounds to 0.050");
+  assert!(c.actual_value.starts_with("0.05049 "));
+  capture(&mut a,"R15_zh_cap_fail");a.ui_lang=UiLang::EnUs;capture(&mut a,"R15_en_cap_fail");a.ui_lang=UiLang::ZhCn;
+  click(&mut a,"确认项目规则");assert_eq!(a.doc.audit_rules[0].version,1);
+  click(&mut a,"审计快照");click(&mut a,"生成审计预览");
+  let evidence=a.audit_payload();let finding=evidence["findings"].as_array().unwrap().iter().find(|f|f["code"]=="project_rules").unwrap();
+  assert_eq!(finding["status"],"REVIEW");let basis=&finding["details"]["carbon_threshold_basis"];
+  assert_eq!(basis["algorithm"],"CARBON_SOURCE_PRODUCT_SUM_V1");assert_eq!(basis["threshold_tco2e"].as_str().and_then(|v|Decimal::from_str_exact(v).ok()),Some(dec!(0.05049)));assert_eq!(basis["source_rows"][0]["product_kg"].as_str().and_then(|v|Decimal::from_str_exact(v).ok()),Some(dec!(50.49)));
+  capture(&mut a,"R15_zh_audit_review");click(&mut a,"冻结审计证据");let old=a.doc.audit_snapshots[0].clone();
+  assert!(a.audit_completion_check().is_err());
+  // A legacy Done flag may survive from the display-rounded check; reopening
+  // with the failed current cap must never carry that completion claim forward.
+  a.doc.workflow.steps[9]=eng_bundle::StepStatus::Done;
+  let bytes=pack_ecp_bundle(&a.doc).unwrap();let mut b=EngCraftDesktopApp::blank();b.replace_document(unpack_ecp_bundle(&bytes).unwrap().1);
+  assert_eq!(b.doc.workflow.steps[9],eng_bundle::StepStatus::Pending);assert!(b.doc.workflow.needs_review[9]);assert_eq!(b.doc.audit_snapshots[0],old);
+  assert!(b.audit_completion_check().is_err());
+  // Explicit revised threshold; equality passes without changing the model,
+  // source carbon estimate, commercial quantities or the old snapshot.
+  let model=b.doc.entities.clone();b.switch_module(ModuleId::Audit);click(&mut b,"项目阈值");click(&mut b,"编辑项目规则");
+  b.audit_state.selected_rule=Some(rule.clone());b.audit_state.draft.as_mut().unwrap().values.insert(rule.clone(),"0.05049".into());b.audit_state.draft.as_mut().unwrap().reason="Synthetic equality boundary".into();
+  click(&mut b,"预览项目规则");assert!(b.audit_state.rule_preview.as_ref().unwrap().checks[0].passed);
+  b.ui_lang=UiLang::EnUs;capture(&mut b,"R15_en_cap_equal");b.ui_lang=UiLang::ZhCn;capture(&mut b,"R15_zh_cap_equal");
+  click(&mut b,"确认项目规则");assert_eq!(b.doc.audit_rules[0].version,2);assert_eq!(b.doc.entities,model);assert_eq!(b.doc.audit_snapshots[0],old);assert_eq!(b.cost.grand_total_incl_tax,dec!(100));assert_eq!(b.cost.total_embodied_carbon_tco2e,dec!(0.050));
+  let payload=b.audit_payload();assert_eq!(payload["findings"].as_array().unwrap().iter().find(|f|f["code"]=="project_rules").unwrap()["status"],"PASS");
+  // Missing material still fails closed, not a zero-valued passing cap.
+  b.doc.entities[0].property_id=None;b.recompute_all();assert!(b.cost.carbon_threshold_tco2e().is_none());let c=b.constraints.checks.iter().find(|c|c.id==rule).unwrap();assert!(!c.passed);assert_eq!(c.actual_value,"Not evaluated");
+ }
+ #[test]
+ fn r15_two_actual_rows_before_kg_and_tonne_rounding() {
+    let mut a=fixture();let mut e=a.doc.entities[0].clone();e.id=Uuid::new_v4();e.origin.x=FixedLength::from_mm(2000);a.doc.entities.push(e);
+    a.doc.property_library.profiles.get_mut("synthetic-audit").unwrap().carbon.embodied_carbon_kgco2e_per_unit=dec!(50.004);
+    a.recompute_all();assert_eq!(a.cost.carbon_lines.len(),2);assert_eq!(a.cost.carbon_lines.iter().map(|l|l.carbon_kgco2e).sum::<Decimal>(),dec!(100.00));
+    assert_eq!(a.cost.carbon_threshold_tco2e(),Some(dec!(0.100008)));
+    assert_eq!(a.cost.total_embodied_carbon_tco2e,dec!(0.100));assert_eq!(a.cost.grand_total_incl_tax,dec!(200));
+    let rule=CustomRuleSpec{id:"two-line-cap".into(),title:"Two line cap".into(),metric:"total_carbon_tco2e".into(),max_limit:dec!(0.100005),version:1,unit:"tCO2e".into(),evidence:"Synthetic independent calculation".into(),enabled:true};
+    a.doc.audit_rules.push(rule);a.refresh_document();let c=a.constraints.checks.iter().find(|c|c.id=="two-line-cap").unwrap();
+    assert!(!c.passed);assert!(c.actual_value.starts_with("0.100008 "));
  }
  #[test]
  fn missing_basis_and_unknown_metric_never_pass(){
