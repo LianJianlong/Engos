@@ -2,6 +2,8 @@
 //! All entry points share a candidate fingerprint and re-check actual evidence
 //! immediately before export. Neither output is a professional certification.
 use super::*;
+mod nrm2_delivery;
+pub(super) use nrm2_delivery::NrmDeliveryUi;
 use std::path::Path;
 #[derive(Clone,Debug,serde::Serialize)]
 struct Assessment{

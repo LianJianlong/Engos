@@ -297,6 +297,7 @@ struct EngCraftDesktopApp {
     baseline: eng_bundle::VoBaseline,
     audit_state:audit::AuditUi,
     delivery_preview:Option<delivery::DeliveryPreview>,
+    nrm_delivery_state:delivery::NrmDeliveryUi,
     fx: FxRates,
 
     qto: QtoReport,
@@ -426,6 +427,7 @@ impl EngCraftDesktopApp {
             baseline,
             audit_state:Default::default(),
             delivery_preview:None,
+            nrm_delivery_state:Default::default(),
             fx,
             qto,
             cost,
@@ -810,7 +812,7 @@ impl EngCraftDesktopApp {
         self.props_state=Default::default();
         self.qto_cost_state=Default::default();
         self.audit_state=Default::default();
-        self.delivery_preview=None;
+        self.delivery_preview=None;self.nrm_delivery_state=Default::default();
         self.sidebar=Default::default();
         self.assembly_state=Default::default();
         self.assembly_state.instances.mode=!doc.assembly_instances.layout.is_empty();

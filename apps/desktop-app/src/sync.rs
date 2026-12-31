@@ -389,6 +389,7 @@ impl EngCraftDesktopApp {
         if self.price_basis_pending(){out.push("计价依据草稿");}
         if self.audit_rule_pending(){out.push("审计规则草稿");}
         if self.audit_snapshot_pending(){out.push("审计证据候选");}
+        if self.nrm_delivery_pending(){out.push("NRM2交付审阅候选");}
         if self.audit_issue_pending(){out.push("整改记录候选");}
         if self.vo_has_pending(){out.push("VO基准候选");}
         if self.nrm_vo_pending(){out.push("NRM2变更候选");}

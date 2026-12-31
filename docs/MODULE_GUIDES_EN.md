@@ -63,3 +63,5 @@ R17H: in 08 NRM2 reinforcement and formwork, load the same reviewed concrete com
 09 NRM2 work-item pricing: review 08, generate the group quote table, enter rate, unit, project currency, source and validity dates; preview and confirm. Missing, withdrawn or stale quotes are not zero. Legacy estimates and VO remain separate, not a full tender.
 
 11 NRM2 variation valuation: review 08/09, preview and freeze a scoped valuation baseline, refresh current measurement and rates, preview quantity/rate effects, confirm and export. Separate from legacy estimates and not contractual approval.
+
+10 Scoped NRM2 commercial review: preview reviewed 08/09/11 evidence, acknowledge limitations and record basis, then freeze and export the current scoped BQ, variation and source ECP with hashes. Does not replace complete R07 engineering delivery.
