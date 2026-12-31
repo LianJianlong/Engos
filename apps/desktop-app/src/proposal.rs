@@ -218,6 +218,7 @@ impl EngCraftDesktopApp {
                     .show(ui, |ui| {
                         for e in &p.items {
                             ui.label(&e.name);
+                            if let Ok(t)=eng_bim::VerticalTankSpec::from_entity(e){if let Ok(m)=t.measures(){ui.strong(format!("{} {} m³ · {} {} m³",if crate::localize::english(ui.ctx()){"Material"}else{"材料量"},m.polygon_material_m3.round_dp(9),if crate::localize::english(ui.ctx()){"Capacity (not QTO)"}else{"容积（非工程量）"},m.polygon_capacity_m3.round_dp(9)));ui.small(format!("Z · t={} mm · b={} mm · {}",t.wall_mm,t.bottom_mm,if crate::localize::english(ui.ctx()){"256 facets; open top"}else{"256边，开顶"}));ui.label(&t.evidence);}}
                             if let Ok(g)=eng_bim::BoxGirderSpec::from_entity(e){ui.strong(format!("{} {} m² · {} m³",if crate::localize::english(ui.ctx()){"Net section / volume"}else{"净截面 / 净体积"},g.section_m2(),g.volume_m3()));ui.small(format!("X · t={} mm · {}",g.wall_mm,if crate::localize::english(ui.ctx()){"open ends; no plates"}else{"两端开口，无端板"}));ui.label(&g.evidence);}
                             let [l, w, h, x, y, z] = [
                                 e.dims.length,

@@ -18,6 +18,7 @@ mod compact_ui;
 mod localize;
 #[cfg(test)] mod compact_ui_tests;
 mod manager;
+mod vertical_tank;
 mod box_girder;
 mod proposal;
 mod audit;
@@ -358,6 +359,7 @@ struct EngCraftDesktopApp {
     vo_report: Option<VariationOrderReport>,
     vo_state:ai_vo::VoUi,
     box_girder:box_girder::BoxGirderUi,
+    vertical_tank:vertical_tank::VerticalTankUi,
     pareto_report: Option<ParetoOptimizationReport>,
     ve_state:ai_vo::VeUi,
     custom_fee_name: String,
@@ -485,6 +487,7 @@ impl EngCraftDesktopApp {
             vo_report: None,
             vo_state:Default::default(),
             box_girder:Default::default(),
+            vertical_tank:Default::default(),
             pareto_report: None,
             ve_state:Default::default(),
             custom_fee_name: "BIM/Digital Twin Handover Fee".into(),
@@ -821,6 +824,7 @@ impl EngCraftDesktopApp {
         self.vo_report = None;
         self.vo_state=Default::default();
         self.box_girder=Default::default();
+        self.vertical_tank=Default::default();
         self.pareto_report = None;
         self.ve_state=Default::default();
         self.playing_4d = false;
@@ -1010,27 +1014,7 @@ impl EngCraftDesktopApp {
         self.recompute_all();
     }
 
-    fn create_revolved_tank_feature(&mut self) {
-        self.spawn_quick_entity(
-            "Revolved Pressure Vessel Ø1400",
-            "MEP-Equipment",
-            EntityCategory::MepEquipment,
-            10600,
-            6600,
-            300,
-            1400,
-            1400,
-            2600,
-            "mat-ss316l",
-            "#0891b2",
-            Some(eng_core::ExactCylinder {
-                outer_diameter: FixedLength::from_mm(1400),
-                wall_thickness: FixedLength::from_mm(14),
-                length: FixedLength::from_mm(2600),
-            }),
-        );
-        self.notify("已添加罐体Draft示例；轴向、壁厚和压力设计待核", false);
-    }
+    fn create_revolved_tank_feature(&mut self) { self.open_vertical_tank(); }
 
     fn create_lofted_duct_feature(&mut self) {
         self.spawn_quick_entity(
@@ -1386,7 +1370,7 @@ impl EngCraftDesktopApp {
                                                     ui.separator();
                                                     ui.label(RichText::new(crate::localize::tr_message(ui.ctx(),format!("{} — 快速参数构件", crate::localize::industry_label(self.active_industry,self.ui_lang)))).strong().size(11.0).color(SW_BLUE));
                                                     ui.separator();
-                                                    ui.small(if self.ui_lang==UiLang::EnUs{"Legacy examples directly add drafts except hollow box girder, which requires preview/confirmation. Review dimensions, materials and quantities."}else{"旧模板直接添加Draft示例；空心箱梁需预览确认。尺寸、材料、数量需复核。"});
+                                                    ui.small(if self.ui_lang==UiLang::EnUs{"Legacy examples directly add drafts except hollow box girder and vertical tank, which require preview/confirmation. Review dimensions, materials and quantities."}else{"旧模板直接添加Draft示例；空心箱梁、立罐需预览确认。尺寸、材料、数量需复核。"});
                                                     ui.horizontal_wrapped(|ui|{match self.active_industry {
                                                         IndustrySector::SitePlanning => {
                                                             if crate::icons::action_button(ui,SwIcon::ExtrudeBoss,"挡土墙示例（构造待核）",true,false).clicked() { self.spawn_industry_preset("site_retaining_wall"); }
@@ -1415,7 +1399,7 @@ impl EngCraftDesktopApp {
                                                         IndustrySector::Manufacturing => {
                                                             if crate::icons::action_button(ui,SwIcon::AssemblyMates,"水泵撬块外形示例",true,false).clicked() { self.spawn_industry_preset("mfg_pump_skid"); }
                                                             if crate::icons::action_button(ui,SwIcon::SweepBoss,"DN200直管示例",true,false).clicked() { self.create_swept_pipe_feature(); }
-                                                            if crate::icons::action_button(ui,SwIcon::RevolveBoss,"Ø1400罐体示例（轴向待核）",true,false).clicked() { self.create_revolved_tank_feature(); }
+                                                            if crate::icons::action_button(ui,SwIcon::RevolveBoss,"新建立式圆筒罐（Z轴）",true,false).clicked() { self.create_revolved_tank_feature(); }
                                                             if crate::icons::action_button(ui,SwIcon::FeaEmc,"母线槽外形示例（性能待核）",true,false).clicked() { self.spawn_industry_preset("mfg_busway"); }
                                                         }
                                                         IndustrySector::Comprehensive => {
@@ -1762,6 +1746,7 @@ impl eframe::App for EngCraftDesktopApp {
         self.workspace_guard_window(ctx);
         self.review_window(ctx);
         self.box_girder_window(ctx);
+        self.vertical_tank_window(ctx);
         self.proposal_window(ctx);
         self.delivery_window(ctx);
         self.poll_exchange(ctx);

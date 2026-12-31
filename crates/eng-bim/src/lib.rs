@@ -146,6 +146,8 @@ pub struct EngineeringEntity {
     pub color_hex: String,
 }
 
+mod vertical_tank;
+pub use vertical_tank::{VerticalTankSpec,TankMeasures,VERTICAL_TANK_KEY,legacy_vertical_tank};
 mod box_girder;
 pub use box_girder::{BoxGirderSpec,BOX_GIRDER_KEY,legacy_box_girder};
 
@@ -175,7 +177,8 @@ pub fn reference_geometry_status(e:&EngineeringEntity)->ReferenceGeometryStatus 
     // sufficient to require review, not proof of their actual source bytes.
     if e.assembly_group.eq_ignore_ascii_case("OBJ")||e.name.starts_with("OBJ 参照 ")||e.assembly_group=="2D-DXF-Reconstructed"||e.name.starts_with("DXF_"){return LegacySuspect;}
     if e.property_overrides.contains_key(BOX_GIRDER_KEY){return if BoxGirderSpec::from_entity(e).is_ok(){Native}else{InvalidProvenance};}
-    if legacy_box_girder(e){return LegacySuspect;}
+    if e.property_overrides.contains_key(VERTICAL_TANK_KEY){return if VerticalTankSpec::from_entity(e).is_ok(){Native}else{InvalidProvenance};}
+    if legacy_box_girder(e)||legacy_vertical_tank(e){return LegacySuspect;}
     Native
 }
 impl EngineeringEntity {

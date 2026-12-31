@@ -68,7 +68,7 @@ fn plan(e:&EngineeringEntity)->Result<Plan,String>{
             }
         }
         if layers.is_empty(){return Err("无实际实体截面".into());}
-        (Shape::Layers(layers),if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){"verified X-axis open-ended uniform rectangular hollow section; four material prisms, no end plates"}else{"verified horizontal polygon-layer swept solids; sampled source curves"},source)
+        (Shape::Layers(layers),if e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){"verified 256-facet Z-axis polygonal tank shell and flat bottom; open top; not analytic circle"}else if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){"verified X-axis open-ended uniform rectangular hollow section; four material prisms, no end plates"}else{"verified horizontal polygon-layer swept solids; sampled source curves"},source)
     }else if let Some(c)=&e.cylinder{
         let d=c.outer_diameter.to_decimal_mm();let t=c.wall_thickness.to_decimal_mm();let len=c.length.to_decimal_mm();
         if d<=Z||t<Z||len<=Z||l!=len||w!=d||h!=d{return Err("原生圆柱/圆管尺寸与实际X轴外包不一致".into());}
@@ -164,7 +164,7 @@ impl Writer{
     }
 }
 fn refs(ids:&[usize])->String{format!("({})",ids.iter().map(|i|format!("#{i}")).collect::<Vec<_>>().join(","))}
-fn ifc_class(e:&EngineeringEntity)->&'static str{match e.category{
+fn ifc_class(e:&EngineeringEntity)->&'static str{if e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){return "IFCTANK";}match e.category{
     EntityCategory::BimBeam=>"IFCBEAM",EntityCategory::BimColumn=>"IFCCOLUMN",EntityCategory::BimSlab=>"IFCSLAB",EntityCategory::BimWall=>"IFCWALL",
     EntityCategory::BimCurtainWall=>"IFCCURTAINWALL",EntityCategory::MepPipe=>"IFCPIPESEGMENT",EntityCategory::MepDuct=>"IFCDUCTSEGMENT",EntityCategory::MepCableTray=>"IFCCABLECARRIERSEGMENT",_=>"IFCBUILDINGELEMENTPROXY",
 }}

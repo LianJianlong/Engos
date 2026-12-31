@@ -128,7 +128,7 @@ impl EngCraftDesktopApp {
                 if ui.button(crate::localize::tr(ui.ctx(),"插入 DN200 管道组件 (SS316L)")).clicked() {
                     self.create_swept_pipe_feature();
                 }
-                if ui.button(crate::localize::tr(ui.ctx(),"插入 Ø1400 缓冲罐 (Revolved)")).clicked() {
+                if ui.button(crate::localize::tr(ui.ctx(),"新建立式圆筒罐（Z轴）")).clicked() {
                     self.create_revolved_tank_feature();
                 }
                 if ui.button(crate::localize::tr(ui.ctx(),"新建草图拉伸零件...")).clicked() {

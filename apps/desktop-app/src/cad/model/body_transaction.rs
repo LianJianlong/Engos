@@ -5,6 +5,7 @@ use super::*;
 
 pub(super) fn checked_body(e: &EngineeringEntity) -> Res<Body> {
     if e.locked_by.is_some() { return Err("构件已锁定"); }
+    if e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){return Err("立罐专用壳体不支持通用实体分割、合并或阵列变形；需独立验证");}
     if e.param_bindings != Default::default() { return Err("构件存在外部几何参数绑定，须先解除后操作"); }
     if e.cylinder.is_some() || !e.openings.is_empty() || e.property_overrides.contains_key(exchange::MESH) {
         return Err("不支持原生圆柱、洞口或网格的实体合并/分割");

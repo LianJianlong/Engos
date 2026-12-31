@@ -267,7 +267,7 @@ fn geometry_label(painter:&egui::Painter,at:Pos2,e:&EngineeringEntity,kind:Geome
     use GeometryDisplay::*;
     let (label,col)=match kind{
         Invalid=>("无效几何 · 树中复核或移除",SW_ERR),
-        Reference=>(if eng_bim::legacy_box_girder(e){"旧箱梁截面待核 · 非核定实体"}else{"参照 · 非实体"},Color32::from_rgb(125,75,15)),
+        Reference=>(if eng_bim::legacy_vertical_tank(e){"旧立罐轴向待核 · 非核定实体"}else if eng_bim::legacy_box_girder(e){"旧箱梁截面待核 · 非核定实体"}else{"参照 · 非实体"},Color32::from_rgb(125,75,15)),
         Envelope=>("仅包络 · 非真实轮廓",Color32::from_rgb(125,75,15)),
         Solid=>return,
     };

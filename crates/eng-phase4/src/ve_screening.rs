@@ -53,6 +53,7 @@ impl MaterialScreeningRequest{
 /// Construct a hypothetical *read-only* variant. For a profile/history driven
 /// solid or parameter-bound height, a changed bbox is not actual geometry.
 pub fn screening_variant(entity:&EngineeringEntity,material_id:&str,depth:Decimal)->Result<EngineeringEntity,String>{
+ if entity.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY)||eng_bim::legacy_vertical_tank(entity){return Err("立罐壳体不适用实心梁截面比选 / Tank shell outside solid-section screening".into());}
  if entity.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY)||eng_bim::legacy_box_girder(entity){return Err("空心或待核箱梁不适用实心矩形梁比选 / Hollow or unverified box girder is outside solid-section screening".into());}
  if entity.is_reference_geometry(){return Err("参照几何不可用于材料截面比选 / Reference geometry is not a solid".into());}
  if entity.cylinder.is_some()||!entity.openings.is_empty()||entity.property_overrides.contains_key("engos.reference.mesh")||["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|entity.property_overrides.get(*k).is_some_and(|v|v=="true")){

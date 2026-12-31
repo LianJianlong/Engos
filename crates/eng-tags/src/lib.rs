@@ -371,6 +371,7 @@ pub fn default_paired_templates() -> Vec<PairedTagTemplate> {
             composite_recipe: None,
         });
     }
+    templates.push(PairedTagTemplate{id:"tpl-tank-shell-local".into(),label:"罐体壳体质量（本地待核） / Tank shell mass (local, review)".into(),discipline:"Project-local candidate, not certified Uniclass/NRM".into(),uniclass_code:"Pr_LOCAL_TANK_SHELL".into(),role:"MEP".into(),cbs_code:"CBS-LOCAL.TANK-SHELL".into(),nrm_work_section:"LOCAL-TANK-SHELL".into(),boq_description:"Project-local tank shell material mass; classification and rates require review".into(),unit:"kg".into(),composite_recipe:None});
     templates
 }
 

@@ -103,6 +103,7 @@ pub fn run_case(
     stations: u32,
 ) -> Result<SimulationResult,String> {
     if req.entity_id!=entity.id{return Err("算例目标与构件ID不一致".into());}
+    if entity.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY)||eng_bim::legacy_vertical_tank(entity){return Err("立罐壳体不适用实心梁/板筛查 / Tank shell outside solid beam/plate screening".into());}
     if entity.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY)||eng_bim::legacy_box_girder(entity){return Err("空心或待核箱梁不适用实心梁/板筛查 / Hollow or unverified box girder is outside solid beam/plate screening".into());}
     if entity.is_reference_geometry(){return Err("参照几何不能用于实心体解析 / Reference geometry is not a solid".into());}
     let prop_id=entity.property_id.as_deref().ok_or("构件未绑定材料")?;

@@ -917,8 +917,8 @@ mod tests {
         click(&mut a, "方程式");
         assert!(a.left_tab == LeftTab::PropertyMgr && !a.cad_active());
         let n = a.doc.entities.len();
+        click(&mut a,"预设特征");click(&mut a,"新建立式圆筒罐（Z轴）");assert!(a.vertical_tank_pending());assert_eq!(a.doc.entities.len(),n);a.vertical_tank=Default::default();
         for label in [
-            "旋转 · 压力容器",
             "扫描 · DN200 管道",
             "放样 · 风管",
             "筋 · 斜撑",
@@ -926,11 +926,11 @@ mod tests {
             click(&mut a, "预设特征");
             click(&mut a, label);
         }
-        assert_eq!(a.doc.entities.len(), n + 4);
-        click(&mut a, "撤销特征");
         assert_eq!(a.doc.entities.len(), n + 3);
+        click(&mut a, "撤销特征");
+        assert_eq!(a.doc.entities.len(), n + 2);
         click(&mut a, "重做特征");
-        assert_eq!(a.doc.entities.len(), n + 4);
+        assert_eq!(a.doc.entities.len(), n + 3);
         let prev = (a.vp.show_ref_planes, a.vp.show_grid, a.vp.show_origin);
         for label in ["基准面", "轴网", "原点"] {
             click(&mut a, "参考几何");
