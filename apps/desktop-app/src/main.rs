@@ -358,6 +358,7 @@ struct EngCraftDesktopApp {
     dxf_text: String,
     vo_report: Option<VariationOrderReport>,
     vo_state:ai_vo::VoUi,
+    nrm_vo_state:ai_vo::NrmVoUi,
     box_girder:box_girder::BoxGirderUi,
     vertical_tank:vertical_tank::VerticalTankUi,
     pareto_report: Option<ParetoOptimizationReport>,
@@ -486,6 +487,7 @@ impl EngCraftDesktopApp {
             dxf_text: String::new(),
             vo_report: None,
             vo_state:Default::default(),
+            nrm_vo_state:Default::default(),
             box_girder:Default::default(),
             vertical_tank:Default::default(),
             pareto_report: None,
@@ -647,6 +649,7 @@ impl EngCraftDesktopApp {
         self.qto = eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
         if self.nrm2_active() && (!eng_qto::nrm2::report(&self.doc.entities,&self.doc.property_library).pending.is_empty()||!self.nrm2_extra_report().pending.is_empty()){for i in [7,9]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}}
         if self.nrm2_active() && (self.nrm2_schedule().unpriced>0||!self.nrm2_schedule().measurement.pending.is_empty()||!self.nrm2_extra_report().pending.is_empty()) {for i in [8,9]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}}
+        if self.nrm_vo_started()&&self.nrm_vo_record_current().is_err(){for i in [9,10]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}}
         self.cost = evaluate_costing(
             &self.qto,
             &self.doc.property_library,
@@ -831,7 +834,7 @@ impl EngCraftDesktopApp {
         self.transparent_ids.clear();
         self.sim_result = None;
         self.vo_report = None;
-        self.vo_state=Default::default();
+        self.vo_state=Default::default();self.nrm_vo_state=Default::default();
         self.box_girder=Default::default();
         self.vertical_tank=Default::default();
         self.pareto_report = None;

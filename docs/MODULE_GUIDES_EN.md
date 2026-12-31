@@ -61,3 +61,5 @@ Local data: Windows %LOCALAPPDATA%/EngCraftOS; macOS ~/Library/Application Suppo
 R17H: in 08 NRM2 reinforcement and formwork, load the same reviewed concrete component and enter BBS marks, count, actual cut lengths, referenced nominal mass per metre and selected formwork faces/formed opening IDs. Preview and confirm separate t/m²/nr items. Missing and stale evidence remains pending. No automatic rebar ratio or assumed faces; other work remains outside scope.
 
 09 NRM2 work-item pricing: review 08, generate the group quote table, enter rate, unit, project currency, source and validity dates; preview and confirm. Missing, withdrawn or stale quotes are not zero. Legacy estimates and VO remain separate, not a full tender.
+
+11 NRM2 variation valuation: review 08/09, preview and freeze a scoped valuation baseline, refresh current measurement and rates, preview quantity/rate effects, confirm and export. Separate from legacy estimates and not contractual approval.

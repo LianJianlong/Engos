@@ -101,6 +101,7 @@ impl EngCraftDesktopApp{
   let unverified_carbon_cap=self.doc.audit_rules.iter().any(|r|r.enabled&&r.metric=="total_carbon_tco2e")&&!cost.carbon_authority_complete();
   if unverified_carbon_cap{rule_evidence["carbon_authority_pending"]=serde_json::json!(true);}
   fs.push(finding("project_rules",9,if rules.is_empty(){"NOT_CHECKED"}else if rules.iter().any(|r|!r.passed)||unverified_carbon_cap{"REVIEW"}else{"PASS"},"项目自定义阈值",rule_evidence));
+  if self.nrm2_active()||self.nrm_vo_started(){fs.push(finding("nrm2_vo",10,if self.nrm_vo_record_current().is_ok(){"PASS"}else if self.nrm_vo_started(){"REVIEW"}else{"NOT_CHECKED"},"NRM2局部清单变更估价",self.nrm_vo_audit()));}
   fs.push(finding("vo",10,if self.baseline.formal_for(&self.doc.project_id)&&self.vo_report_current()&&self.vo_report.as_ref().is_some_and(|r|r.reconciliation.pricing_complete&&r.reconciliation.carbon_complete&&r.revised_revision==self.doc.revision&&r.baseline_revision==self.baseline.revision&&r.pricing_issues.is_empty()&&r.carbon_issues.is_empty()){"PASS"}else{"NOT_CHECKED"},"当前修订变更核算",serde_json::json!({"baseline_revision":self.baseline.revision,"current_result":self.vo_report.as_ref().map(|r|r.revised_revision)})));
   serde_json::json!({"project_id":self.doc.project_id,"project_code":self.doc.project_code,"revision":self.doc.revision,"source_sha256":source,"findings":fs,"constraint_checks":check.checks,"scope":"Internal bounded evidence review; not a legal or professional compliance certificate"})
  }

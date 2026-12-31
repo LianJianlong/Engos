@@ -11,7 +11,7 @@ fn l(ui:&egui::Ui,s:&str)->String{crate::localize::tr(ui.ctx(),s).to_string()}
 fn money(v:Option<Decimal>,ui:&egui::Ui)->String{v.map(|d|d.normalize().to_string()).unwrap_or_else(||l(ui,"待核"))}
 impl EngCraftDesktopApp{
  pub(crate) fn vo_has_pending(&self)->bool{self.vo_state.draft.is_some()}
- fn vo_other_pending(&self)->bool{self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature()||self.qto_rule_pending()||self.fee_pending()||self.price_basis_pending()||self.audit_rule_pending()||self.external_pending()||self.activity_has_pending()||self.instance_has_pending_preview()}
+ fn vo_other_pending(&self)->bool{self.nrm_vo_pending()||self.sketch_has_draft()||self.pending_sketch_edit()||self.unconfirmed_feature()||self.qto_rule_pending()||self.fee_pending()||self.price_basis_pending()||self.audit_rule_pending()||self.external_pending()||self.activity_has_pending()||self.instance_has_pending_preview()}
  fn vo_current_source(&self)->String{sha(&(&self.doc.project_id,self.doc.revision,&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx))}
  fn vo_compare_source(&self)->String{sha(&(&self.baseline,self.vo_current_source()))}
  pub(crate) fn vo_report_current(&self)->bool{self.vo_report.is_some()&&self.vo_state.report_source.as_ref()==Some(&self.vo_compare_source())}
@@ -58,6 +58,7 @@ impl EngCraftDesktopApp{
   self.vo_state.selected_record=body["id"].as_str().map(str::to_owned);self.doc.vo_records.push(serde_json::json!({"sha256":sha(&body),"body":body}));self.doc.updated_at=Utc::now();self.notify("变更估算已冻结；未经商务批准",false);Ok(())
  }
  pub(crate) fn vo_completion_check(&self)->Result<(),String>{
+  if self.nrm2_active()||self.nrm_vo_started(){return self.nrm_vo_completion();}
   let last=self.doc.vo_records.last().ok_or("先冻结当前变更估算证据")?;
   if last["sha256"].as_str()!=Some(sha(&last["body"]).as_str()){return Err("变更档案摘要异常".into());}
   if last["body"]["payload"]["comparison_source_sha256"].as_str()!=Some(self.vo_compare_source().as_str()){return Err("历史变更估算不是当前来源；重新核算".into());}
