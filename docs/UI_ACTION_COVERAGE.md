@@ -25,3 +25,5 @@ R17I: 09 scoped NRM2 group quote table: generate, preview, confirm, cancel and e
 R17J 11 scoped NRM2 valuation baseline, comparison, freeze, cancel and export use semantic icon controls with bilingual action help.
 
 R17K 10 scope review preview, freeze, cancel and scoped package export use semantic icon controls and bilingual guidance.
+
+- R17L 12C: project membership ribbon/tree, enable preview, member change preview, confirmation and cancel use icon-only bilingual help. Existing shared operation controls retain transaction checks; membership restrictions are scoped to local SQLite, not direct file access.

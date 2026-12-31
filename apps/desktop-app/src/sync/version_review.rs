@@ -66,6 +66,7 @@ impl Sync{
  pub(super) fn prepare_pull(&self,current:&ProjectDocument)->Result<Comparison>{
   if self.user.is_empty()||self.token.is_empty(){return Err("请先登录".into());}
   let db=self.db.as_ref().ok_or("未连接")?;
+  access::require(db,&current.project_id,&self.user,false)?;
   let version=latest(db,&current.project_id)?;
   if version<=0{return Err("目前没有共享版本".into());}
   let (doc,target)=checked_version(db,&current.project_id,version)?;
@@ -74,6 +75,7 @@ impl Sync{
  fn compare_versions(&self,current:&ProjectDocument,source:Option<i64>,target:i64)->Result<Comparison>{
   if self.user.is_empty()||self.token.is_empty(){return Err("请先登录".into());}
   let db=self.db.as_ref().ok_or("未连接")?;
+  access::require(db,&current.project_id,&self.user,false)?;
   let(dst,to)=checked_version(db,&current.project_id,target)?;
   if let Some(v)=source{let(src,from)=checked_version(db,&current.project_id,v)?;compare(&src,from,&dst,to,false)}
   else{compare(current,local_side(current,self.version(&current.project_id)),&dst,to,true)}

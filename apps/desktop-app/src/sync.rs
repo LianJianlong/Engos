@@ -1,6 +1,7 @@
 use super::*;
 mod version_review;
 mod task_register;
+mod access;
 use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use rand_core::OsRng;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -15,6 +16,7 @@ enum Page {
     Project,
     History,
     Tasks,
+    Access,
 }
 
 #[derive(Default)]
@@ -38,6 +40,7 @@ pub(super) struct Sync {
     versions:version_review::VersionUi,
     pull_preview:Option<version_review::Comparison>,
     tasks:task_register::TaskUi,
+    access:access::AccessUi,
 }
 
 /// Keep the original Windows data directory; use the standard per-user
@@ -72,6 +75,9 @@ fn init(db: &Connection) -> Result<()> {
       db.execute_batch("
       CREATE TABLE IF NOT EXISTS backups(project TEXT,author TEXT, data BLOB, stamp TEXT DEFAULT CURRENT_TIMESTAMP, sha256 TEXT);
       CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY, hash TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS collaboration_access(project TEXT PRIMARY KEY,owner TEXT NOT NULL,epoch INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS collaboration_members(project TEXT NOT NULL,account TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('editor','reviewer')),PRIMARY KEY(project,account));
+      CREATE TABLE IF NOT EXISTS collaboration_access_events(project TEXT NOT NULL,epoch INTEGER NOT NULL,actor TEXT NOT NULL,target TEXT NOT NULL,previous_role TEXT NOT NULL,new_role TEXT NOT NULL,note TEXT NOT NULL,stamp TEXT NOT NULL,PRIMARY KEY(project,epoch));
       CREATE TABLE IF NOT EXISTS leases(project TEXT PRIMARY KEY, token TEXT, author TEXT, expires INTEGER);
       CREATE TABLE IF NOT EXISTS snapshots(project TEXT, version INTEGER, data BLOB NOT NULL, sha256 TEXT,
           PRIMARY KEY(project,version));
@@ -164,6 +170,7 @@ impl Sync {
     fn refresh(&mut self, key: &str) -> Result<()> {
         if self.user.is_empty()||self.token.is_empty(){return Err("请先登录".into());}
         let db = self.db.as_ref().ok_or("请先登录")?;
+        if let Err(e)=access::require(db,key,&self.user,false){self.head=0;self.head_digest=None;self.owner.clear();self.mine=false;self.history.clear();self.versions=Default::default();self.pull_preview=None;self.confirm=false;return Err(e);}
         self.head = latest(db, key)?;
         self.head_digest=db.query_row("SELECT sha256 FROM snapshots WHERE project=? AND version=?",params![key,self.head],|r|r.get::<_,Option<String>>(0)).optional()?.flatten();
         (self.owner, self.mine) = db
@@ -213,6 +220,7 @@ impl Sync {
             .as_mut()
             .ok_or("未连接")?
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        access::require(&tx,key,&self.user,matches!(action,Action::Checkout|Action::Publish|Action::Release))?;
         let head = latest(&tx, key)?;
         let detail = match action {
             Action::Checkout => {
@@ -283,6 +291,7 @@ impl Sync {
         if !current.recovery_cad_draft.is_null(){return Err("当前工程有恢复草稿，拒绝拉取".into());}
         let key=&current.project_id;
         let tx=self.db.as_mut().ok_or("请先登录")?.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        access::require(&tx,key,&self.user,false)?;
         let (version,data,digest):(i64,Vec<u8>,Option<String>)=tx.query_row(
             "SELECT version,data,sha256 FROM snapshots WHERE project=? ORDER BY version DESC LIMIT 1",[key],
             |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
@@ -306,6 +315,7 @@ impl Sync {
     fn export_backup(&self,key:&str,dir:&std::path::Path)->Result<PathBuf>{
         if self.user.is_empty()||self.token.is_empty(){return Err("请先登录".into());}
         let db=self.db.as_ref().ok_or("请先登录")?;
+        access::require(db,key,&self.user,false)?;
         let (data,digest):(Vec<u8>,Option<String>)=db.query_row(
             "SELECT data,sha256 FROM backups WHERE project=? AND author=? ORDER BY rowid DESC LIMIT 1",params![key,self.user],|r|Ok((r.get(0)?,r.get(1)?))
         ).optional()?.ok_or("当前账号还没有备份")?;
@@ -316,6 +326,7 @@ impl Sync {
 
     fn logout(&mut self) -> Result<()> {
         if self.tasks.pending(){return Err("先确认或取消协同任务候选，再退出账号".into());}
+        if self.access.pending(){return Err("先确认或取消项目授权候选".into());}
         if let Some(db) = &self.db {
             db.execute("DELETE FROM leases WHERE token=?", [&self.token])?;
         }
@@ -348,7 +359,7 @@ impl Sync {
         self.base = None;
         self.last_poll = None;
         self.confirm = false;
-        self.pull_preview=None;self.versions=Default::default();self.tasks=Default::default();
+        self.pull_preview=None;self.versions=Default::default();self.tasks=Default::default();self.access=Default::default();
     }
 
     fn run(&mut self, doc: &ProjectDocument, action: Action) {
@@ -398,6 +409,7 @@ impl EngCraftDesktopApp {
         if self.box_girder_pending(){out.push("箱梁参数草稿");}
         if self.proposal_has_pending(){out.push("建模提案候选");}
         if self.sync.tasks.pending(){out.push("协同任务候选");}
+        if self.sync.access.pending(){out.push("项目授权候选");}
         out
     }
     fn sync_guard(&mut self)->bool{
@@ -437,6 +449,7 @@ impl EngCraftDesktopApp {
             (Page::Project, SwIcon::OpenFolder, "共享工程"),
             (Page::History, SwIcon::SearchGlass, "协作记录"),
             (Page::Tasks, SwIcon::RuleBolt, "任务与留言"),
+            (Page::Access, SwIcon::Lock, "项目成员权限"),
         ] {
             if sw_ribbon_btn(ui, icon, title, s.page == page).clicked() {
                 s.tab(page);
@@ -482,8 +495,8 @@ impl EngCraftDesktopApp {
         }
         egui::SidePanel::left("sync_operations").default_width(276.).width_range(235.0..=400.0).show(ctx,|ui|{
             ui.add_space(8.);
-            let mut page=match s.page{Page::Account=>0,Page::Project=>1,Page::History=>2,Page::Tasks=>3};let nodes=[crate::compact_ui::TreeEntry::new(0,"账号",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"共享工程",SwIcon::OpenFolder),crate::compact_ui::TreeEntry::new(2,"协作记录",SwIcon::SearchGlass),crate::compact_ui::TreeEntry::new(3,"任务与留言",SwIcon::RuleBolt)];
-            ui.add_enabled_ui(!s.user.is_empty(),|ui|{if crate::compact_ui::tree(ui,"协同",&nodes,&mut page){s.tab([Page::Account,Page::Project,Page::History,Page::Tasks][page]);}});
+            let mut page=match s.page{Page::Account=>0,Page::Project=>1,Page::History=>2,Page::Tasks=>3,Page::Access=>4};let nodes=[crate::compact_ui::TreeEntry::new(0,"账号",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"共享工程",SwIcon::OpenFolder),crate::compact_ui::TreeEntry::new(2,"协作记录",SwIcon::SearchGlass),crate::compact_ui::TreeEntry::new(3,"任务与留言",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"项目成员权限",SwIcon::Lock)];
+            ui.add_enabled_ui(!s.user.is_empty(),|ui|{if crate::compact_ui::tree(ui,"协同",if matches!(s.page,Page::Tasks|Page::History){&nodes[..4]}else{&nodes[..]},&mut page){s.tab([Page::Account,Page::Project,Page::History,Page::Tasks,Page::Access][page]);}});
 
             ui.small(crate::localize::tr(ui.ctx(),"本机协同（同一系统用户；非网络共享）"));
             if let Ok(dir)=local_sync_dir(){ui.small(crate::localize::tr(ui.ctx(),"本机数据目录")).on_hover_text(dir.display().to_string());}
@@ -511,9 +524,18 @@ impl EngCraftDesktopApp {
                     });
                     if s.user.is_empty(){return}
                     ui.strong(&self.doc.project_name);
+                    let role=s.db.as_ref().and_then(|db|access::role(db,key,&s.user).ok()).unwrap_or(access::Role::None);
+                    if role!=access::Role::Open&&matches!(s.page,Page::Account|Page::Project){ui.label(crate::localize::tr(ui.ctx(),role.label()));}
+                    if role==access::Role::None{
+                        ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"非项目成员，无权读取或操作共享工程"));
+                        if s.access.pending() {s.access_panel(ui,key,role);}
+                        if s.tasks.pending(){s.task_panel(ui,&self.doc,&self.export_dir);}
+                        return;
+                    }
+                    if s.page==Page::Access{s.access_panel(ui,key,role);ui.colored_label(SW_BLUE,crate::localize::tr_message(ui.ctx(),&s.message));return;}
                     ui.small(crate::localize::tr_message(ui.ctx(),format!("{}  ·  本地 V{}  /  共享 V{}",key,s.version(key),s.head)));
                     if s.head>0{ui.small(crate::localize::tr(ui.ctx(),if s.head_digest.is_some(){"共享档案摘要已记录"}else{"旧版档案无字节摘要"}));}
-                    if s.mine {ui.colored_label(if blocked{SW_ERR}else{SW_BLUE},crate::localize::tr(ui.ctx(),if blocked{"已签出 · 暂不可签入"}else{"已签出 · 当前窗口可签入"}));}
+                    if role==access::Role::Reviewer{ui.small(crate::localize::tr(ui.ctx(),"审阅者无权签出或签入项目"));}else if s.mine {ui.colored_label(if blocked{SW_ERR}else{SW_BLUE},crate::localize::tr(ui.ctx(),if blocked{"已签出 · 暂不可签入"}else{"已签出 · 当前窗口可签入"}));}
                     else if s.owner.is_empty(){ui.label(crate::localize::tr(ui.ctx(),"可签出"));}
                     else{ui.label(crate::localize::tr_message(ui.ctx(),format!("{} 已签出 · 本地副本可编辑",s.owner)));}
                     ui.separator();
@@ -525,7 +547,7 @@ impl EngCraftDesktopApp {
                         if s.head>s.version(key){ui.colored_label(SW_BLUE,crate::localize::tr(ui.ctx(),"有新版本，请先拉取再签出。"));}
                         ui.horizontal_wrapped(|ui|{
                             if crate::icons::action_button(ui,SwIcon::RebuildTrafficLight,"拉取最新",s.head>0 && !blocked,false).clicked(){request_pull=true;}
-                            if crate::icons::action_button(ui,if s.mine{SwIcon::Reopen}else{SwIcon::SketchText},if s.mine{"续期 30 分钟"}else{"签出编辑"},true,s.mine).clicked(){action=Some(Action::Checkout);}
+                            if crate::icons::action_button(ui,if s.mine{SwIcon::Reopen}else{SwIcon::SketchText},if s.mine{"续期 30 分钟"}else{"签出编辑"},role.can_write(),s.mine).clicked(){action=Some(Action::Checkout);}
                             if crate::icons::action_button(ui,SwIcon::ExportArrow,"释放锁",s.mine,false).clicked(){action=Some(Action::Release);}
                         });
                         if s.confirm {
@@ -545,7 +567,7 @@ impl EngCraftDesktopApp {
                     if s.page==Page::Tasks{locate=s.task_panel(ui,&self.doc,&self.export_dir);}else{
                     ui.add(egui::TextEdit::multiline(&mut s.note).desired_rows(3).char_limit(500).hint_text(crate::localize::tr(ui.ctx(),"填写修改说明或协作留言")));
                     ui.horizontal(|ui|{
-                        if crate::icons::action_button(ui,SwIcon::SaveDisk,"签入并释放锁",s.mine && !blocked,false).clicked(){action=Some(Action::Publish);}
+                        if crate::icons::action_button(ui,SwIcon::SaveDisk,"签入并释放锁",role.can_write() && s.mine && !blocked,false).clicked(){action=Some(Action::Publish);}
                         if crate::icons::action_button(ui,SwIcon::NoteAnnotation,"发送留言",true,false).clicked(){action=Some(Action::Comment);}
                     });}
                 }
@@ -636,7 +658,7 @@ mod tests {
 impl EngCraftDesktopApp{
     pub(super) fn sync_menu(&mut self,ui:&mut Ui){
         let signed=!self.sync.user.is_empty();
-        for (label,page) in [("登录 / 切换本地账号",Page::Account),("进入协同工作区",Page::Project),("共享修订与留言",Page::History),("任务与留言",Page::Tasks)]{
+        for (label,page) in [("登录 / 切换本地账号",Page::Account),("进入协同工作区",Page::Project),("共享修订与留言",Page::History),("任务与留言",Page::Tasks),("项目成员权限",Page::Access)]{
             if ui.button(crate::localize::tr(ui.ctx(),label)).clicked(){self.navigate(ModuleId::SyncOperation);self.sync.tab(page);ui.close_menu();}
         }
         ui.add_enabled_ui(signed,|ui|{
@@ -708,7 +730,7 @@ mod guarded_acceptance{
  fn session(app:&mut EngCraftDesktopApp,path:&std::path::Path,name:&str){
   let db=Connection::open(path).unwrap();init(&db).unwrap();app.sync.db=Some(db);app.sync.login=name.into();app.sync.password="synthetic-local-test-password".into();app.switch_module(ModuleId::SyncOperation);app.ui_lang=UiLang::ZhCn;click(app,"注册并登录");assert_eq!(app.sync.user,name);
  }
- fn click_ribbon(app:&mut EngCraftDesktopApp,label:&str){
+ pub(super) fn click_ribbon(app:&mut EngCraftDesktopApp,label:&str){
   // The disabled sidebar and enabled Ribbon use the same semantic label.
   // Render the actual Ribbon handler alone to test its independent guard.
   let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,app.ui_lang);
@@ -717,7 +739,7 @@ mod guarded_acceptance{
   let p=crate::action_help::test_position(&ctx,label).unwrap_or_else(||panic!("missing Ribbon control {label}"));
   for pressed in [true,false]{let _=frame(app,vec![egui::Event::PointerMoved(p),egui::Event::PointerButton{pos:p,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
  }
- fn click_menu(app:&mut EngCraftDesktopApp,label:&str){
+ pub(super) fn click_menu(app:&mut EngCraftDesktopApp,label:&str){
   // Actual menu handler rendered in an isolated egui context, so identically
   // named sidebar buttons can't intercept the simulated menu click.
   let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::localize::set_context(&ctx,app.ui_lang);

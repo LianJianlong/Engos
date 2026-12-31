@@ -31,3 +31,32 @@ VO基准候选	VO baseline candidate
 将先完整备份已提交工程，再替换为最新共享版本。未确认候选须先处理。	Back up the committed project, then replace with latest shared version. Resolve unconfirmed candidates first.
 账号需 1–32 个字符，密码需8–128个字符	Account 1–32 characters; password 8–128 characters
 已签出 · 暂不可签入	Checked out · check-in blocked
+项目成员权限	Project membership
+开放项目（未设置成员权限）	Open project (membership not configured)
+项目管理员	Project administrator
+编辑者	Editor
+审阅者	Reviewer
+非项目成员	Not a project member
+非项目成员，无权读取或操作共享工程	Not a project member: shared access denied
+审阅者无权签出或签入项目	Reviewers cannot check out or check in
+项目权限记录无效	Invalid project membership record
+填写1–500字项目授权依据	Enter 1–500 characters of authorization basis
+仅尚无协作记录的新项目可启用成员权限	Only a new project with no collaboration history can enable membership
+仅项目管理员可修改成员权限	Only the project administrator can change membership
+选择其他注册账号及有效成员角色	Choose another registered account and a valid role
+成员权限未变化	Membership unchanged
+先确认或取消项目授权候选	Confirm or cancel the membership candidate first
+缺少项目授权预览	Missing membership preview
+项目授权候选已过期；取消并重新预览	Membership candidate expired; cancel and preview again
+项目授权版本已达上限	Membership revision limit reached
+项目成员权限已确认	Project membership confirmed
+项目授权候选待确认	Membership candidate awaits confirmation
+项目授权候选	Membership candidate
+仅本机共享数据库；不控制已复制ECP或系统文件访问	Local shared database only; copied ECP files and OS file access are not controlled
+既有开放项目不自动指定管理员	Existing open projects are not automatically assigned an administrator
+项目授权依据	Authorization basis
+选择成员账号	Select member account
+预览启用成员权限	Preview enable membership
+预览成员权限变更	Preview membership change
+确认项目授权	Confirm membership
+取消项目授权候选	Cancel membership candidate

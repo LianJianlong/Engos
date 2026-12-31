@@ -78,11 +78,13 @@ fn history(db:&Connection,key:&str)->Result<BTreeMap<Uuid,Vec<Event>>>{
 fn permitted(actor:&str,header:&Header,state:State,action:Action)->bool{match action{Action::Comment|Action::Reply=>true,Action::Submit=>state==State::Open&&actor==header.owner,Action::Return|Action::Close=>state==State::Submitted&&actor==header.creator,Action::Create=>false}}
 fn build(db:&Connection,d:&Draft,user:&str,base:i64,stamp:chrono::DateTime<Utc>)->Result<Event>{
  if user.is_empty()||user!=d.actor||!accounts(db)?.contains(user){return Err("任务候选与当前本机账号不一致".into());}
+ access::require(db,&d.key,user,false)?;
  if !text_ok(&d.note,2000){return Err("填写1–2000字任务内容或证据".into());}
  let all=history(db,&d.key)?;
  let (header,seq,previous,state,evidence_version,evidence_sha)=if d.action==Action::Create{
   if all.contains_key(&d.task){return Err("协同任务ID重复".into());}
   if !text_ok(&d.title,120)||d.owner==user||!accounts(db)?.contains(&d.owner)||date(&d.due).is_none_or(|x|x<Utc::now().date_naive()){return Err("填写任务名称、不同的有效责任账号及有效截止日".into());}
+  access::require(db,&d.key,&d.owner,false)?;
   let(doc,side)=version_review::checked_version(db,&d.key,d.anchor_version)?;
   if !scope_ok(&doc,&d.scope){return Err("任务定位在关联版本不存在".into());}
   (Header{id:d.task,project:d.key.clone(),anchor_version:d.anchor_version,anchor_sha:side.sha,scope:d.scope.clone(),creator:user.into(),owner:d.owner.clone(),due:d.due.clone(),title:d.title.trim().into()},1,None,State::Open,None,None)
@@ -114,6 +116,7 @@ impl Sync{
   if self.tasks.pending(){return Err("先确认或取消协同任务候选".into());}
   if self.user.is_empty()||self.token.is_empty(){return Err("请先登录".into());}
   let db=self.db.as_ref().ok_or("未连接")?;
+  access::require(db,key,&self.user,false)?;
   let d=if action==Action::Create{let head=latest(db,key)?;if head<=0{return Err("先发布共享版本，再创建协同任务".into());}
    Draft{key:key.into(),actor:self.user.clone(),task:Uuid::new_v4(),action,anchor_version:head,scope:Scope::Project,owner:String::new(),due:String::new(),title:String::new(),note:String::new(),reply_to:None}
   }else{
@@ -147,7 +150,7 @@ impl Sync{
  fn task_export(&self,key:&str,dir:&std::path::Path)->Result<PathBuf>{
   if self.user.is_empty()||self.token.is_empty(){return Err("请先登录".into());}
   if self.tasks.pending(){return Err("先确认或取消协同任务候选".into());}
-  let events=history(self.db.as_ref().ok_or("未连接")?,key)?;
+  let db=self.db.as_ref().ok_or("未连接")?;access::require(db,key,&self.user,false)?;let events=history(db,key)?;
   if events.is_empty(){return Err("暂无协同任务记录".into());}
   let payload=serde_json::json!({"project":key,"events":events,"scope":"Local authenticated account task history; not network identity or professional approval"});
   let digest=sha(&payload);let bytes=serde_json::to_vec_pretty(&serde_json::json!({"sha256":digest,"body":payload}))?;
@@ -156,8 +159,9 @@ impl Sync{
  pub(super) fn task_panel(&mut self,ui:&mut Ui,doc:&ProjectDocument,dir:&std::path::Path)->Option<Scope>{
   let key=doc.project_id.as_str();
   let Some(db)=self.db.as_ref()else{return None};
+  if access::require(db,key,&self.user,false).is_err(){if self.tasks.pending(){if crate::icons::action_button(ui,SwIcon::ClearX,"取消协同任务候选",true,false).clicked(){self.tasks.draft=None;self.tasks.preview=None;}}return None;}
   let all=match history(db,key){Ok(v)=>v,Err(e)=>{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e.to_string()));return None;}};
-  let names=accounts(db).unwrap_or_default();
+  let names=accounts(db).unwrap_or_default().into_iter().filter(|n|access::require(db,key,n,false).is_ok()).collect::<BTreeSet<_>>();
   let scope_doc=self.tasks.draft.as_ref().filter(|d|d.action==Action::Create).and_then(|d|version_review::checked_version(db,key,d.anchor_version).ok().map(|(doc,_)|doc));
   let selected_anchor=self.tasks.selected.and_then(|id|all.get(&id)).and_then(|list|list.last()).and_then(|e|checked_anchor(db,key,e.body.header.anchor_version,&e.body.header.anchor_sha).ok());
   let mut locate=None;
@@ -289,4 +293,23 @@ mod tests{
   a.sync.db.as_ref().unwrap().execute("UPDATE collaboration_task_events SET body='{}' WHERE project=? AND task=? AND seq=2",params![key,task.to_string()]).unwrap();assert!(history(a.sync.db.as_ref().unwrap(),&key).is_err());
   drop(a);drop(b);drop(c);std::fs::remove_dir_all(dir).unwrap();
  }
+ #[test]
+ fn r17l_task_membership_rechecked_on_create_and_commit(){
+  let path=std::env::temp_dir().join(format!("engos-12c-task-{}.db",Uuid::new_v4()));
+  let mut a=EngCraftDesktopApp::initial();let mut b=EngCraftDesktopApp::blank();b.replace_document(a.doc.clone());let mut c=EngCraftDesktopApp::blank();c.replace_document(a.doc.clone());
+  account(&mut a,&path,"Admin");account(&mut b,&path,"Reviewer");account(&mut c,&path,"Outsider");let key=a.doc.project_id.clone();
+  // Isolated fixture for cross-module guard: main access test exercises actual grant.
+  let db=a.sync.db.as_ref().unwrap();
+  db.execute("INSERT INTO collaboration_access VALUES (?, 'Admin', 1)",[&key]).unwrap();
+  db.execute("INSERT INTO collaboration_members VALUES (?, 'Reviewer', 'reviewer')",[&key]).unwrap();
+  publish(&mut a,"Synthetic shared V1");task_tab(&mut a);
+  click(&mut a,"创建协同任务");{let d=a.sync.tasks.draft.as_mut().unwrap();d.title="Review V1".into();d.owner="Outsider".into();d.due=(Utc::now().date_naive()+chrono::Days::new(10)).format("%Y-%m-%d").to_string();d.note="Review evidence".into();}
+  assert!(a.sync.task_preview(&key).is_err());a.sync.tasks.draft.as_mut().unwrap().owner="Reviewer".into();commit(&mut a);let task=a.sync.tasks.selected.unwrap();
+  assert!(c.sync.task_begin(&key,Action::Create).is_err());assert!(c.sync.task_export(&key,&std::env::temp_dir()).is_err());
+  task_tab(&mut b);click(&mut b,"Review V1 · 待处理");click(&mut b,"添加任务留言");content(&mut b,"Review comment");click(&mut b,"预览协同任务");assert!(b.sync.tasks.preview.is_some());
+  a.sync.db.as_ref().unwrap().execute("DELETE FROM collaboration_members WHERE project=? AND account='Reviewer'",[&key]).unwrap();
+  assert!(b.sync.task_commit(&key).is_err());assert_eq!(history(a.sync.db.as_ref().unwrap(),&key).unwrap()[&task].len(),1);assert!(b.sync.task_export(&key,&std::env::temp_dir()).is_err());click(&mut b,"取消协同任务候选");assert!(!b.sync.tasks.pending());
+  drop(a);drop(b);drop(c);std::fs::remove_file(path).unwrap();
+ }
+
 }

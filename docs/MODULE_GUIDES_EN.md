@@ -65,3 +65,5 @@ R17H: in 08 NRM2 reinforcement and formwork, load the same reviewed concrete com
 11 NRM2 variation valuation: review 08/09, preview and freeze a scoped valuation baseline, refresh current measurement and rates, preview quantity/rate effects, confirm and export. Separate from legacy estimates and not contractual approval.
 
 10 Scoped NRM2 commercial review: preview reviewed 08/09/11 evidence, acknowledge limitations and record basis, then freeze and export the current scoped BQ, variation and source ECP with hashes. Does not replace complete R07 engineering delivery.
+
+12C Project membership: enable explicitly for a new project with no collaboration history; administrator selects a registered local account, editor/reviewer/revoke and basis, previews then confirms. Changes record an authorization revision and revoking edit rights releases that member's lease. Nonmembers cannot access shared versions/tasks. Existing open projects are not automatically assigned an administrator; copied ECP and OS-level file access are not controlled by membership.
