@@ -11,6 +11,7 @@ impl Default for Draft{fn default()->Self{Self{target:None,rule:"net-all".into()
 struct Review{revision:u32,sha:String,old:Result<MeasurementTrace,String>,new:MeasurementTrace,candidate:EngineeringEntity,old_lines:Vec<eng_qto::QtoLineItem>,new_lines:Vec<eng_qto::QtoLineItem>,old_cost:Decimal,new_cost:Decimal}
 #[derive(Debug,Clone,Default)]
 pub(super) struct OpeningUi{draft:Draft,preview:Option<Review>,error:Option<String>}
+impl OpeningUi{pub(super) fn single_pending(&self)->bool{self.preview.is_some()}}
 fn sha<T:serde::Serialize>(v:&T)->String{eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(v).unwrap()).unwrap())}
 fn shown(q:Option<Decimal>)->String{q.map(|d|d.to_string()).unwrap_or("未知/未核定".into())}
 fn apply(e:&EngineeringEntity,d:&Draft)->Result<EngineeringEntity,String>{
@@ -37,6 +38,7 @@ impl EngCraftDesktopApp{
     }
     fn qto_rule_signature(&self)->String{sha(&(&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,&self.qto_cost_state.opening.draft))}
     fn qto_preview_rule(&mut self)->Result<(),String>{
+        if self.nrm2_pending(){return Err("先取消或确认NRM2候选".into());}
         if self.fee_pending()||self.price_basis_pending(){return Err("请先确认或取消当前费用/计价依据草稿".into());}
         if self.manual_pending()||self.composite_pending()||self.precision_pending(){return Err("先确认或取消人工/复合计量候选".into())}
         if self.cad_active(){return Err("先确认或取消CAD草稿".into())}
@@ -53,7 +55,7 @@ impl EngCraftDesktopApp{
         Ok(())
     }
     fn qto_rule_valid(&self)->bool{self.qto_cost_state.opening.preview.as_ref().is_some_and(|p|p.revision==self.doc.revision&&p.sha==self.qto_rule_signature())}
-    pub(crate) fn opening_pending(&self)->bool{self.qto_cost_state.opening.preview.is_some()}
+    pub(crate) fn opening_pending(&self)->bool{self.qto_cost_state.opening.preview.is_some()||self.nrm2_pending()}
     pub(crate) fn qto_rule_pending(&self)->bool{self.opening_pending()||self.manual_pending()||self.composite_pending()||self.precision_pending()}
     fn qto_commit_rule(&mut self)->Result<(),String>{
         if !self.qto_rule_valid(){return Err("原始输入/工程修订已变，重新预览".into())}

@@ -22,6 +22,7 @@ pub mod opening;
 pub mod manual;
 pub mod composite;
 pub mod precision;
+pub mod nrm2;
 mod layers;
 use opening::{opening_measure,OpeningTakeoff,OpeningRule};
 

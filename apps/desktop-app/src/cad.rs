@@ -1027,11 +1027,13 @@ struct Drawing {
     z: f64,
     #[serde(default, skip_serializing_if = "XYFrame::is_identity")]
     frame: XYFrame,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    nrm2_intent: Option<eng_qto::nrm2::Intent>,
 }
 fn default_sketch_name() -> String { "工作草图".into() }
 impl Default for Drawing {
     fn default() -> Self {
-        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., frame: Default::default() }
+        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., frame: Default::default(), nrm2_intent:None }
     }
 }
 fn supports_dimension_expression(c: &Curve) -> bool {
@@ -1039,6 +1041,7 @@ fn supports_dimension_expression(c: &Curve) -> bool {
         && matches!(c.rule, Rule::Free | Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Coincident | Rule::Concentric | Rule::Collinear | Rule::TangentLeft | Rule::TangentRight)
 }
 fn validate_drawing(d: &mut Drawing) -> Res<()> {
+    if d.nrm2_intent.as_ref().is_some_and(|i|!i.valid()){return Err("NRM2设计意向字段超界");}
     if d.id.is_nil() { d.id = Uuid::new_v4(); }
     if d.name.trim().is_empty() || d.name.len() > 200 || !d.z.is_finite() || d.z.abs() > 1e7 {
         return Err("草图名称或 XY 标高无效");
@@ -1457,6 +1460,7 @@ impl Cad {
             let ids: Vec<_> = self.drawing.curves.iter().filter(|c| !c.construction && !matches!(c.kind,Text|RefPoint)).map(|c| c.id).collect();
             e.property_overrides.insert("cad.source_sketch_curve_ids".into(), serde_json::to_string(&ids).unwrap());
             e.property_overrides.insert("cad.source_sketch_stale".into(), "false".into());
+            if let Some(intent)=&self.drawing.nrm2_intent{e.property_overrides.insert(eng_qto::nrm2::INTENT_KEY.into(),serde_json::to_string(intent).unwrap());}
         }
         Ok(e)
     }
@@ -2627,6 +2631,15 @@ impl EngCraftDesktopApp {
         self.cad_open(Pick);
         self.notify(format!("当前来源草图 {} v{}；实体记录源版本 v{}。编辑当前版本，不覆盖历史实体。",self.cad.drawing.name,self.cad.drawing.version,version),self.cad.drawing.version.to_string()!=version);
     }
+    fn nrm2_sketch_intent_ui(&mut self,ui:&mut Ui){
+        use eng_qto::nrm2::{Intent,Kind};
+        ui.strong(crate::localize::tr(ui.ctx(),"NRM2 设计意向"));ui.small(crate::localize::tr(ui.ctx(),"草图先选工作项目，保留原名称和UUID；实体仍须复核"));
+        let old=self.cad.drawing.clone();let mut choice=self.cad.drawing.nrm2_intent.clone();
+        ui.horizontal_wrapped(|ui|{if ui.selectable_label(choice.is_none(),crate::localize::tr(ui.ctx(),"未设定")).clicked(){choice=None;}for kind in [Kind::Slab,Kind::Wall]{if ui.selectable_label(choice.as_ref().is_some_and(|i|i.kind==kind),format!("11/{} · {}",kind.item(),crate::localize::tr(ui.ctx(),kind.label()))).clicked(){let old=choice.take();choice=Some(Intent{kind,grade:old.as_ref().map(|x|x.grade.clone()).unwrap_or_default(),location:old.as_ref().map(|x|x.location.clone()).unwrap_or_default()});}}});
+        if let Some(i)=&mut choice{ui.label(crate::localize::tr(ui.ctx(),"混凝土等级（可待核）"));ui.text_edit_singleline(&mut i.grade);ui.label(crate::localize::tr(ui.ctx(),"工程部位"));ui.text_edit_singleline(&mut i.location);ui.label(i.suggested_name());}
+        if choice.as_ref().is_some_and(|i|!i.valid()){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"NRM2设计意向字段超界"));return;}
+        if choice!=old.nrm2_intent{self.cad.push(old);self.cad.drawing.nrm2_intent=choice;}
+    }
     fn sketch_library_ui(&mut self, ui: &mut Ui) {
         let in_draft = self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature();
         if self.cad.storage_error.is_some() { ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"草图库数据无法安全读取")); return; }
@@ -2773,6 +2786,7 @@ impl EngCraftDesktopApp {
         m.group = "Sketch-Generated".into();
         m.category = None;
         m.material = None;
+        if op==Op::Boss{if let Some(intent)=&self.cad.drawing.nrm2_intent{m.category=Some(intent.kind.category());m.name=intent.suggested_name();}}
         self.cad.region_index = None;
         self.cad.elevation = if op == Op::Mirror {
             5000.
@@ -3042,7 +3056,7 @@ impl EngCraftDesktopApp {
         if self.cad.editing {
             let mut page=self.sidebar.pages[0];
             if self.cad.pending_edit.is_some(){page=1;}
-            let nodes=[crate::compact_ui::TreeEntry::new(0,"草图库",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"图元与尺寸",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(2,"工作平面",SwIcon::TreePlane),crate::compact_ui::TreeEntry::new(3,"参数",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"轮廓检查",SwIcon::ProbeSensor)];
+            let nodes=[crate::compact_ui::TreeEntry::new(0,"草图库",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"图元与尺寸",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(2,"工作平面",SwIcon::TreePlane),crate::compact_ui::TreeEntry::new(3,"参数",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"轮廓检查",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(5,"NRM2 设计意向",SwIcon::DualTags)];
             crate::compact_ui::tree(ui,"草图",&nodes,&mut page);self.sidebar.pages[0]=page;
             ui.small(crate::localize::tr(ui.ctx(),if self.sketch_has_draft() { "未提交" } else { "已应用 / 空草图" }));
             ui.horizontal_wrapped(|ui| {
@@ -3063,7 +3077,7 @@ impl EngCraftDesktopApp {
                     self.discard_sketch();
                 }
             });
-            if self.cad.editing {if self.sidebar.pages[0]==0{self.sketch_library_ui(ui);}else{self.cad.properties_section(ui,Some(self.sidebar.pages[0]));}}
+            if self.cad.editing {if self.sidebar.pages[0]==0{self.sketch_library_ui(ui);}else if self.sidebar.pages[0]==5{self.nrm2_sketch_intent_ui(ui);}else{self.cad.properties_section(ui,Some(self.sidebar.pages[0]));}}
         } else if self.cad.op != Op::None {
             let op = self.cad.op;
             ui.heading(crate::localize::tr(ui.ctx(),op.title()));
@@ -3079,6 +3093,7 @@ impl EngCraftDesktopApp {
             }
             let adds_body = self.cad.adds_body();
             if adds_body {
+                if let Some(intent)=&self.cad.drawing.nrm2_intent{ui.label(intent.suggested_name());ui.small(crate::localize::tr(ui.ctx(),"源草图NRM2意向 · 非正式清单，须复核分类材料和几何"));}
                 self.bim_controls(ui);
             }
             if !adds_body {
@@ -5182,4 +5197,21 @@ fn r17b_rotated_datum_reference_directions_and_invalid_profile(){
     let mut bad=c.drawing.clone();bad.curves[1].rule=Rule::TangentLeft;assert!(c.change(bad).is_err());
     let mut bad=c.drawing.clone();bad.curves[2].dimension_expr=Some("0".into());assert!(c.change(bad).is_err());
     let mut d=c.drawing.clone();d.curves[1].construction=false;c.change(d).unwrap();assert!(c.profile().is_err(),"open collinear path cannot magically become a closed profile");
+}
+
+#[test]
+fn r17g_real_sketch_intent_to_draft_body(){
+    use crate::compact_ui_tests::{click,capture};
+    use eng_qto::nrm2::{Kind,INTENT_KEY};
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Sketch);a.cad.start(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(6000.,4000.)).unwrap();
+    let id=a.cad.drawing.id;let name=a.cad.drawing.name.clone();click(&mut a,"NRM2 设计意向");click(&mut a,"11/2 · 平板");let i=a.cad.drawing.nrm2_intent.as_mut().unwrap();i.grade="C35/45".into();i.location="L01 Zone A".into();assert_eq!(i.kind,Kind::Slab);assert_eq!(a.cad.drawing.name,name);capture(&mut a,"R17G_zh_sketch_intent");a.ui_lang=UiLang::EnUs;capture(&mut a,"R17G_en_sketch_intent");a.ui_lang=UiLang::ZhCn;click(&mut a,"应用草图");
+    click(&mut a,"拉伸");a.cad.depth=300.;capture(&mut a,"R17G_zh_extrude");let candidate=a.cad_preview().unwrap_or_else(||panic!("op {}; {:?}",a.cad.op.title(),a.cad.preview_error));assert_eq!(candidate.category,eng_bim::EntityCategory::BimSlab);assert!(candidate.name.contains("WS11/02"));assert!(a.doc.entities.is_empty());
+    click(&mut a,"✓ 确认特征  Enter");let e=a.doc.entities[0].clone();assert_eq!(e.category,eng_bim::EntityCategory::BimSlab);assert_eq!(e.property_overrides["cad.source_sketch_id"],id.to_string());assert_eq!(e.property_overrides["cad.source_sketch_version"],"1");let intent:eng_qto::nrm2::Intent=serde_json::from_str(&e.property_overrides[INTENT_KEY]).unwrap();assert_eq!(intent.kind,Kind::Slab);assert!(e.classification.cbs().is_none());assert_eq!(eng_qto::measure_entity_exact(&e).net_volume_m3,dec!(7.2));assert_eq!(a.nrm2_schedule().measurement.pending.len(),1);capture(&mut a,"R17G_zh_body_draft");
+    let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();let mut restored=Cad::default();restored.restore(&doc);assert_eq!(restored.drawing.id,id);assert_eq!(restored.drawing.nrm2_intent,Some(intent));assert_eq!(doc.entities[0].id,e.id);
+    let mut mat=seed::build_seed_project().property_library.get("mat-concrete-c35").unwrap().clone();mat.id="synthetic-nrm2-slab".into();mat.name="C35/45 concrete only".into();mat.chemical.composition="Synthetic cement and aggregate only".into();a.doc.property_library.profiles.insert(mat.id.clone(),mat.clone());
+    a.switch_module(ModuleId::Props);a.selected_id=Some(e.id);a.assign_material(e.id,mat.id.clone());let ctx=egui::Context::default();install_solidworks_theme(&ctx);crate::compact_ui_tests::full_click(&mut a,&ctx,"确认批配");assert_eq!(a.doc.entities[0].property_id,Some(mat.id.clone()));
+    a.selected_tpl_idx=default_paired_templates().iter().position(|t|t.id=="tpl-nrm2-ws11-slab");a.preview_current_classification();capture(&mut a,"R17G_zh_04_classification");crate::compact_ui_tests::full_click(&mut a,&ctx,"确认批配");assert_eq!(a.doc.entities[0].classification.cbs().unwrap().cbs_code,"CBS-LOCAL.WS11-02");assert_eq!(a.doc.entities[0].id,e.id);
+    a.switch_module(ModuleId::Qto);click(&mut a,"NRM2 工作项目复核");click(&mut a,"读取选中NRM2构件");a.nrm2_test_complete_design_review();click(&mut a,"预览NRM2映射");capture(&mut a,"R17G_zh_08_from_sketch");click(&mut a,"确认NRM2映射");
+    let r=a.nrm2_schedule();assert!(r.measurement.pending.is_empty(),"{:?}",r.measurement.pending);assert_eq!(r.measurement.groups[0].bill_quantity_m3,dec!(7));assert_eq!(r.measurement.rows[0].physical_net_m3,dec!(7.2));assert_eq!(r.measurement.rows[0].entity_id,e.id);assert_eq!(a.doc.entities[0].property_overrides["cad.source_sketch_id"],id.to_string());
+
 }

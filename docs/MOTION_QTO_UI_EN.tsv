@@ -505,3 +505,33 @@ CAD原始轮廓与 {k} 缓存数量不一致	CAD source profile and cached {0} q
 拆除活动与前一动作时间重叠	Removal overlaps or ends at the same instant as the previous action
 拆除完工 · 已从施工场景隐藏	Removal complete · hidden from construction scene
 拆除另含完工前1秒及完工时点；非连续安全证明	Removal also samples one second before finish and at finish; not continuous clearance proof
+NRM2 工作项目复核	NRM2 work-item review
+2022重刊 · 11.2平板 / 11.5墙体 · 混凝土范围，不是完整清单	2022 reissue · WS11 items 2/5 · concrete only, not a complete BQ
+读取选中NRM2构件	Read selected NRM2 component
+混凝土等级（与材料档案匹配）	Concrete grade (match material profile)
+工程部位	Work location
+平板	Flat slab
+图纸/规格及施工依据	Drawing/specification and construction evidence
+确认普通结构：非槽格、非贴土浇筑、无特殊浇筑/高配筋；钢筋模板另计	Confirm ordinary structure: no coffered, ground casting, special pouring or high reinforcement; steel and formwork separate
+确认现09材料单价含计量内附加及损耗；否则单价空白	Confirm current rate includes allowances and waste; otherwise rate stays blank
+预览NRM2映射	Preview NRM2 mapping
+确认NRM2映射	Confirm NRM2 mapping
+取消NRM2候选	Cancel NRM2 proposal
+物理净量 → 规范计量	Physical net → standard measured
+扣减	Deduction
+已核工作项目	Reviewed work items
+待核构件	Components pending review
+导出NRM2清单与溯源	Export NRM2 schedule and trace
+先取消或确认NRM2候选	Confirm or cancel NRM2 proposal first
+09为内部逐构件估算；NRM2清单按工作项目独立导出	09 is an internal per-component estimate; export the separate NRM2 work-item schedule
+未确认NRM2工作项目映射	NRM2 work-item mapping not confirmed
+NRM2映射来源已变，须重新确认	NRM2 mapping source changed; reconfirm
+须明确混凝土等级、部位、施工说明/图纸依据，并确认普通结构适用范围	Confirm concrete grade, location, specification and ordinary structural scope
+非适用平板/墙体或几何来源待核	Unsupported slab/wall or geometry source pending review
+设计阶段NRM2意向与复核输入不一致	Design-stage NRM2 intent conflicts with reviewed input
+须为匹配明确等级的混凝土材料与m³清单单位	Concrete material grade and m³ unit must match
+人工计量/复合清单须另行逐项复核，不自动覆盖	Manual or composite quantities require separate review; no automatic override
+构件锁定，不能确认NRM2映射	Component locked; cannot confirm NRM2 mapping
+NRM2局部清单工作项目复核	Scoped NRM2 work-item review
+内部逐构件计量；NRM2规范清单请在工作项目复核中编制	Internal per-component measurement; prepare the scoped NRM2 BQ in Work-item review
+NRM2首批设计模板与构件类别不符	NRM2 first-scope template does not match model category

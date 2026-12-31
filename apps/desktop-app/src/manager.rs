@@ -213,6 +213,7 @@ impl EngCraftDesktopApp {
                 }
                 if let Some(i) = d.template {
                     let t = templates.get(i).ok_or("无效赋码模板")?;
+                    if (t.id=="tpl-nrm2-ws11-slab"&&e.category!=EntityCategory::BimSlab)||(t.id=="tpl-nrm2-ws11-wall"&&e.category!=EntityCategory::BimWall){return Err("NRM2首批设计模板与构件类别不符".into());}
                     let n=if d.mode!=Mode::Copy{e.classification.pbs().map(|p|p.sequence)}else{None};
                     let n=if let Some(n)=n{n}else{seq=seq.checked_add(1).ok_or("编号已用尽")?;seq};
                     let pbs = PbsTag::new(

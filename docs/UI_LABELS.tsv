@@ -647,3 +647,9 @@ JSON毫米单位；Engos非执行预览，非SolidCraft脚本。	JSON millimetre
 已绑定可追溯通用A1–A3来源；非产品EPD。	Traceable generic A1–A3 source bound; not a product EPD.
 确认芬兰项目及材料适用性；预拌混凝土不含钢筋，钢筋另计；请输入依据。	Confirm Finnish project and material applicability; ready-mix excludes reinforcement, measured separately. Enter evidence.
 当前材料身份/单位无匹配权威记录；C35/45仅普通预拌混凝土，钢筋另计。	No matching authority record for the material identity/unit; C35/45 ordinary ready-mix only, reinforcement separately.
+NRM2 设计意向	NRM2 design intent
+草图先选工作项目，保留原名称和UUID；实体仍须复核	Preselect the work item in the sketch; preserve its name and UUID; solid still requires review
+未设定	Not specified
+混凝土等级（可待核）	Concrete grade (may be pending)
+源草图NRM2意向 · 非正式清单，须复核分类材料和几何	Source sketch NRM2 intent · not a formal BQ; review classification, material and geometry
+NRM2设计意向字段超界	NRM2 intent fields exceed limits

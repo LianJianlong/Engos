@@ -2,6 +2,7 @@ use super::*;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 mod opening_review;
+mod nrm2_review;
 mod manual_review;
 mod composite_review;
 mod precision_review;
@@ -25,6 +26,7 @@ fn localized_fee_label(ctx:&egui::Context,item:&CostFeeItem)->String{
 pub(super) struct QtoCostState {
     pub(super) qto_filter: String,
     opening:opening_review::OpeningUi,
+    nrm2:nrm2_review::Nrm2Ui,
     manual:manual_review::ManualUi,
     composite:composite_review::CompositeUi,
     precision:precision_review::PrecisionUi,
@@ -40,7 +42,7 @@ impl Default for QtoCostState {
     fn default() -> Self {
         Self {
             qto_filter: String::new(),
-            opening:Default::default(),
+            opening:Default::default(),nrm2:Default::default(),
             manual:Default::default(),composite:Default::default(),precision:Default::default(),list_page:0,fee_editor:Default::default(),price_editor:Default::default(),
             new_fee_code: "FEE-CUSTOM".into(),
             new_fee_name: "专项措施费".into(),
@@ -148,10 +150,11 @@ impl EngCraftDesktopApp {
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"QTO 工程计量")).strong().size(11.5));
                 });
             });
-        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(4,"人工复核",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"复合清单子项",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(6,"数量精度",SwIcon::SmartDimension)];
+        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(4,"人工复核",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"复合清单子项",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(6,"数量精度",SwIcon::SmartDimension),crate::compact_ui::TreeEntry::new(7,"NRM2 工作项目复核",SwIcon::RuleBolt)];
         let mut page=self.sidebar.pages[7];crate::compact_ui::tree(ui,"算量",&entries,&mut page);self.sidebar.pages[7]=page;
         ui.separator();
         if page==6{self.precision_panel(ui);return;}
+        if page==7{self.nrm2_panel(ui);return;}
         let stale = self.doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).count();
         if stale > 0 { ui.colored_label(SW_ERR, crate::localize::tr_message(ui.ctx(),format!("来源待核 {stale} 件"))); }
 
@@ -211,6 +214,7 @@ impl EngCraftDesktopApp {
         if page==4{self.manual_panel(ui);}
         if page==5{self.composite_panel(ui);}
         if page==2{Self::group_box(ui, crate::localize::tr(ui.ctx(),"工程量清单"), |ui| {
+            ui.small(crate::localize::tr(ui.ctx(),"内部逐构件计量；NRM2规范清单请在工作项目复核中编制"));
             ui.horizontal(|ui| {
                 ui.label(RichText::new(crate::localize::tr(ui.ctx(),"筛选:")).size(10.0));
                 ui.add(
@@ -268,6 +272,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn cbs_cost_panel(&mut self,ui:&mut Ui) {
+        if self.doc.costing_config.standard_pack_id=="rics-nrm-intl"{ui.small(crate::localize::tr(ui.ctx(),"09为内部逐构件估算；NRM2清单按工作项目独立导出"));}
         Self::group_box(ui, crate::localize::tr(ui.ctx(),"造价体系与币种（预览确认）"), |ui| {
             let packs = available_standard_packs();
             let cur_pack = self.doc.costing_config.standard_pack_id.clone();
@@ -470,8 +475,7 @@ impl EngCraftDesktopApp {
             });
             ui.separator();
             if crate::icons::action_button(ui,crate::icons::SwIcon::ExportArrow,"导出 BOQ CSV",true,false).clicked() {
-                let csv = self.project_csv();
-                self.save_export_file("boq_priced_export.csv", csv.as_bytes());
+                if self.doc.costing_config.standard_pack_id=="rics-nrm-intl"{self.export_nrm2_schedule();}else{let csv=self.project_csv();self.save_export_file("boq_priced_export.csv",csv.as_bytes());}
             }
         });
         }

@@ -645,6 +645,7 @@ impl EngCraftDesktopApp {
         if self.vp.changes.is_some(){self.vp.changes=Some(self.changed_ids());}
         self.rollback_limit = self.doc.entities.len();
         self.qto = eng_qto::run_qto_with_policy(&self.doc.entities,&self.doc.property_library,self.doc.costing_config.quantity_precision.as_ref());
+        if self.nrm2_active() && !eng_qto::nrm2::report(&self.doc.entities,&self.doc.property_library).pending.is_empty(){for i in [7,9]{if self.doc.workflow.steps[i]==eng_bundle::StepStatus::Done{self.doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;self.doc.workflow.needs_review[i]=true;}}}
         self.cost = evaluate_costing(
             &self.qto,
             &self.doc.property_library,
@@ -789,8 +790,7 @@ impl EngCraftDesktopApp {
             "mjcf-envelope" => self.export_model_envelope_preview(true),
             "qto-csv" => self.save_export_file("qto_exact_report.csv",qto_cost::QtoCostState::export_qto_csv(&self.qto).as_bytes()),
             "boq-csv" => {
-                let s = self.project_csv();
-                self.save_export_file("boq_costing.csv", s.as_bytes());
+                if self.doc.costing_config.standard_pack_id=="rics-nrm-intl"{self.export_nrm2_schedule();}else{let s=self.project_csv();self.save_export_file("boq_costing.csv",s.as_bytes());}
             }
             _ => self.notify(format!("不支持的格式 {fmt}"),true)
         }

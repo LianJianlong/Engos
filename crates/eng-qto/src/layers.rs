@@ -51,3 +51,13 @@ pub(crate) fn verify(e:&EngineeringEntity)->Result<(),String>{
     }
     Ok(())
 }
+
+pub(crate) fn verify_rectangular_prism(e:&EngineeringEntity)->Result<(),String>{
+    verify(e)?;let layers:Vec<Layer>=serde_json::from_str(e.property_overrides.get("engcraft.profile.v1").ok_or("CAD层体缺失")?).map_err(|_|"CAD层体无法解析")?;
+    if layers.len()!=1||layers[0].area.0.len()!=1{return Err("NRM2首批CAD仅支持单层矩形实心棱柱".into());}
+    let l=&layers[0];let poly=&l.area.0[0];let ring=&poly.exterior().0;
+    if !poly.interiors().is_empty()||ring.len()!=5||l.lo.abs()>TOL{return Err("NRM2首批CAD仅支持单层矩形实心棱柱".into());}
+    let w=e.dims.length.as_nm() as f64/1e6;let h=e.dims.width.as_nm() as f64/1e6;let z=e.dims.height.as_nm() as f64/1e6;
+    if (l.hi-z).abs()>TOL{return Err("CAD矩形高度不一致".into());}
+    let corners=[(0.,0.),(w,0.),(w,h),(0.,h)];if corners.iter().any(|(x,y)|!ring[..4].iter().any(|p|(p.x-x).abs()<=TOL&&(p.y-y).abs()<=TOL)){return Err("CAD真实轮廓不是世界轴向矩形".into());}Ok(())
+}
