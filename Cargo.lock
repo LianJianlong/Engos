@@ -1284,6 +1284,7 @@ dependencies = [
  "serde_json",
  "uuid",
  "xml-rs",
+ "zip",
 ]
 
 [[package]]

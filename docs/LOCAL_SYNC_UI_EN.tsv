@@ -60,3 +60,37 @@ VO基准候选	VO baseline candidate
 预览成员权限变更	Preview membership change
 确认项目授权	Confirm membership
 取消项目授权候选	Cancel membership candidate
+离线版本交接	Offline version handoff
+只核验文件完整性；不验证远端身份，不覆盖当前工程	Verify file integrity only; no remote identity verification or current project replacement
+发送已签入版本	Send committed version
+接收核验	Receive and verify
+选择共享版本	Select shared version
+接收方	Intended recipient
+交接依据	Handoff basis
+本机交接包路径	Local handoff package path
+独立取得的完整SHA256	Full SHA256 obtained separately
+接收核验依据	Receipt verification basis
+签入账号	Check-in account
+离线交接候选	Offline handoff candidate
+先确认或取消离线交接候选	Confirm or cancel offline handoff candidate first
+交接文件过大或无效	Handoff file is oversized or invalid
+交接工程字节摘要或大小不匹配	Transferred ECP digest or size mismatch
+交接工程档案结构无效	Invalid transferred ECP archive structure
+交接工程修订不匹配	Transferred ECP revision mismatch
+交接清单信息无效	Invalid handoff manifest
+交接版本来源摘要不匹配	Handoff version provenance digest mismatch
+填写接收方及1–500字交接依据	Enter recipient and 1–500 characters of handoff basis
+旧版缺少已核交接来源记录	Legacy version lacks verified handoff provenance
+输入独立取得的64位SHA256	Enter separately obtained 64-character SHA256
+交接包SHA256与独立提供值不一致	Handoff package SHA256 differs from independently supplied value
+交接包应仅含清单和ECP	Handoff package must contain only manifest and ECP
+缺少离线交接预览	Missing offline handoff preview
+交接候选已过期；取消并重新预览	Handoff candidate expired; cancel and preview again
+离线交接包已保存；另行提供完整SHA256	Offline handoff saved; provide full SHA256 separately
+填写1–500字接收核验依据	Enter 1–500 characters of receipt verification basis
+交接核验完成；已另存ECP与核验回执	Handoff verified; ECP and receipt saved separately
+离线交接候选待确认	Offline handoff candidate awaits confirmation
+预览离线交接包	Preview offline handoff
+预览接收核验	Preview receipt verification
+确认离线交接	Confirm offline handoff
+取消离线交接候选	Cancel offline handoff candidate

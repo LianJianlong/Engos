@@ -27,3 +27,5 @@ R17J 11 scoped NRM2 valuation baseline, comparison, freeze, cancel and export us
 R17K 10 scope review preview, freeze, cancel and scoped package export use semantic icon controls and bilingual guidance.
 
 - R17L 12C: project membership ribbon/tree, enable preview, member change preview, confirmation and cancel use icon-only bilingual help. Existing shared operation controls retain transaction checks; membership restrictions are scoped to local SQLite, not direct file access.
+
+- R17M 12D: separate icon-only ribbon, send/receive preview, confirm/cancel; local path and SHA fields are explicit text inputs, sender/receiver mode selectors are named; prior history/task panel layout retained.
