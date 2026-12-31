@@ -51,6 +51,7 @@ impl EngCraftDesktopApp {
             self.notify("模型存在待复核特征，请先检查来源或前置几何，不能标记完成",true);
             return;
         }
+        if i==2 && mark==Done && !self.drawing_book_ready(){self.notify("图纸册存在空白、重复图号或待复核图纸；不能标记完成",true);return;}
         if i==2 && mark==Done && !self.has_visible_drawing_geometry(){self.notify("空白图框尚无可见模型视图，不能标记工程图完成",true);return;}
         if i==2&&mark==Done&&!self.drawing_geometry_ready(){self.notify("图纸几何或剖切来源未核验，不能标记完成",true);return;}
         if i==2 && mark==Done && self.has_stale_drawing_dimensions(){self.notify("工程图存在待复核关联尺寸，不能标记完成",true);return;}

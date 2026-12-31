@@ -57,7 +57,7 @@ impl EngCraftDesktopApp{
  }
  pub(crate) fn audit_source_digest(&self)->String{
   let mut snapshot=self.export_snapshot();snapshot.audit_snapshots.clear();snapshot.audit_issue_events.clear();let mut v=serde_json::to_value(snapshot).unwrap();
-  if let Some(m)=v.as_object_mut(){m.remove("audit_snapshots");m.remove("updated_at");m.remove("workflow");}
+  if let Some(m)=v.as_object_mut(){m.remove("audit_snapshots");m.remove("updated_at");m.remove("workflow");if let Some(book)=self.canonical_drawing_book(){m.insert("drawing".into(),book);}}
   sha(&v)
  }
  pub(crate) fn audit_snapshot_pending(&self)->bool{self.audit_state.snapshot.is_some()}
@@ -72,7 +72,8 @@ impl EngCraftDesktopApp{
   if pending{fs.push(finding("pending",0,"BLOCKED","存在未确认工作草稿",serde_json::json!({"committed_only":true})));}
   let stale=self.doc.model_features.iter().filter(|f|f.applied&&f.review_reason.is_some()).map(|f|serde_json::json!({"id":f.id,"version":f.version,"reason":f.review_reason})).collect::<Vec<_>>();
   fs.push(finding("model",1,if self.doc.entities.is_empty()||!stale.is_empty(){"BLOCKED"}else{"PASS"},"提交模型及来源复核",serde_json::json!({"entities":self.doc.entities.len(),"stale_features":stale,"scope":"Current committed model, not verification of all engineering design"})));
-  let (has_view,sheet_issues)=self.audit_sheet_basis();fs.push(finding("drawing",2,if !has_view||!sheet_issues.is_empty(){"REVIEW"}else{"PASS"},"工程图关联与可见视图",serde_json::json!({"has_model_view":has_view,"issues":sheet_issues})));
+  let (has_view,sheet_issues)=self.audit_sheet_basis();let mut sheet_evidence=serde_json::json!({"has_model_view":has_view,"issues":sheet_issues});if let Some(book)=self.drawing_book_evidence(){sheet_evidence["drawing_book"]=book;}
+  fs.push(finding("drawing",2,if !has_view||!sheet_issues.is_empty(){"REVIEW"}else{"PASS"},"工程图关联与可见视图",sheet_evidence));
   fs.push(finding("material",3,if !q.material_issues.is_empty()||!q.unclassified_draft_ids.is_empty(){"BLOCKED"}else if q.lines.is_empty(){"NOT_CHECKED"}else{"PASS"},"材料及PBS/CBS分类",serde_json::json!({"material_issues":q.material_issues,"draft_ids":q.unclassified_draft_ids})));
   let (analysis_status,analysis_evidence)=self.analysis_evidence();
   fs.push(finding("analysis",4,analysis_status,"当前选中构件解析筛查",analysis_evidence));

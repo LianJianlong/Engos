@@ -217,11 +217,11 @@ mod tests{
         let run=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>|ctx.run(egui::RawInput{
             screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.,900.))),events,..Default::default()
         },|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.drawing_palette(ui));});
-        let _=run(a,vec![]);let out=run(a,vec![]);
-        let pos=out.shapes.iter().find_map(|s|match &s.shape{
+        for _ in 0..5{let _=run(a,vec![]);}let out=run(a,vec![]);
+        let mut pos=out.shapes.iter().find_map(|s|match &s.shape{
             egui::Shape::Text(t) if t.galley.text()==label&&s.clip_rect.contains(t.pos)=>Some(t.pos+t.galley.size()*0.5),_=>None,
         }).or_else(||crate::action_help::test_position(&ctx,label)).unwrap_or_else(||panic!("missing palette control {label}"));
-        let _=run(a,vec![egui::Event::PointerMoved(pos)]);
+        for _ in 0..3{let _=run(a,vec![egui::Event::PointerMoved(pos)]);pos=crate::action_help::test_position(&ctx,label).unwrap_or(pos);}
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
     }
     fn capture(a:&mut EngCraftDesktopApp,name:&str){
@@ -264,6 +264,53 @@ mod tests{
             let _=run(a,vec![egui::Event::PointerMoved(pos)]);
             for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
         }
+    }
+    #[test]
+    fn r17a_actual_new_sheet_preserves_prior_authored_sheet_in_ecp(){
+        let mut a=app();let mut e=a.doc.entities[0].clone();e.id=Uuid::new_v4();e.name="独立详图构件 B".into();e.dims=ExactDimension3D::from_mm(2500,1000,250);e.origin=FixedPoint3D::from_mm(17000,8000,0);let second_entity=e.id;let first_entity=a.doc.entities[0].id;a.doc.entities.push(e);a.recompute_all();
+        a.drawing.sheet.title="总图 A".into();a.drawing.sheet.author="Reviewer A".into();a.drawing.sync(&mut a.doc);
+        let b=bounds(&a.doc.entities[0],View::Top);place_dim(&mut a,View::Top,b.left_top(),b.right_top(),1);assert_eq!(Scene::stored_distance(&a.drawing.sheet.marks[0]),Some(4000.));
+        a.drawing.group=4;a.drawing.issue_purpose="Internal review first sheet".into();click_palette(&mut a,"预览发图快照");click_palette(&mut a,"确认冻结快照");
+        assert_eq!(a.drawing.issue_book.records.len(),1);let frozen=a.drawing.issue_book.records[0].clone();let first=a.drawing.active_entry();
+        let model=a.doc.entities.clone();let rev=a.doc.revision;
+        click_ribbon_labels(&mut a,&["新建图纸","确认新建空白图框"]);
+        assert!(a.drawing.is_blank_sheet());assert_eq!(a.drawing.sheet_archive.len(),1);assert_eq!(a.drawing.sheet_archive[0].sheet,first.sheet);assert_eq!(a.drawing.sheet_archive[0].issue_book.records[0],frozen);
+        let second=a.drawing.issue_book.id();assert_ne!(second,first.id());assert!(a.drawing.issue_book.records.is_empty());assert!(has_live_entity_reference(&a.doc,first_entity));
+        let (_,roundtrip)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();assert!(serde_json::to_string(&roundtrip.drawing).unwrap().contains(&first.sheet.number));
+        assert!(!a.drawing_book_ready());capture(&mut a,"R17A_zh_book_blank");
+        let blank_label=Drawing::book_label(&a.drawing.sheet,second);click_palette(&mut a,&Drawing::book_label(&first.sheet,first.id()));assert_eq!(a.drawing.issue_book.id(),first.id());assert!(!a.drawing_book_ready());assert!(a.has_visible_drawing_geometry());
+        a.mark_and_advance(eng_bundle::StepStatus::Done);assert_eq!(a.active_module,ModuleId::Drawing2D);
+        click_palette(&mut a,&blank_label);assert_eq!(a.drawing.issue_book.id(),second);click_ribbon_labels(&mut a,&["标准三视图"]);
+        let prior=a.drawing.sheet.clone();a.drawing.sheet.number="DETAIL-B".into();a.drawing.sheet.title="详图 B".into();a.drawing.sheet.author="Reviewer B".into();a.drawing.sheet.scope=Some(second_entity);a.drawing.sheet.scale=50.;a.drawing.save_change(prior,&mut a.doc);
+        let b=bounds(&a.doc.entities[1],View::Top);place_dim(&mut a,View::Top,b.left_top(),b.right_top(),1);assert_eq!(Scene::stored_distance(&a.drawing.sheet.marks[0]),Some(2500.));assert!(a.drawing_book_ready(),"{:?}",a.audit_sheet_basis());
+        let previous=a.drawing.sheet.clone();a.drawing.sheet.number=first.sheet.number.clone();a.drawing.save_change(previous.clone(),&mut a.doc);assert!(!a.drawing_book_ready());assert!(a.audit_sheet_basis().1.iter().any(|e|e.contains("图号重复")));
+        let bad_number=a.drawing.sheet.clone();a.drawing.sheet=previous;a.drawing.save_change(bad_number,&mut a.doc);assert!(a.drawing_book_ready());
+        a.mark_and_advance(eng_bundle::StepStatus::Done);assert_eq!(a.doc.workflow.steps[2],eng_bundle::StepStatus::Done);a.switch_module(ModuleId::Drawing2D);
+        a.drawing.group=5;a.task_tab=TaskTab::ViewPalette;capture(&mut a,"R17A_zh_book_detail");
+        let dig=a.audit_source_digest();let second_entry=a.drawing.active_entry();
+        let dir=std::env::temp_dir().join(format!("engos-r17a-{}",Uuid::new_v4()));a.export_dir=dir.clone();
+        a.export_sheet(true);a.export_sheet(false);let f2=dir.join(format!("drawing_{}_A3.svg",second.simple()));let d2=dir.join(format!("drawing_{}_A3.dxf",second.simple()));
+        let svg2=std::fs::read_to_string(&f2).unwrap();assert!(svg2.contains("2500.00")&&svg2.contains("DETAIL-B"));assert!(std::fs::read_to_string(&d2).unwrap().contains("2500.00"));
+        click_palette(&mut a,&Drawing::book_label(&first.sheet,first.id()));assert_eq!(a.drawing.sheet,first.sheet);assert_eq!(a.drawing.issue_book.records[0],frozen);assert_eq!(a.audit_source_digest(),dig);
+        a.export_sheet(true);a.export_sheet(false);let f1=dir.join(format!("drawing_{}_A3.svg",first.id().simple()));let d1=dir.join(format!("drawing_{}_A3.dxf",first.id().simple()));
+        let svg1=std::fs::read_to_string(&f1).unwrap();assert!(svg1.contains("4000.00")&&svg1.contains("GA-03A"));assert!(std::fs::read_to_string(&d1).unwrap().contains("4000.00"));assert_eq!(std::fs::read_to_string(&f2).unwrap(),svg2);
+        if let Some(output)=std::env::var_os("ENGOS_R17_EXPORTS"){let d=PathBuf::from(output);std::fs::create_dir_all(&d).unwrap();for (source,name) in [(&f1,"GA.svg"),(&d1,"GA.dxf"),(&f2,"DETAIL.svg"),(&d2,"DETAIL.dxf")]{std::fs::copy(source,d.join(name)).unwrap();}}
+        capture(&mut a,"R17A_zh_book_general");a.ui_lang=UiLang::EnUs;capture(&mut a,"R17A_en_book_general");a.ui_lang=UiLang::ZhCn;
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();let mut reopened=EngCraftDesktopApp::blank();reopened.replace_document(doc);reopened.switch_module(ModuleId::Drawing2D);reopened.task_tab=TaskTab::ViewPalette;reopened.drawing.group=5;
+        assert_eq!(reopened.drawing.sheet,first.sheet);assert_eq!(reopened.drawing.issue_book.id(),first.id());assert_eq!(reopened.drawing.issue_book.records[0],frozen);assert_eq!(reopened.drawing.sheet_archive[0].sheet,second_entry.sheet);
+        click_palette(&mut reopened,&Drawing::book_label(&second_entry.sheet,second));assert_eq!(reopened.drawing.sheet,second_entry.sheet);assert_eq!(reopened.audit_source_digest(),dig);assert_eq!(reopened.doc.entities,model);assert_eq!(reopened.doc.revision,rev);
+        // Current drawing is fine but the inactive first source is stale: audit must review whole book.
+        reopened.doc.entities[0].dims.length=FixedLength::from_mm(4500);reopened.recompute_all();assert!(reopened.drawing_geometry_ready());assert!(!reopened.drawing_book_ready());assert!(reopened.audit_sheet_basis().1.iter().any(|e|e.contains("GA-03A")&&e.contains("尺寸")));let audit=reopened.audit_payload();assert_eq!(audit["findings"].as_array().unwrap().iter().find(|f|f["code"]=="drawing").unwrap()["status"],"REVIEW");capture(&mut reopened,"R17A_zh_inactive_stale");
+        // New blank can be retained or explicitly removed; authored/issued sheets cannot be removed.
+        click_ribbon_labels(&mut reopened,&["新建图纸","确认新建空白图框"]);assert_eq!(reopened.drawing.sheet_archive.len(),2);
+        click_palette(&mut reopened,"移除空白图纸");click_palette(&mut reopened,"取消移除图纸");assert_eq!(reopened.drawing.sheet_archive.len(),2);
+        click_palette(&mut reopened,"移除空白图纸");click_palette(&mut reopened,"确认移除空白图纸");assert_eq!(reopened.drawing.sheet_archive.len(),1);assert!(reopened.drawing.book_entries().iter().any(|e|e.id()==first.id()));
+        // Unconfirmed marks on a sheet block switching/new and preserve candidate and archive.
+        reopened.drawing.set_tool(Tool::Dim);reopened.drawing.anchors.push(Anchor{view:View::Top,entity:None,xy:[0.,0.],binding:None});let current=reopened.doc.drawing.clone();let target=reopened.drawing.sheet_archive[0].id();assert!(reopened.drawing.switch_sheet(target,&mut reopened.doc,false).is_err());reopened.new_blank_sheet();assert_eq!(reopened.doc.drawing,current);assert_eq!(reopened.drawing.anchors.len(),1);reopened.drawing.cancel_tool();
+        // Corrupt duplicated sheet ID fails closed and never overwrites raw source.
+        let mut bad=reopened.export_snapshot();let current=bad.drawing["issue_book"].clone();bad.drawing["sheet_archive"][0]["issue_book"]=current;
+        reopened.replace_document(bad.clone());assert!(reopened.drawing.issue_error.is_some());reopened.new_blank_sheet();assert_eq!(reopened.doc.drawing,bad.drawing);
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn blank_professional_frame_explicit_insert_new_and_reopen_legacy(){
@@ -318,9 +365,10 @@ mod tests{
         blank(&a);assert_eq!(a.doc.entities.len(),1);
         let (_,blank_doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();
         let mut reopened=EngCraftDesktopApp::blank();reopened.replace_document(blank_doc);blank(&reopened);
-        a.drawing.history(false,&mut a.doc);assert_eq!(a.drawing.sheet,authored);
-        a.drawing.history(true,&mut a.doc);blank(&a);
-        a.drawing.history(false,&mut a.doc);
+        let blank_id=a.drawing.issue_book.id();let prior=a.drawing.sheet_archive[0].id();
+        a.drawing.switch_sheet(prior,&mut a.doc,false).unwrap();assert_eq!(a.drawing.sheet,authored);
+        a.drawing.switch_sheet(blank_id,&mut a.doc,false).unwrap();blank(&a);
+        a.drawing.switch_sheet(prior,&mut a.doc,false).unwrap();
         // Pre-upgrade ECP has no frame or insertion fields. Keep its original
         // layout, source, explicit annotations, and available views.
         let mut legacy=a.export_snapshot();
@@ -526,14 +574,14 @@ mod tests{
         assert_eq!(std::fs::read(folder.join("drawing.svg")).unwrap(),original);
         a.drawing.history(false,&mut a.doc);a.drawing.history(true,&mut a.doc);
         a.new_blank_sheet();
-        assert!(a.drawing.is_blank_sheet());assert_eq!(a.drawing.issue_book.records.len(),2);
-        assert!(!has_live_entity_reference(&a.doc,id));
+        assert!(a.drawing.is_blank_sheet());assert!(a.drawing.issue_book.records.is_empty());assert_eq!(a.drawing.sheet_archive[0].issue_book.records.len(),2);
+        assert!(has_live_entity_reference(&a.doc,id));
         let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();
         a.replace_document(doc);
-        assert!(a.drawing.is_blank_sheet());assert_eq!(a.drawing.issue_book.records[0],first);
+        assert!(a.drawing.is_blank_sheet());let prior=a.drawing.sheet_archive[0].id();a.drawing.switch_sheet(prior,&mut a.doc,false).unwrap();assert_eq!(a.drawing.issue_book.records[0],first);
         a.drawing.selected_issue=Some(0);a.drawing.group=4;
         std::fs::write(folder.join("drawing.svg"),b"tampered").unwrap();
-        click_palette(&mut a,"校验已导出快照");assert!(a.drawing.message.contains("不符"));
+        click_palette(&mut a,"校验已导出快照");assert!(a.drawing.message.contains("不符"),"actual message: {:?}",a.drawing.message);
         click_palette(&mut a,"导出冻结版");assert_eq!(std::fs::read(folder.join("drawing.svg")).unwrap(),b"tampered");
         // Invalid archive hash is retained, editing and new issue are blocked.
         let mut corrupt=a.doc.clone();corrupt.drawing["issue_book"]["records"][0]["svg"]="bad".into();

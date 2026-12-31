@@ -28,7 +28,9 @@ impl IssueBook{
         let checked=serde_json::from_value::<Self>(raw.clone()).map_err(|e|e.to_string()).and_then(|b|{b.validate()?;Ok(b)});
         match checked{Ok(b)=>(b,None),Err(e)=>(Self::default(),Some(e))}
     }
-    fn validate(&self)->Result<(),String>{
+    pub(super) fn id(&self)->Uuid{self.sheet_id}
+    pub(super) fn issue_bytes(&self)->usize{self.records.iter().map(|r|r.svg.len()+r.dxf.len()).sum()}
+    pub(super) fn validate(&self)->Result<(),String>{
         if self.records.len()>MAX_ISSUES || self.records.iter().map(|r|r.svg.len()+r.dxf.len()).sum::<usize>()>MAX_ARCHIVE_BYTES{return Err("档案超过容量限制".into());}
         let mut previous=0;
         let mut ids=HashSet::new();
@@ -72,10 +74,13 @@ impl IssueRecord{
 /// Historic snapshots are evidence, not live model dependencies.
 pub(crate) fn has_live_entity_reference(doc:&ProjectDocument,id:Uuid)->bool{
     if doc.drawing.is_null(){return false;}
-    match serde_json::from_value::<Sheet>(doc.drawing.clone()){
-        Ok(s)=>s.scope==Some(id)||s.marks.iter().any(|m|m.anchors.iter().any(|a|a.entity==Some(id))),
-        Err(_)=>true,
-    }
+    let has=|s:&Sheet|s.scope==Some(id)||s.marks.iter().any(|m|m.anchors.iter().any(|a|a.entity==Some(id)));
+    let Ok(s)=serde_json::from_value::<Sheet>(doc.drawing.clone())else{return true};
+    if has(&s){return true;}
+    if doc.drawing.get("sheet_archive").is_some(){
+        let (active,error)=IssueBook::load(&doc.drawing);if error.is_some(){return true;}
+        match Drawing::load_archive(&doc.drawing,&active){Ok(a)=>a.iter().any(|s|has(&s.sheet)),Err(_)=>true}
+    }else{false}
 }
 #[derive(Clone,Copy)]
 pub(super) enum Action{Preview,Confirm,Cancel,Export,Verify}
@@ -141,7 +146,8 @@ impl EngCraftDesktopApp{
         // Outside title cells, but inside printable border; same bytes in both formats.
         frozen.text(TEXT,if d.sheet.frame_style==FrameStyle::ProfessionalA3{pos2(118.,284.)}else{pos2(210.,12.)},2.5,format!("I{sequence:03} · D{} / R{} · 冻结快照",d.issue_book.revision,self.doc.revision));
         let svg=frozen.svg();let dxf=frozen.dxf();
-        if d.issue_book.records.iter().map(|r|r.svg.len()+r.dxf.len()).sum::<usize>()+svg.len()+dxf.len()>MAX_ARCHIVE_BYTES{return Err("冻结档案超过16 MiB上限；不覆盖历史".into());}
+        if d.issue_book.issue_bytes()+svg.len()+dxf.len()>MAX_ARCHIVE_BYTES{return Err("冻结档案超过16 MiB上限；不覆盖历史".into());}
+        if d.book_issue_bytes()+svg.len()+dxf.len()>MAX_BOOK_ISSUE_BYTES{return Err("图纸册冻结档案超过32 MiB；不覆盖历史".into());}
         let manifest=IssueManifest{id,sequence,sheet_id:d.issue_book.sheet_id,drawing_revision:d.issue_book.revision,model_revision:self.doc.revision,
             project_id:self.doc.project_id.clone(),project_code:self.doc.project_code.clone(),number:d.sheet.number.clone(),title:d.sheet.title.clone(),
             author:d.sheet.author.clone(),purpose:d.issue_purpose.trim().into(),created_at,source_sha256,

@@ -201,9 +201,20 @@ impl Default for Sheet {
         }
     }
 }
+const MAX_BOOK_SHEETS:usize=16;
+const MAX_BOOK_ISSUE_BYTES:usize=32*1024*1024;
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct ArchivedSheet {sheet:Sheet,issue_book:IssueBook}
+impl ArchivedSheet{
+    fn id(&self)->Uuid{self.issue_book.id()}
+    fn as_drawing(&self)->Drawing{Drawing{sheet:self.sheet.clone(),issue_book:self.issue_book.clone(),..Default::default()}}
+}
 #[derive(Default)]
 pub(super) struct Drawing {
     sheet: Sheet,
+    sheet_archive:Vec<ArchivedSheet>,
+    book_mode:bool,
+    delete_blank_candidate:Option<Uuid>,
     undo: Vec<Sheet>,
     redo: Vec<Sheet>,
     tool: Tool,
@@ -1019,9 +1030,13 @@ impl Drawing {
         self.issue_preview=None;
     }
     pub(super) fn restore(&mut self, doc: &ProjectDocument) {
-        let (issue_book,issue_error)=IssueBook::load(&doc.drawing);
+        let (issue_book,mut issue_error)=IssueBook::load(&doc.drawing);
+        let book_mode=doc.drawing.get("sheet_archive").is_some();
+        let sheet_archive=if book_mode{match Self::load_archive(&doc.drawing,&issue_book){
+            Ok(v)=>v,Err(e)=>{issue_error=Some(e);vec![]}
+        }}else{vec![]};
         *self = Self {
-            issue_book,issue_error,
+            issue_book,issue_error,book_mode,sheet_archive,
             sheet: serde_json::from_value(doc.drawing.clone()).unwrap_or_default(),
             zoom: 1.,
             note: "安装前复核现场尺寸".into(),
@@ -1030,6 +1045,47 @@ impl Drawing {
             ..Default::default()
         };
     }
+    fn load_archive(raw:&serde_json::Value,active:&IssueBook)->Result<Vec<ArchivedSheet>,String>{
+        if raw.get("issue_book").is_none(){return Err("图纸册缺少活动图纸身份".into());}
+        let stored=raw.get("sheet_archive").ok_or("图纸册缺失")?;
+        if stored.as_array().is_none_or(|a|a.len()>=MAX_BOOK_SHEETS){return Err("图纸册格式或数量异常".into());}
+        let a:Vec<ArchivedSheet>=serde_json::from_value(stored.clone()).map_err(|e|e.to_string())?;
+        if active.id().is_nil(){return Err("图纸身份异常".into());}
+        let mut ids=HashSet::from([active.id()]);
+        let mut bytes=active.issue_bytes();
+        for s in &a{
+            if s.id().is_nil()||!ids.insert(s.id()){return Err("图纸身份重复或异常".into());}
+            s.issue_book.validate()?;
+            bytes=bytes.saturating_add(s.issue_book.issue_bytes());
+        }
+        if bytes>MAX_BOOK_ISSUE_BYTES{return Err("图纸册冻结档案超过32 MiB".into());}Ok(a)
+    }
+    fn active_entry(&self)->ArchivedSheet{ArchivedSheet{sheet:self.sheet.clone(),issue_book:self.issue_book.clone()}}
+    fn book_entries(&self)->Vec<ArchivedSheet>{let mut a=self.sheet_archive.clone();a.push(self.active_entry());a.sort_by_key(|s|s.id());a}
+    fn book_refs(&self)->Vec<(&Sheet,&IssueBook)>{let mut a=self.sheet_archive.iter().map(|s|(&s.sheet,&s.issue_book)).collect::<Vec<_>>();a.push((&self.sheet,&self.issue_book));a.sort_by_key(|(_,b)|b.id());a}
+    fn duplicate_numbers(&self)->bool{
+        let mut seen=HashSet::new();
+        self.book_refs().iter().any(|(s,_)|{let n=s.number.trim().to_ascii_lowercase();!n.is_empty()&&!seen.insert(n)})
+    }
+    fn book_issue_bytes(&self)->usize{self.issue_book.issue_bytes()+self.sheet_archive.iter().map(|s|s.issue_book.issue_bytes()).sum::<usize>()}
+    fn book_label(s:&Sheet,id:Uuid)->String{format!("{} · {} [{}]",if s.number.trim().is_empty(){"—"}else{&s.number},if s.title.trim().is_empty(){"—"}else{&s.title},&id.simple().to_string()[..8])}
+    fn empty_unissued(&self)->bool{self.sheet==Sheet::default()&&self.issue_book.records.is_empty()}
+    fn load_active(&mut self,entry:ArchivedSheet){
+        self.sheet=entry.sheet;self.issue_book=entry.issue_book;
+        self.undo.clear();self.redo.clear();self.issue_preview=None;self.selected_issue=None;self.issue_purpose.clear();self.manual_ack=false;
+        self.delete_blank_candidate=None;self.reset_camera();self.set_tool(Tool::Select);
+    }
+    fn switch_sheet(&mut self,id:Uuid,doc:&mut ProjectDocument,drop_empty:bool)->Result<(),String>{
+        if self.has_pending_edit()||self.issue_error.is_some(){return Err("请先完成或取消图纸候选；原候选保留".into());}
+        if id==self.issue_book.id(){return Ok(());}
+        if drop_empty&&!self.empty_unissued(){return Err("仅可移除未编辑且未冻结的空白图纸".into());}
+        let i=self.sheet_archive.iter().position(|s|s.id()==id).ok_or("图纸身份不存在")?;
+        let next=self.sheet_archive.remove(i);
+        if !drop_empty{let existing=self.active_entry();self.sheet_archive.push(existing);}
+        self.load_active(next);self.group=5;self.sync(doc);if drop_empty{Self::invalidate_drawing_steps(doc);}
+        Ok(())
+    }
+    fn invalidate_drawing_steps(doc:&mut ProjectDocument){for i in [2,9]{if doc.workflow.steps[i]==eng_bundle::StepStatus::Done{doc.workflow.steps[i]=eng_bundle::StepStatus::Pending;doc.workflow.needs_review[i]=true;}}}
     fn set_tool(&mut self, t: Tool) {
         self.tool = t;
         self.review=None;
@@ -1053,12 +1109,14 @@ impl Drawing {
             self.undo.push(old);
             self.redo.clear();
             self.sync(doc);
+            Self::invalidate_drawing_steps(doc);
         }
     }
     fn sync(&self, doc: &mut ProjectDocument) {
         if self.issue_error.is_some(){return;}
         doc.drawing = serde_json::to_value(&self.sheet).unwrap_or_default();
         doc.drawing["issue_book"]=serde_json::to_value(&self.issue_book).expect("serializable issue book");
+        if self.book_mode{doc.drawing["sheet_archive"]=serde_json::to_value(&self.sheet_archive).expect("serializable drawing book");}
         doc.updated_at = Utc::now();
     }
     pub(super) fn history(&mut self, redo: bool, doc: &mut ProjectDocument) {
@@ -1074,6 +1132,7 @@ impl Drawing {
             self.set_tool(Tool::Select);
             self.issue_book.advance();
             self.sync(doc);
+            Self::invalidate_drawing_steps(doc);
         }
     }
     fn list<'a>(
@@ -1431,14 +1490,15 @@ impl EngCraftDesktopApp {
     fn new_blank_sheet(&mut self){
         if self.drawing.has_pending_edit()||self.proposal_has_pending(){self.notify("请先完成或取消图纸候选；原候选保留",true);return;}
         if self.drawing.issue_error.is_some(){self.notify("发图档案完整性异常，禁止覆盖原档案",true);return;}
-        let old=self.drawing.sheet.clone();
-        self.drawing.sheet=Sheet::default();
-        self.drawing.group=0;
-        self.drawing.reset_camera();
-        self.drawing.set_tool(Tool::Select);
-        self.drawing.save_change(old,&mut self.doc);
-        self.task_tab=TaskTab::None;
-        self.drawing.message="已新建空白图框；原图纸可撤销恢复，模型不变。".into();
+        if self.drawing.sheet_archive.len()+1>=MAX_BOOK_SHEETS{self.notify("图纸册达16张上限，原图纸保留",true);return;}
+        let existing=self.drawing.active_entry();self.drawing.sheet_archive.push(existing);
+        self.drawing.book_mode=true;
+        self.drawing.load_active(ArchivedSheet{sheet:Sheet::default(),issue_book:IssueBook::default()});
+        self.drawing.group=5;
+        self.drawing.sync(&mut self.doc);
+        Drawing::invalidate_drawing_steps(&mut self.doc);
+        self.task_tab=TaskTab::ViewPalette;
+        self.drawing.message="已新建独立空白图纸；原图保留于图纸册。".into();
     }
     pub(super) fn drawing_ribbon(&mut self,ui:&mut Ui){
         let pending=self.drawing.has_pending_edit();let blocked=pending||self.proposal_has_pending();
@@ -1449,8 +1509,8 @@ impl EngCraftDesktopApp {
     fn drawing_ribbon_commands(&mut self, ui: &mut Ui) {
         let mut reset=false;
         sw_ribbon_flyout_btn(ui,"drawing_new",SwIcon::NewDoc,"新建图纸",false,false,|ui|{
-            ui.label(crate::localize::tr(ui.ctx(),"当前仅一张活动图纸；替换前可另存工程，撤销可恢复原图纸。"));
-            if ui.button(crate::localize::tr(ui.ctx(),"确认新建空白图框")).clicked(){reset=true;ui.close_menu();}
+            ui.label(crate::localize::tr(ui.ctx(),"新建独立A3图纸，原图保留；图纸册可切换。"));
+            if crate::icons::action_button(ui,SwIcon::NewDoc,"确认新建空白图框",true,false).clicked(){reset=true;ui.close_menu();}
         });
         if reset{self.new_blank_sheet();}
         let mut old=self.drawing.sheet.clone();
@@ -1564,14 +1624,9 @@ impl EngCraftDesktopApp {
             return;
         }
         let data = if svg { scene.svg() } else { scene.dxf() };
-        self.save_export_file(
-            if svg {
-                "drawing_A3.svg"
-            } else {
-                "drawing_A3.dxf"
-            },
-            data.as_bytes(),
-        );
+        let ext=if svg{"svg"}else{"dxf"};
+        let filename=if self.drawing.book_mode{format!("drawing_{}_A3.{ext}",self.drawing.issue_book.id().simple())}else{format!("drawing_A3.{ext}")};
+        self.save_export_file(&filename,data.as_bytes());
         if let Some((msg, _)) = &self.status_toast {
             self.drawing.message = msg.clone();
         }
@@ -1586,9 +1641,10 @@ impl EngCraftDesktopApp {
         let mut export = None;
         let mut save = false;
         let mut issue_action=None;
+        let mut book_switch=None;let mut book_new=false;let mut book_drop=false;
         let current_issue_source=if self.drawing.group==4{self.drawing.issue_source(&self.doc,&self.hidden_ids,self.rollback_limit)}else{String::new()};
         let d = &mut self.drawing;
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"图纸",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"剖面 / 局部",SwIcon::SectionCut),crate::compact_ui::TreeEntry::new(2,"标注",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(3,"表格",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(4,"发图记录",SwIcon::ExportArrow)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"图纸",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"剖面 / 局部",SwIcon::SectionCut),crate::compact_ui::TreeEntry::new(2,"标注",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(3,"表格",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(4,"发图记录",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(5,"图纸册",SwIcon::TreeFolder)];
         if crate::compact_ui::tree(ui,"工程图",&nodes,&mut d.group){d.set_tool(Tool::Select);}
 
         ui.separator();
@@ -1886,7 +1942,25 @@ impl EngCraftDesktopApp {
                     }
                 });
             }
-            _ => { issue_action=d.issue_palette(ui,&current_issue_source); }
+            4 => { issue_action=d.issue_palette(ui,&current_issue_source); }
+            _ => {
+                ui.strong(crate::localize::tr(ui.ctx(),"独立图纸册"));
+                ui.small(crate::localize::tr(ui.ctx(),"切换已提交图纸；每张独立视图/标注/冻结记录。撤销仅限当前会话图纸。"));
+                if let Some(e)=&d.issue_error{ui.colored_label(SW_ERR,e);}
+                ui.label(format!("{}/{}",d.sheet_archive.len()+1,MAX_BOOK_SHEETS));
+                let active=d.issue_book.id();
+                for (sheet,book) in d.book_refs(){let id=book.id();
+                    if ui.selectable_label(id==active,Drawing::book_label(sheet,id)).clicked()&&id!=active{book_switch=Some(id);}
+                    ui.small(format!("D{} · I{}",book.revision,book.records.len()));
+                }
+                if crate::icons::action_button(ui,SwIcon::NewDoc,"确认新建空白图框",d.issue_error.is_none()&&d.sheet_archive.len()+1<MAX_BOOK_SHEETS,false).clicked(){book_new=true;}
+                if crate::icons::action_button(ui,SwIcon::Trash,"移除空白图纸",d.issue_error.is_none()&&d.empty_unissued()&&!d.sheet_archive.is_empty(),false).clicked(){d.delete_blank_candidate=Some(active);}
+                if d.delete_blank_candidate==Some(active){
+                    ui.small(crate::localize::tr(ui.ctx(),"仅移除未编辑、未冻结的空白图纸；原有图纸保留。"));
+                    if crate::icons::action_button(ui,SwIcon::CheckOk,"确认移除空白图纸",d.empty_unissued()&&!d.sheet_archive.is_empty(),false).clicked(){book_drop=true;}
+                    if crate::icons::action_button(ui,SwIcon::ClearX,"取消移除图纸",true,false).clicked(){d.delete_blank_candidate=None;}
+                }
+            }
         }
         if old.scope != d.sheet.scope {
             d.sheet.page = 0;
@@ -1906,6 +1980,12 @@ impl EngCraftDesktopApp {
             }
         });
         d.save_change(old, &mut self.doc);
+        if book_new{self.new_blank_sheet();return;}
+        if book_drop{
+            if let Some(id)=self.drawing.sheet_archive.first().map(ArchivedSheet::id){let r=self.drawing.switch_sheet(id,&mut self.doc,true);if let Err(e)=r{self.notify(e,true);}}
+            return;
+        }
+        if let Some(id)=book_switch{if let Err(e)=self.drawing.switch_sheet(id,&mut self.doc,false){self.notify(e,true);}return;}
         if let Some(action)=issue_action{self.run_issue_action(action);}
         if let Some((i,old,new))=repair{
             match self.relink_mark(i,old,new){
@@ -2330,12 +2410,14 @@ fn detect_orphan_sheet_scope() {
 
 impl EngCraftDesktopApp {
     fn check_sheet_scene(&self, scene: &Scene) -> Vec<String> {
+        let mut notes=self.check_sheet_scene_for(&self.drawing,scene,&self.hidden_ids,self.rollback_limit);
+        if self.drawing.book_mode&&self.drawing.duplicate_numbers(){notes.push("图纸册图号重复，须明确唯一图号".into());}notes
+    }
+    fn check_sheet_scene_for(&self,drawing:&Drawing,scene:&Scene,hidden:&HashSet<Uuid>,limit:usize)->Vec<String>{
         let ids = self.doc.entities.iter().map(|e| e.id).collect();
-        let mut notes = self.drawing.review_sheet(&ids);
-        if let Some(error)=&self.drawing.issue_error{notes.push(format!("发图档案完整性异常：{error}"));}
-        let visible = self
-            .drawing
-            .list(&self.doc, &self.hidden_ids, self.rollback_limit);
+        let mut notes = drawing.review_sheet(&ids);
+        if let Some(error)=&drawing.issue_error{notes.push(format!("发图档案完整性异常：{error}"));}
+        let visible = drawing.list(&self.doc, hidden, limit);
         for e in &visible {
             if let Err(reason) = cad::check_body(e) {
                 notes.push(format!("{} · {reason}", e.name));
@@ -2354,7 +2436,7 @@ impl EngCraftDesktopApp {
         for e in &visible{if ["cad.feature_dependency_stale","cad.source_sketch_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true")){notes.push(format!("{} · 来源特征待复核，禁止正式出图",e.name));}}
         if scene.missing > 0 {
             let drawn: HashSet<_> = scene.labels.iter().map(|(_, i)| *i).collect();
-            for (i, m) in self.drawing.sheet.marks.iter().enumerate() {
+            for (i, m) in drawing.sheet.marks.iter().enumerate() {
                 if !drawn.contains(&i)
                     && !m
                         .anchors
@@ -2372,8 +2454,27 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn audit_sheet_basis(&self)->(bool,Vec<String>){
         let hidden=std::collections::HashSet::new();
-        let scene=self.drawing.scene(&self.doc,&hidden,self.doc.entities.len());
-        (!scene.hits.is_empty(),self.check_sheet_scene(&scene))
+        if !self.drawing.book_mode{
+            let scene=self.drawing.scene(&self.doc,&hidden,self.doc.entities.len());
+            return (!scene.hits.is_empty(),self.check_sheet_scene_for(&self.drawing,&scene,&hidden,self.doc.entities.len()));
+        }
+        let mut all=true;let mut notes=Vec::new();
+        if let Some(e)=&self.drawing.issue_error{notes.push(format!("图纸册档案异常：{e}"));all=false;}
+        if self.drawing.duplicate_numbers(){notes.push("图纸册图号重复，须明确唯一图号".into());}
+        for s in self.drawing.book_entries(){
+            let d=s.as_drawing();let scene=d.scene(&self.doc,&hidden,self.doc.entities.len());
+            all&=!scene.hits.is_empty();
+            for issue in self.check_sheet_scene_for(&d,&scene,&hidden,self.doc.entities.len()){notes.push(format!("{} · {}",Drawing::book_label(&s.sheet,s.id()),issue));}
+        }
+        (all,notes)
+    }
+    pub(super) fn drawing_book_ready(&self)->bool{!self.drawing.book_mode||{let (all,notes)=self.audit_sheet_basis();all&&notes.is_empty()}}
+    pub(super) fn drawing_book_evidence(&self)->Option<serde_json::Value>{
+        if !self.drawing.book_mode{return None;}
+        Some(serde_json::json!({"sheet_count":self.drawing.sheet_archive.len()+1,"integrity_error":self.drawing.issue_error,"sheets":self.drawing.book_refs().iter().map(|(s,b)|serde_json::json!({"id":b.id(),"number":s.number,"title":s.title,"scope":s.scope,"revision":b.revision,"frozen_records":b.records.len()})).collect::<Vec<_>>()}))
+    }
+    pub(super) fn canonical_drawing_book(&self)->Option<serde_json::Value>{
+        if self.drawing.book_mode&&self.drawing.issue_error.is_none(){Some(serde_json::to_value(self.drawing.book_entries()).expect("serializable book"))}else{None}
     }
     pub(super) fn sheet_issues(&self) -> Vec<String> {
         self.check_sheet_scene(&self.drawing.scene(

@@ -566,8 +566,8 @@ v{} · 工程R{} · 净量 {} m³	v{0} · Project R{1} · net volume {2} m³
 图形超出图框，请调整比例 · 	Drawing exceeds frame; adjust scale · 
 没有可见模型可插入。请先建模或选择图纸范围。	No visible model can be inserted. Model first or select drawing scope.
 没有可见模型可插入，空白图框保持不变	No visible model to insert; blank sheet retained
-已新建空白图框；原图纸可撤销恢复，模型不变。	New blank sheet created; undo restores previous sheet, model unchanged.
-当前仅一张活动图纸；替换前可另存工程，撤销可恢复原图纸。	Only one active sheet; save a project copy before replacing. Undo restores the previous sheet.
+已新建独立空白图纸；原图保留于图纸册。	Independent blank sheet created; original retained in drawing book.
+新建独立A3图纸，原图保留；图纸册可切换。	Create an independent A3 sheet; existing sheets stay in the book.
 确认新建空白图框	Confirm new blank sheet
 显式插入/恢复标准三视图与自动比例，保留标注	Explicitly insert/restore standard views and auto scale while retaining annotations
 切换第一角 / 第三角，并在调色板选择辅助投影	Switch first-/third-angle projection and select auxiliary view in palette
@@ -888,3 +888,12 @@ STEP 实体导出未完成；请查看阻断依据	STEP solid export incomplete;
 CAD交换后台任务运行中	CAD exchange job is already running.
 实际适配器导出 {path} 	Actual adapter exported {0}
 源工程修订 R{revision}；不包含参数化特征历史。	Source project revision R{0}; parametric feature history not included.
+图纸册	Drawing book
+独立图纸册	Independent drawing book
+切换已提交图纸；每张独立视图/标注/冻结记录。撤销仅限当前会话图纸。	Switch committed sheets; independent views, annotations and issue records. Undo is local to the current session sheet.
+仅移除未编辑、未冻结的空白图纸；原有图纸保留。	Remove only an untouched, unissued blank sheet; existing drawings remain.
+图纸册达16张上限，原图纸保留	Drawing book limit of 16 sheets; existing drawings retained.
+图纸册存在空白、重复图号或待复核图纸；不能标记完成	Drawing book contains blank, duplicate-numbered or review-required sheets; cannot mark complete.
+图纸册图号重复，须明确唯一图号	Duplicate drawing numbers in the book; specify unique numbers.
+图纸册冻结档案超过32 MiB；不覆盖历史	Drawing-book frozen records exceed 32 MiB; originals retained.
+仅可移除未编辑且未冻结的空白图纸	Only an untouched, unissued blank sheet may be removed.
