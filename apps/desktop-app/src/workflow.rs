@@ -33,7 +33,7 @@ impl EngCraftDesktopApp {
             ModuleId::Features => format!("{} 个构件", self.doc.entities.len()),
             ModuleId::Drawing2D => format!("图纸 {} · {}", self.drawing.paper_label(), self.doc.project_code),
             ModuleId::Props => format!("{} 个待赋码", self.qto.unclassified_draft_ids.len()),
-            ModuleId::Simulation => match self.analysis_evidence().0{"PASS"=>"当前解析筛查通过（非认证）","REVIEW"=>"当前算例待复核",_=>"尚未运行算例"}.into(),
+            ModuleId::Simulation => match self.analysis_evidence().0{"PASS"=>"当前工程分析筛查通过（非认证）","REVIEW"=>"当前算例待复核",_=>"尚未运行算例"}.into(),
             ModuleId::Assembly => if self.instance_mode(){format!("独立实例布局R{} · {}实例",self.doc.assembly_instances.revision,self.doc.assembly_instances.layout.instances.len())}else{format!("{} 对实体干涉/包围盒候选",self.constraints.clashes.len())},
             ModuleId::Motion4D => if self.external_mode(){format!("导入计划场景R{} · 原日期不修改",self.doc.imported_motion.revision)}else if self.activity_mode(){format!("独立活动日历至D{}（需确认有效计划）",self.activity_horizon())}else{format!("旧构件时段 {} 天",self.constraints.total_schedule_days)},
             ModuleId::Qto => format!("{} 条清单", self.qto.lines.len()),

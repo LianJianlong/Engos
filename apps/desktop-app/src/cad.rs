@@ -2,6 +2,8 @@ mod model;
 mod inspection;
 mod line_pair;
 mod group_transform;
+mod global_solver;
+mod part_kernel;
 use super::*;
 use geo::{
     Area, BooleanOps, BoundingRect, Buffer, Coord, Intersects, LineString, MapCoords, MultiPolygon, Polygon,
@@ -852,6 +854,7 @@ pub(super) fn paint(
     color: Color32,
     wire: bool,
 ) -> bool {
+    if let Ok(Some(ev))=eng_bim::KernelBrepEvidence::from_entity(e){if limit as f64+0.00001>=mm(e.dims.height){if let Some(mesh)=&ev.display_mesh{if let Ok(points)=mesh.verified_points(e,ev.volume_mm3){return exchange::paint_points(&points,&mesh.triangles,painter,project,base,limit,color,wire,true);}}}}
     if let Some(data) = e.property_overrides.get(exchange::MESH) {
         return exchange::paint(data, painter, project, base, limit, color, wire);
     }
@@ -1036,11 +1039,13 @@ struct Drawing {
     frame: XYFrame,
     #[serde(default,skip_serializing_if="Option::is_none")]
     nrm2_intent: Option<eng_qto::nrm2::Intent>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    global_constraints:Option<global_solver::State>,
 }
 fn default_sketch_name() -> String { "工作草图".into() }
 impl Default for Drawing {
     fn default() -> Self {
-        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., frame: Default::default(), nrm2_intent:None }
+        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., frame: Default::default(), nrm2_intent:None,global_constraints:None }
     }
 }
 fn supports_dimension_expression(c: &Curve) -> bool {
@@ -1058,6 +1063,7 @@ fn validate_drawing(d: &mut Drawing) -> Res<()> {
         return Err("当前草图最多128个毫米参数，不支持混合单位");
     }
     d.params.evaluate_all().map_err(|_| "草图参数表达式、引用或计算无效")?;
+    if d.global_constraints.is_some(){return global_solver::validate(d);}
     for c in &mut d.curves {
         if let Some(expr) = &c.dimension_expr {
             if !supports_dimension_expression(c) { return Err("当前图元或约束不支持尺寸表达式"); }
@@ -1125,6 +1131,8 @@ pub(super) struct Cad {
     pending_edit: Option<&'static str>,
     sketch_transform: SketchTransform,
     sketch_transform_preview: Option<SketchTransformPreview>,
+    global_draft:Option<global_solver::Draft>,
+    part_draft:Option<part_kernel::Draft>,
     axis_y: bool,
     drag: Option<(usize, usize)>,
     zoom: f32,
@@ -1170,7 +1178,7 @@ impl Default for Cad {
             selected: None,
             pending_edit: None,
             sketch_transform: SketchTransform::default(),
-            sketch_transform_preview: None,
+            sketch_transform_preview: None,global_draft:None,part_draft:None,
             axis_y: false,
             drag: None,
             zoom: 0.06,
@@ -1287,7 +1295,7 @@ impl Cad {
         self.preview = None;
         self.preview_error = None;
         self.pending_edit = None;
-        self.sketch_transform_preview = None;
+        self.sketch_transform_preview = None;self.global_draft=None;
         self.tool = t;
         self.points.clear();
         self.message.clear();
@@ -1709,6 +1717,7 @@ impl Cad {
                 }
             }
         }
+        if let Some(candidate)=self.global_draft.as_ref().and_then(|d|d.preview.as_ref()){for curve in &candidate.curves{if let Ok(path)=curve.sample(){paint.add(egui::Shape::line(path.into_iter().map(sc).collect(),Stroke::new(2.5_f32,Color32::from_rgb(12,155,97))));}}}
         let cursor = resp.hover_pos().or_else(|| resp.interact_pointer_pos());
         let raw = cursor
             .map(|mouse| {
@@ -1797,7 +1806,8 @@ impl Cad {
                     }
                 });
             }
-            if c.dim && c.pts.len() > 1 {
+            let global_driving=self.drawing.global_constraints.as_ref().is_some_and(|g|g.driving(c.id));
+            if (c.dim||global_driving) && c.pts.len() > 1 {
                 let a = sc(c.pts[0]);
                 let b = sc(c.pts[1]);
                 let offset = egui::vec2(0., -23.);
@@ -1825,7 +1835,7 @@ impl Cad {
                 paint.text(
                     a + (b - a) * 0.5 + offset,
                     egui::Align2::CENTER_BOTTOM,
-                    label,
+                    if global_driving{format!("G · {label}")}else{label},
                     egui::FontId::proportional(12.),
                     SW_TEXT,
                 );
@@ -1876,6 +1886,8 @@ impl Cad {
                 );
             }
         }
+        if self.global_draft.is_some(){if !ui.ctx().wants_keyboard_input()&&ui.input(|i|i.key_pressed(egui::Key::Escape)){self.global_draft=None;self.message="已取消全局约束候选；原草图不变".into();}return;}
+        if self.drawing.global_constraints.is_some()&&self.tool==Pick&&resp.drag_started_by(egui::PointerButton::Primary){self.message="全局约束草图须通过全局工具修改驱动项，不直接拖点破坏求解证据".into();return;}
         if self.tool == Pick && resp.drag_started_by(egui::PointerButton::Primary) {
             if let Some(start) = ui.input(|i| i.pointer.press_origin()) {
                 for (i, c) in self.drawing.curves.iter().enumerate() {
@@ -1978,7 +1990,7 @@ impl Cad {
         paint.text(
             r.left_top() + egui::vec2(12., 10.),
             egui::Align2::LEFT_TOP,
-            format!("XY   {}   ·   {}", crate::localize::tr(ui.ctx(),self.tool.title()), crate::localize::tr(ui.ctx(),self.tool.hint())),
+            if self.drawing.global_constraints.is_some(){format!("XY · {}",crate::localize::tr(ui.ctx(),"全局约束草图 · 使用FreeCAD全局约束工具编辑驱动项，保护直接几何编辑"))}else{format!("XY   {}   ·   {}", crate::localize::tr(ui.ctx(),self.tool.title()), crate::localize::tr(ui.ctx(),self.tool.hint()))},
             egui::FontId::proportional(13.),
             SW_TEXT,
         );
@@ -2949,6 +2961,7 @@ impl EngCraftDesktopApp {
         self.cad.preview_key = None;
     }
     fn discard_sketch(&mut self) {
+        if self.cad.global_draft.is_some(){self.notify("请先取消或确认全局约束候选",true);return;}
         self.cad.drawing = self.cad.saved.clone();
         self.cad.selected = None;
         self.cad.drag = None;
@@ -2962,6 +2975,8 @@ impl EngCraftDesktopApp {
         self.notify("已放弃本次草图，保留上次应用版本", false);
     }
     fn cad_open(&mut self, tool: Tool) {
+        if self.cad.part_draft.is_some(){self.notify("请先确认或取消实体候选",true);return;}
+        if self.cad.global_draft.is_some(){self.notify("请先取消或确认全局约束候选",true);return;}
         if self.cad.sketch_transform_preview.is_some(){self.cad.message="请先确认或取消草图变换候选".into();return;}
         if !self.sketch_storage_ok() { return; }
         if self.active_module != ModuleId::Sketch {
@@ -3049,7 +3064,8 @@ impl EngCraftDesktopApp {
             }
         }
     }
-    pub(super) fn sketch_ribbon(&mut self, ui: &mut Ui) {
+    pub(super) fn sketch_ribbon(&mut self,ui:&mut Ui){let pending=self.cad.global_draft.is_some();ui.add_enabled_ui(!pending,|ui|self.sketch_ribbon_commands(ui));}
+    fn sketch_ribbon_commands(&mut self, ui: &mut Ui) {
         for (tool, icon, title) in [
             (Pick, SwIcon::TreePlane, "草图绘制"),
             (Dim, SwIcon::SmartDimension, "智能尺寸"),
@@ -3121,6 +3137,7 @@ impl EngCraftDesktopApp {
             }
         });
         ui.separator();
+        if sw_ribbon_btn(ui,SwIcon::GlobalSketchSolver,"FreeCAD全局约束",self.cad.drawing.global_constraints.is_some()).clicked(){self.begin_global_solver();}
         if sw_ribbon_btn(ui, SwIcon::SketchRelations, "几何关系", false)
             .clicked()
         {
@@ -3180,6 +3197,7 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn feature_ribbon(&mut self, ui: &mut Ui) {
+        if crate::icons::action_button(ui,SwIcon::PartKernelSolid,"FreeCAD真实实体成形",!self.unconfirmed_feature(),false).clicked(){self.begin_part_kernel();}
         sw_ribbon_flyout_btn(ui,"feature_sketch_library",SwIcon::SketchRect,"草图库",false,false,|ui| self.sketch_library_ui(ui));
         sw_ribbon_flyout_btn(ui,"feature_history",SwIcon::TreePart,"特征历史",false,false,|ui| self.model_feature_history_ui(ui,None));
         sw_ribbon_flyout_btn(ui,"r18e_model_check",SwIcon::ProbeSensor,"模型检查",false,false,|ui|{
@@ -3324,12 +3342,15 @@ impl EngCraftDesktopApp {
 
     pub(super) fn cad_panel(&mut self, ui: &mut Ui) {
         if self.cad.model.rebuild.is_some(){self.model_rebuild_panel(ui);return;}
+        if self.cad.global_draft.is_some(){self.global_solver_panel(ui);return;}
+        if self.cad.part_draft.is_some(){self.part_kernel_panel(ui);return;}
         if self.cad.editing {
             let mut page=self.sidebar.pages[0];
             if self.cad.pending_edit.is_some(){page=1;}
             let nodes=[crate::compact_ui::TreeEntry::new(0,"草图库",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"图元与尺寸",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(2,"工作平面",SwIcon::TreePlane),crate::compact_ui::TreeEntry::new(3,"参数",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"轮廓检查",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(5,"NRM2 设计意向",SwIcon::DualTags)];
             crate::compact_ui::tree(ui,"草图",&nodes,&mut page);self.sidebar.pages[0]=page;
             ui.small(crate::localize::tr(ui.ctx(),if self.sketch_has_draft() { "未提交" } else { "已应用 / 空草图" }));
+            if let Some(g)=&self.cad.drawing.global_constraints{ui.small(g.summary());}
             ui.horizontal_wrapped(|ui| {
                 if crate::icons::action_button(ui,SwIcon::ProbeSensor,"轮廓诊断",true,false).clicked(){self.profile_report();}
                 if crate::icons::action_button(ui,SwIcon::CheckOk,"应用草图",true,false).clicked() {
@@ -3658,11 +3679,11 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn pending_sketch_edit(&self) -> bool {
-        self.cad.editing && (self.cad.pending_edit.is_some()
+        self.cad.editing && (self.cad.global_draft.is_some()||self.cad.pending_edit.is_some()
             || (self.cad.tool != Line && !self.cad.points.is_empty()) || self.cad.drag.is_some())
     }
     pub(super) fn unconfirmed_feature(&self) -> bool {
-        self.cad.op != Op::None || self.cad.model.rebuild.is_some()
+        self.cad.op != Op::None || self.cad.model.rebuild.is_some() || self.cad.part_draft.is_some()
     }
     pub(super) fn cad_active(&self) -> bool {
         self.cad.editing || self.unconfirmed_feature()
@@ -3681,6 +3702,7 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn cad_preview(&self) -> Option<&EngineeringEntity> {
         if self.cad.model.rebuild.is_some(){return self.model_rebuild_preview_entity();}
+        if let Some(d)=&self.cad.part_draft{return d.preview.as_ref();}
         self.cad.preview.as_ref().filter(|_| {
             self.cad
                 .preview_key
@@ -5089,6 +5111,7 @@ mod sketch_acceptance {
 
 impl EngCraftDesktopApp{
     pub(super) fn discard_feature(&mut self){
+        self.cad.part_draft=None;
         self.cad.op=Op::None;
         self.cad.model.rebuild=None;
         self.cad.model.copies.clear();
@@ -5397,7 +5420,7 @@ fn cad_i18n_actual_english_sketch_feature_and_failure(){
 /// The normalized local minimum is the occurrence coordinate anchor.
 pub(crate) fn quarter_turn_instance_shape(source:&EngineeringEntity,turns:u8)->Result<EngineeringEntity,String>{
     if turns>3{return Err("实例朝向须为0/90/180/270°".into());}
-    let mut local=source.clone();local.origin=FixedPoint3D::ORIGIN;
+    let mut local=source.clone();if eng_bim::KernelBrepEvidence::from_entity(source)?.is_some(){local.property_overrides.remove(eng_bim::KERNEL_BREP_KEY);}local.origin=FixedPoint3D::ORIGIN;
     if turns==0{return Ok(local);}
     if local.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){return Err("立罐当前仅验证原始Z轴层体；旋转实例需独立验证".into());}
     if local.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){return Err("箱梁仅验证X轴朝向；旋转实例需独立截面变换验证".into());}

@@ -151,12 +151,16 @@ pub use vertical_tank::{VerticalTankSpec,TankMeasures,VERTICAL_TANK_KEY,legacy_v
 mod box_girder;
 pub use box_girder::{BoxGirderSpec,BOX_GIRDER_KEY,legacy_box_girder};
 
+mod kernel_brep;
+pub use kernel_brep::{KernelBrepEvidence,KernelDisplayMesh,KERNEL_BREP_KEY,kernel_native_geometry_sha};
+
 /// Source-only geometry is never evidence of a physical solid.
 pub const REFERENCE_ENVELOPE_KEY: &str = "engos.reference.envelope.v1";
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum ReferenceGeometryStatus { Native, ReferenceMesh, ReferenceEnvelope, LegacySuspect, InvalidProvenance }
 pub fn reference_geometry_status(e:&EngineeringEntity)->ReferenceGeometryStatus {
     use ReferenceGeometryStatus::*;
+    if e.property_overrides.contains_key(KERNEL_BREP_KEY)&&KernelBrepEvidence::from_entity(e).is_err(){return InvalidProvenance;}
     if let Some(raw)=e.property_overrides.get(REFERENCE_ENVELOPE_KEY){
         let valid=serde_json::from_str::<serde_json::Value>(raw).ok().is_some_and(|v|{
             v["format"]=="OBJ" && v["coordinate_unit"]=="mm" && v["source_sha256"].as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))
@@ -427,15 +431,24 @@ pub struct AssemblyOccurrence {
     #[serde(default,skip_serializing_if="zero_turns")] pub quarter_turns:u8,
 }
 fn zero_turns(n:&u8)->bool{*n==0}
+/// Fixed frame relation solved by actual FreeCAD Assembly; Engos occurrence
+/// identities and bounded world-Z-zero native box geometry remain authoritative.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct KernelFixedJoint {
+    pub id:Uuid,pub grounded:Uuid,pub moving:Uuid,pub grounded_source_sha256:String,pub moving_source_sha256:String,
+    pub offset:FixedPoint3D,pub request_id:Uuid,pub source_sha256:String,pub backend_version:String,pub solver_status:i32,
+    pub grounded_world:FixedPoint3D,pub moving_world:FixedPoint3D,
+}
 #[derive(Debug,Clone,Default,PartialEq,Eq,Serialize,Deserialize)]
 pub struct AssemblyLayout{
     pub groups:Vec<AssemblyGroupNode>,pub instances:Vec<AssemblyOccurrence>,pub mates:Vec<AssemblyMate>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]pub kernel_joints:Vec<KernelFixedJoint>,
 }
 fn valid_instance_origin(p:FixedPoint3D)->bool{
     [p.x,p.y,p.z].iter().all(|v|(-10_000_000_000_000_000..=10_000_000_000_000_000).contains(&v.as_nm()))
 }
 impl AssemblyLayout{
-    pub fn is_empty(&self)->bool{self.groups.is_empty()&&self.instances.is_empty()&&self.mates.is_empty()}
+    pub fn is_empty(&self)->bool{self.groups.is_empty()&&self.instances.is_empty()&&self.mates.is_empty()&&self.kernel_joints.is_empty()}
     pub fn references_source(&self,id:Uuid)->bool{self.instances.iter().any(|i|i.source_id==id)}
     pub fn group_world(&self,id:Option<Uuid>)->Result<FixedPoint3D,String>{
         let mut world=FixedPoint3D::ORIGIN;let mut next=id;let mut seen=std::collections::BTreeSet::new();
@@ -455,7 +468,7 @@ impl AssemblyLayout{
         if !valid_instance_origin(p){return Err("实例世界原点超出范围".into());}Ok(p)
     }
     pub fn validate_references(&self,source_ids:&[Uuid])->Result<(),String>{
-        if self.groups.len()>512||self.instances.len()>512||self.mates.len()>1024{return Err("超过本阶段512组/512实例/1024配合边界".into());}
+        if self.groups.len()>512||self.instances.len()>512||self.mates.len()+self.kernel_joints.len()>1024{return Err("超过本阶段512组/512实例/1024配合边界".into());}
         let mut ids=std::collections::BTreeSet::new();
         for g in &self.groups{
             if g.id.is_nil()||source_ids.contains(&g.id)||!ids.insert(g.id)||g.name.trim().is_empty(){return Err("组ID重复/无效或名称为空".into());}
@@ -470,6 +483,11 @@ impl AssemblyLayout{
         for m in &self.mates{
             let r=m.axis.as_ref().ok_or("实例关系缺少稳定轴向面引用")?;
             if r.id.is_nil()||ids.contains(&r.id)||source_ids.contains(&r.id)||!relations.insert(r.id)||m.entity_a_id==m.entity_b_id||!self.instances.iter().any(|i|i.id==m.entity_a_id)||!self.instances.iter().any(|i|i.id==m.entity_b_id){return Err("实例配合ID或实例引用无效".into());}
+        }
+        let mut endpoints=std::collections::BTreeSet::new();
+        for j in &self.kernel_joints {
+            if j.id.is_nil()||ids.contains(&j.id)||source_ids.contains(&j.id)||!relations.insert(j.id)||j.grounded==j.moving||!endpoints.insert(j.grounded)||!endpoints.insert(j.moving)||j.request_id.is_nil()||j.solver_status!=0||j.backend_version.is_empty()||[&j.source_sha256,&j.grounded_source_sha256,&j.moving_source_sha256].iter().any(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit()))||!valid_instance_origin(j.offset)||!self.instances.iter().any(|i|i.id==j.grounded)||!self.instances.iter().any(|i|i.id==j.moving){return Err("FreeCAD固定配合证据或身份无效".into());}
+            if self.mates.iter().any(|m|!m.suppressed&&(m.entity_a_id==j.grounded||m.entity_b_id==j.grounded||m.entity_a_id==j.moving||m.entity_b_id==j.moving)){return Err("固定配合与其他活动配合冲突".into());}
         }
         Ok(())
     }

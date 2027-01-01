@@ -1,5 +1,6 @@
 """Engos optional geometry worker. All geometry passed to the desktop uses mm."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import sys
@@ -11,11 +12,12 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFa
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRep import BRep_Tool
+from OCP.BRep import BRep_Tool, BRep_Builder
+from OCP.BRepTools import BRepTools
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS
+from OCP.TopoDS import TopoDS, TopoDS_Shape
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID, TopAbs_REVERSED
 from OCP.STEPControl import STEPControl_Reader, STEPControl_Writer, STEPControl_AsIs
@@ -49,6 +51,25 @@ def solids(item):
     l, w, h = item["size"]
     if item.get("mesh"):
         raise ValueError("Reference mesh cannot be converted to a parametric solid")
+    if item.get("kernel_brep"):
+        ev = item["kernel_brep"]
+        brep = ev["brep"].encode("utf-8")
+        if hashlib.sha256(brep).hexdigest() != ev["brep_sha256"]:
+            raise ValueError("FreeCAD BRep hash mismatch")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "shape.brep"
+            path.write_bytes(brep)
+            shape = TopoDS_Shape()
+            if not BRepTools.Read_s(shape, str(path), BRep_Builder()):
+                raise ValueError("FreeCAD BRep readback failed")
+        if not BRepCheck_Analyzer(shape).IsValid() or len(list(walk(shape, TopAbs_SOLID))) != 1:
+            raise ValueError("FreeCAD BRep readback invalid")
+        props = GProp_GProps()
+        BRepGProp.VolumeProperties_s(shape, props)
+        if abs(props.Mass()-ev["volume_mm3"]) > max(1e-6, ev["volume_mm3"]*1e-8):
+            raise ValueError("FreeCAD BRep material volume mismatch")
+        yield shape
+        return
     if item.get("layers"):
         for lo, hi, polygons in item["layers"]:
             for rings in polygons:

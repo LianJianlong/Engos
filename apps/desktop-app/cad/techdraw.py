@@ -1,7 +1,7 @@
 """Original Engos local FreeCAD adapter. Fixed JSON operation; no macros/FCStd input.
 Backend supplies real kernel projection and planar sections; never creates a bbox substitute.
 """
-import json, math, sys, pathlib
+import json, math, sys, pathlib, hashlib
 # The Rust caller passes a user-selected/local installation module directory;
 # interpreter starts isolated (-I), and no third-party source is bundled.
 if len(sys.argv) != 4:
@@ -27,7 +27,9 @@ def vec(values):return V(*map(number,values))
 def make_body(data):
     o=vec(data['origin']);l,w,h=map(number,data['size']);require(min(l,w,h)>0,'nonpositive body dimension')
     require(data.get('mesh') is None,'reference mesh cannot use TechDraw physical path')
-    if data.get('pipe') is not None:
+    if data.get('kernel_brep') is not None:
+        ev=data['kernel_brep'];brep=ev['brep'];require(hashlib.sha256(brep.encode('utf-8')).hexdigest()==ev['brep_sha256'],'native FreeCAD BRep SHA mismatch');body=Part.Shape();body.importBrepFromString(brep);require(body.isValid() and len(body.Solids)==1,'native BRep readback invalid');require(abs(body.Volume-float(ev['volume_mm3']))<=max(1e-6,body.Volume*1e-8),'native BRep readback volume mismatch');require(not data.get('openings'),'external BRep with unverified additional native openings');
+    elif data.get('pipe') is not None:
         d,t,length=map(number,data['pipe']);r=d/2;require(r>0 and length>0 and t>=0,'invalid analytic pipe')
         c=o+V(0,r,r);body=Part.makeCylinder(r,length,c,V(1,0,0))
         if 0<t<r:body=body.cut(Part.makeCylinder(r-t,length,c,V(1,0,0)))

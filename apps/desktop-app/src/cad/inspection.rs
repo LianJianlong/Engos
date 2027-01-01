@@ -63,6 +63,7 @@ fn inspect(e:&EngineeringEntity)->Res<GeometryCheck>{
 }
 pub(super) fn verified_projection_body(e:&EngineeringEntity)->Res<Body>{Ok(inspect(e)?.body)}
 pub(super) fn editable_body(e:&EngineeringEntity)->Res<Body>{
+    if e.property_overrides.contains_key(eng_bim::KERNEL_BREP_KEY){return Err("FreeCAD实体须使用真实内核特征重算；禁止原生编辑覆盖内核证据");}
     if e.locked_by.is_some(){return Err("构件已锁定，请先解锁");}
     if e.param_bindings!=Default::default(){return Err("构件存在外部几何参数绑定，须先解除后操作");}
     if e.cylinder.is_some()||!e.openings.is_empty()||e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY)||e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){

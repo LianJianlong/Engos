@@ -398,6 +398,7 @@ impl EngCraftDesktopApp {
         if self.material_has_pending(){out.push("材料草稿");}
         if self.manager.has_pending_edit(){out.push("构件或赋码事务");}
         if self.assembly_state.has_pending_edit()||self.instance_has_pending_preview(){out.push("装配事务");}
+        if self.fem_pending(){out.push("FEM算例候选");}
         if self.external_pending()||self.activity_has_pending(){out.push("施工场景或活动候选");}
         if self.qto_rule_pending(){out.push("计量规则候选");}
         if self.fee_pending(){out.push("费用规则草稿");}

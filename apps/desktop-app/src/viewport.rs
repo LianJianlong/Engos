@@ -259,10 +259,12 @@ fn geometry_display(e:&EngineeringEntity)->GeometryDisplay{
         Native=>{}
     }
     let Ok(trace)=eng_qto::measurement_trace(e) else{return Invalid};
-    if e.cylinder.is_some()||trace.physical_net_volume_m3.is_none(){Envelope}
+    if e.cylinder.is_some(){if verified_kernel_surface(e){Solid}else{Envelope}}
+    else if trace.physical_net_volume_m3.is_none(){Envelope}
     else if !e.openings.is_empty()&&e.openings.len()>64{Envelope}
     else{Solid}
 }
+fn verified_kernel_surface(e:&EngineeringEntity)->bool{eng_bim::KernelBrepEvidence::from_entity(e).ok().flatten().is_some_and(|ev|ev.display_mesh.as_ref().is_some_and(|m|m.verified_points(e,ev.volume_mm3).is_ok()))}
 fn geometry_label(painter:&egui::Painter,at:Pos2,e:&EngineeringEntity,kind:GeometryDisplay){
     use GeometryDisplay::*;
     let (label,col)=match kind{
@@ -430,7 +432,7 @@ fn render_3d_scene_in_rect(
     let mut hitboxes: Vec<(Uuid, Rect, f32)> = Vec::new();
 
     for (e, ox, oy, oz, lx, ly, lz, depth, base_ox, base_oy, base_oz) in items {
-        let kind=geometry_display(e);
+        let kind=if e.cylinder.is_some()&&section_z_mm.is_some()&&verified_kernel_surface(e){GeometryDisplay::Envelope}else{geometry_display(e)};
         if kind==GeometryDisplay::Invalid{
             // Use an on-screen marker, not invented solid geometry. Stable entity
             // identity remains selectable and retained in project/tree.
@@ -532,11 +534,11 @@ fn render_3d_scene_in_rect(
             depth,
         ));
 
-        if kind!=GeometryDisplay::Solid{geometry_label(painter,Pos2::new((min_x+max_x)*0.5,min_y),e,kind);}
+        if kind!=GeometryDisplay::Solid{geometry_label(painter,Pos2::new((min_x+max_x)*0.5,min_y),e,kind);}else if section_z_mm.is_none()&&verified_kernel_surface(e){painter.text(Pos2::new((min_x+max_x)*0.5,min_y),Align2::CENTER_BOTTOM,crate::localize::tr(painter.ctx(),"FreeCAD BRep表面网格（仅显示近似）"),FontId::proportional(11.),Color32::from_rgb(25,95,120));}
         if (kind==GeometryDisplay::Solid||kind==GeometryDisplay::Reference&&e.property_overrides.contains_key(crate::exchange::MESH)) && crate::cad::paint(e,painter,project,[ox,oy,oz],lz,
             Color32::from_rgba_unmultiplied(base_col.r(),base_col.g(),base_col.b(),if is_transparent {75} else {255}),
             display_style == DisplayStyle::Wireframe) {continue;}
-        if kind==GeometryDisplay::Solid&&(e.property_overrides.contains_key("engcraft.profile.v1")||!e.openings.is_empty())
+        if kind==GeometryDisplay::Solid&&(e.cylinder.is_some()||e.property_overrides.contains_key("engcraft.profile.v1")||!e.openings.is_empty())
             ||kind==GeometryDisplay::Reference&&e.property_overrides.contains_key(crate::exchange::MESH){
             geometry_label(painter,Pos2::new((min_x+max_x)*0.5,min_y),e,GeometryDisplay::Invalid);
             continue;

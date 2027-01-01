@@ -107,7 +107,7 @@ impl Sync{
 }
 fn label(ui:&Ui,s:&str)->String{crate::localize::tr(ui.ctx(),s).into()}
 fn vol(v:Option<Decimal>)->String{v.map(|n|format!("{} m³",n.round_dp(9))).unwrap_or_else(||"—".into())}
-fn field(k:&str)->&str{match k{"params"=>"参数","cad_sketch"|"cad_sketch_archive"|"sketches"=>"草图","model_features"=>"特征历史","drawing"=>"工程图","property_library"=>"材料属性库","costing_config"=>"计价规则","assembly_instances"|"mates"=>"装配","activity_schedule"|"imported_motion"=>"施工场景","simulation_cases"=>"解析算例","audit_rules"|"audit_rule_events"|"audit_snapshots"|"audit_issue_events"=>"审计记录","qto_audit"=>"算量记录","cost_audit"=>"计价审计","material_audit"=>"材料审计","vo_baseline"|"vo_baseline_history"|"vo_records"|"ve_records"=>"变更及比选","project_name"=>"工程名称","world_origin"=>"坐标基准",_=>k}}
+fn field(k:&str)->&str{match k{"params"=>"参数","cad_sketch"|"cad_sketch_archive"|"sketches"=>"草图","model_features"=>"特征历史","drawing"=>"工程图","property_library"=>"材料属性库","costing_config"=>"计价规则","assembly_instances"|"mates"=>"装配","activity_schedule"|"imported_motion"=>"施工场景","simulation_cases"=>"解析算例","fem_records"=>"实际FEM算例","audit_rules"|"audit_rule_events"|"audit_snapshots"|"audit_issue_events"=>"审计记录","qto_audit"=>"算量记录","cost_audit"=>"计价审计","material_audit"=>"材料审计","vo_baseline"|"vo_baseline_history"|"vo_records"|"ve_records"=>"变更及比选","project_name"=>"工程名称","world_origin"=>"坐标基准",_=>k}}
 pub(super) fn summary_ui(ui:&mut Ui,p:&Comparison){
  ui.strong(format!("{} V{} / R{} → V{} / R{}",label(ui,if p.local_fingerprint.is_some(){"本地确认工程"}else{"共享版本"}),p.source.version,p.source.revision,p.target.version,p.target.revision));
  ui.small(format!("{}: {}…",label(ui,if p.local_fingerprint.is_some(){"源状态摘要"}else{"源档案摘要"}),&p.source.sha[..16]));

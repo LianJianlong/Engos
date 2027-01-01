@@ -4,6 +4,7 @@ mod ai_vo;
 mod assembly;
 mod cad;
 mod drawing;
+mod kernel_runtime;
 mod motion4d;
 mod schedule;
 mod review;
@@ -543,6 +544,8 @@ impl EngCraftDesktopApp {
     }
 
     fn switch_module(&mut self, m: ModuleId) {
+        if self.fem_pending()&&m!=ModuleId::Simulation{self.notify("请先确认或取消FEM候选",true);return;}
+        if self.kernel_joint_pending()&&m!=ModuleId::Assembly{self.notify("先取消或确认FreeCAD固定配合",true);return;}
         if !self.can_leave_cad() { return; }
         self.vp.end_rectangle();
         self.drawing.cancel_tool();

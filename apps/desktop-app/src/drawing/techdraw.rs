@@ -1,9 +1,10 @@
 //! Opt-in, local FreeCAD TechDraw process and immutable source-bound paper projection.
 //! No project file, macro, external service, or automatic runtime installation.
 use super::*;
-use std::{path::{Path,PathBuf},process::{Command,Stdio},sync::{Arc,atomic::{AtomicBool,Ordering}},thread::{self,JoinHandle},time::{Duration,Instant}};
+use std::{sync::{Arc,atomic::{AtomicBool,Ordering}},thread::{self,JoinHandle},time::Duration};
+#[cfg(test)] use std::{path::PathBuf,time::Instant};
+use crate::kernel_runtime::Runtime;
 const WORKER:&str=include_str!("../../cad/techdraw.py");
-const MAX_RESULT:u64=16*1024*1024;
 #[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
 pub(super) struct KernelEdge{kind:String,#[serde(default)]points:Vec<[f64;2]>,#[serde(default)]center:Option<[f64;2]>,#[serde(default)]radius:Option<f64>,exact_vertices:Vec<[f64;2]>,basis:String}
 impl KernelEdge{
@@ -59,31 +60,13 @@ impl TechDrawSnapshot{
     pub(super) fn label(&self)->String{format!("FreeCAD {} / OCCT {} · TechDraw HLR",self.projection.backend_version,self.projection.occt_version)}
     pub(super) fn evidence(&self,v:View)->Option<serde_json::Value>{let geom=self.view(v)?;let ev=serde_json::json!({"source_uuid":self.projection.source_uuid,"source_sha256":self.projection.source_sha256,"model_revision":self.projection.source_revision,"backend":self.label(),"snapshot_sha256":self.sha256,"view":v,"section_area_mm2":geom.section_area_mm2,"raw_groups":geom.raw_groups,"visible_count":geom.visible.len(),"hidden_count":geom.hidden.len(),"analytic_circles":geom.visible.iter().filter(|e|e.kind=="circle").count(),"analytic_arcs":geom.visible.iter().filter(|e|e.kind=="arc").count(),"sampled_curves":geom.visible.iter().chain(&geom.hidden).filter(|e|e.kind=="sampled").count(),"basis":"individual verified solid; includes hard/smooth/apparent-outline HLR groups; seam/iso excluded; coincident geometric curves and linear intervals suppressed; samples requested chord deflection 0.01 mm; no cross-entity occlusion"});Some(ev)}
 }
-#[derive(Clone,Debug,PartialEq)]
-struct Runtime{python:String,module_dir:String}
-impl Runtime{fn default_local()->Self{
-    let python=std::env::var("ENGOS_FREECAD_PYTHON").ok().unwrap_or_else(||if cfg!(target_os="linux"){"/usr/bin/python3".into()}else{String::new()});let module_dir=std::env::var("ENGOS_FREECAD_MODULE_DIR").ok().unwrap_or_else(||if cfg!(target_os="linux"){"/usr/lib/freecad-python3/lib".into()}else{String::new()});Self{python,module_dir}
-}}
 struct LocalJob{task:Option<JoinHandle<Result<TechDrawSnapshot,String>>>,cancel:Arc<AtomicBool>}
 impl Drop for LocalJob{fn drop(&mut self){self.cancel.store(true,Ordering::Relaxed);}}
-struct TempJob(PathBuf);impl Drop for TempJob{fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}
 fn run(runtime:Runtime,req:serde_json::Value,cancel:Arc<AtomicBool>)->Result<TechDrawSnapshot,String>{
-    let python=Path::new(&runtime.python);let modules=Path::new(&runtime.module_dir);if !python.is_absolute()||!python.is_file()||!modules.is_absolute()||!modules.is_dir(){return Err("TechDraw需要可用本机FreeCAD Python及模块绝对路径；未生成替代图线".into());}
-    let tmp=TempJob(std::env::temp_dir().join(format!("engos-techdraw-{}",Uuid::new_v4())));std::fs::create_dir(&tmp.0).map_err(|e|e.to_string())?;
-    #[cfg(unix)]{use std::os::unix::fs::PermissionsExt;std::fs::set_permissions(&tmp.0,std::fs::Permissions::from_mode(0o700)).map_err(|e|e.to_string())?;}
-    let worker=tmp.0.join("worker.py");let input=tmp.0.join("request.json");let output=tmp.0.join("result.json");let errfile=tmp.0.join("stderr.txt");let stdout=tmp.0.join("stdout.txt");let raw=serde_json::to_vec(&req).map_err(|e|e.to_string())?;if raw.len()>8*1024*1024{return Err("TechDraw输入超过8MiB".into());}
-    std::fs::write(&worker,WORKER).map_err(|e|e.to_string())?;std::fs::write(&input,raw).map_err(|e|e.to_string())?;
-    let mut cmd=Command::new(python);cmd.arg("-I").arg(&worker).arg(&input).arg(&output).arg(modules).current_dir(&tmp.0).stdin(Stdio::null()).stdout(Stdio::from(std::fs::File::create(&stdout).map_err(|e|e.to_string())?)).stderr(Stdio::from(std::fs::File::create(&errfile).map_err(|e|e.to_string())?));
-    if cfg!(target_os="linux"){let mut paths=vec![modules.to_path_buf()];if let Some(value)=std::env::var_os("LD_LIBRARY_PATH"){paths.extend(std::env::split_paths(&value));}cmd.env("LD_LIBRARY_PATH",std::env::join_paths(paths).map_err(|e|e.to_string())?);}
-    #[cfg(windows)]{use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
-    let mut child=cmd.spawn().map_err(|e|format!("TechDraw本机进程不可用：{e}"))?;let start=Instant::now();let status=loop{
-        let over=[&output,&errfile,&stdout].iter().any(|p|std::fs::metadata(p).is_ok_and(|m|m.len()>MAX_RESULT));if cancel.load(Ordering::Relaxed)||start.elapsed()>Duration::from_secs(30)||over{let _=child.kill();let _=child.wait();return Err("TechDraw已取消、超时或输出超过限制；原工作图不变".into());}
-        match child.try_wait(){Ok(Some(s))=>break s,Ok(None)=>thread::sleep(Duration::from_millis(30)),Err(e)=>{let _=child.kill();let _=child.wait();return Err(e.to_string());}}
-    };
-    if !status.success(){let errmsg=std::fs::read_to_string(&errfile).unwrap_or_default();let msg=errmsg.lines().last().unwrap_or("FreeCAD TechDraw returned nonzero exit");return Err(format!("TechDraw计算失败：{}",short(msg,220)));}
-    if std::fs::metadata(&output).map_err(|_|"TechDraw未生成实际结果")?.len()>MAX_RESULT{return Err("TechDraw输出超过限制".into());}
-    let p:KernelProjection=serde_json::from_slice(&std::fs::read(&output).map_err(|e|e.to_string())?).map_err(|_|"TechDraw结果协议无效")?;
-    for (key,value) in [("request_id",serde_json::json!(p.request_id)),("source_uuid",serde_json::json!(p.source_uuid)),("source_sha256",serde_json::json!(p.source_sha256)),("source_revision",serde_json::json!(p.source_revision))]{if req[key]!=value{return Err("TechDraw响应来源身份不匹配".into());}}
+    let bytes=crate::kernel_runtime::execute(runtime,WORKER,&req,cancel,"TechDraw")?;
+    let raw:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|"TechDraw结果协议无效")?;
+    crate::kernel_runtime::verify_envelope(&req,&raw).map_err(|_|"TechDraw响应来源身份不匹配")?;
+    let p:KernelProjection=serde_json::from_value(raw).map_err(|_|"TechDraw结果协议无效")?;
     Ok(TechDrawSnapshot::new(p))
 }
 fn request(e:&EngineeringEntity,rev:u32,section:View,coord:f32)->Result<serde_json::Value,String>{

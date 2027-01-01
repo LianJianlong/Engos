@@ -68,6 +68,8 @@ pub enum SwIcon {
     NoteAnnotation,
     LinkedLeader,
     TechDrawKernel,
+    GlobalSketchSolver,
+    PartKernelSolid,
     BalloonCallout,
     CenterlineMark,
     GdtTolerance,
@@ -504,6 +506,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
             painter.circle_stroke(p(0.42, 0.56), w * 0.26, sblue);
             painter.circle(p(0.72, 0.28), w * 0.16, ICON_AMBER_LIGHT, sb);
             painter.line_segment([p(0.56, 0.42), p(0.62, 0.36)], sblue);
+        }
+        SwIcon::PartKernelSolid => {
+            painter.add(egui::Shape::convex_polygon(vec![p(0.13,0.36),p(0.50,0.17),p(0.86,0.36),p(0.50,0.54)],ICON_BLUE_LIGHT,sblue));
+            painter.add(egui::Shape::convex_polygon(vec![p(0.13,0.36),p(0.50,0.54),p(0.50,0.87),p(0.13,0.68)],ICON_AMBER_LIGHT,sb));
+            painter.add(egui::Shape::convex_polygon(vec![p(0.50,0.54),p(0.86,0.36),p(0.86,0.68),p(0.50,0.87)],ICON_BLUE_LIGHT,sblue));
+            painter.circle_filled(p(0.82,0.80),w*0.13,ICON_GREEN);
+        }
+        SwIcon::GlobalSketchSolver => {
+            for (a,b) in [((0.18,0.22),(0.80,0.22)),((0.80,0.22),(0.80,0.78)),((0.80,0.78),(0.18,0.78)),((0.18,0.78),(0.18,0.22))]{painter.line_segment([p(a.0,a.1),p(b.0,b.1)],sblue);}
+            for (x,y) in [(0.18,0.22),(0.80,0.22),(0.80,0.78),(0.18,0.78)]{painter.circle_filled(p(x,y),2.3,ICON_GREEN);}
+            painter.line_segment([p(0.35,0.50),p(0.46,0.63)],sb);painter.line_segment([p(0.46,0.63),p(0.66,0.37)],sb);
         }
         SwIcon::TechDrawKernel => {
             painter.rect(Rect::from_min_max(p(0.13,0.12),p(0.85,0.88)),Rounding::same(1.0),Color32::WHITE,s1);

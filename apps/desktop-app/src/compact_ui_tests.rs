@@ -2,7 +2,7 @@ use super::*;
 fn panel(a:&mut EngCraftDesktopApp,ui:&mut Ui){match a.active_module{
  ModuleId::Sketch=>a.cad_panel(ui),ModuleId::Features if a.cad_active()=>a.cad_panel(ui),ModuleId::Features=>a.manager_tree(ui),ModuleId::Drawing2D=>a.drawing_palette(ui),ModuleId::Props=>{a.props_dimension_editor(ui);a.props_legacy_assignment_panel(ui);},ModuleId::Simulation=>a.sim_panel(ui),ModuleId::Assembly=>a.assembly_panel(ui),ModuleId::Motion4D=>a.motion4d_panel(ui),ModuleId::Qto=>a.qto_panel(ui),ModuleId::Costing if a.left_tab==LeftTab::CbsCost=>a.cbs_cost_panel(ui),ModuleId::Costing=>a.cost_panel(ui),ModuleId::Audit=>a.audit_panel(ui),ModuleId::Phase4Vo=>a.vo_panel(ui),ModuleId::SyncOperation=>unreachable!(),
 }}
-fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Event>)->egui::FullOutput{
+pub(crate) fn full_frame(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Event>)->egui::FullOutput{
     full_frame_input(a,ctx,events,Default::default(),None)
 }
 fn full_frame_input(a:&mut EngCraftDesktopApp,ctx:&egui::Context,events:Vec<egui::Event>,modifiers:egui::Modifiers,time:Option<f64>)->egui::FullOutput{
@@ -745,4 +745,51 @@ fn r18l_actual_techdraw_icon_hover_shift_option_release(){
         let l=labels(&step(&mut a,vec![],Default::default()));assert!(!l.contains(&h.steps.into()));
     }
     assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+}
+
+#[test]
+fn r19a_actual_global_solver_icon_hover_shift_option_release(){
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Sketch);
+    let doc=serde_json::to_value(&a.doc).unwrap();
+    for en in [false,true]{
+        a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};
+        for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+        let h=crate::action_help::lookup("FreeCAD全局约束",en).unwrap();
+        assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.title.into()));
+        let p=crate::action_help::test_position(&ctx,"FreeCAD全局约束").unwrap();
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());
+        for _ in 0..20{let _=step(&mut a,vec![],Default::default());}
+        let normal=step(&mut a,vec![],Default::default());let l=labels(&normal);
+        assert!(l.contains(&h.title.into()),"hover en={en}, {p:?}, labels={l:?}; current {:?}; pointer {:?}; layer {:?}",crate::action_help::test_position(&ctx,"FreeCAD全局约束"),ctx.input(|i|i.pointer.hover_pos()),ctx.layer_id_at(p));
+        assert!(!l.contains(&h.steps.into()));
+        let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}
+        let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);
+        for key in [h.function,h.steps,h.example]{assert!(l.contains(&key.into()),"missing tooltip {key}: {l:?}");}
+        dump(&ctx,detailed,if en{"R19A_en_option_help"}else{"R19A_zh_shift_help"});
+        let l=labels(&step(&mut a,vec![],Default::default()));assert!(!l.contains(&h.steps.into()));
+    }
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+}
+
+#[test]
+fn r19d_actual_part_assembly_fem_icon_hover_shift_option_release(){
+ for (module,key) in [(ModuleId::Features,"FreeCAD真实实体成形"),(ModuleId::Assembly,"FreeCAD固定框架配合"),(ModuleId::Simulation,"FreeCAD FEM真实有限元")]{
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(module);if module==ModuleId::Assembly{a.assembly_state.instances.mode=true;a.sidebar.pages[5]=12;a.left_pane_visible=true;a.left_tab=LeftTab::PropertyMgr;}
+    let doc=serde_json::to_value(&a.doc).unwrap();
+    for en in [false,true]{
+        a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};
+        for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+        let h=crate::action_help::lookup(key,en).unwrap();let p=crate::action_help::test_position(&ctx,key).unwrap_or_else(||panic!("missing actual icon {key}"));
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());for _ in 0..20{let _=step(&mut a,vec![],Default::default());}
+        let plain=labels(&step(&mut a,vec![],Default::default()));assert!(plain.contains(&h.title.to_owned()),"{key} actual hover missing");assert!(!plain.contains(&h.steps.to_owned()));
+        let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);for field in [h.function,h.steps,h.example]{assert!(l.contains(&field.to_owned()),"{key} actual detailed help missing {field}");}
+        let name=format!("R19D_{}_{}_help",match module{ModuleId::Features=>"part",ModuleId::Assembly=>"assembly",_=>"fem"},if en{"en_option"}else{"zh_shift"});dump(&ctx,detailed,&name);assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.steps.to_owned()));
+    }
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+ }
 }

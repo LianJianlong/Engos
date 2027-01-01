@@ -76,10 +76,10 @@ impl EngCraftDesktopApp{
   fs.push(finding("drawing",2,if !has_view||!sheet_issues.is_empty(){"REVIEW"}else{"PASS"},"工程图关联与可见视图",sheet_evidence));
   fs.push(finding("material",3,if !q.material_issues.is_empty()||!q.unclassified_draft_ids.is_empty(){"BLOCKED"}else if q.lines.is_empty(){"NOT_CHECKED"}else{"PASS"},"材料及PBS/CBS分类",serde_json::json!({"material_issues":q.material_issues,"draft_ids":q.unclassified_draft_ids})));
   let (analysis_status,analysis_evidence)=self.analysis_evidence();
-  fs.push(finding("analysis",4,analysis_status,"当前工作算例解析筛查（算例册逐项）",analysis_evidence));
+  fs.push(finding("analysis",4,analysis_status,if self.doc.fem_records.is_empty()&&!self.fem_pending(){"当前工作算例解析筛查（算例册逐项）"}else{"当前解析/实际FEM算例筛查（非认证）"},analysis_evidence));
   let spatial=check.checks.iter().find(|c|c.id=="chk-spatial-clash");
   let instance_issues=self.instance_review_issues();
-  fs.push(finding("spatial",5,if self.doc.entities.len()<2{"NOT_CHECKED"}else if spatial.is_none_or(|c|!c.passed)||!instance_issues.is_empty(){"REVIEW"}else{"PASS"},"旧构件时段干涉与实例候选",serde_json::json!({"legacy_component_check":spatial,"instance_issues":instance_issues,"scope":"Legacy time overlap and supported geometry/candidates; separate from imported motion scan"})));
+  fs.push(finding("spatial",5,if !instance_issues.is_empty(){"REVIEW"}else if self.doc.entities.len()<2{"NOT_CHECKED"}else if spatial.is_none_or(|c|!c.passed){"REVIEW"}else{"PASS"},"旧构件时段干涉与实例候选",serde_json::json!({"legacy_component_check":spatial,"instance_issues":instance_issues,"scope":"Legacy time overlap and supported geometry/candidates; separate from imported motion scan"})));
   let external=self.external_audit_evidence();
   let dynamic=&external["dynamic_sample_scan"];
   let motion_status=if external["state"]=="stale_or_invalid_import"{"REVIEW"}else if external["state"]!="imported_scenario"{"NOT_CHECKED"}else if dynamic.is_null()||self.external_completion_check().is_err(){"REVIEW"}else{"PASS"};

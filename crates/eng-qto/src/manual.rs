@@ -31,6 +31,7 @@ pub fn basis_hash(e:&EngineeringEntity,t:&MeasurementTrace,profile:Option<&Prope
     let mut props:Vec<_>=keys.into_iter().map(|k|(k,e.property_overrides.get(k))).collect();
     if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){props.push((eng_bim::BOX_GIRDER_KEY,e.property_overrides.get(eng_bim::BOX_GIRDER_KEY)));}
     if e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){props.push((eng_bim::VERTICAL_TANK_KEY,e.property_overrides.get(eng_bim::VERTICAL_TANK_KEY)));}
+    if e.property_overrides.contains_key(eng_bim::KERNEL_BREP_KEY){props.push((eng_bim::KERNEL_BREP_KEY,e.property_overrides.get(eng_bim::KERNEL_BREP_KEY)));}
     let material=profile.map(|p|(&p.id,&p.category,p.physical.density_kg_m3,&p.cost.unit,p.cost.wastage_pct));
     let mut trace=t.clone();trace.entity_name.clear();
     let data=serde_json::to_vec(&(&e.id,&e.origin,&e.dims,&e.cylinder,&e.openings,&e.category,&e.classification,&e.property_id,props,trace,material,raw,waste)).expect("serializable takeoff basis");

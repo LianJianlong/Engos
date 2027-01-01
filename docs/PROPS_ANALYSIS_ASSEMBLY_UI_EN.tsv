@@ -792,3 +792,21 @@ ECP保存各自输入和历史引用；重开需逐项复算。	ECP stores indep
 联动包含锁定源，整组拒绝	Connected component includes a locked source; entire move rejected
 联动局部坐标超界	Linked local coordinate exceeds range
 先取消或确认联动平移预览	Confirm or cancel linked translation preview first
+当前解析/实际FEM算例筛查（非认证）	Current analytical/actual FEM case screening (not certification)
+当前工程分析筛查通过（非认证）	Current engineering analysis screening passed (not certification)
+05当前解析/FEM算例失效或未通过；逐项复核，内部审阅交付受阻	05 current analytical/FEM case stale or failed; review each, internal reviewed delivery blocked.
+实际FEM算例	Actual FEM cases
+泊松比 ν	Poisson ratio ν
+轴向拉力 MPa	Axial traction MPa
+位移限值 mm	Displacement limit mm
+当前来源	Current source
+来源过期 · 待复核	Source stale · review required
+固定基准实例	Grounded occurrence
+活动实例	Moving occurrence
+FEM绑定材料库记录缺失	FEM bound material profile is missing.
+FEM输入弹性参数与绑定材料库不一致；先采用及复核实际材料参数	FEM elastic input differs from the bound material profile; first use and review actual material properties.
+实际顶面网格	Actual top mesh
+位移筛查通过	Displacement screening pass
+位移超限待复核	Displacement limit exceeded — review
+FreeCAD固定框架配合	FreeCAD fixed-frame joint
+FreeCAD FEM真实有限元	FreeCAD FEM analysis

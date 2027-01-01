@@ -1183,3 +1183,73 @@ TechDraw投影点超出已核实体范围	TechDraw projection point exceeds veri
 TechDraw投影外界与已核源尺寸不一致	TechDraw silhouette bounds differ from verified source dimensions.
 原生源未验证此剖切位置材料截面	The native source does not verify material at this section location.
 TechDraw真实截面积与独立源材料截面积不一致	Actual TechDraw section area differs from independent source material section area.
+FreeCAD全局约束	FreeCAD global constraints
+真实PlaneGCS同时求解；本批普通直线，不转换旧局部约束。	Actual PlaneGCS simultaneous solve for ordinary lines; legacy local rules are not converted.
+本机FreeCAD运行时	Local FreeCAD runtime
+全局约束列表	Global constraints
+全局水平	Global horizontal
+全局竖直	Global vertical
+两端点重合	Coincident endpoints
+端点固定于局部原点	Fix endpoint to local origin
+驱动长度	Driving length
+两线平行	Parallel lines
+两线垂直	Perpendicular lines
+两线等长	Equal line lengths
+选择实际直线	Select actual line
+第一直线	First line
+第二直线	Second line
+第二线起点	Second line start
+第二线终点	Second line end
+长度或参数表达式 mm	Length or parameter expression mm
+全局驱动参数 mm	Global driving parameters mm
+正在真实求解全局约束	Solving actual global constraints
+求解状态 {} · 自由度 {}	Solve status {0} · DOF {1}
+冲突或冗余约束	Conflicting or redundant constraint
+绿色真实求解候选；确认前原工作草图不变	Green actual solved preview; working sketch unchanged until confirmation.
+已确认真实全局求解；应用草图后才写入工程	Actual global solve confirmed; Apply sketch to commit it to the project.
+已取消全局约束候选；原草图不变	Global constraint candidate cancelled; original sketch unchanged.
+全局约束原草图已变化；请取消重新求解	Original sketch changed; cancel and solve again.
+全局约束本批需要1–128条实际独立直线	This scope requires 1–128 actual independent straight lines.
+全局约束本批仅支持未绑定旧局部规则的普通直线；不自动转换旧约束或曲线	Only ordinary lines without legacy local rules are supported; no automatic constraint/curve migration.
+FreeCAD全局约束存在冲突/冗余或求解失败；原草图不变	FreeCAD global constraints conflict, are redundant or solve failed; original sketch unchanged.
+全局约束草图须通过全局工具修改驱动项，不直接拖点破坏求解证据	Edit global driving parameters through the global solver; direct point dragging cannot invalidate confirmed evidence.
+全局约束源或结果已变化；请在全局约束工具重新求解，原草图不自动改写	Global constraint source or result changed; solve again in the global tool, no automatic rewrite.
+请先取消或确认全局约束候选	Cancel or confirm the global constraint candidate first.
+请先绘制实际直线，再进入FreeCAD全局约束	Draw actual lines before opening FreeCAD global constraints.
+全局约束草图 · 使用FreeCAD全局约束工具编辑驱动项，保护直接几何编辑	Global constraint sketch · edit drivers through FreeCAD global constraints; direct geometry is protected.
+仅支持已核直线闭合轮廓拉伸和世界X轴360°矩形截面旋转。	Only verified closed straight-line profiles for extrusion and full X-axis rectangular-section revolution are supported.
+X轴360°旋转	360° X-axis revolution
+拉伸高度 mm	Extrusion height mm
+仅支持直线/矩形精确轮廓；曲线近似不得当作真实BRep	Only exact line/rectangle profiles are supported; sampled curves cannot represent exact BRep.
+必须为单一闭合材料面	One closed material face is required.
+实体参数无效	Invalid solid parameters.
+拉伸高度必须为正	Extrusion height must be positive.
+旋转仅支持轴线同侧的世界XY轴对齐完整矩形截面；不得穿轴或含孔	Revolution requires a complete world-XY axis-aligned rectangular section on one side of the axis, without crossing it or holes.
+旋转截面不能继承混凝土设计意向；请独立复核源分类	A revolved section cannot inherit concrete design intent; review its source classification independently.
+FreeCAD实体和Engos独立几何积分不一致	FreeCAD solid and independent Engos geometry integration disagree.
+来源或工程修订已变化；请取消重新计算	Source or project revision changed; cancel and recompute.
+须先真实生成实体候选	Compute an actual solid candidate first.
+请先应用确切来源草图	Apply the exact source sketch first.
+请先确认或取消实体候选	Confirm or cancel the solid candidate first.
+实际Assembly固定框架求解；完整矩形实体、零朝向、单一独立配合。	Actual Assembly fixed-frame solve; full rectangular solids, zero rotation and one independent joint.
+相对固定基准偏移 mm	Offset relative to grounded frame (mm)
+先取消或确认FreeCAD固定配合	Cancel or confirm the FreeCAD fixed joint first.
+须独立固定基准和未固定活动件，零朝向且无既有配合	An independent grounded and free moving instance, zero orientation and no existing mates are required.
+固定配合源、固定状态或朝向已变化；释放再重新求解	Fixed joint source, grounded state or orientation changed; release and solve again.
+固定框架实际世界坐标变化；释放再重新求解	Actual fixed-frame world coordinates changed; release and solve again.
+须先释放FreeCAD固定配合，再直接调整参与实例	Release the FreeCAD fixed joint before directly editing its participants.
+须先释放FreeCAD固定配合，再建立其他配合	Release the FreeCAD fixed joint before establishing other mates.
+固定框架参与实例世界坐标变化；须先释放FreeCAD固定配合	Fixed frame participant world position changed; release the FreeCAD joint first.
+真实FreeCAD网格与机械结果对象；scikit-fem/SciPy实际三维线弹性四面体求解。矩形实体X端约束及轴向拉力位移筛查，非认证。	Actual FreeCAD mesh and mechanical result objects; actual scikit-fem/SciPy three-dimensional linear-elastic tetrahedral solve. Rectangular solid X-end restraint and axial tension displacement screening; not certification.
+材料数据依据	Material data basis
+FEM算例	FEM cases
+归档原因	Retirement reason
+请先确认或取消FEM候选	Confirm or cancel FEM candidate first.
+请输入明确材料依据、正荷载、弹性模量、位移限值和有效网格；仅小应变	Enter explicit material basis, positive traction, Young modulus, displacement limit and valid mesh; small strain only.
+FEM本批仅完整真实矩形实体	This FEM scope supports verified full rectangular solids only.
+FEM本批不支持非完整矩形、圆管或有孔实体	Non-rectangular, pipe or perforated solids are unsupported in this FEM scope.
+FEM来源或参数变化；须重新求解	FEM source or parameters changed; recompute.
+当前FEM/解析算例未核验、过期或超限；不能标记完成	Current FEM/analytical case is unverified, stale or outside limit; completion refused.
+FreeCAD BRep表面网格（仅显示近似）	FreeCAD BRep surface mesh (display approximation only)
+FreeCAD真实实体成形	FreeCAD solid features
+构件名称	Component name

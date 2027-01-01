@@ -169,6 +169,7 @@ pub fn model_geometry_sha256(e:&EngineeringEntity) -> String {
     }
     if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){payload.push((eng_bim::BOX_GIRDER_KEY,e.property_overrides.get(eng_bim::BOX_GIRDER_KEY)));}
     if e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){payload.push((eng_bim::VERTICAL_TANK_KEY,e.property_overrides.get(eng_bim::VERTICAL_TANK_KEY)));}
+    if e.property_overrides.contains_key(eng_bim::KERNEL_BREP_KEY){payload.push((eng_bim::KERNEL_BREP_KEY,e.property_overrides.get(eng_bim::KERNEL_BREP_KEY)));}
     let bytes=serde_json::to_vec(&(&e.origin,&e.dims,&e.cylinder,&e.openings,payload)).expect("serializable geometry");
     hex::encode(Sha256::digest(bytes))
 }
@@ -209,6 +210,8 @@ pub struct ProjectDocument {
     /// Independent editable case slots; frozen run evidence remains above.
     #[serde(default,skip_serializing_if="serde_json::Value::is_null")]
     pub simulation_casebook:serde_json::Value,
+    /// Immutable actual external FEM run and explicit retirement records.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]pub fem_records:Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vo_baseline: Option<VoBaseline>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] pub vo_baseline_history:Vec<VoBaseline>,

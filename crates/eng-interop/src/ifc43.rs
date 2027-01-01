@@ -68,14 +68,14 @@ fn plan(e:&EngineeringEntity)->Result<Plan,String>{
             }
         }
         if layers.is_empty(){return Err("无实际实体截面".into());}
-        (Shape::Layers(layers),if e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){"verified 256-facet Z-axis polygonal tank shell and flat bottom; open top; not analytic circle"}else if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){"verified X-axis open-ended uniform rectangular hollow section; four material prisms, no end plates"}else{"verified horizontal polygon-layer swept solids; sampled source curves"},source)
+        (Shape::Layers(layers),if e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){"verified 256-facet Z-axis polygonal tank shell and flat bottom; open top; not analytic circle"}else if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){"verified X-axis open-ended uniform rectangular hollow section; four material prisms, no end plates"}else if e.property_overrides.contains_key(eng_bim::KERNEL_BREP_KEY){"actual FreeCAD BRep independently reconciled exact straight-line prism"}else{"verified horizontal polygon-layer swept solids; sampled source curves"},source)
     }else if let Some(c)=&e.cylinder{
         let d=c.outer_diameter.to_decimal_mm();let t=c.wall_thickness.to_decimal_mm();let len=c.length.to_decimal_mm();
         if d<=Z||t<Z||len<=Z||l!=len||w!=d||h!=d{return Err("原生圆柱/圆管尺寸与实际X轴外包不一致".into());}
         let r=d/Decimal::from(2);let wall=(t>Z&&t<r).then_some(t);
         let rm=r/THOUSAND;let inner=wall.map_or(Z,|t|(r-t)/THOUSAND);
         let net=eng_core::EXACT_PI*(rm*rm-inner*inner)*(len/THOUSAND);
-        (Shape::Cylinder{radius:r,wall,length:len},"analytic native X-axis cylinder / annular pipe",net)
+        (Shape::Cylinder{radius:r,wall,length:len},if e.property_overrides.contains_key(eng_bim::KERNEL_BREP_KEY){"actual FreeCAD BRep independently reconciled analytic X-axis cylinder / annular pipe"}else{"analytic native X-axis cylinder / annular pipe"},net)
     }else{
         if !matches!(e.category,EntityCategory::BimBeam|EntityCategory::BimColumn|EntityCategory::BimSlab|EntityCategory::BimWall|EntityCategory::SketchExtrusion){return Err("当前类别只有包络或未验证方向性实体语义".into());}
         (Shape::Layers(vec![Layer{lo:Z,hi:h,outer:rect(l,w),holes:vec![]}]),"verified native rectangular solid",source)

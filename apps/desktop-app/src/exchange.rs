@@ -57,9 +57,10 @@ pub(super) fn serialize(e: &EngineeringEntity) -> Result<Value, String> {
             }
         }).collect::<Vec<_>>()
     };
+    let kernel_brep=eng_bim::KernelBrepEvidence::from_entity(e)?;
     Ok(
         json!({"name":e.name,"kind":kind,"origin":origin,"size":([e.dims.length,e.dims.width,e.dims.height].map(mm)),
-            "layers":cad::exchange_layers(e)?,"mesh":mesh,
+            "layers":cad::exchange_layers(e)?,"mesh":mesh,"kernel_brep":kernel_brep,
             "pipe":e.cylinder.map(|c|[c.outer_diameter,c.wall_thickness,c.length].map(mm)),
             "openings":openings,
             "pbs":e.classification.pbs().map(|p|p.full_code()).or_else(||e.property_overrides.get("source.pbs").cloned()).unwrap_or_default(),
@@ -179,8 +180,10 @@ pub(super) fn paint(
     let Some(item) = cached_mesh(data) else {
         return false;
     };
-    let pts: Vec<_> = item
-        .points
+    paint_points(&item.points,&item.faces,painter,project,base,limit,color,wire,false)
+}
+pub(super) fn paint_points(points:&[[f64;3]],faces:&[[usize;3]],painter:&egui::Painter,project:impl Fn(f32,f32,f32)->(egui::Pos2,f32),base:[f32;3],limit:f32,color:Color32,wire:bool,real_surface:bool)->bool{
+    let pts: Vec<_> = points
         .iter()
         .map(|p| {
             project(
@@ -191,20 +194,19 @@ pub(super) fn paint(
         })
         .collect();
     let mut triangles = Vec::new();
-    for &f in &item.faces {
+    for &f in faces {
         if f.iter()
-            .any(|&i| i >= pts.len() || item.points[i][2] as f32 > limit + 0.001)
+            .any(|&i| i >= pts.len() || points[i][2] as f32 > limit + 0.001)
         {
             continue;
         }
         let [a, b, c] = f.map(|i| pts[i]);
         let cross = (b.0 - a.0).rot90().dot(c.0 - a.0);
         if !cross.is_finite()||cross.abs()<1e-5{continue;}
-        let shade = if cross > 0. {
-            color
-        } else {
-            color.gamma_multiply(0.72)
-        };
+        let shade = if real_surface {
+            let [u,v,w]=f.map(|i|points[i]);let a=[v[0]-u[0],v[1]-u[1],v[2]-u[2]];let b=[w[0]-u[0],w[1]-u[1],w[2]-u[2]];let n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];let len=(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]).sqrt();
+            let light=if len>1e-12{((-0.40*n[0]-0.45*n[1]+0.80*n[2])/len).max(0.)}else{0.};color.gamma_multiply((0.42+0.58*light)as f32)
+        }else if cross > 0. { color } else { color.gamma_multiply(0.72) };
         triangles.push((a.1 + b.1 + c.1, [a.0, b.0, c.0], shade));
     }
     triangles.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -247,7 +249,7 @@ fn execute(
 ) -> Result<Vec<EngineeringEntity>, String> {
     execute_with_python(mode,path,entities,height,python())
 }
-fn execute_with_python(mode:&str,path:PathBuf,entities:Vec<EngineeringEntity>,height:f64,interpreter:PathBuf)->Result<Vec<EngineeringEntity>,String>{
+pub(super) fn execute_with_python(mode:&str,path:PathBuf,entities:Vec<EngineeringEntity>,height:f64,interpreter:PathBuf)->Result<Vec<EngineeringEntity>,String>{
     if mode=="write_dxf"{return Err("旧DXF包络导出已停用；请使用本机模型水平截面DXF".into());}
     if mode=="write_ifc"{return Err("IFC 实体须通过本机验证导出入口".into());}
     let verified=if mode=="write_step"{Some(eng_interop::validate_solid_export(&entities)?)}else{None};

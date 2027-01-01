@@ -1115,7 +1115,7 @@ mod tests{
         use eng_bim::{AssemblyLayout,AssemblyOccurrence,AssemblyAuditRecord,AssemblyInstanceDocument};
         let mut a=fixture();let original=a.doc.entities.clone();let source=&original[0];let id=Uuid::new_v4();
         let mut local=source.clone();local.origin=FixedPoint3D::ORIGIN;
-        let layout=AssemblyLayout{groups:vec![],instances:vec![AssemblyOccurrence{id,name:"实例 A".into(),group:None,source_id:source.id,source_revision:a.doc.revision,source_geometry_sha256:eng_bundle::model_geometry_sha256(&local),local_origin:FixedPoint3D::from_mm(1000,0,0),fixed:false,suppressed:false,quarter_turns:0}],mates:vec![]};
+        let layout=AssemblyLayout{groups:vec![],instances:vec![AssemblyOccurrence{id,name:"实例 A".into(),group:None,source_id:source.id,source_revision:a.doc.revision,source_geometry_sha256:eng_bundle::model_geometry_sha256(&local),local_origin:FixedPoint3D::from_mm(1000,0,0),fixed:false,suppressed:false,quarter_turns:0}],mates:vec![],kernel_joints:vec![]};
         let canonical=|l:&AssemblyLayout|eng_bundle::sha256_bytes(&serde_json::to_vec(&serde_json::to_value(l).unwrap()).unwrap());
         a.doc.assembly_instances=AssemblyInstanceDocument{revision:1,layout:layout.clone(),audit:vec![AssemblyAuditRecord{revision:1,action:"synthetic fixture".into(),input_sha256:"0".repeat(64),before_sha256:canonical(&AssemblyLayout::default()),after_sha256:canonical(&layout)}]};
         let es=a.motion_source(MotionSpace::Assembly).unwrap();assert_eq!(es.len(),1);assert_eq!(es[0].id,id);

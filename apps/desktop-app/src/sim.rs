@@ -1,5 +1,6 @@
 use super::*;
 mod casebook;
+mod fem_kernel;
 use rust_decimal::Decimal;
 use eng_sim::{StructuralLoadKind,PlateAxis,PlateBoundary,PlateRequest,PlateDetail,PlateTrace};
 use std::str::FromStr;
@@ -76,6 +77,7 @@ pub(super) struct SimState {
     book_error:Option<String>,
     book_name:String,
     session_runs:std::collections::HashSet<Uuid>,
+    fem:Option<fem_kernel::Draft>,fem_view:bool,fem_retire_reason:String,fem_retire:Option<(Uuid,String,String)>,
 }
 
 impl Default for SimState {
@@ -94,7 +96,7 @@ impl Default for SimState {
             error:None,
             probe_idx: 5,
             history: Vec::new(),
-            book:None,book_error:None,book_name:String::new(),session_runs:Default::default(),
+            book:None,book_error:None,book_name:String::new(),session_runs:Default::default(),fem:None,fem_view:false,fem_retire_reason:String::new(),fem_retire:None,
         }
     }
 }
@@ -108,7 +110,7 @@ impl SimState {
             .filter_map(|v| serde_json::from_value(v.clone()).ok())
             .collect();
         if self.history.len()!=doc.simulation_cases.len(){self.error=Some("部分历史算例无法解析；原始ECP记录已保留".into());}
-        self.restore_book(&doc.simulation_casebook);
+        self.restore_book(&doc.simulation_casebook);self.fem_view=!doc.fem_records.is_empty();
     }
     pub(super) fn set_domain(&mut self, domain: SimulationDomain) {
         if self.domain != domain {
@@ -202,6 +204,7 @@ impl EngCraftDesktopApp {
         self.create_working_case(domain)
     }
     pub(super) fn sim_run_with_state(&mut self, domain: SimulationDomain) {
+        if self.fem_pending(){self.notify("请先确认或取消FEM候选",true);return;}
         if self.sim_state.book_error.is_some(){self.notify("算例册记录无效；原始ECP数据保留，禁止覆盖或作为当前证据",true);return;}
         self.retire_active_run();self.mark_analysis_review();self.sim_result=None;self.sim_state.error=None;self.sim_state.set_domain(domain);self.sync_working_book();
         if self.cad_active(){self.sim_error("请先确认或取消当前模型/草图操作");return;}
@@ -232,6 +235,9 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn sim_ribbon(&mut self, ui: &mut Ui) {
+        if sw_ribbon_btn(ui,SwIcon::SimMesh,"FreeCAD FEM真实有限元",self.sim_state.fem_view).clicked(){self.begin_fem();}
+        if sw_ribbon_btn(ui,SwIcon::TreeFolder,"FEM冻结历史",false).clicked(){if self.fem_pending(){self.notify("请先确认或取消FEM候选",true);}else{self.sim_state.fem_view=true;self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;}}
+        if self.sim_state.fem_view{if sw_ribbon_btn(ui,SwIcon::TreePart,"解析算例空间",false).clicked(){if self.fem_pending(){self.notify("请先确认或取消FEM候选",true);}else{self.sim_state.fem_view=false;}}return;}
         let demo_fly = self.demo_flyout_id.clone();
         let is_demo = |id: &str| demo_fly.as_deref() == Some(id);
 
@@ -428,6 +434,7 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn sim_panel(&mut self, ui: &mut Ui) {
+        if self.sim_state.fem_view{self.fem_panel(ui);return;}
         let mut page=self.sidebar.pages[4];
         let nodes=[crate::compact_ui::TreeEntry::new(0,"目标与类型",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(1,"边界与荷载",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(2,"结果",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(3,"算例历史",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(4,"算例册",SwIcon::TreeFolder)];
         crate::compact_ui::tree(ui,"仿真",&nodes,&mut page);self.sidebar.pages[4]=page;ui.separator();
@@ -814,12 +821,13 @@ impl EngCraftDesktopApp {
         Ok(c)
     }
     pub(super) fn analysis_completion_check(&self)->Result<(),String>{
+        if self.fem_pending()||!self.doc.fem_records.is_empty(){return if self.analysis_evidence().0=="PASS"{Ok(())}else{Err("当前FEM/解析算例未核验、过期或超限；不能标记完成".into())};}
         if let Some((status,_))=self.book_evidence(){return if status=="PASS"{Ok(())}else{Err("全册存在未运行、未通过或过期算例，不能标记完成".into())};}
         let c=self.current_sim_case()?;
         if !c.result.passed{return Err("当前算例超出筛查限值；不能标记完成".into());}
         Ok(())
     }
-    pub(super) fn analysis_evidence(&self)->(&'static str,serde_json::Value){
+    fn analytical_evidence(&self)->(&'static str,serde_json::Value){
         if let Some(book)=self.book_evidence(){return book;}
         let scope="Only current selected supported analytical case; not certification or FEM";
         match self.current_sim_case(){
@@ -831,6 +839,14 @@ impl EngCraftDesktopApp {
                 (if relevant{"REVIEW"}else{"NOT_CHECKED"},serde_json::json!({"state":if relevant{"NOT_CURRENT"}else{"NOT_CHECKED"},"reason":reason,"historical_cases":self.doc.simulation_cases.len(),"passed":null,"scope":scope}))
             }
         }
+    }
+    pub(super) fn analysis_evidence(&self)->(&'static str,serde_json::Value){
+        if self.doc.fem_records.is_empty()&&!self.fem_pending(){return self.analytical_evidence();}
+        let (f,fe)=self.fem_evidence();
+        let s=&self.sim_state;let d=SimState::default();let analytic=s.book.is_some()||self.sim_result.is_some()||!self.doc.simulation_cases.is_empty()||s.error.is_some()||s.domain!=d.domain||s.fixture!=d.fixture||s.mesh!=d.mesh||s.gravity_enabled!=d.gravity_enabled||s.load_input!=d.load_input||s.secondary_input!=d.secondary_input||s.structural_load_kind!=d.structural_load_kind||s.point_input!=d.point_input||s.screen_factor_input!=d.screen_factor_input||s.plate_axis!=d.plate_axis||s.plate_basis!=d.plate_basis||s.plate_first!=d.plate_first||s.plate_second!=d.plate_second||s.plate_limit!=d.plate_limit||s.corrosion_faces!=d.corrosion_faces;
+        let (a,ae)=if analytic{self.analytical_evidence()}else{("NOT_CHECKED",serde_json::json!({"state":"NOT_CHECKED","reason":"No analytical case configured"}))};
+        let status=if a=="REVIEW"||f=="REVIEW"{"REVIEW"}else if a=="PASS"||f=="PASS"{"PASS"}else{"NOT_CHECKED"};
+        (status,serde_json::json!({"scope":"Current explicitly scoped analytical or actual FEM displacement screening; not engineering certification","analytical_status":a,"analytical":ae,"fem_status":f,"fem":fe}))
     }
     pub(super) fn mark_analysis_review(&mut self){
         for i in [4,9]{
@@ -846,12 +862,12 @@ impl EngCraftDesktopApp {
     }
     pub(super) fn invalidate_case(&mut self) {
         self.sync_working_book();
-        if self.current_sim_case().is_ok()&&self.sim_state.book.is_none(){return;}
+        if self.current_sim_case().is_ok()&&self.sim_state.book.is_none()&&self.doc.fem_records.is_empty()&&!self.fem_pending(){return;}
         if self.current_sim_case().is_err()&&self.sim_result.is_some(){
             self.sim_result=None;self.sim_state.error=Some("输入或模型/材料来源已变化；旧结果不再作为当前结果，历史保留".into());
             self.vp.show_fea_mesh=false;self.sync_working_book();
         }
-        if self.analysis_evidence().0=="REVIEW"{self.doc.workflow.needs_review[4]=true;self.mark_analysis_review();}
+        if !self.fem_pending()&&self.analysis_evidence().0=="REVIEW"{self.doc.workflow.needs_review[4]=true;self.mark_analysis_review();}
     }
     pub(super) fn export_current_case(&mut self){
         self.invalidate_case();

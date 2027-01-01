@@ -131,7 +131,7 @@ impl Cad {
         params
     }
 }
-fn feature_geometry(e:&EngineeringEntity)->eng_bundle::ModelFeatureGeometry {
+pub(super) fn feature_geometry(e:&EngineeringEntity)->eng_bundle::ModelFeatureGeometry {
     eng_bundle::ModelFeatureGeometry {
         entity_id:e.id,geometry_sha256:eng_bundle::model_geometry_sha256(e),
         origin_mm:[e.origin.x,e.origin.y,e.origin.z].map(|v|v.to_decimal_mm().to_string()),
@@ -535,7 +535,7 @@ impl EngCraftDesktopApp {
         self.remember_model_record(start,before,previous,None);
         if let Some(c)=self.cad.model.undo.last_mut(){c.mate_change=Some((mates_before,self.doc.mates.clone()));}
     }
-    fn remember_model_record(&mut self,start:usize,before:Vec<EngineeringEntity>,previous:Option<Uuid>,feature_id:Option<Uuid>) {
+    pub(super) fn remember_model_record(&mut self,start:usize,before:Vec<EngineeringEntity>,previous:Option<Uuid>,feature_id:Option<Uuid>) {
         let end = if before.is_empty() {
             self.doc.entities.len()
         } else {

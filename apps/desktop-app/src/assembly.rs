@@ -100,7 +100,7 @@ impl EngCraftDesktopApp {
     pub(super) fn assembly_ribbon(&mut self, ui: &mut Ui) {
         if self.instance_mode(){
             if sw_ribbon_btn(ui,SwIcon::AssemblyMates,"实例装配",true).clicked(){self.left_pane_visible=true;self.left_tab=LeftTab::PropertyMgr;}
-            if sw_ribbon_btn(ui,SwIcon::InsertComponent,"源构件空间",false).clicked(){if self.instance_pattern_pending(){self.notify("先取消或确认阵列/镜像",true);}else{self.assembly_state.instances.mode=false;self.vp.fit_next=true;}}
+            if sw_ribbon_btn(ui,SwIcon::InsertComponent,"源构件空间",false).clicked(){if self.instance_has_pending_preview(){self.notify("先取消或确认当前实例预览",true);}else{self.assembly_state.instances.mode=false;self.vp.fit_next=true;}}
             if sw_ribbon_btn(ui,SwIcon::LinearPattern,"线性阵列",false).clicked(){self.linear_pattern_selected();}
             if sw_ribbon_btn(ui,SwIcon::MirrorFeature,"镜像零件",false).clicked(){self.mirror_selected();}
             if sw_ribbon_btn(ui,SwIcon::ExportArrow,"导出实例",false).clicked(){self.export_instances();}
