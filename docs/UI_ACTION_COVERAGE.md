@@ -73,3 +73,8 @@ Optional FreeCAD FemMesh and Fem mechanical result object, real scikit-fem/SciPy
 ### R20C module 04
 - Catalog add/review revision mode: explicit source and prior audit SHA, distinct per-material version, affected source scope, complete field differences, actual mass/direct estimate/carbon review, lock/reference/stale and repeated-version refusal.
 - Shared preview/confirm/cancel icon semantics; no new authority inheritance, no automatic assignment or category/measurement-unit changes.
+
+### R21A–C module 05
+- Actual Tet4 element stress tensors, von Mises and normalized shape quality verified independently; unaveraged actual top-face stress plot, explicit optional stress limit.
+- Any verified rectangular full end face fixed, opposing signed normal pressure in MPa or resultant in N; independently checked area/displacement/reaction and strain, no free rigid-body or general transverse/contact claims.
+- Independent named current FEM case history, explicit two-mesh sensitivity preview/confirm/cancel/export with same-source and matching-input checks, stale or failed review guard; not convergence proof. Actual bilingual icon modifier help.

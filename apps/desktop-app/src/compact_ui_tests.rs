@@ -793,3 +793,20 @@ fn r19d_actual_part_assembly_fem_icon_hover_shift_option_release(){
     assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
  }
 }
+
+#[test]
+fn r21c_actual_mesh_review_bilingual_icon_hover_shift_option_release(){
+ let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Simulation);let doc=serde_json::to_value(&a.doc).unwrap();
+ for en in [false,true]{
+  a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+  stable_dialog_click(&mut a,&ctx,"FEM冻结历史");stable_dialog_click(&mut a,&ctx,if en{"Two-mesh sensitivity review"}else{"双网格敏感性复核"});
+  let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+  let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};
+  for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+  let key="预览网格复核";let h=crate::action_help::lookup(key,en).unwrap();let p=crate::action_help::test_position(&ctx,key).unwrap();
+  let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());for _ in 0..20{let _=step(&mut a,vec![],Default::default());}
+  assert!(labels(&step(&mut a,vec![],Default::default())).contains(&h.title.to_owned()));
+  let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);for field in [h.function,h.steps,h.example]{assert!(l.contains(&field.to_owned()),"{field}");}dump(&ctx,detailed,if en{"R21C_en_option_help"}else{"R21C_zh_shift_help"});assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.steps.to_owned()));
+ }
+ assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+}

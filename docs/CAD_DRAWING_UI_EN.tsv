@@ -1253,3 +1253,5 @@ FEM来源或参数变化；须重新求解	FEM source or parameters changed; rec
 FreeCAD BRep表面网格（仅显示近似）	FreeCAD BRep surface mesh (display approximation only)
 FreeCAD真实实体成形	FreeCAD solid features
 构件名称	Component name
+真实FreeCAD网格与机械结果对象；scikit-fem/SciPy三维线弹性Tet4。矩形实体X端约束、轴向拉力、位移及可选单元应力筛查，非认证。	Actual FreeCAD mesh and mechanical result; scikit-fem/SciPy 3D linear elastic Tet4. Rectangular X-end restraint, axial tension, displacement and optional elemental stress screening; not certification.
+真实FreeCAD网格与机械结果对象；scikit-fem/SciPy三维线弹性Tet4。矩形实体整面固定、对面法向拉压、位移及可选单元应力筛查，非认证。	Actual FreeCAD mesh and mechanical result; scikit-fem/SciPy 3D linear elastic Tet4. Full rectangular fixed face, opposite normal tension/compression, displacement and optional elemental stress screening; not certification.

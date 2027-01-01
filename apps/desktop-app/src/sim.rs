@@ -77,7 +77,7 @@ pub(super) struct SimState {
     book_error:Option<String>,
     book_name:String,
     session_runs:std::collections::HashSet<Uuid>,
-    fem:Option<fem_kernel::Draft>,fem_view:bool,fem_retire_reason:String,fem_retire:Option<(Uuid,String,String)>,
+    fem:Option<fem_kernel::Draft>,fem_view:bool,fem_retire_reason:String,fem_retire:Option<(Uuid,String,String)>,fem_mesh_review:fem_kernel::MeshReviewState,
 }
 
 impl Default for SimState {
@@ -96,7 +96,7 @@ impl Default for SimState {
             error:None,
             probe_idx: 5,
             history: Vec::new(),
-            book:None,book_error:None,book_name:String::new(),session_runs:Default::default(),fem:None,fem_view:false,fem_retire_reason:String::new(),fem_retire:None,
+            book:None,book_error:None,book_name:String::new(),session_runs:Default::default(),fem:None,fem_view:false,fem_retire_reason:String::new(),fem_retire:None,fem_mesh_review:Default::default(),
         }
     }
 }
@@ -846,7 +846,7 @@ impl EngCraftDesktopApp {
         let s=&self.sim_state;let d=SimState::default();let analytic=s.book.is_some()||self.sim_result.is_some()||!self.doc.simulation_cases.is_empty()||s.error.is_some()||s.domain!=d.domain||s.fixture!=d.fixture||s.mesh!=d.mesh||s.gravity_enabled!=d.gravity_enabled||s.load_input!=d.load_input||s.secondary_input!=d.secondary_input||s.structural_load_kind!=d.structural_load_kind||s.point_input!=d.point_input||s.screen_factor_input!=d.screen_factor_input||s.plate_axis!=d.plate_axis||s.plate_basis!=d.plate_basis||s.plate_first!=d.plate_first||s.plate_second!=d.plate_second||s.plate_limit!=d.plate_limit||s.corrosion_faces!=d.corrosion_faces;
         let (a,ae)=if analytic{self.analytical_evidence()}else{("NOT_CHECKED",serde_json::json!({"state":"NOT_CHECKED","reason":"No analytical case configured"}))};
         let status=if a=="REVIEW"||f=="REVIEW"{"REVIEW"}else if a=="PASS"||f=="PASS"{"PASS"}else{"NOT_CHECKED"};
-        (status,serde_json::json!({"scope":"Current explicitly scoped analytical or actual FEM displacement screening; not engineering certification","analytical_status":a,"analytical":ae,"fem_status":f,"fem":fe}))
+        (status,serde_json::json!({"scope":"Current explicitly scoped analytical or actual FEM displacement and optional elemental stress screening; not engineering certification","analytical_status":a,"analytical":ae,"fem_status":f,"fem":fe}))
     }
     pub(super) fn mark_analysis_review(&mut self){
         for i in [4,9]{

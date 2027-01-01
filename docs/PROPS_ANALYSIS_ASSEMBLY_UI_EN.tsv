@@ -810,3 +810,20 @@ FEM输入弹性参数与绑定材料库不一致；先采用及复核实际材�
 位移超限待复核	Displacement limit exceeded — review
 FreeCAD固定框架配合	FreeCAD fixed-frame joint
 FreeCAD FEM真实有限元	FreeCAD FEM analysis
+等效应力限值 MPa (0=不判定)	Equivalent stress limit MPa (0=no judgement)
+最大单元von Mises	Max elemental von Mises
+最小形状质量	Minimum shape quality
+应力筛查	Stress screening
+超限待复核	Over limit; review
+未设限值 · 不判定	No limit · no judgement
+单元应力云图	Element stress plot
+实际顶面单元等效应力（无节点平均）	Actual top-face elemental von Mises (no nodal averaging)
+旧X轴拉力	Legacy X tension
+整面法向荷载	Full-face normal load
+固定整面及对面均布荷载	Full fixed face and opposite uniform load
+整面所有位移固定	Restrain all displacement on full face
+拉正压负（对面外法向）	Tension positive, compression negative (outward face normal)
+FEM工况名称（空=兼容单算例）	FEM case name (blank=legacy single case)
+双网格敏感性复核	Two-mesh sensitivity review
+VM限值 MPa (0=不判定)	VM limit MPa (0=off)
+FEM冻结历史	FEM frozen history
