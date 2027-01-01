@@ -42,3 +42,5 @@ R18A adds 8 explicit bilingual keys: group, 4 independent sketch transforms and 
 R18B adds 5 explicit bilingual keys: line boundary edit group, two-line fillet/chamfer and finite-boundary extend/trim. Uses original vector controls and R18A protected preview/confirm/cancel. Registry 661 -> 666, not completion percentage.
 
 R18C adds 5 explicit bilingual keys: selection-set group and 4 actions (move/copy/arbitrary-line mirror/rectangular array). 666 -> 671. Selection checkboxes are explicit geometry selection, not hidden actions; local numeric labels remain readable.
+
+R18D adds 2 explicit bilingual keys: actual solid intersection and confirm/consume. 671 -> 673. Actual original vector action controls and standard hover / Shift or Alt help; source-coordinate physical evidence separate from formal BOQ.

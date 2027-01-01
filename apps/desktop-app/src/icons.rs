@@ -16,7 +16,7 @@ pub const ICON_GREY_LIGHT: Color32 = Color32::from_rgb(206, 214, 224);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwIcon {
-    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody, SubtractBody, Trash, ZoomIn, ZoomOut, Move, Copy, Lock, Play, Chain, ExtendLine, SplitLine, Pause, StepForward, First, Last, Up, Down, StandardRics, StandardCn, StandardCsi, StaticClash, DynamicScan,
+    Undo, Redo, Previous, Skip, Complete, Reopen, Language, Units, Grid, Snap, Ortho, Polar, CenterRect, RoundPattern, SplitBody, MergeBody, SubtractBody, IntersectBody, Trash, ZoomIn, ZoomOut, Move, Copy, Lock, Play, Chain, ExtendLine, SplitLine, Pause, StepForward, First, Last, Up, Down, StandardRics, StandardCn, StandardCsi, StaticClash, DynamicScan,
     // Standard Toolbar
     WelcomeHome,
     NewDoc,
@@ -55,6 +55,7 @@ pub enum SwIcon {
     FeatureRib,
     FeatureDraft,
     LinearPattern,
+    GridSolidPattern,
     MirrorFeature,
     ShellHollow,
     RefPlane,
@@ -186,6 +187,11 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
             for (a,b) in [(0.13,0.41),(0.59,0.87)]{painter.rect(Rect::from_min_max(p(a,0.24),p(b,0.76)),Rounding::ZERO,ICON_BLUE_LIGHT,sb);}
             if icon==SwIcon::SplitBody{painter.line_segment([p(0.5,0.09),p(0.5,0.91)],Stroke::new(1.6_f32,ICON_RED));}
             else{painter.line_segment([p(0.31,0.5),p(0.69,0.5)],Stroke::new(2.2_f32,ICON_GREEN));painter.circle_filled(p(0.5,0.5),w*0.10,ICON_GREEN);}
+        }
+        SwIcon::IntersectBody=>{
+            painter.rect_stroke(Rect::from_min_max(p(0.10,0.12),p(0.66,0.68)),Rounding::ZERO,sblue);
+            painter.rect_stroke(Rect::from_min_max(p(0.34,0.34),p(0.90,0.90)),Rounding::ZERO,Stroke::new(1.4_f32,ICON_AMBER));
+            painter.rect(Rect::from_min_max(p(0.34,0.34),p(0.66,0.68)),Rounding::ZERO,ICON_GREEN,Stroke::new(1.3_f32,ICON_GREEN));
         }
         SwIcon::SubtractBody=>{
             // Blue retained stock, red hatched cutter; subtraction minus.
@@ -378,6 +384,9 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
             painter.line_segment([p(0.50, 0.10), p(0.50, 0.90)], Stroke::new(1.2_f32, ICON_RED));
             painter.rect(Rect::from_min_max(p(0.14, 0.28), p(0.40, 0.74)), Rounding::ZERO, ICON_BLUE_LIGHT, sb);
             painter.rect(Rect::from_min_max(p(0.60, 0.28), p(0.86, 0.74)), Rounding::ZERO, ICON_AMBER_LIGHT, Stroke::new(1.1_f32, Color32::from_rgb(168, 120, 20)));
+        }
+        SwIcon::GridSolidPattern => {
+            for i in 0..3{for j in 0..2{let x=0.1+i as f32*0.29;let y=0.18+j as f32*0.36;painter.rect(Rect::from_min_max(p(x,y),p(x+0.20,y+0.26)),Rounding::ZERO,if i==0&&j==0{ICON_BLUE_LIGHT}else{ICON_AMBER_LIGHT},s1);}}
         }
         SwIcon::SketchPattern | SwIcon::LinearPattern => {
             for (fx, fy, col) in [
@@ -889,6 +898,14 @@ pub fn sw_ribbon_btn(ui:&mut Ui,icon:SwIcon,key:&str,active:bool)->egui::Respons
     paint_icon(ui.painter(),Rect::from_center_size(Pos2::new(rect.center().x,rect.top()+17.),Vec2::splat(23.)),icon);
     ui.painter().text(Pos2::new(rect.center().x,rect.bottom()-10.),egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(10.),Color32::from_rgb(32,36,42));
     crate::action_help::attach(ui,resp,key)
+}
+/// Model feature ribbon has many icon-only operations. Preserve a 27px icon
+/// and 42px height while reducing horizontal button padding by 3px each side.
+pub fn sw_model_ribbon_btn(ui:&mut Ui,icon:SwIcon,key:&str,active:bool)->egui::Response{
+    if crate::action_help::lookup(key,false).is_none(){return sw_ribbon_btn(ui,icon,key,active);}
+    let resp=icon_control(ui,icon,key,Vec2::new(36.,42.),27.,active,false);
+    #[cfg(test)] if ui.is_enabled()&&ui.clip_rect().contains(resp.rect.center()){super::toolbar_tests::record_button(super::localize::tr(ui.ctx(),key),resp.rect.center(),resp.clicked());}
+    resp
 }
 pub fn sw_ribbon_flyout_btn(ui:&mut Ui,id_salt:&str,icon:SwIcon,key:&str,active:bool,force_open:bool,add_contents:impl FnOnce(&mut Ui)){
     let popup_id=ui.make_persistent_id(id_salt);

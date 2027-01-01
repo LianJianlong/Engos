@@ -38,7 +38,7 @@ pub(super) fn rotate_world_z(src:&EngineeringEntity,body:&Body,center:P,angle:f6
     if (checked.volume()-body.volume()).abs()>body.volume().max(1.)*1e-9{return Err("圆周阵列旋转后净体积不守恒");}
     Ok(out)
 }
-fn overlap(a:&EngineeringEntity,x:&Body,b:&EngineeringEntity,y:&Body)->bool{
+pub(super) fn overlap(a:&EngineeringEntity,x:&Body,b:&EngineeringEntity,y:&Body)->bool{
     let shift=origin(b)-origin(a);
     // Both members share the exact same Z layers/elevation. An XY intersection
     // inside matching layers is a volumetric clash. Boundary-only contact allowed.

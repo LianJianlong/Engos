@@ -1029,3 +1029,65 @@ CAD交换后台任务运行中	CAD exchange job is already running.
 行数	Rows
 列数	Columns
 集合内部连接保留；外部连接须先处理	Internal connections retained; resolve external connections first.
+实体交集	Solid intersection
+确认交集并消耗第二草稿	Confirm intersection and consume second draft
+保留两实体的真实交叠；目标保留ID与业务属性，消耗未赋码且无依赖第二草稿。	Retain the actual overlap of both solids; keep target ID and business attributes, consume unclassified second draft without dependencies.
+实际连续层区间交集；空交、无变化、分离区域或未知几何不得确认。仅保留交叠实体。	Common volume of actual continuous layers; empty overlap, no change, detached sections or unknown geometry cannot be confirmed.
+交集保留净量	Retained common volume
+目标移除净量	Removed primary volume
+目标原净量	Original target volume
+第二实体净量	Second body volume
+确认后只保留真实交集，第二草稿被消耗；取消两实体不变。	Confirmation retains only the actual overlap and consumes the second draft; cancel leaves both bodies unchanged.
+交集第二实体必须是未赋码、无材料及业务绑定的草稿	Second intersection body must be an unclassified draft without material or business bindings.
+交集仅支持已核实心矩形或连续水平层体；参照、过期、专用截面或未知实体拒绝	Intersection requires verified rectangular or continuous layered solids; reject reference, stale, special or unknown geometry.
+交集输入快照无效	Invalid intersection input snapshot.
+交集输入快照过大	Intersection input snapshot exceeds capacity.
+交集相对坐标超出数值层体范围	Intersection relative coordinates exceed numerical layered geometry range.
+交集层数超过当前容量	Intersection layer count exceeds supported capacity.
+交集存在分离、无效或精度不足的截面	Intersection contains disconnected, invalid or insufficiently resolved sections.
+两实体不存在有效正体积交集	No valid positive-volume intersection.
+交集分离或层数超限；不自动重组实体身份	Intersection is disconnected or exceeds layer capacity; no automatic identity reassignment.
+交集无目标裁减或体积校验失败	Intersection does not reduce the target, or volume validation failed.
+交集输入身份重复或缺失	Intersection inputs have duplicate or missing identity.
+交集输入已变化；请重新预览	Intersection inputs changed; preview again.
+实体交集历史输入或真实形体校验不一致	Intersection history input or actual geometry validation differs.
+参照仅外包尺寸，不提供实体几何净量	Reference geometry has bounds only; no solid geometric net quantity.
+模型来源待复核，不提供当前几何通过结论	Model source requires review; no current geometry pass.
+当前层体体检不核验原生圆柱/圆管；专用模型范围单独处理	This layered-solid check does not verify native cylinders or tubes; dedicated geometry needs separate handling.
+工程外界尺寸或坐标无效	Invalid engineering bounds or coordinates.
+原生洞口与层体不可混合体检	Cannot combine native openings and stored layers in this check.
+仅存外包尺寸，没有已核实心或真实层体证据	Stored bounds only; no verified solid or actual layer evidence.
+体检层数超出已核范围	Layer count exceeds verified inspection scope.
+材料层拓扑或坐标无效	Invalid material layer topology or coordinates.
+材料层没有真实边界	No actual material layer boundary.
+材料层点数或坐标超出已核范围	Material layer point count or coordinates exceed verified scope.
+材料轮廓外界与工程尺寸不一致	Material outline bounds differ from engineering dimensions.
+实际层体净量记录缺失或无效	Actual layer net quantity record missing or invalid.
+工程量净量无效	Invalid recorded net quantity.
+实际层体积分与记录净量不一致	Integrated layer volume differs from recorded net quantity.
+构件存在外部几何参数绑定，须先解除后操作	Entity has external geometry parameter bindings; release binding first.
+当前通用特征仅支持真实水平层体或实心矩形；原生洞口、圆柱与专用截面需独立操作	General features support actual horizontal layers or solid rectangular geometry only; native openings, cylinders and special sections need separate operations.
+实体来源或预览已变；请重新预览	Solid source or preview changed; preview again.
+到明确世界Z标高	Terminate at explicit world Z
+终止世界 Z mm	End world Z mm
+绝对世界标高固定；从实际所选端面算有效切深。仅支持两端面之间的水平终止面，不是贯穿或任意曲面。	World elevation is fixed; effective depth starts at the actual selected end face. Only horizontal termination strictly inside the material span; not through-all or an arbitrary surface.
+实际有效切深	Actual effective cut depth
+绝对终止标高无效或与贯穿冲突	Invalid absolute end elevation or conflicting through-all setting.
+终止世界Z必须严格位于实际上下端面之间；贯穿须明确选择	End world Z must lie strictly inside the actual lower/upper end faces; explicitly choose through-all when intended.
+绝对终止标高不能混入相对切深	Absolute end elevation cannot be mixed with relative cut depth.
+固定世界标高终止；重建采用前置实体实际端面，不更改终止方式。	Fixed world elevation termination; rebuild uses the actual predecessor end face without changing the termination mode.
+矩形实体阵列需有效双向间距、每向2–32件且总数不超过64	Rectangular solid pattern requires valid pitches, 2–32 per axis, and at most 64 total.
+当前矩形实体阵列只支持真实常规/结构层体	Rectangular solid pattern supports actual general or structural layered bodies only.
+矩形实体阵列复杂度超出范围	Rectangular solid pattern exceeds verified complexity limits.
+矩形实体阵列坐标超出范围	Rectangular solid pattern coordinates out of range.
+矩形实体阵列成员真实材料相交；增大行列间距	Actual rectangular pattern members overlap; increase row or column pitch.
+阵列轴：世界 X/Y	Pattern axes: world X/Y
+X列间距 mm	X column pitch mm
+Y行间距 mm	Y row pitch mm
+列数（含原件）	Columns (including original)
+行数（含原件）	Rows (including original)
+X反向	Reverse X
+Y反向	Reverse Y
+实际材料层体平移，检查阵列成员相交；原件不变，新构件独立待赋码、无施工绑定或商业审核。	Translate actual material layers and check member overlap; preserve original, new independent entities await classification with no inherited schedule or commercial review.
+矩形实体阵列原件几何已变化或缺失；副本须重新复核	Rectangular pattern source changed or is missing; review the copies again.
+矩形阵列来源NRM2设计意向无效	Rectangular pattern source NRM2 design intent invalid.

@@ -17,6 +17,11 @@ pub(super) struct Model {
     pub copies: Vec<EngineeringEntity>,
     pub merge_target: Option<Uuid>,
     pub difference_preview_inputs: Option<[EngineeringEntity;2]>,
+    pub feature_preview_input: Option<EngineeringEntity>,
+    pub end_world_z: Option<f64>,
+    pub grid_rows:usize,
+    pub grid_pitch_y:f64,
+    pub grid_reverse_y:bool,
     pub midpoint: bool,
     pub merge: bool,
     pub counterbore: bool,
@@ -51,22 +56,23 @@ struct Change {
 }
 impl Op {
     pub(super) fn copies(self) -> bool {
-        matches!(self, Op::Pattern | Op::CircularPattern | Op::Mirror)
+        matches!(self, Op::Pattern | Op::CircularPattern | Op::RectangularPattern | Op::Mirror)
     }
 }
 impl Op {
     fn code(self)->&'static str { match self {
-        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::CircularPattern=>"circular_pattern_z",Self::Mirror=>"mirror",Self::Split=>"split_body_horizontal",Self::Merge=>"merge_bodies",Self::Subtract=>"subtract_bodies",
+        Self::None=>"none",Self::Boss=>"boss",Self::Revolve=>"revolve",Self::Sweep=>"sweep",Self::Loft=>"loft",Self::Rib=>"rib",Self::Cut=>"cut",Self::Hole=>"hole",Self::Shell=>"shell",Self::Fillet=>"fillet",Self::Chamfer=>"chamfer",Self::Draft=>"draft",Self::Pattern=>"linear_pattern",Self::CircularPattern=>"circular_pattern_z",Self::RectangularPattern=>"rectangular_pattern_xy",Self::Mirror=>"mirror",Self::Split=>"split_body_horizontal",Self::Merge=>"merge_bodies",Self::Subtract=>"subtract_bodies",Self::Intersect=>"intersect_bodies",
     }}
     fn uses_sketch(self)->bool {matches!(self,Self::Boss|Self::Revolve|Self::Sweep|Self::Loft|Self::Rib|Self::Cut)}
 }
 impl Cad {
     pub(super) fn feature_preview_key(&self,target:Option<Uuid>,revision:u32)->FeaturePreviewKey {
-        (self.op,target,revision,[self.size,self.depth,self.hole.x,self.hole.y,self.elevation,self.region_index.map_or(-1.,|i|i as f64),self.model.midpoint as u8 as f64,self.model.counterbore as u8 as f64,self.model.bore_d,self.model.bore_h,self.model.axis as f64,self.spacing,self.count as f64,self.model.merge as u8 as f64,self.model.angle].map(f64::to_bits),self.reverse,self.through,self.drawing.id,self.drawing.version,self.model.merge_target)
+        (self.op,target,revision,[self.size,self.depth,self.hole.x,self.hole.y,self.elevation,self.region_index.map_or(-1.,|i|i as f64),self.model.midpoint as u8 as f64,self.model.counterbore as u8 as f64,self.model.bore_d,self.model.bore_h,self.model.axis as f64,self.spacing,self.count as f64,self.model.merge as u8 as f64,self.model.angle,self.model.end_world_z.unwrap_or(f64::NAN),self.model.grid_rows as f64,self.model.grid_pitch_y,self.model.grid_reverse_y as u8 as f64].map(f64::to_bits),self.reverse,self.through,self.drawing.id,self.drawing.version,self.model.merge_target)
     }
     pub(super) fn validate_feature_parameters(&self)->Res<()> {
         let pos=|n:f64|n.is_finite()&&(0.01..=1e7).contains(&n);
         let coord=|n:f64|n.is_finite()&&n.abs()<=1e7;
+        if self.model.end_world_z.is_some_and(|z|!coord(z)||self.through||!matches!(self.op,Op::Cut|Op::Hole)){return Err("绝对终止标高无效或与贯穿冲突");}
         match self.op {
             Op::None=>return Err("请选择特征"),
             Op::Boss if !pos(self.depth)||!coord(self.elevation)=>return Err("拉伸距离须为有效正值，起始标高须在范围内"),
@@ -74,21 +80,32 @@ impl Cad {
             Op::Sweep if !pos(self.size)=>return Err("扫掠直径须为有效正值"),
             Op::Loft if !pos(self.depth)=>return Err("放样截面间距须为有效正值"),
             Op::Rib if !pos(self.depth)||!pos(self.size)=>return Err("筋宽与高度须为有效正值"),
-            Op::Cut if !self.through&&!pos(self.depth)=>return Err("盲切深度须为有效正值"),
-            Op::Hole if !pos(self.size)||!coord(self.hole.x)||!coord(self.hole.y)||(!self.through&&!pos(self.depth))||(self.model.counterbore&&(!pos(self.model.bore_d)||!pos(self.model.bore_h)))=>return Err("孔径、坐标、孔深或沉孔参数无效"),
+            Op::Cut if !self.through&&self.model.end_world_z.is_none()&&!pos(self.depth)=>return Err("盲切深度须为有效正值"),
+            Op::Hole if !pos(self.size)||!coord(self.hole.x)||!coord(self.hole.y)||(!self.through&&self.model.end_world_z.is_none()&&!pos(self.depth))||(self.model.counterbore&&(!pos(self.model.bore_d)||!pos(self.model.bore_h)))=>return Err("孔径、坐标、孔深或沉孔参数无效"),
             Op::Shell|Op::Fillet|Op::Chamfer if !pos(self.size)=>return Err("壁厚、圆角或倒角尺寸须为有效正值"),
             Op::Draft if !self.size.is_finite()||!(0.01..80.).contains(&self.size)=>return Err("拔模角须大于零且小于80°"),
             Op::Pattern if self.model.axis>2||!(2..=64).contains(&self.count)||!pos(self.spacing)=>return Err("阵列轴、数量或间距无效"),
+            Op::RectangularPattern if !(2..=32).contains(&self.count)||!(2..=32).contains(&self.model.grid_rows)||self.count.saturating_mul(self.model.grid_rows)>64||!pos(self.spacing)||!pos(self.model.grid_pitch_y)=>return Err("矩形实体阵列需有效双向间距、每向2–32件且总数不超过64"),
             Op::CircularPattern if !(2..=64).contains(&self.count)||!coord(self.hole.x)||!coord(self.hole.y)||!self.model.angle.is_finite()||self.model.angle<0.01||self.model.angle*(self.count.saturating_sub(1) as f64)>=360.=>return Err("圆周阵列数量、中心或角度无效；最后一件必须小于整圈"),
             Op::Mirror if self.model.axis>2||!coord(self.elevation)=>return Err("镜像轴或平面坐标无效"),
             _=>{}
         }
         Ok(())
     }
+    pub(super) fn cut_depth(&self,e:&EngineeringEntity,body:&Body)->Res<f64>{
+        if self.through {if self.model.end_world_z.is_some(){return Err("绝对终止标高无效或与贯穿冲突");}return Ok(body.height());}
+        let depth=if let Some(z)=self.model.end_world_z {
+            let bottom=mm(e.origin.z);let top=bottom+body.height();
+            if !z.is_finite()||z<=bottom+0.01||z>=top-0.01{return Err("终止世界Z必须严格位于实际上下端面之间；贯穿须明确选择");}
+            if self.reverse{z-bottom}else{top-z}
+        }else{self.depth};
+        if !depth.is_finite()||depth<0.01||depth>=body.height(){return Err("盲切/盲孔深度必须小于实体高度；贯穿须明确选择");}
+        Ok(depth)
+    }
     fn feature_parameters(&self)->serde_json::Value {
         use serde_json::json;
         let axis=["X","Y","Z"].get(self.model.axis).copied().unwrap_or("invalid");
-        match self.op {
+        let mut params=match self.op {
             Op::Boss=>json!({"depth_mm":self.depth,"elevation_mm":self.elevation,"midpoint":self.model.midpoint,"reverse":self.reverse&&!self.model.midpoint,"merge":self.model.merge,"region_index":self.region_index}),
             Op::Cut=>json!({"through":self.through,"depth_mm":if self.through {None}else{Some(self.depth)},"from_bottom":self.reverse,"region_index":self.region_index,"projection":"world_Z_to_target_face"}),
             Op::Hole=>json!({"diameter_mm":self.size,"center_local_mm":[self.hole.x,self.hole.y],"through":self.through,"depth_mm":if self.through{None}else{Some(self.depth)},"from_bottom":self.reverse,"counterbore":self.model.counterbore,"counterbore_diameter_mm":if self.model.counterbore{Some(self.model.bore_d)}else{None},"counterbore_depth_mm":if self.model.counterbore{Some(self.model.bore_h)}else{None}}),
@@ -101,13 +118,17 @@ impl Cad {
             Op::Chamfer=>json!({"distance_mm":self.size}),
             Op::Draft=>json!({"angle_deg":self.size,"outward":self.reverse}),
             Op::Pattern=>json!({"axis":axis,"spacing_mm":self.spacing,"count_including_source":self.count,"reverse":self.reverse}),
+            Op::RectangularPattern=>json!({"axes":"world_XY","count_x":self.count,"count_y":self.model.grid_rows,"pitch_x_mm":self.spacing,"pitch_y_mm":self.model.grid_pitch_y,"reverse_x":self.reverse,"reverse_y":self.model.grid_reverse_y,"require_non_interfering_members":true}),
             Op::CircularPattern=>json!({"axis":"world_Z","center_xy_mm":[self.hole.x,self.hole.y],"step_angle_deg":self.model.angle,"count_including_source":self.count,"clockwise":self.reverse,"require_non_interfering_members":true}),
             Op::Mirror=>json!({"normal_axis":axis,"plane_coordinate_mm":self.elevation}),
             Op::Split=>json!({"world_z_mm":self.elevation,"retain_lower_id":true}),
             Op::Merge=>json!({"secondary_entity_id":self.model.merge_target,"retain_primary_id":true,"union":"layered_boolean"}),
             Op::Subtract=>json!({"consumed_tool_id":self.model.merge_target,"retain_primary_id":true,"difference":"horizontal_layer_boolean"}),
+            Op::Intersect=>json!({"consumed_tool_id":self.model.merge_target,"retain_primary_id":true,"intersection":"horizontal_layer_boolean"}),
             Op::None=>serde_json::Value::Null,
-        }
+        };
+        if let Some(z)=self.model.end_world_z {params["end_world_z_mm"]=json!(z);params["depth_mm"]=serde_json::Value::Null;}
+        params
     }
 }
 fn feature_geometry(e:&EngineeringEntity)->eng_bundle::ModelFeatureGeometry {
@@ -148,6 +169,8 @@ impl Cad {
         let src = source.ok_or("请选择要复制的构件")?;
         if src.is_reference_geometry(){return Err("参照几何不得生成实体阵列或镜像");}
         if self.op==Op::CircularPattern{return self.circular_copies(src);}
+        if self.op==Op::RectangularPattern{return self.grid_copies(src);}
+        super::inspection::editable_body(src)?;
         if src.param_bindings!=Default::default(){return Err("构件有外部几何参数绑定，暂不支持阵列/镜像");}
         let axis = self.model.axis;
         let mirror = self.op == Op::Mirror;
@@ -203,7 +226,33 @@ impl Cad {
         }
         Ok(result)
     }
+    fn grid_copies(&self,src:&EngineeringEntity)->Res<Vec<EngineeringEntity>>{
+        self.validate_feature_parameters()?;
+        let body=super::inspection::editable_body(src)?;
+        if !matches!(src.category,EntityCategory::SketchExtrusion|EntityCategory::BimColumn|EntityCategory::BimSlab|EntityCategory::BimBeam|EntityCategory::BimWall){return Err("当前矩形实体阵列只支持真实常规/结构层体");}
+        let vertices=body.0.iter().flat_map(|l|l.area.0.iter()).flat_map(rings).map(|r|r.0.len()).sum::<usize>();
+        if vertices.saturating_mul(self.count*self.model.grid_rows)>100000{return Err("矩形实体阵列复杂度超出范围");}
+        let mut members=vec![src.clone()];let fixed=|d:f64|FixedLength::from_nm((d*1e6).round() as i128);
+        for row in 0..self.model.grid_rows{for col in 0..self.count{if row==0&&col==0{continue;}
+            let x=mm(src.origin.x)+self.spacing*col as f64*if self.reverse{-1.}else{1.};
+            let y=mm(src.origin.y)+self.model.grid_pitch_y*row as f64*if self.model.grid_reverse_y{-1.}else{1.};
+            if !x.is_finite()||!y.is_finite()||x.abs()>1e7||y.abs()>1e7{return Err("矩形实体阵列坐标超出范围");}
+            let mut item=src.clone();item.id=Uuid::new_v4();item.name=format!("{} · GP {}-{}",src.name,row+1,col+1);item.origin.x=fixed(x);item.origin.y=fixed(y);item.classification=TagClassification::Draft;item.locked_by=None;item.time=Default::default();
+            // Retain actual geometry and its source recipe, not independently reviewed commercial/schedule evidence.
+            item.property_overrides.retain(|k,_|k==KEY||matches!(k.as_str(),"cad.volume_m3"|"cad.area_m2"|"cad.surface_m2"|"cad.source_sketch_id"|"cad.source_sketch_version"|"cad.latest_feature_id"));
+            if let Some(raw)=src.property_overrides.get(eng_qto::nrm2::INTENT_KEY){let mut intent:eng_qto::nrm2::Intent=serde_json::from_str(raw).map_err(|_|"矩形阵列来源NRM2设计意向无效")?;if !intent.valid()||intent.kind.category()!=src.category{return Err("矩形阵列来源NRM2设计意向无效");}intent.location.clear();item.name=format!("{} · GP {}-{}",intent.suggested_name(),row+1,col+1);item.property_overrides.insert(eng_qto::nrm2::INTENT_KEY.into(),serde_json::to_string(&intent).map_err(|_|"矩形阵列来源NRM2设计意向无效")?);}
+            if members.iter().any(|e|circular_pattern::overlap(e,&body,&item,&body)){return Err("矩形实体阵列成员真实材料相交；增大行列间距");}
+            super::inspection::editable_body(&item)?;members.push(item);
+        }}
+        Ok(members.into_iter().skip(1).collect())
+    }
     pub(super) fn copy_controls(&mut self, ui: &mut Ui) {
+        if self.op==Op::RectangularPattern{
+            ui.label(crate::localize::tr(ui.ctx(),"阵列轴：世界 X/Y"));number(ui,"X列间距 mm",&mut self.spacing,0.01);number(ui,"Y行间距 mm",&mut self.model.grid_pitch_y,0.01);
+            ui.add(egui::Slider::new(&mut self.count,2..=32).text(crate::localize::tr(ui.ctx(),"列数（含原件）")));ui.add(egui::Slider::new(&mut self.model.grid_rows,2..=32).text(crate::localize::tr(ui.ctx(),"行数（含原件）")));
+            ui.checkbox(&mut self.reverse,crate::localize::tr(ui.ctx(),"X反向"));ui.checkbox(&mut self.model.grid_reverse_y,crate::localize::tr(ui.ctx(),"Y反向"));
+            ui.small(crate::localize::tr(ui.ctx(),"实际材料层体平移，检查阵列成员相交；原件不变，新构件独立待赋码、无施工绑定或商业审核。"));return;
+        }
         if self.op==Op::CircularPattern {
             ui.label(crate::localize::tr(ui.ctx(),"旋转轴：世界 Z"));
             number(ui,"中心 X mm",&mut self.hole.x,-1e7);
@@ -295,7 +344,7 @@ impl EngCraftDesktopApp {
             self.doc
                 .entities
                 .iter()
-                .filter(|v| v.id != e.id && !(matches!(self.cad.op,Op::Merge|Op::Subtract) && Some(v.id)==self.cad.model.merge_target) && !self.hidden_ids.contains(&v.id))
+                .filter(|v| v.id != e.id && !(matches!(self.cad.op,Op::Merge|Op::Subtract|Op::Intersect) && Some(v.id)==self.cad.model.merge_target) && !self.hidden_ids.contains(&v.id))
                 .cloned()
                 .collect()
         } else {
@@ -323,15 +372,16 @@ impl EngCraftDesktopApp {
         if self.sketch_has_draft()||self.pending_sketch_edit(){return Err("草图有未应用修改".into());}
         let preview=self.cad.preview.clone().ok_or_else(||self.cad.preview_error.clone().unwrap_or_else(||"没有可提交的有效预览".into()))?;
         let op=self.cad.op;let adds=self.cad.adds_body();let copies=op.copies();
-        if matches!(op,Op::Split|Op::Merge|Op::Subtract){return self.confirm_body_transaction(preview);}
+        if matches!(op,Op::Split|Op::Merge|Op::Subtract|Op::Intersect){return self.confirm_body_transaction(preview);}
         let mut outputs=vec![preview]; if copies {outputs.extend(self.cad.model.copies.iter().cloned());}
         let previous=self.selected_id;
         let target=if adds {None}else{Some(self.doc.entities.iter().find(|e|Some(e.id)==previous).ok_or("请选择有效目标构件")?.clone())};
-        if op==Op::CircularPattern {
-            let expected=self.cad.circular_copies(target.as_ref().ok_or("请选择有效目标构件")?).map_err(str::to_string)?;
+        if target!=self.cad.model.feature_preview_input{return Err("实体来源或预览已变；请重新预览".into());}
+        if copies {
+            let expected=self.cad.copies(target.as_ref()).map_err(str::to_string)?;
             if expected.len()!=outputs.len()||expected.iter().zip(&outputs).any(|(a,b)|{
                 let mut a=a.clone();a.id=b.id;a!=*b
-            }){return Err("圆周阵列来源或预览已变；请重新预览".into());}
+            }){return Err("实体来源或预览已变；请重新预览".into());}
         }
         let mut predecessors=Vec::new();
         if let Some(t)=&target {
@@ -379,7 +429,7 @@ impl EngCraftDesktopApp {
         self.doc.model_features.push(record);
         self.selected_id=Some(selected);self.hidden_ids.remove(&selected);
         self.remember_model_record(start,before,previous,Some(id));
-        self.cad.op=Op::None;self.cad.preview=None;self.cad.preview_error=None;self.cad.preview_key=None;self.cad.model.copies.clear();
+        self.cad.op=Op::None;self.cad.preview=None;self.cad.preview_error=None;self.cad.preview_key=None;self.cad.model.copies.clear();self.cad.model.feature_preview_input=None;
         self.left_tab=LeftTab::FeaturePbs;self.recompute_all();self.vp.fit_next=true;
         self.notify(format!("已完成{} · 特征 {}",op.title(),id),false);
         Ok(())
@@ -391,13 +441,13 @@ impl EngCraftDesktopApp {
         for f in &self.doc.model_features {
             if !unique.insert(f.id){duplicate.insert(f.id);}
             if f.applied {
-                if matches!(f.operation.as_str(),"merge_bodies"|"subtract_bodies") {for i in &f.inputs{if !f.outputs.iter().any(|o|o.entity_id==i.entity_id){latest.remove(&i.entity_id);consumed.insert(i.entity_id,f.id);}}}
+                if matches!(f.operation.as_str(),"merge_bodies"|"subtract_bodies"|"intersect_bodies") {for i in &f.inputs{if !f.outputs.iter().any(|o|o.entity_id==i.entity_id){latest.remove(&i.entity_id);consumed.insert(i.entity_id,f.id);}}}
                 for o in &f.outputs{latest.insert(o.entity_id,f.id);consumed.remove(&o.entity_id);}
             }
         }
         // Only recorded outputs need a geometry digest; ordinary large projects
         // without feature history pay no per-entity serialization cost.
-        let circular_sources:HashSet<_>=self.doc.model_features.iter().filter(|f|f.applied&&f.operation=="circular_pattern_z").flat_map(|f|f.inputs.iter().map(|i|i.entity_id)).collect();
+        let circular_sources:HashSet<_>=self.doc.model_features.iter().filter(|f|f.applied&&matches!(f.operation.as_str(),"circular_pattern_z"|"rectangular_pattern_xy")).flat_map(|f|f.inputs.iter().map(|i|i.entity_id)).collect();
         let current:HashMap<_,_>=self.doc.entities.iter().filter(|e|latest.contains_key(&e.id)||circular_sources.contains(&e.id)).map(|e|(e.id,(eng_bundle::model_geometry_sha256(e),e.property_overrides.get("cad.latest_feature_id").cloned()))).collect();
         let mut prior:HashMap<Uuid,(bool,Option<String>,Vec<eng_bundle::ModelFeatureGeometry>,u64)>=HashMap::new();
         for f in &mut self.doc.model_features {
@@ -416,9 +466,10 @@ impl EngCraftDesktopApp {
                     }
                 }
             }}
-            if f.applied&&reason.is_none()&&f.operation=="circular_pattern_z"&&f.inputs.iter().any(|i|current.get(&i.entity_id).is_none_or(|(digest,_)|digest!=&i.geometry_sha256)){reason=Some("圆周阵列原件几何已变化或缺失；副本须重新复核".into());}
-            if f.applied&&reason.is_none()&&matches!(f.operation.as_str(),"merge_bodies"|"subtract_bodies")&&self.doc.entities.iter().any(|e|consumed.get(&e.id)==Some(&f.id)){reason=Some(if f.operation=="merge_bodies"{"已消耗的合并输入被重新引入"}else{"已消耗的实体输入被重新引入"}.into());}
+            if f.applied&&reason.is_none()&&matches!(f.operation.as_str(),"circular_pattern_z"|"rectangular_pattern_xy")&&f.inputs.iter().any(|i|current.get(&i.entity_id).is_none_or(|(digest,_)|digest!=&i.geometry_sha256)){reason=Some(if f.operation=="circular_pattern_z"{"圆周阵列原件几何已变化或缺失；副本须重新复核"}else{"矩形实体阵列原件几何已变化或缺失；副本须重新复核"}.into());}
+            if f.applied&&reason.is_none()&&matches!(f.operation.as_str(),"merge_bodies"|"subtract_bodies"|"intersect_bodies")&&self.doc.entities.iter().any(|e|consumed.get(&e.id)==Some(&f.id)){reason=Some(if f.operation=="merge_bodies"{"已消耗的合并输入被重新引入"}else{"已消耗的实体输入被重新引入"}.into());}
             if f.applied&&reason.is_none()&&f.operation=="subtract_bodies"&&!body_transaction::difference_history_valid(f){reason=Some("实体差集历史输入快照缺失或不一致".into());}
+            if f.applied&&reason.is_none()&&f.operation=="intersect_bodies"&&!body_transaction::intersection_history_valid(f){reason=Some("实体交集历史输入或真实形体校验不一致".into());}
             if f.applied&&reason.is_none(){for o in &f.outputs{
                 if latest.get(&o.entity_id)!=Some(&f.id){continue;}
                 match current.get(&o.entity_id){
@@ -466,7 +517,7 @@ impl EngCraftDesktopApp {
                     if let Some(ref r)=f.review_reason{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),r));}
                     if let Some(ref sk)=f.sketch{ui.label(crate::localize::tr_message(ui.ctx(),format!("来源草图 {} / v{}",sk.sketch_id,sk.version)));if crate::icons::action_button(ui,crate::icons::SwIcon::SearchGlass,"定位此特征来源草图",true,false).clicked(){self.locate_feature_source(f.id);}}
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("前置特征：{}",f.predecessors.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))));
-                    if let Some(params)=f.parameters.as_object(){for(k,v)in params{if f.operation=="subtract_bodies"&&k=="input_snapshots"{ui.small(crate::localize::tr(ui.ctx(),"两个输入完整快照保存在ECP，不展开大型层体数据。"));for i in &f.inputs{ui.small(format!("{} · {} m³ · SHA256 {}",i.entity_id,i.net_volume_m3,i.geometry_sha256));}}else{ui.small(format!("{k}: {v}"));}}}
+                    if let Some(params)=f.parameters.as_object(){for(k,v)in params{if matches!(f.operation.as_str(),"subtract_bodies"|"intersect_bodies")&&k=="input_snapshots"{ui.small(crate::localize::tr(ui.ctx(),"两个输入完整快照保存在ECP，不展开大型层体数据。"));for i in &f.inputs{ui.small(format!("{} · {} m³ · SHA256 {}",i.entity_id,i.net_volume_m3,i.geometry_sha256));}}else{ui.small(format!("{k}: {v}"));}}}
                     for o in &f.outputs{ui.small(crate::localize::tr_message(ui.ctx(),format!("输出 {} · 体积 {} m³",o.entity_id,o.net_volume_m3)));}
                 });
             }
@@ -840,7 +891,7 @@ mod tests {
         draw(&mut a,false);draw(&mut a,true);let id=a.doc.entities.last().unwrap().id;
         let entity=a.doc.entities.iter_mut().find(|e|e.id==id).unwrap();entity.origin.x=FixedLength::from_mm(999);a.recompute_all();
         assert!(a.doc.model_features[0].review_reason.as_ref().unwrap().contains("记录之外变化"));
-        a.selected_id=Some(id);a.cad_feature(Op::Pattern);a.cad.count=2;draw(&mut a,false);assert!(a.cad.preview.is_some());let rev=a.doc.revision;draw(&mut a,true);assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.model_features.len(),1);
+        a.selected_id=Some(id);a.cad_feature(Op::Pattern);a.cad.count=2;draw(&mut a,false);assert!(a.cad.preview.is_none());assert!(a.cad.preview_error.is_some());let rev=a.doc.revision;draw(&mut a,true);assert_eq!(a.doc.revision,rev);assert_eq!(a.doc.model_features.len(),1);
         a.discard_feature();let mut c=base();c.depth=0.;assert!(c.operation(None).is_err());c.depth=f64::NAN;assert!(c.operation(None).is_err());
         let mut malformed=a.doc.entities.last().unwrap().clone();malformed.property_overrides.insert(KEY.into(),"[]".into());assert!(Body::load(&malformed).is_err());
     }
@@ -912,6 +963,7 @@ mod tests {
             Op::Split,
             Op::Merge,
             Op::Subtract,
+            Op::Intersect,
         ] {
             click(&mut a, op.title());
             assert!(a.cad.op == op, "{}", op.title());
@@ -961,4 +1013,29 @@ mod tests {
         click(&mut a, "编辑草图");
         assert!(a.active_module == ModuleId::Sketch && a.cad.editing);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn r18g_actual_rectangular_solid_pattern_independent_and_no_overlap(){
+    use crate::compact_ui_tests::{full_click,capture_context,click};
+    let mut a=EngCraftDesktopApp::blank();a.cad_open(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(1000.,600.)).unwrap();click(&mut a,"应用草图");click(&mut a,"拉伸");a.cad.depth=1000.;a.cad.model.name="R18G SOURCE COLUMN".into();a.cad.model.category=Some(EntityCategory::BimColumn);crate::compact_ui_tests::capture(&mut a,"R18G_zh_source");click(&mut a,"✓ 确认特征  Enter");let id=a.doc.entities[0].id;a.selected_id=Some(id);
+    // Existing business evidence must not become copied approval for a separate item.
+    a.doc.entities[0].property_overrides.insert("qto.manual.example".into(),"source-only".into());a.doc.entities[0].time.start_day=3;a.doc.entities[0].property_overrides.insert(eng_qto::nrm2::INTENT_KEY.into(),serde_json::to_string(&eng_qto::nrm2::Intent{kind:eng_qto::nrm2::Kind::Column,grade:"C30/37".into(),location:"Column A".into()}).unwrap());let before=a.doc.entities.clone();
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"矩形实体阵列");a.cad.count=2;a.cad.model.grid_rows=3;a.cad.spacing=1200.;a.cad.model.grid_pitch_y=800.;capture_context(&mut a,&ctx,"R18G_zh_preview");assert!(a.cad.preview.is_some(),"{:?}",a.cad.preview_error);assert_eq!(a.cad.model.copies.len(),4);assert_eq!(a.doc.entities,before);
+    a.cad.model.grid_pitch_y=200.;capture_context(&mut a,&ctx,"R18G_zh_overlap_refused");assert!(a.cad.preview.is_none());assert_eq!(a.doc.entities,before);click(&mut a,"取消  Esc");
+    a.ui_lang=UiLang::EnUs;let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"Rectangular solid pattern");a.cad.count=2;a.cad.model.grid_rows=3;a.cad.spacing=1200.;a.cad.model.grid_pitch_y=800.;capture_context(&mut a,&ctx,"R18G_en_preview");let key=a.cad.preview_key.unwrap();a.doc.entities[0].name.push_str(" changed");assert!(a.confirm_model_feature(key).is_err());a.doc.entities[0]=before[0].clone();capture_context(&mut a,&ctx,"R18G_en_review");full_click(&mut a,&ctx,"✓ Confirm feature  Enter");assert_eq!(a.doc.entities.len(),6);assert_eq!(a.doc.entities[0],before[0]);
+    let q=|e:&EngineeringEntity|eng_qto::measure_entity_exact(e).net_volume_m3;
+    assert_eq!(a.doc.entities.iter().map(q).sum::<Decimal>(),dec!(3.6));assert_eq!(a.doc.entities.iter().map(|e|e.id).collect::<std::collections::BTreeSet<_>>().len(),6);
+    for (i,e) in a.doc.entities.iter().enumerate(){assert_eq!(q(e),dec!(0.6));assert_eq!(e.origin.x,FixedLength::from_mm((i%2*1200) as i128));assert_eq!(e.origin.y,FixedLength::from_mm((i/2*800) as i128));if i>0{assert_eq!(e.classification,TagClassification::Draft);assert!(!e.property_overrides.contains_key("qto.manual.example"));assert_eq!(e.time,Default::default());let intent:eng_qto::nrm2::Intent=serde_json::from_str(&e.property_overrides[eng_qto::nrm2::INTENT_KEY]).unwrap();assert_eq!(intent.kind,eng_qto::nrm2::Kind::Column);assert_eq!(intent.grade,"C30/37");assert!(intent.location.is_empty());assert!(e.property_overrides.get(eng_qto::nrm2::KEY).is_none());}}
+    let record=a.doc.model_features.last().unwrap();assert_eq!(record.operation,"rectangular_pattern_xy");assert_eq!(record.inputs[0].entity_id,id);assert_eq!(record.outputs.len(),5);assert!(record.review_reason.is_none(),"{:?}",record.review_reason);let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.doc).unwrap()).unwrap();assert_eq!(doc.entities.len(),6);assert_eq!(doc.entities.iter().map(q).sum::<Decimal>(),dec!(3.6));
+    a.ui_lang=UiLang::ZhCn;let ctx=egui::Context::default();install_solidworks_theme(&ctx);capture_context(&mut a,&ctx,"R18G_zh_committed");
+    a.export_dir=std::env::temp_dir().join(format!("engos-r18g-{}",Uuid::new_v4()));
+    full_click(&mut a,&ctx,"文件");full_click(&mut a,&ctx,"导出");full_click(&mut a,&ctx,"IFC 4.3 实体（本机）");assert_eq!(a.manager.report.as_ref().unwrap().0,"IFC 4.3 实体导出");let ifc=a.export_dir.join("model_ifc43.ifc");assert!(ifc.exists());a.manager.report=None;
+    full_click(&mut a,&ctx,"文件");full_click(&mut a,&ctx,"导出");full_click(&mut a,&ctx,"模型水平截面 DXF（源坐标）");assert_eq!(a.manager.report.as_ref().unwrap().0,"模型水平截面DXF导出");let dxf=a.export_dir.join("model_horizontal_sections.dxf");assert!(dxf.exists());
+    if let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE"){let dir=std::path::PathBuf::from(dir);std::fs::copy(ifc,dir.join("R18G_grid.ifc")).unwrap();std::fs::copy(dxf,dir.join("R18G_grid.dxf")).unwrap();std::fs::write(dir.join("R18G_grid.ecp"),pack_ecp_bundle(&a.doc).unwrap()).unwrap();}
+    std::fs::remove_dir_all(&a.export_dir).unwrap();a.manager.report=None;
+    // Current independent model source changes invalidate array outputs.
+    a.doc.entities[0].origin.x=FixedLength::from_mm(1);a.recompute_all();assert!(a.doc.model_features.last().unwrap().review_reason.is_some());assert!(a.doc.entities.iter().skip(1).all(|e|e.property_overrides.get("cad.feature_dependency_stale").is_some_and(|s|s=="true")));
+    println!("R18G 2x3 array real 0.6m3 each =3.6m3; 5 new independent IDs 1200/800mm pitch, overlaps and same revision source change reject, ECP and stale protection verified");
 }

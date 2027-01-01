@@ -1,4 +1,5 @@
 mod model;
+mod inspection;
 mod line_pair;
 mod group_transform;
 use super::*;
@@ -951,10 +952,12 @@ enum Op {
     Draft,
     Pattern,
     CircularPattern,
+    RectangularPattern,
     Mirror,
     Split,
     Merge,
     Subtract,
+    Intersect,
 }
 impl Op {
     fn title(self) -> &'static str {
@@ -973,10 +976,12 @@ impl Op {
             Op::Draft => "拔模",
             Op::Pattern => "线性阵列",
             Op::CircularPattern => "圆周阵列",
+            Op::RectangularPattern => "矩形实体阵列",
             Op::Mirror => "镜像",
             Op::Split => "水平分割实体",
             Op::Merge => "合并实体",
             Op::Subtract => "实体差集",
+            Op::Intersect => "实体交集",
         }
     }
 }
@@ -1099,7 +1104,7 @@ const SKETCH_GROUP_EDITS: [&str;4]=["集合移动","集合复制","任意直线�
 fn is_sketch_group_edit(name:&str)->bool { SKETCH_GROUP_EDITS.contains(&name) }
 fn is_sketch_transform(name:&str)->bool { SKETCH_TRANSFORMS.contains(&name)||is_sketch_pair_edit(name)||is_sketch_group_edit(name) }
 
-type FeaturePreviewKey=(Op,Option<Uuid>,u32,[u64;15],bool,bool,Uuid,u64,Option<Uuid>);
+type FeaturePreviewKey=(Op,Option<Uuid>,u32,[u64;19],bool,bool,Uuid,u64,Option<Uuid>);
 pub(super) struct Cad {
     drawing: Drawing,
     saved: Drawing,
@@ -1314,7 +1319,7 @@ impl Cad {
         Ok(())
     }
     fn project_top_face(&mut self, e: &EngineeringEntity) -> Res<()> {
-        let body = Body::load(e)?;
+        let body = inspection::verified_projection_body(e)?;
         let top = body.0.last().ok_or("实体没有可投影顶面")?;
         let z = mm(e.origin.z) + top.hi;
         let mut d = self.drawing.clone();
@@ -1381,13 +1386,8 @@ impl Cad {
         }
         if e.property_overrides.contains_key(eng_bim::VERTICAL_TANK_KEY){return Err("立罐专用壳体不支持通用实体特征编辑；需重新建立已核参数候选");}
         if e.property_overrides.contains_key(eng_bim::BOX_GIRDER_KEY){return Err("箱梁专用截面不支持通用实体特征编辑；需重新建立已核参数候选");}
-        let mut body = Body::load(&e)?;
-        if matches!(self.op,Op::Cut|Op::Hole)&&!self.through&&self.depth>=body.height(){return Err("盲切/盲孔深度必须小于实体高度；贯穿须明确选择");}
-        let depth = if self.through {
-            body.height()
-        } else {
-            self.depth
-        };
+        let mut body = if self.adds_body(){Body::load(&e)?}else{inspection::editable_body(&e)?};
+        let depth = if matches!(self.op,Op::Cut|Op::Hole){self.cut_depth(&e,&body)?}else{self.depth};
         match self.op {
             Op::Boss => {
                 let start = self.elevation
@@ -1488,9 +1488,10 @@ impl Cad {
                 }
                 body = Body(layers);
             }
-            Op::None | Op::Mirror | Op::Pattern | Op::CircularPattern | Op::Split | Op::Merge | Op::Subtract => return Err("请选择特征"),
+            Op::None | Op::Mirror | Op::Pattern | Op::CircularPattern | Op::RectangularPattern | Op::Split | Op::Merge | Op::Subtract | Op::Intersect => return Err("请选择特征"),
         }
         body.store(&mut e)?;
+        inspection::verified_projection_body(&e)?;
         if self.adds_body() && matches!(self.op, Op::Boss | Op::Revolve | Op::Sweep | Op::Loft | Op::Rib) {
             e.property_overrides.insert("cad.source_sketch_id".into(), self.drawing.id.to_string());
             e.property_overrides.insert("cad.source_sketch_version".into(), self.drawing.version.to_string());
@@ -2992,6 +2993,9 @@ impl EngCraftDesktopApp {
         m.copies.clear();
         m.merge_target=None;
         m.difference_preview_inputs=None;
+        m.feature_preview_input=None;
+        m.end_world_z=None;
+        m.grid_rows=2;m.grid_pitch_y=1000.;m.grid_reverse_y=false;
         m.axis = if op == Op::Mirror { 1 } else { 0 };
         m.midpoint = false;
         m.angle = 360.;
@@ -3038,6 +3042,7 @@ impl EngCraftDesktopApp {
             if op == Op::CircularPattern {
                 self.cad.hole = p(0.,0.); self.cad.model.angle = 90.; self.cad.count = 4;
             }
+            if op == Op::RectangularPattern {self.cad.spacing=mm(e.dims.length)+1000.;self.cad.model.grid_pitch_y=mm(e.dims.width)+1000.;self.cad.count=2;}
             if op == Op::Pattern {
                 self.cad.spacing = mm(e.dims.length) + 1200.;
                 self.cad.count = 2;
@@ -3177,6 +3182,12 @@ impl EngCraftDesktopApp {
     pub(super) fn feature_ribbon(&mut self, ui: &mut Ui) {
         sw_ribbon_flyout_btn(ui,"feature_sketch_library",SwIcon::SketchRect,"草图库",false,false,|ui| self.sketch_library_ui(ui));
         sw_ribbon_flyout_btn(ui,"feature_history",SwIcon::TreePart,"特征历史",false,false,|ui| self.model_feature_history_ui(ui,None));
+        sw_ribbon_flyout_btn(ui,"r18e_model_check",SwIcon::ProbeSensor,"模型检查",false,false,|ui|{
+            ui.horizontal(|ui|{
+                if crate::icons::action_button(ui,SwIcon::ProbeSensor,"实体几何体检",self.selected_id.is_some(),false).clicked(){self.show_model_geometry_check(ui.ctx());}
+                if crate::icons::action_button(ui,SwIcon::TreePart,"实体来源追溯",self.selected_id.is_some(),false).clicked(){self.show_model_source_trace();}
+            });
+        });
         for (op, icon) in [
             (Op::Boss, SwIcon::ExtrudeBoss),
             (Op::Cut, SwIcon::ExtrudeCut),
@@ -3190,17 +3201,17 @@ impl EngCraftDesktopApp {
             (Op::Loft, SwIcon::LoftBoss),
             (Op::Rib, SwIcon::FeatureRib),
         ] {
-            if sw_ribbon_btn(ui, icon, op.title(), self.cad.op == op).clicked() {
+            if crate::icons::sw_model_ribbon_btn(ui, icon, op.title(), self.cad.op == op).clicked() {
                 self.cad_feature(op);
             }
         }
-        if sw_ribbon_btn(ui, SwIcon::SketchRect, "编辑草图", false).clicked() {
+        if crate::icons::sw_model_ribbon_btn(ui, SwIcon::SketchRect, "编辑草图", false).clicked() {
             if let Some(id)=self.selected_id.filter(|id|self.doc.entities.iter().any(|e|e.id==*id && e.property_overrides.contains_key("cad.source_sketch_id"))) {
                 self.edit_entity_source_sketch(id);
             } else { self.cad_open(Pick); }
         }
         for (redo, name) in [(false, "撤销特征"), (true, "重做特征")] {
-            if sw_ribbon_btn(ui, if redo{SwIcon::Redo}else{SwIcon::Undo}, name, false)
+            if crate::icons::sw_model_ribbon_btn(ui, if redo{SwIcon::Redo}else{SwIcon::Undo}, name, false)
                 .clicked()
             {
                 self.model_history(redo);
@@ -3209,12 +3220,14 @@ impl EngCraftDesktopApp {
         for (op, icon) in [
             (Op::Pattern, SwIcon::LinearPattern),
             (Op::CircularPattern, SwIcon::RoundPattern),
+            (Op::RectangularPattern, SwIcon::GridSolidPattern),
             (Op::Mirror, SwIcon::MirrorFeature),
             (Op::Split, SwIcon::SplitBody),
             (Op::Merge, SwIcon::MergeBody),
             (Op::Subtract, SwIcon::SubtractBody),
+            (Op::Intersect, SwIcon::IntersectBody),
         ] {
-            if sw_ribbon_btn(ui, icon, op.title(), self.cad.op == op).clicked() {
+            if crate::icons::sw_model_ribbon_btn(ui, icon, op.title(), self.cad.op == op).clicked() {
                 self.cad_feature(op);
             }
         }
@@ -3274,10 +3287,10 @@ impl EngCraftDesktopApp {
                 ui.checkbox(&mut self.vp.show_origin, crate::localize::tr(ui.ctx(),"原点"));
             },
         );
-        if sw_ribbon_btn(ui, SwIcon::CurveHelix, "草图曲线", false).clicked() {
+        if crate::icons::sw_model_ribbon_btn(ui, SwIcon::CurveHelix, "草图曲线", false).clicked() {
             self.cad_open(Spline);
         }
-        if sw_ribbon_btn(ui, SwIcon::Equations, "方程式", false).clicked() {
+        if crate::icons::sw_model_ribbon_btn(ui, SwIcon::Equations, "方程式", false).clicked() {
             if !self.can_leave_cad() { return; }
             self.cad_leave();
             self.left_pane_visible = true;
@@ -3339,7 +3352,7 @@ impl EngCraftDesktopApp {
         } else if self.cad.op != Op::None {
             let op = self.cad.op;
             ui.heading(crate::localize::tr(ui.ctx(),op.title()));
-            if op==Op::CircularPattern {ui.label(crate::localize::tr(ui.ctx(),"实体预览 · 世界坐标 mm"));}else{ui.label(crate::localize::tr_message(ui.ctx(),format!("预览 · 毫米 · 当前草图 {} v{} / XY {:.3}mm",self.cad.drawing.name,self.cad.drawing.version,self.cad.drawing.z)));}
+            if matches!(op,Op::CircularPattern|Op::RectangularPattern) {ui.label(crate::localize::tr(ui.ctx(),"实体预览 · 世界坐标 mm"));}else{ui.label(crate::localize::tr_message(ui.ctx(),format!("预览 · 毫米 · 当前草图 {} v{} / XY {:.3}mm",self.cad.drawing.name,self.cad.drawing.version,self.cad.drawing.z)));}
             if ui
                 .checkbox(&mut self.cad.model.context, crate::localize::tr(ui.ctx(),"同时显示周围构件"))
                 .changed()
@@ -3406,7 +3419,7 @@ impl EngCraftDesktopApp {
                     number(ui, "截面间距", &mut self.cad.depth, 0.01);
                     ui.checkbox(&mut self.cad.reverse, crate::localize::tr(ui.ctx(),"互换底部和顶部截面"));
                 }
-                Op::Mirror | Op::Pattern | Op::CircularPattern => self.cad.copy_controls(ui),
+                Op::Mirror | Op::Pattern | Op::CircularPattern | Op::RectangularPattern => self.cad.copy_controls(ui),
                 Op::Split => { number(ui,"分割世界 Z 标高 mm",&mut self.cad.elevation,-1e7);ui.small(crate::localize::tr(ui.ctx(),"上部新ID · 待赋码")); }
                 Op::Merge => {
                     let label=self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target).map_or("选择第二实体",|e|e.name.as_str());
@@ -3415,16 +3428,17 @@ impl EngCraftDesktopApp {
                     });
                     ui.small(crate::localize::tr(ui.ctx(),"合并须满足几何与业务一致性"));
                 }
-                Op::Subtract => {
-                    ui.small(crate::localize::tr(ui.ctx(),"选定目标保留ID与业务属性；仅消耗未赋码、未绑定材料且无引用的草稿刀具体。"));
+                Op::Subtract | Op::Intersect => {
+                    ui.small(crate::localize::tr(ui.ctx(),if op==Op::Intersect{"保留两实体的真实交叠；目标保留ID与业务属性，消耗未赋码且无依赖第二草稿。"}else{"选定目标保留ID与业务属性；仅消耗未赋码、未绑定材料且无引用的草稿刀具体。"}));
                     if let Some(e)=self.doc.entities.iter().find(|e|Some(e.id)==self.selected_id){ui.label(format!("{} · {}",e.name,&e.id.to_string()[..8]));}
                     let label=self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target).map(|e|format!("{} · {}",e.name,&e.id.to_string()[..8])).unwrap_or_else(||crate::localize::tr(ui.ctx(),"选择草稿刀具体").into());
                     egui::ComboBox::from_id_salt("cad_subtract_tool").selected_text(label).show_ui(ui,|ui|{
                         for e in &self.doc.entities {if Some(e.id)!=self.selected_id{ui.selectable_value(&mut self.cad.model.merge_target,Some(e.id),format!("{} · {}",e.name,&e.id.to_string()[..8]));}}
                     });
-                    ui.small(crate::localize::tr(ui.ctx(),"三维实际层区间差集；无交集、完全切除、断开实体或未知几何不得确认。刀具不是新构件。"));
+                    ui.small(crate::localize::tr(ui.ctx(),if op==Op::Intersect{"实际连续层区间交集；空交、无变化、分离区域或未知几何不得确认。仅保留交叠实体。"}else{"三维实际层区间差集；无交集、完全切除、断开实体或未知几何不得确认。刀具不是新构件。"}));
                 }
                 Op::Hole | Op::Cut => {
+                    let target=self.doc.entities.iter().find(|e|Some(e.id)==self.selected_id).cloned();
                     if op == Op::Cut { ui.small(crate::localize::tr(ui.ctx(),"草图轮廓沿Z方向投影到选定目标端面；切深从端面起算，不从草图标高起算。")); }
                     ui.checkbox(&mut self.cad.reverse, crate::localize::tr(ui.ctx(),"从底面向上"));
                     if op == Op::Hole {
@@ -3437,9 +3451,17 @@ impl EngCraftDesktopApp {
                             number(ui, "沉孔深度", &mut self.cad.model.bore_h, 0.01);
                         }
                     }
-                    ui.checkbox(&mut self.cad.through, crate::localize::tr(ui.ctx(),"完全贯穿"));
+                    if ui.checkbox(&mut self.cad.through, crate::localize::tr(ui.ctx(),"完全贯穿")).changed()&&self.cad.through{self.cad.model.end_world_z=None;}
                     if !self.cad.through {
-                        number(ui, "切深", &mut self.cad.depth, 0.01);
+                        let mut absolute=self.cad.model.end_world_z.is_some();
+                        if ui.checkbox(&mut absolute,crate::localize::tr(ui.ctx(),"到明确世界Z标高")).changed(){
+                            self.cad.model.end_world_z=if absolute{target.as_ref().map(|e|mm(e.origin.z)+mm(e.dims.height)*0.5).or(Some(0.))}else{None};
+                        }
+                        if let Some(z)=&mut self.cad.model.end_world_z {
+                            number(ui,"终止世界 Z mm",z,-1e7);
+                            ui.small(crate::localize::tr(ui.ctx(),"绝对世界标高固定；从实际所选端面算有效切深。仅支持两端面之间的水平终止面，不是贯穿或任意曲面。"));
+                            if let Some(e)=target.as_ref(){if let Ok(body)=inspection::editable_body(e){match self.cad.cut_depth(e,&body){Ok(depth)=>{ui.label(format!("{} {:.3} mm",crate::localize::tr(ui.ctx(),"实际有效切深"),depth));},Err(e)=>{ui.colored_label(SW_ERR,crate::localize::tr_message(ui.ctx(),e));}}}}
+                        }else{number(ui, "切深", &mut self.cad.depth, 0.01);}
                     }
                 }
                 _ => {
@@ -3502,7 +3524,7 @@ impl EngCraftDesktopApp {
                     }
                 }
             }
-            if !matches!(op,Op::CircularPattern|Op::Subtract) && crate::icons::action_button(ui,crate::icons::SwIcon::Undo,"取消特征预览并返回编辑草图",true,false).clicked() {
+            if !matches!(op,Op::CircularPattern|Op::RectangularPattern|Op::Subtract|Op::Intersect) && crate::icons::action_button(ui,crate::icons::SwIcon::Undo,"取消特征预览并返回编辑草图",true,false).clicked() {
                 self.discard_feature();
                 self.cad_open(Pick);
                 return;
@@ -3512,13 +3534,15 @@ impl EngCraftDesktopApp {
                 .entities
                 .iter()
                 .find(|e| Some(e.id) == self.selected_id);
-            let difference_inputs=if op==Op::Subtract {target.zip(self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target)).map(|(a,b)|[a.clone(),b.clone()])}else{None};
-            if op==Op::Subtract&&self.cad.model.difference_preview_inputs!=difference_inputs {self.cad.preview_key=None;}
+            let feature_input=if !adds_body&&!matches!(op,Op::Split|Op::Merge|Op::Subtract|Op::Intersect){target.cloned()}else{None};
+            if self.cad.model.feature_preview_input!=feature_input{self.cad.preview_key=None;}
+            let difference_inputs=if matches!(op,Op::Subtract|Op::Intersect) {target.zip(self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target)).map(|(a,b)|[a.clone(),b.clone()])}else{None};
+            if matches!(op,Op::Subtract|Op::Intersect)&&self.cad.model.difference_preview_inputs!=difference_inputs {self.cad.preview_key=None;}
             let key=self.cad.feature_preview_key(self.selected_id,self.doc.revision);
             let preview_ready_before=self.cad.preview_key==Some(key)&&self.cad.preview.is_some();
             if self.cad.preview_key != Some(key) || self.cad.preview.is_none() {
                 self.cad.model.copies.clear();
-                let result = if matches!(op,Op::Split|Op::Merge|Op::Subtract){
+                let result = if matches!(op,Op::Split|Op::Merge|Op::Subtract|Op::Intersect){
                     let secondary=self.doc.entities.iter().find(|e|Some(e.id)==self.cad.model.merge_target);
                     self.body_transaction_preview(target,secondary).map(|mut outputs|{let first=outputs.remove(0);self.cad.model.copies=outputs;first})
                 } else if op.copies() {
@@ -3536,6 +3560,7 @@ impl EngCraftDesktopApp {
                         self.cad.preview_error = None;
                         self.cad.preview = Some(e);
                         self.cad.model.difference_preview_inputs=difference_inputs;
+                        self.cad.model.feature_preview_input=feature_input;
                         self.vp.fit_next = true;
                     }
                     Err(err) => {
@@ -3544,6 +3569,7 @@ impl EngCraftDesktopApp {
                         self.cad.preview_key = None;
                         self.cad.preview = None;
                         self.cad.model.difference_preview_inputs=None;
+                        self.cad.model.feature_preview_input=None;
                     }
                 }
             }
@@ -3588,7 +3614,17 @@ impl EngCraftDesktopApp {
                     ui.colored_label(SW_OK,crate::localize::tr_message(ui.ctx(),format!("差集剩余净量 {after:.9} m³")));
                     ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"确认后删除草稿刀具体，历史输入快照保留。取消则两实体不变。"));
                 }
-                if op == Op::CircularPattern {
+                if op==Op::Intersect {
+                    let before=target.map(|v|eng_qto::measure_entity_exact(v).net_volume_m3).unwrap_or_default();
+                    let after=eng_qto::measure_entity_exact(e).net_volume_m3;
+                    let tool=self.doc.entities.iter().find(|v|Some(v.id)==m.merge_target).map(|v|eng_qto::measure_entity_exact(v).net_volume_m3).unwrap_or_default();
+                    ui.label(crate::localize::tr(ui.ctx(),"目标原净量"));ui.label(format!("{before:.9} m³"));
+                    ui.label(crate::localize::tr(ui.ctx(),"第二实体净量"));ui.label(format!("{tool:.9} m³"));
+                    ui.label(crate::localize::tr(ui.ctx(),"目标移除净量"));ui.label(format!("{:.9} m³",before-after));
+                    ui.colored_label(SW_OK,format!("{} {after:.9} m³",crate::localize::tr(ui.ctx(),"交集保留净量")));
+                    ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"确认后只保留真实交集，第二草稿被消耗；取消两实体不变。"));
+                }
+                if matches!(op,Op::CircularPattern|Op::RectangularPattern) {
                     let source_volume=target.map(|t|eng_qto::measure_entity_exact(t).net_volume_m3).unwrap_or_default();
                     let copies_volume=eng_qto::measure_entity_exact(e).net_volume_m3+m.copies.iter().map(|t|eng_qto::measure_entity_exact(t).net_volume_m3).sum::<rust_decimal::Decimal>();
                     ui.label(crate::localize::tr_message(ui.ctx(),format!("原件净量 {source_volume:.9} m³")));
@@ -3603,7 +3639,7 @@ impl EngCraftDesktopApp {
                 }
             }
             let keys = !ui.ctx().wants_keyboard_input();
-            if crate::icons::action_button(ui,SwIcon::CheckOk,if op==Op::Subtract{"确认差集并消耗刀具体"}else{"✓ 确认特征  Enter"},preview_ready_before&&self.cad.preview.is_some(),false)
+            if crate::icons::action_button(ui,SwIcon::CheckOk,if op==Op::Subtract{"确认差集并消耗刀具体"}else if op==Op::Intersect{"确认交集并消耗第二草稿"}else{"✓ 确认特征  Enter"},preview_ready_before&&self.cad.preview.is_some(),false)
                 .clicked()
                 || keys && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
@@ -4174,6 +4210,8 @@ mod feature_ui_tests {
         assert!(app.cad.preview.is_some());
         draw(&mut app, Some(egui::Key::Enter));
         assert_eq!(app.doc.entities.len(), before + 1);
+        // Independent cutter sketch keeps the committed extrusion source current.
+        app.new_working_sketch();
         app.cad_open(Circle);
         app.cad.drawing.curves.clear();
         app.cad.place(p(200., 200.)).unwrap();
@@ -4382,8 +4420,9 @@ mod sketch_acceptance {
             .doc
             .entities
             .iter()
-            .find(|e| Body::load(e).is_ok())
+            .find(|e| inspection::verified_projection_body(e).is_ok())
             .map(|e| e.id);
+        assert!(a.selected_id.is_some(),"seed must contain genuinely supported geometry");
         click(&mut a, "转换实体");
         assert!(!a.cad.drawing.curves.is_empty());
         click(&mut a, "DXF转3D");
@@ -5054,6 +5093,7 @@ impl EngCraftDesktopApp{
         self.cad.model.rebuild=None;
         self.cad.model.copies.clear();
         self.cad.model.difference_preview_inputs=None;
+        self.cad.model.feature_preview_input=None;
         self.cad.preview=None;
         self.cad.preview_error=None;
         self.cad.preview_key=None;
@@ -5090,7 +5130,7 @@ impl EngCraftDesktopApp{
         }
     }
     pub(super) fn feature_menu(&mut self,ui:&mut Ui){
-        for op in [Op::Boss,Op::Cut,Op::Hole,Op::Fillet,Op::Chamfer,Op::Shell,Op::Draft,Op::Revolve,Op::Sweep,Op::Loft,Op::Rib,Op::Pattern,Op::CircularPattern,Op::Mirror,Op::Split,Op::Merge,Op::Subtract]{
+        for op in [Op::Boss,Op::Cut,Op::Hole,Op::Fillet,Op::Chamfer,Op::Shell,Op::Draft,Op::Revolve,Op::Sweep,Op::Loft,Op::Rib,Op::Pattern,Op::CircularPattern,Op::RectangularPattern,Op::Mirror,Op::Split,Op::Merge,Op::Subtract,Op::Intersect]{
             if ui.button(crate::localize::tr(ui.ctx(),op.title())).clicked(){self.cad_feature(op);ui.close_menu();}
         }
     }

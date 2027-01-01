@@ -56,7 +56,8 @@ fn replay_cad(record:&ModelFeatureRecord,p:&Value,source:Option<&ModelSketchSour
             cad.op=Op::Cut;cad.through=boolean(p,"through")?;cad.reverse=boolean(p,"from_bottom")?;
             cad.region_index=region_index(p)?;
             let t=target.ok_or("切除缺少前置实体")?;
-            if !cad.through {cad.depth=numeric(p,"depth_mm")?;if cad.depth>=mm(t.dims.height){return Err("盲切深度必须小于前置实体高度；如需贯穿须明确选择".into());}}
+            if p.get("end_world_z_mm").is_some(){cad.model.end_world_z=Some(numeric(p,"end_world_z_mm")?);if !p.get("depth_mm").is_some_and(Value::is_null){return Err("绝对终止标高不能混入相对切深".into());}}else if !cad.through{cad.depth=numeric(p,"depth_mm")?;}
+            let _=t;
         },
         "hole"=>{
             if source.is_some(){return Err("孔向导记录不应包含轮廓草图".into());}
@@ -64,7 +65,8 @@ fn replay_cad(record:&ModelFeatureRecord,p:&Value,source:Option<&ModelSketchSour
             let point=p.get("center_local_mm").and_then(Value::as_array).filter(|a|a.len()==2).ok_or("孔中心局部坐标缺失")?;
             cad.hole=super::p(point[0].as_f64().filter(|v|v.is_finite()).ok_or("孔中心X无效")?,point[1].as_f64().filter(|v|v.is_finite()).ok_or("孔中心Y无效")?);
             let t=target.ok_or("孔缺少前置实体")?;
-            if !cad.through {cad.depth=numeric(p,"depth_mm")?;if cad.depth>=mm(t.dims.height){return Err("盲孔深度必须小于前置实体高度；如需贯穿须明确选择".into());}}
+            if p.get("end_world_z_mm").is_some(){cad.model.end_world_z=Some(numeric(p,"end_world_z_mm")?);if !p.get("depth_mm").is_some_and(Value::is_null){return Err("绝对终止标高不能混入相对切深".into());}}else if !cad.through{cad.depth=numeric(p,"depth_mm")?;}
+            let _=t;
             cad.model.counterbore=boolean(p,"counterbore")?;
             if cad.model.counterbore {cad.model.bore_d=numeric(p,"counterbore_diameter_mm")?;cad.model.bore_h=numeric(p,"counterbore_depth_mm")?;}
         },
@@ -74,8 +76,8 @@ fn replay_cad(record:&ModelFeatureRecord,p:&Value,source:Option<&ModelSketchSour
 }
 fn allowed_parameter_keys(op:&str)->&'static[&'static str]{match op{
     "boss"=>&["depth_mm","elevation_mm","midpoint","reverse"],
-    "cut"=>&["through","depth_mm","from_bottom"],
-    "hole"=>&["diameter_mm","center_local_mm","through","depth_mm","from_bottom","counterbore","counterbore_diameter_mm","counterbore_depth_mm"],
+    "cut"=>&["through","depth_mm","from_bottom","end_world_z_mm"],
+    "hole"=>&["diameter_mm","center_local_mm","through","depth_mm","from_bottom","end_world_z_mm","counterbore","counterbore_diameter_mm","counterbore_depth_mm"],
     _=>&[],
 }}
 fn validate_request_parameters(record:&ModelFeatureRecord,edited:&Value)->Result<(),String>{
@@ -265,7 +267,7 @@ impl EngCraftDesktopApp {
                     let cx=number(ui,"目标局部X mm",&mut x,-1e7);let cy=number(ui,"目标局部Y mm",&mut y,-1e7);if cx||cy{p["center_local_mm"]=json!([x,y]);}
                     if flag(ui,p,"counterbore","柱形沉孔"){if p["counterbore_diameter_mm"].is_null(){p["counterbore_diameter_mm"]=json!(20.);}if p["counterbore_depth_mm"].is_null(){p["counterbore_depth_mm"]=json!(5.);}field(ui,p,"counterbore_diameter_mm","沉孔直径 mm",0.01,20.);field(ui,p,"counterbore_depth_mm","沉孔深度 mm",0.01,5.);}else{p["counterbore_diameter_mm"]=Value::Null;p["counterbore_depth_mm"]=Value::Null;}
                 }
-                flag(ui,p,"from_bottom","从底部切除/钻孔");if flag(ui,p,"through","贯穿"){p["depth_mm"]=Value::Null;}else{if p["depth_mm"].is_null(){p["depth_mm"]=json!(10.);}field(ui,p,"depth_mm","盲切/孔深 mm",0.01,10.);}
+                flag(ui,p,"from_bottom","从底部切除/钻孔");if p.get("end_world_z_mm").is_some(){field(ui,p,"end_world_z_mm","终止世界 Z mm",-1e7,0.);ui.small(crate::localize::tr(ui.ctx(),"固定世界标高终止；重建采用前置实体实际端面，不更改终止方式。"));}else if flag(ui,p,"through","贯穿"){p["depth_mm"]=Value::Null;}else{if p["depth_mm"].is_null(){p["depth_mm"]=json!(10.);}field(ui,p,"depth_mm","盲切/孔深 mm",0.01,10.);}
             },_=>{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"不支持的特征"));}
         }
         ui.checkbox(&mut d.request.latest_sources,crate::localize::tr(ui.ctx(),"同时采用此链全部来源草图的最新已应用版本"));ui.small(crate::localize::tr(ui.ctx(),"不勾选则使用历史草图快照；显式拉伸起始标高不自动随草图标高变化。"));
@@ -470,4 +472,26 @@ mod tests {
         app.selected_id=Some(target);app.cad_feature(Op::Pattern);app.cad.count=2;confirm_feature(&mut app,&ctx);let entities=app.doc.entities.clone();let records=app.doc.model_features.clone();
         app.start_model_rebuild(boss);assert!(app.cad.model.rebuild.is_none());assert_eq!(app.doc.entities,entities);assert_eq!(app.doc.model_features,records);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn r18f_actual_absolute_cut_plane_rebuild_fixed_world_elevation(){
+    use crate::compact_ui_tests::{full_click,capture_context,click};
+    let mut a=EngCraftDesktopApp::blank();a.cad_open(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(4000.,3000.)).unwrap();click(&mut a,"应用草图");click(&mut a,"拉伸");a.cad.depth=2000.;a.cad.elevation=100.;a.cad.model.name="R18F STOCK".into();crate::compact_ui_tests::capture(&mut a,"R18F_zh_stock");click(&mut a,"✓ 确认特征  Enter");let id=a.doc.entities[0].id;let boss=a.doc.model_features[0].id;
+    a.new_working_sketch();a.cad.start(Rect);a.cad.place(p(1000.,1000.)).unwrap();a.cad.place(p(2000.,2000.)).unwrap();click(&mut a,"应用草图");a.selected_id=Some(id);a.switch_module(ModuleId::Features);
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"拉伸切除");if a.cad.through{full_click(&mut a,&ctx,"完全贯穿");}full_click(&mut a,&ctx,"到明确世界Z标高");assert_eq!(a.cad.model.end_world_z,Some(1100.));
+    let q=|e:&EngineeringEntity|eng_qto::measure_entity_exact(e).net_volume_m3;
+    capture_context(&mut a,&ctx,"R18F_zh_preview");assert_eq!(q(a.cad.preview.as_ref().unwrap()),dec!(23));assert_eq!(q(&a.doc.entities[0]),dec!(24));
+    // Candidate controls actually select termination mode. Invalid boundary and cancellation leave old geometry intact.
+    a.cad.model.end_world_z=Some(100.);capture_context(&mut a,&ctx,"R18F_zh_invalid_boundary");assert!(a.cad.preview.is_none());assert_eq!(q(&a.doc.entities[0]),dec!(24));click(&mut a,"取消  Esc");assert_eq!(a.doc.entities.len(),1);
+    a.ui_lang=UiLang::EnUs;let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"Extrude cut");if a.cad.through{full_click(&mut a,&ctx,"Through all");}full_click(&mut a,&ctx,"Terminate at explicit world Z");capture_context(&mut a,&ctx,"R18F_en_preview");assert_eq!(q(a.cad.preview.as_ref().unwrap()),dec!(23));full_click(&mut a,&ctx,"✓ Confirm feature  Enter");assert_eq!(q(&a.doc.entities[0]),dec!(23));
+    let cut=a.doc.model_features[1].clone();assert_eq!(cut.parameters["end_world_z_mm"],json!(1100.));assert!(cut.parameters["depth_mm"].is_null());assert_eq!(cut.outputs[0].entity_id,id);
+    // Rebuild increases the top elevation, not the fixed termination elevation.
+    a.ui_lang=UiLang::ZhCn; a.start_model_rebuild(boss);a.cad.model.rebuild.as_mut().unwrap().request.parameters["depth_mm"]=json!(2600.);a.preview_model_rebuild();assert!(a.model_rebuild_preview_entity().is_some(),"{:?}",a.cad.model.rebuild.as_ref().unwrap().error);assert_eq!(q(a.model_rebuild_preview_entity().unwrap()),dec!(29.6));crate::compact_ui_tests::capture(&mut a,"R18F_zh_rebuild");a.confirm_model_rebuild().unwrap();assert_eq!(q(&a.doc.entities[0]),dec!(29.6));assert_eq!(a.doc.model_features[1].parameters["end_world_z_mm"],json!(1100.));assert_eq!(a.doc.model_features[1].prior_versions[0].parameters["end_world_z_mm"],json!(1100.));
+    let body=Body::load(&a.doc.entities[0]).unwrap();assert_eq!(body.0.len(),2);assert_eq!(body.0[0].hi,1000.);assert_eq!(body.0[1].lo,1000.);assert_eq!(body.0[1].hi,2600.);
+    a.start_model_rebuild(boss);a.cad.model.rebuild.as_mut().unwrap().request.parameters["depth_mm"]=json!(1000.);a.preview_model_rebuild();assert!(a.model_rebuild_preview_entity().is_none());assert_eq!(q(&a.doc.entities[0]),dec!(29.6));a.discard_feature();
+    let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.doc).unwrap()).unwrap();assert_eq!(q(&doc.entities[0]),dec!(29.6));assert_eq!(doc.model_features[1].parameters["end_world_z_mm"],json!(1100.));
+    let mut hole=Cad::default();hole.op=Op::Hole;hole.through=false;hole.size=100.;hole.hole=p(500.,500.);hole.model.end_world_z=Some(600.);hole.reverse=true;let out=hole.operation(Some(&doc.entities[0])).unwrap();let b=Body::load(&out).unwrap();assert_eq!(b.0[0].hi,500.);assert!(q(&out)<dec!(29.6));hole.through=true;assert!(hole.operation(Some(&doc.entities[0])).is_err());
+    println!("R18F fixed end worldZ1100, stock bottom100 top2100: 24-1=23m3; rebuilt top2700: 31.2-1.6=29.6m3, same Z1100; invalid endpoint rejected; ECP and bottom hole mode verified");
 }

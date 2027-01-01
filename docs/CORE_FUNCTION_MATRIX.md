@@ -5,7 +5,7 @@ Scope: approved main through R17N, plus R17O translation sweep, R17P verified ve
 | Module | Bounded working business workflow | Main work still missing / deliberately limited |
 |---|---|---|
 | 01 Sketch | Stable multi-sketch IDs, dimensions, expressions, XY/around-Z, local tangent/co-line; apply/restore, NRM2 design intent | Global multi-constraint solver; arbitrary plane; exact curves |
-| 02 Model | Linked feature history, scoped extrude/cut/hole/split/merge/difference, circular array, verified hollow box/tank, supported IFC/DXF/optional STEP | General B-Rep, arbitrary swept/curved topology, full editable exchange |
+| 02 Model | Linked feature history; scoped extrude/cut/hole incl. fixed world-Z termination, split/merge/difference/intersection; actual geometry and source inspection; linear/circular/rectangular solid patterns, verified hollow box/tank, supported IFC/DXF/optional STEP (R18D–G) | General BRep (separate OCCT operations demonstrated but ECP/QTO/IFC/collision integration pending), arbitrary swept/curved topology, full editable exchange |
 | 03 Drawing | Blank A3 sheet book, linked views/horizontal & axis-aligned vertical sections/dimensions, revision, frozen SVG/DXF and ECP | Arbitrary shapes/hidden lines, complete DWG/multi-format and professional issue |
 | 04 Properties | Paired PBS/CBS assignment, audited batch material/library rules, locked source and version, design-stage NRM2 intent | Broader authoritative material/EPD and rule coverage; product/LCA verification |
 | 05 Analysis | Source-bound multi-case solid rectangular beam, simplified thermal/plate/corrosion/electromagnetic screening, independent frozen results | General FEM, genuine external solver execution, mesh/convergence/engineering certification |
@@ -24,3 +24,5 @@ R18A candidate: selected independent free sketch geometry can be translated, cop
 R18B candidate: true selected straight-line corner fillet/equal-setback chamfer and exact finite straight boundary extension/trim, explicit UUID and protected candidate. Does not provide arbitrary curves or indefinite boundary, general constraint solving or topology automation.
 
 R18C candidate: explicit multi-selection of complete free geometry sets, retaining internal endpoints; move/copy/mirror about arbitrary local line and rectangular row/column array. No general constraints/associative arrays or arbitrary planes. See R18C_SELECTION_SET_SCOPE.md.
+
+R18D candidate: verified solid common-volume operation alongside existing union/difference/split, distinct primary/consumed draft UUID, actual layer geometry, snapshots/digests, retained and removed mass basis; see R18D_SOLID_INTERSECTION_SCOPE.md. No general BRep or arbitrary curve boolean.
