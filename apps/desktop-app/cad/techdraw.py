@@ -63,8 +63,15 @@ ROT={
  'Bottom':[(1,0,0),(0,-1,0),(0,0,-1)],'Back':[(-1,0,0),(0,0,1),(0,1,0)],'Left':[(0,-1,0),(0,0,1),(-1,0,0)],
  'Section':[(1,0,0),(0,1,0),(0,0,1)],'SectionX':[(0,1,0),(0,0,1),(1,0,0)],'SectionY':[(1,0,0),(0,0,1),(0,-1,0)]}
 
-def orient(s,view):
-    rows=ROT[view];m=App.Matrix();m.A11,m.A12,m.A13=rows[0];m.A21,m.A22,m.A23=rows[1];m.A31,m.A32,m.A33=rows[2];q=s.copy();q.transformShape(m);return q
+def orient(s,view,coordinate=None,angle=0.):
+    rows=ROT[view];m=App.Matrix();m.A11,m.A12,m.A13=rows[0];m.A21,m.A22,m.A23=rows[1];m.A31,m.A32,m.A33=rows[2];q=s.copy();q.transformShape(m)
+    if angle==0.: return q,None
+    require(view.startswith('Section') and math.isfinite(angle) and abs(angle)<=80.,'invalid tilt angle')
+    # Positive angle: oriented normal coordinate increases with oriented v.
+    # Pivot is the source bbox centre along v, on the selected base coordinate.
+    pivot=(q.BoundBox.YMin+q.BoundBox.YMax)/2;cutoff=number(coordinate)*(-1 if view=='SectionY' else 1);a=math.radians(angle);c=math.cos(a);t=math.sin(a)
+    rot=App.Matrix();rot.A22=c;rot.A23=t;rot.A32=-t;rot.A33=c;rot.A24=pivot*(1-c)-t*cutoff;rot.A34=cutoff*(1-c)+t*pivot
+    q.transformShape(rot);return q,pivot
 
 def xy(p):return [number(p.x),number(-p.y)]
 def keypoint(p):return tuple(round(x/TOL) for x in p)
@@ -129,9 +136,9 @@ def subtract_collinear(row,covered):
         pts=[[a[0]+u[0]*t,a[1]+u[1]*t] for t in (l,h)];out.append({**row,'points':pts,'exact_vertices':pts if row['kind']=='line' else [],'basis':row['basis']+'; coincident interval suppressed'})
     return out
 
-def project(s,view,coordinate):
+def project(s,view,coordinate,angle=0.):
     require(view in ROT,'unsupported projection direction')
-    q=orient(s,view);section=view.startswith('Section');area=None;loops=[]
+    angle=float(angle);require(math.isfinite(angle) and abs(angle)<=80.,'invalid tilt angle');q,pivot=orient(s,view,coordinate,angle);section=view.startswith('Section');area=None;loops=[]
     if section:
         # World plane transformed to oriented +Z projection, not a bbox slice.
         cutoff=number(coordinate)*( -1 if view=='SectionY' else 1);bb=q.BoundBox
@@ -141,7 +148,8 @@ def project(s,view,coordinate):
             for w in f.Wires:
                 # Actual material boundary wire; explicitly sampled hatch loops only.
                 pts=[xy(p) for p in w.discretize(Deflection=0.01)];require(3<=len(pts)<=10000,'invalid hatch boundary');
-                if not same(pts[0],pts[-1]):pts.append(pts[0]);
+                if same(pts[0],pts[-1]):pts[-1]=pts[0]
+                else:pts.append(pts[0]);
                 loops.append(pts)
         q=cut
     # projectEx groups V,V1,VN,VO,VI,H,H1,HN,HO,HI. Include hard, smooth
@@ -165,8 +173,10 @@ def project(s,view,coordinate):
                             rk=key(rem)
                             if rk not in see and rk not in hide:hidden.append(rem);hide.add(rk)
     require(0<len(visible)<=MAX_EDGES and len(hidden)<=MAX_EDGES,'empty or excessive actual projection')
-    return {'view':view,'coordinate_mm':coordinate,'raw_groups':raw,'visible':visible,'hidden':hidden,'section_area_mm2':area,'hatch_loops':loops}
+    result={'view':view,'coordinate_mm':coordinate,'raw_groups':raw,'visible':visible,'hidden':hidden,'section_area_mm2':area,'hatch_loops':loops}
+    if angle!=0.:result.update(tilt_deg=angle,pivot_v_mm=pivot)
+    return result
 
 req=json.loads(request_path.read_text(encoding='utf-8'));require(req['schema']==1 and req['operation']=='techdraw' and req['units']=='mm','unsupported request protocol');body=make_body(req['geometry']);views=req['views'];require(0<len(views)<=7,'unsupported view count')
-response={'schema':1,'operation':'techdraw','units':'mm','request_id':req['request_id'],'source_uuid':req['source_uuid'],'source_sha256':req['source_sha256'],'source_revision':req['source_revision'],'backend_version':'.'.join(App.Version()[:3]),'occt_version':str(Part.OCC_VERSION),'volume_mm3':body.Volume,'views':[project(body,v['view'],v.get('coordinate_mm')) for v in views]}
+response={'schema':1,'operation':'techdraw','units':'mm','request_id':req['request_id'],'source_uuid':req['source_uuid'],'source_sha256':req['source_sha256'],'source_revision':req['source_revision'],'backend_version':'.'.join(App.Version()[:3]),'occt_version':str(Part.OCC_VERSION),'volume_mm3':body.Volume,'views':[project(body,v['view'],v.get('coordinate_mm'),v.get('tilt_deg',0.)) for v in views]}
 output_path.write_text(json.dumps(response,ensure_ascii=False,allow_nan=False,separators=(',',':')),encoding='utf-8')

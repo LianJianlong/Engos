@@ -293,6 +293,7 @@ struct PaperEvidence{
     world_z_mm:Option<f32>,
     #[serde(skip_serializing_if="Option::is_none")]world_x_mm:Option<f32>,
     #[serde(skip_serializing_if="Option::is_none")]world_y_mm:Option<f32>,
+    #[serde(skip_serializing_if="Option::is_none")] inclined_plane:Option<serde_json::Value>,
     uncropped_section_area_mm2:Option<f64>,paper_scale_denominator:f32,
     paper_window_mm:[f32;4],paper_center_mm:[f32;2],projected_center_world_mm:[f32;2],local_crop:bool,
 }
@@ -455,7 +456,7 @@ impl Scene {
             }
         }
         if !lines.is_empty(){
-            self.evidence.push(PaperEvidence{source_uuid:e.id,source_sha256:eng_bundle::model_geometry_sha256(e),model_revision:self.source_revision,view:format!("{v:?}"),basis:model.basis().into(),world_z_mm:(v==View::Section).then_some(s.level),world_x_mm:if v==View::SectionX{s.vertical_level}else{None},world_y_mm:if v==View::SectionY{s.vertical_level}else{None},uncropped_section_area_mm2:trace.section_area_mm2,paper_scale_denominator:1./frame.k,paper_window_mm:[win.min.x,win.min.y,win.max.x,win.max.y],paper_center_mm:frame.window.center().into(),projected_center_world_mm:frame.mid.into(),local_crop:v==View::Detail||(v==View::Section&&s.local)});
+            self.evidence.push(PaperEvidence{source_uuid:e.id,source_sha256:eng_bundle::model_geometry_sha256(e),model_revision:self.source_revision,view:format!("{v:?}"),basis:model.basis().into(),world_z_mm:(v==View::Section).then_some(s.level),world_x_mm:if v==View::SectionX{s.vertical_level}else{None},world_y_mm:if v==View::SectionY{s.vertical_level}else{None},inclined_plane:None,uncropped_section_area_mm2:trace.section_area_mm2,paper_scale_denominator:1./frame.k,paper_window_mm:[win.min.x,win.min.y,win.max.x,win.max.y],paper_center_mm:frame.window.center().into(),projected_center_world_mm:frame.mid.into(),local_crop:v==View::Detail||(v==View::Section&&s.local)});
             let exact=ExactHit::build(e,frame,&lines,s);
             self.hits.push(Hit{view:v,id:e.id,box_mm:b,lines,exact});
         }
@@ -798,7 +799,7 @@ impl Scene {
             }
         }
         a.section_stale=(s.extra==View::Section&&(!s.level.is_finite()||s.section_basis.as_ref()!=Some(&SectionBasis{model_revision:rev,world_z_mm:s.level,sources:a.source_basis.clone()})))||(s.extra.vertical_section()&&s.vertical_level.is_none_or(|q|!q.is_finite()||s.vertical_basis.as_ref()!=Some(&VerticalSectionBasis{view:s.extra,model_revision:rev,world_coordinate_mm:q,sources:a.source_basis.clone()})));
-        let bounds_for=|v:View|if let Some((e,_))=external{bounds(e,v)}else{models.iter().fold(Rect::NOTHING,|r,(e,_)|r.union(bounds(e,v)))};
+        let bounds_for=|v:View|if let Some((e,td))=external{td.cut_bounds(e,v)}else{models.iter().fold(Rect::NOTHING,|r,(e,_)|r.union(bounds(e,v)))};
         let mut denom = 1.0_f32;
         for &v in &cells {
             if v != View::Blank {
@@ -849,8 +850,9 @@ impl Scene {
                 a.cropped = true;
             }
             a.views.push(f);
-            let extra=match v{View::Section=>format!("   Z={:.2} mm",s.level),View::SectionX=>format!("   X={:.2} mm",s.vertical_level.unwrap_or(f32::NAN)),View::SectionY=>format!("   Y={:.2} mm",s.vertical_level.unwrap_or(f32::NAN)),_=>String::new()};
-            let label=match v{View::Top=>"俯视 / TOP",View::Front=>"主视 / FRONT",View::Right=>"右视 / RIGHT",View::Left=>"左视 / LEFT",View::Back=>"后视 / BACK",View::Bottom=>"仰视 / BOTTOM",View::Section=>"水平剖视 / SECTION A-A",View::SectionX=>"竖向剖视 / YZ SECTION A-A",View::SectionY=>"竖向剖视 / XZ SECTION A-A",View::Detail=>"局部 / DETAIL B",View::Blank=>""};
+            let mut extra=match v{View::Section=>format!("   Z={:.2} mm",s.level),View::SectionX=>format!("   X={:.2} mm",s.vertical_level.unwrap_or(f32::NAN)),View::SectionY=>format!("   Y={:.2} mm",s.vertical_level.unwrap_or(f32::NAN)),_=>String::new()};
+            let inclined=s.techdraw.as_ref().and_then(|td|td.tilt(v));if let Some(angle)=inclined{let (base,coord)=match v{View::Section=>("XY · Z0",s.level),View::SectionX=>("YZ · X0",s.vertical_level.unwrap_or(f32::NAN)),_=>("XZ · Y0",s.vertical_level.unwrap_or(f32::NAN))};extra=format!(" {base}={coord:.2} mm  θ={angle:.2}°");}
+            let label=if inclined.is_some(){"斜剖 / INCLINED A-A"}else{match v{View::Top=>"俯视 / TOP",View::Front=>"主视 / FRONT",View::Right=>"右视 / RIGHT",View::Left=>"左视 / LEFT",View::Back=>"后视 / BACK",View::Bottom=>"仰视 / BOTTOM",View::Section=>"水平剖视 / SECTION A-A",View::SectionX=>"竖向剖视 / YZ SECTION A-A",View::SectionY=>"竖向剖视 / XZ SECTION A-A",View::Detail=>"局部 / DETAIL B",View::Blank=>""}};
             a.text(
                 TEXT,
                 pos2(x + w / 2., y + h - 7.),
@@ -865,7 +867,9 @@ impl Scene {
                 a.text(TEXT, win.center(), 3., "无可见轮廓 / No verified outline");
             }
         }
-        if s.extra == View::Section {
+        let tilt=s.techdraw.as_ref().and_then(|td|td.tilt(s.extra));
+        if let Some((e,td))=external{if tilt.is_some(){if let Some((side,points))=td.cut_indicator(e,s.extra){if let Some(f)=a.frame(side){let [p,q]=points.map(|p|f.paper(p));if let Some([p,q])=clip(f.window,p,q){a.dash(CUT,p,q);a.text(CUT,p+vec2(-2.,-2.),3.,"A");a.text(CUT,q+vec2(2.,2.),3.,"A");}}}}}
+        if s.extra == View::Section && tilt.is_none() {
             if let Some(f) = a.frame(View::Front) {
                 let y = f.paper(pos2(0., -s.level)).y;
                 if y >= f.window.top() && y <= f.window.bottom() {
@@ -880,7 +884,7 @@ impl Scene {
                 }
             }
         }
-        if s.extra.vertical_section(){if let (Some(f),Some(q))=(a.frame(View::Top),s.vertical_level){
+        if s.extra.vertical_section()&&tilt.is_none(){if let (Some(f),Some(q))=(a.frame(View::Top),s.vertical_level){
             if s.extra==View::SectionX{let x=f.paper(pos2(q,0.)).x;if x>=f.window.left()&&x<=f.window.right(){a.dash(CUT,pos2(x,f.window.top()+5.),pos2(x,f.window.bottom()-5.));for y in [f.window.top()+2.,f.window.bottom()-2.]{a.text(CUT,pos2(x,y),3.,"A");}}}
             else{let y=f.paper(pos2(0.,-q)).y;if y>=f.window.top()&&y<=f.window.bottom(){a.dash(CUT,pos2(f.window.left()+5.,y),pos2(f.window.right()-5.,y));for x in [f.window.left()+2.,f.window.right()-2.]{a.text(CUT,pos2(x,y),3.,"A");}}}
         }}
@@ -1736,7 +1740,7 @@ impl EngCraftDesktopApp {
         let mut export = None;
         let mut save = false;
         let mut issue_action=None;
-        let mut book_switch=None;let mut book_new=false;let mut book_drop=false;
+        let mut book_switch=None;let mut book_new=false;let mut book_drop=false;let mut true_section=false;
         let current_issue_source=if self.drawing.group==4{self.drawing.issue_source(&self.doc,&self.hidden_ids,self.rollback_limit)}else{String::new()};
         let d = &mut self.drawing;
         let nodes=[crate::compact_ui::TreeEntry::new(0,"图纸",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"剖面 / 局部",SwIcon::SectionCut),crate::compact_ui::TreeEntry::new(2,"标注",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(3,"表格",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(4,"发图记录",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(5,"图纸册",SwIcon::TreeFolder)];
@@ -1828,6 +1832,8 @@ impl EngCraftDesktopApp {
             1 => {
                 let visible_model=!d.list(&self.doc,&self.hidden_ids,self.rollback_limit).is_empty();
                 let has_top=d.sheet.views_inserted&&visible_model;
+                ui.horizontal(|ui|{if crate::icons::action_button(ui,SwIcon::TechDrawKernel,"三基面真实剖切",visible_model,false).clicked(){true_section=true;}ui.label(crate::localize::tr(ui.ctx(),"三基面 / 倾角"));});
+                ui.separator();
                 ui.strong(crate::localize::tr(ui.ctx(),"水平剖视 A-A"));
                 ui.small(crate::localize::tr(ui.ctx(),"世界Z高度，层区间为下含上不含；修改来源后须重新生成"));
                 ui.horizontal(|ui| {
@@ -2095,6 +2101,7 @@ impl EngCraftDesktopApp {
             }
         });
         d.save_change(old, &mut self.doc);
+        if true_section{self.begin_true_section();return;}
         if book_new{self.new_blank_sheet();return;}
         if book_drop{
             if let Some(id)=self.drawing.sheet_archive.first().map(ArchivedSheet::id){let r=self.drawing.switch_sheet(id,&mut self.doc,true);if let Err(e)=r{self.notify(e,true);}}

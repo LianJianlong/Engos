@@ -1271,3 +1271,21 @@ FreeCAD真实实体成形	FreeCAD solid features
 FreeCAD结果工作平面与来源不一致	FreeCAD solid plane does not match the sketch source.
 非XY：仅核实完整轴对齐矩形沿法向拉伸；复杂轮廓阻断。	Non-XY: verified axis-aligned rectangular extrusion along normal only; other profiles blocked.
 法向拉伸长度 mm	Normal extrusion length mm
+剖切基面	Section base plane
+拖动剖切深度（世界坐标 mm）	Drag section depth (world coordinate mm)
+自定义倾角（°）	Custom tilt (°)
+绕 +X；+Y升高Z	About +X; Z rises with +Y
+绕 +Y；+Z增大X	About +Y; X increases with +Z
+绕 +X；+Z减小Y	About +X; Y decreases with +Z
+倾角或剖切坐标无效（±80°）	Invalid tilt or section coordinate (±80°).
+斜剖本批仅验证原生矩形实心体及明确贯通洞口；其他形状请用轴向剖面	Inclined section currently verifies native rectangular solids and explicit through-openings; use axis sections for other shapes.
+斜剖枢轴与源几何不一致	Inclined section pivot does not match the source geometry.
+所选斜剖面没有可核材料截面	The selected inclined plane intersects no verifiable material area.
+请先选择剖切基面	Select a section base plane first.
+TechDraw倾角已变化；须重新计算实际剖面	TechDraw tilt changed; recalculate the actual section.
+TechDraw本批仅支持单构件正投影及已核真实剖切	TechDraw currently supports one solid's orthographic projections and verified physical sections.
+三基面真实剖切	Three-plane actual section
+三基面 / 倾角	Three planes / tilt
+枢轴经过构件中心线；0°为轴向剖面	Pivot follows component centreline; 0° is an axis section.
+真实材料截面积	Actual material section area
+松开滑块后自动重新计算候选	Release the slider to recalculate the candidate.
