@@ -17,6 +17,8 @@ impl ExtraUi{
  fn input(&self)->Result<x::Input,String>{Ok(x::Input{bbs_ref:self.bbs.trim().into(),mass_ref:self.mass.trim().into(),bars:parse_bars(&self.table)?,face:self.face.ok_or("请选择实际模板工作面 / Select actual formwork face")?,form_ref:self.form_ref.trim().into(),propping_mm:if self.propping.trim().is_empty(){None}else{Some(Decimal::from_str_exact(self.propping.trim()).map_err(|_|"支撑高度无效 / Invalid propping height")?)},formed_opening_ids:self.openings.split(',').map(str::trim).filter(|s|!s.is_empty()).map(str::to_owned).collect(),confirmed:self.confirmed})}
 }
 impl EngCraftDesktopApp{
+ #[cfg(test)]
+ pub(crate) fn nrm2_test_complete_alt_plain_formwork(&mut self){let u=&mut self.qto_cost_state.nrm2_extra;u.bbs="Synthetic plain concrete no BBS".into();u.mass.clear();u.table.clear();u.face=Some(x::Face::SlabSoffit);u.form_ref="Synthetic F-01".into();u.propping="3200".into();u.openings.clear();u.confirmed=true;}
  pub(crate) fn nrm2_extra_pending(&self)->bool{self.qto_cost_state.nrm2_extra.preview.is_some()}
  pub(crate) fn nrm2_extra_report(&self)->x::Report{x::report(&self.doc.entities,&self.doc.property_library)}
  fn extra_other_pending(&self)->bool{self.qto_cost_state.opening.single_pending()||self.manual_pending()||self.composite_pending()||self.precision_pending()||self.nrm2_concrete_pending()||self.collaboration_pending().iter().any(|r|*r!="计量规则候选")}

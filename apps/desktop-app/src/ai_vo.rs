@@ -183,9 +183,10 @@ impl EngCraftDesktopApp {
 
     pub(super) fn vo_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[10];
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"基准与变更",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"材料比选",SwIcon::TreeMaterial),crate::compact_ui::TreeEntry::new(2,"模型统计",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(3,"NRM2 变更估价",SwIcon::VoDiff)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"基准与变更",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"材料比选",SwIcon::TreeMaterial),crate::compact_ui::TreeEntry::new(2,"模型统计",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(3,"NRM2 变更估价",SwIcon::VoDiff),crate::compact_ui::TreeEntry::new(4,"独立方案比较",SwIcon::Copy)];
         crate::compact_ui::tree(ui,"变更",&nodes,&mut page);self.sidebar.pages[10]=page;ui.separator();
         if page==3{self.nrm_vo_panel(ui);return;}
+        if page==4{self.nrm_alternative_panel(ui);return;}
 
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))

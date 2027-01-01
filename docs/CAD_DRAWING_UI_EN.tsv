@@ -929,3 +929,17 @@ CAD交换后台任务运行中	CAD exchange job is already running.
 差集相对坐标超出数值层体范围	Difference relative coordinates exceed numerical layer bounds
 两个输入完整快照保存在ECP，不展开大型层体数据。	Both full input snapshots are stored in ECP; large layer data is not expanded here.
 差集输入身份重复或缺失	Difference input identity duplicated or missing
+竖向剖视 YZ	Vertical YZ section
+竖向剖视 XZ	Vertical XZ section
+竖向剖视 A-A	Vertical section A-A
+固定世界X或Y；下含上不含，真实净截面；来源改变须重新生成。	Fixed world X or Y; lower-inclusive, upper-exclusive; true net section. Regenerate after source change.
+剖切坐标 mm	Section coordinate mm
+固定X生成YZ剖面	Generate YZ at fixed X
+固定Y生成XZ剖面	Generate XZ at fixed Y
+竖向层体/洞口轮廓可出图；仅实心箱体支持关联尺寸，其他截面可用手工尺寸。	Vertical layered/void outlines are drawable; linked dimensions only for solid boxes; other sections use manual dimensions.
+竖向剖切坐标无效	Invalid vertical section coordinate
+竖向剖面交点数值无效	Invalid vertical section intersection
+竖向剖面边界交点不能成对	Vertical section boundary intersections cannot be paired
+竖向剖面世界坐标超出纸面数值精度	Vertical section world coordinate exceeds paper numeric precision
+竖向剖面轮廓低于当前纸面数值分辨能力	Vertical section outline below current paper numeric resolution
+竖向剖面面积无效	Invalid vertical section area

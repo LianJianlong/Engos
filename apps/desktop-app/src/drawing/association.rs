@@ -36,7 +36,7 @@ pub(super) struct ReviewDraft {
 fn fp(n:i128)->FixedLength{FixedLength::from_nm(n)}
 fn project(view:View,x:i128,y:i128,z:i128)->Option<ExactPoint>{
     let (a,b)=match view{
-        View::Front=>(x,z.checked_neg()?),View::Right=>(y,z.checked_neg()?),
+        View::Front|View::SectionY=>(x,z.checked_neg()?),View::Right|View::SectionX=>(y,z.checked_neg()?),
         View::Left=>(y.checked_neg()?,z.checked_neg()?),View::Back=>(x.checked_neg()?,z.checked_neg()?),
         View::Bottom=>(x,y),_=>(x,y.checked_neg()?),
     };
@@ -52,7 +52,7 @@ impl ExactHit {
     pub(super) fn build(e:&EngineeringEntity,frame:FrameView,lines:&[[Pos2;2]],s:&Sheet)->Option<Self>{
         // Native cylindrical and external mesh silhouettes are approximate in
         // the current drawing renderer. Do not bind a fake exact vertex.
-        if e.cylinder.is_some()||!e.openings.is_empty()||e.property_overrides.contains_key(exchange::MESH)||cad::check_body(e).is_err(){return None;}
+        if (frame.kind.vertical_section()&&!eng_constraints::is_plain_solid_box(e))||e.cylinder.is_some()||!e.openings.is_empty()||e.property_overrides.contains_key(exchange::MESH)||cad::check_body(e).is_err(){return None;}
         if [e.dims.length,e.dims.width,e.dims.height].iter().any(|d|d.as_nm()<=0){return None;}
         let (x,y,z)=(e.origin.x.as_nm(),e.origin.y.as_nm(),e.origin.z.as_nm());
         let origin=project(frame.kind,x,y,z)?;
@@ -92,7 +92,7 @@ impl ExactHit {
             let p=frame.paper(point(*q));
             frame.window.expand(0.001).contains(p)&&lines.iter().flatten().any(|v|v.distance(p)<=0.025)
         }).collect::<Vec<_>>();
-        Some(Self{source_sha:eng_bundle::model_geometry_sha256(e),section_level:(frame.kind==View::Section).then_some(s.level.to_bits()),origin,min,max,vertices})
+        Some(Self{source_sha:eng_bundle::model_geometry_sha256(e),section_level:if frame.kind==View::Section{Some(s.level.to_bits())}else if frame.kind.vertical_section(){s.vertical_level.map(f32::to_bits)}else{None},origin,min,max,vertices})
     }
     fn capture(&self,q:ExactPoint,revision:u32)->Option<BoundVertex>{
         let local=sub(q,self.origin)?;

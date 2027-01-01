@@ -10,3 +10,5 @@
 | CSV BOQ, fee/price audit JSON, notes | Implemented and tested; old column positions preserved, source currency/rate/factor/FX appended; 26 columns per row. |
 | Budget threshold and uncertainty | Incomplete pricing refuses budget confirmation. Fixed-factor risk estimates are not statistical P80/P90. Project-configured thresholds/audit are next module 10 work. |
 | Remaining | Verified standard item library, contract-specific measured and procurement quantities, actual supplier quotation/import/revision matching, tax law validation by user, date/rate source verification, detailed risk distribution and lifecycle/OPEX modeling, imported P6 billing-day contract linkage, native Mac/Windows interaction verification. |
+
+R17Q closes the bounded local supplier-return matching gap for reviewed NRM2 WS11 groups: blank RFQ CSV with full IDs, quantities and version digests, explicit user-entered quote/withdrawal, replay refusal after group or quote-register revision change, actual file SHA rechecked at confirmation. Source records remain historical. No outbound supplier interaction, automatic live pricing, complete work-section library or tender certification.

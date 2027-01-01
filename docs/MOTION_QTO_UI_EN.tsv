@@ -578,3 +578,27 @@ NRM2局部商业审阅交付	Scoped NRM2 commercial review delivery
 独立梁柱模板不接受其他工作面或洞口输入	Isolated frame formwork does not accept other faces or opening inputs
 独立梁柱模板工作面与已确认构件类型不一致	Isolated frame work face conflicts with confirmed member type
 所选独立梁柱模板面有结构接触，须按实际工作面另行复核	Selected isolated-member form face contacts another structure; review actual work face separately
+连续分段平移筛查	Piecewise translation sweep
+分段	Segments
+配对	Pairs
+实心盒相交	Solid-box penetration
+待核包络/数值候选	Bounds/numeric candidates
+仅平移；100 nm数值带，非盒仅包络；时窗为计划起点偏移秒。	Translation only; 100 nm numeric band; non-box bounds only. Windows in seconds from plan start.
+见证时点	Witness time
+连续分段结果截断，须缩小场景	Sweep results truncated; reduce scene scope
+连续分段或实体配对超出本阶段预算	Sweep segment or pair budget exceeded
+离散采样与连续分段平移筛查分别报告；非通用连续安全证明	Samples and piecewise translation screening reported separately; not general continuous safety proof
+采样或连续分段存在碰撞、未证实几何、候选或截断，须复核后再完成	Samples/sweep contain clashes, unverified geometry, candidates or truncation; review before completion
+连续分段存在重叠、待核候选或截断	Sweep contains penetration, review candidates or truncated results
+当前动态证据（采样及连续分段）	Current dynamic evidence (sampled and sweep)
+动态碰撞检测 · 施工路径	Dynamic collision · Construction paths
+实心盒相交分段	Solid-box pair-segments
+待核候选分段	Candidate pair-segments
+导出NRM2询价CSV	Export NRM2 RFQ CSV
+预览导入NRM2回价CSV	Preview returned NRM2 quote CSV
+独立方案比较	Independent alternatives
+新建独立方案ECP	Create independent alternative ECP
+预览独立方案对比	Preview independent alternative comparison
+确认冻结方案对比	Confirm frozen alternative comparison
+取消方案对比	Cancel alternative comparison
+导出冻结方案对比	Export frozen alternative comparison

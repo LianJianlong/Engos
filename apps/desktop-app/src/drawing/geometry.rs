@@ -71,6 +71,37 @@ impl PaperModel{
         let [x,y,_]=self.origin;
         area.0.iter().flat_map(|p|std::iter::once(p.exterior()).chain(p.interiors())).map(|r|r.0.iter().map(|p|v.project((x+p.x)as f32,(y+p.y)as f32,0.)).collect()).collect()
     }
+    /// Cut a fixed world X or Y plane through each validated horizontal layer.
+    /// Half-open transverse edge crossings select the positive-coordinate side
+    /// at exact boundaries, consistent with the existing Z layer convention.
+    pub(super) fn vertical_trace(&self,v:View,coordinate:f32)->Result<PaperTrace,String>{
+        if !v.vertical_section()||!coordinate.is_finite(){return Err("竖向剖切坐标无效".into());}
+        let fixed_x=v==View::SectionX;let local=coordinate as f64-self.origin[if fixed_x{0}else{1}];
+        let mut flat=MultiPolygon(vec![]);
+        for s in &self.slices{
+            for poly in &s.area.0{
+                let mut crossings=vec![];
+                for ring in std::iter::once(poly.exterior()).chain(poly.interiors()){
+                    for edge in ring.0.windows(2){
+                        let (a,b)=(edge[0],edge[1]);let (a_fix,a_run,b_fix,b_run)=if fixed_x{(a.x,a.y,b.x,b.y)}else{(a.y,a.x,b.y,b.x)};
+                        if (a_fix<=local&&local<b_fix)||(b_fix<=local&&local<a_fix){let x=a_run+(b_run-a_run)*(local-a_fix)/(b_fix-a_fix);if !x.is_finite(){return Err("竖向剖面交点数值无效".into());}crossings.push(x);}
+                    }
+                }
+                crossings.sort_by(f64::total_cmp);if crossings.len()%2!=0{return Err("竖向剖面边界交点不能成对".into());}
+                for pair in crossings.chunks_exact(2){if pair[1]>pair[0]{flat=flat.union(&MultiPolygon(vec![rectangle(pair[0],s.lo,pair[1]-pair[0],s.hi-s.lo)]));}}
+            }
+        }
+        let [x,y,z]=self.origin;
+        let along=if fixed_x{y}else{x};let representable=|q:f64|q.is_finite()&&(q-q as f32 as f64).abs()<=0.02;
+        if flat.0.iter().flat_map(|p|std::iter::once(p.exterior()).chain(p.interiors())).flat_map(|r|&r.0).any(|p|!representable(along+p.x)||!representable(z+p.y)){return Err("竖向剖面世界坐标超出纸面数值精度".into());}
+        let paths=flat.0.iter().flat_map(|p|std::iter::once(p.exterior()).chain(p.interiors())).map(|r|r.0.iter().map(|p|if fixed_x{v.project(0.,(y+p.x)as f32,(z+p.y)as f32)}else{v.project((x+p.x)as f32,0.,(z+p.y)as f32)}).collect()).collect::<Vec<Vec<Pos2>>>();
+        // New intersection vertices can have worse float precision than source
+        // vertices. Refuse vanished or non-finite section edges rather than
+        // publish a fake contour. Paper calculations remain bounded numeric.
+        if paths.iter().flat_map(|r|r.windows(2)).any(|w|!w[0].is_finite()||!w[1].is_finite()||w[0]==w[1]){return Err("竖向剖面轮廓低于当前纸面数值分辨能力".into());}
+        let area=flat.unsigned_area();if !area.is_finite(){return Err("竖向剖面面积无效".into());}
+        Ok(PaperTrace{paths,section_area_mm2:(area>0.).then_some(area)})
+    }
     pub(super) fn trace(&self,v:View,z:f32)->PaperTrace{
         if v==View::Section{
             let z=z as f64-self.origin[2];

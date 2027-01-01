@@ -5236,3 +5236,12 @@ fn r17n_real_beam_column_design_intent_and_classification(){
   let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();assert_eq!(doc.entities[0].id,e.id);assert_eq!(eng_qto::nrm2::report(&doc.entities,&doc.property_library),r.measurement);
  }
 }
+
+#[cfg(test)]
+impl EngCraftDesktopApp{
+ pub(crate) fn r17r_test_add_alt_slab(&mut self,mat_id:&str)->Uuid{
+  use crate::compact_ui_tests::{click,capture,full_click};
+  self.switch_module(ModuleId::Sketch);self.cad.start(Rect);self.cad.place(p(5000.,0.)).unwrap();self.cad.place(p(7000.,3000.)).unwrap();click(self,"NRM2 设计意向");click(self,"11/2 · 平板");let i=self.cad.drawing.nrm2_intent.as_mut().unwrap();i.grade="C35/45".into();i.location="L01 Zone A".into();click(self,"应用草图");click(self,"拉伸");self.cad.depth=300.;capture(self,"R17R_zh_alt_model_preview");assert!(self.cad_preview().is_some());let n=self.doc.entities.len();click(self,"✓ 确认特征  Enter");assert_eq!(self.doc.entities.len(),n+1);let id=self.doc.entities.last().unwrap().id;assert_eq!(eng_qto::measure_entity_exact(self.doc.entities.last().unwrap()).net_volume_m3,dec!(1.8));
+  self.switch_module(ModuleId::Props);self.selected_id=Some(id);self.assign_material(id,mat_id.into());let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(self,&ctx,"确认批配");self.selected_tpl_idx=default_paired_templates().iter().position(|t|t.id=="tpl-nrm2-ws11-slab");self.preview_current_classification();full_click(self,&ctx,"确认批配");self.switch_module(ModuleId::Qto);click(self,"NRM2 工作项目复核");click(self,"读取选中NRM2构件");self.nrm2_test_complete_alt_plain();click(self,"预览NRM2映射");click(self,"确认NRM2映射");assert!(self.nrm2_schedule().measurement.pending.is_empty());click(self,"NRM2 钢筋模板");self.selected_id=Some(id);click(self,"读取钢筋模板构件");self.nrm2_test_complete_alt_plain_formwork();click(self,"预览钢筋模板工项");click(self,"确认钢筋模板工项");assert!(self.nrm2_schedule().extra.pending.is_empty());id
+ }
+}

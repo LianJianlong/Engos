@@ -83,7 +83,7 @@ impl EngCraftDesktopApp{
   let external=self.external_audit_evidence();
   let dynamic=&external["dynamic_sample_scan"];
   let motion_status=if external["state"]=="stale_or_invalid_import"{"REVIEW"}else if external["state"]!="imported_scenario"{"NOT_CHECKED"}else if dynamic.is_null()||self.external_completion_check().is_err(){"REVIEW"}else{"PASS"};
-  fs.push(finding("imported_motion",6,motion_status,"导入施工场景动态采样",external));
+  fs.push(finding("imported_motion",6,motion_status,"导入施工场景动态采样与连续分段",external));
   let sum:Decimal=cost.boq_lines.iter().map(|l|l.line_total).sum();
   let mismatches=cost.boq_lines.iter().filter(|l|!q.lines.iter().any(|r|r.line_id==l.line_id&&r.entity_id==l.entity_id&&r.unit==l.unit&&r.billable_quantity==l.billable_quantity)||l.billable_quantity.checked_mul(l.composite_unit_rate).map(|v|v.round_dp_with_strategy(2,rust_decimal::RoundingStrategy::MidpointAwayFromZero))!=Some(l.line_total)).map(|l|l.line_id.clone()).collect::<Vec<_>>();
   let mut qto_evidence=serde_json::json!({"row_count":q.lines.len(),"known_mass_kg":q.total_mass_kg,"geometry_issues":q.geometry_issues,"manual_review_history":self.doc.qto_audit.len(),"external_composite_items":q.lines.iter().filter(|l|l.composite_trace.is_some()).map(|l|serde_json::json!({"line_id":l.line_id,"quantity":l.raw_quantity,"billable":l.billable_quantity,"unit":l.unit,"trace":l.composite_trace})).collect::<Vec<_>>(),"pricing_basis_issues":q.pricing_basis_issues,"carbon_basis_issues":q.carbon_basis_issues});

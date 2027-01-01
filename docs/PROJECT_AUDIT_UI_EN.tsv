@@ -69,3 +69,4 @@ BOQ计价与直接费核对	BOQ pricing and direct cost reconciliation
 已保存已确认工程（未确认审计规则草稿未纳入）：{path}	Saved confirmed project (draft audit rules omitted): {0}
 未设置含税预算规则	No budget incl. tax rule configured
 已确认启用	Committed enabled
+导入施工场景动态采样与连续分段	Imported construction samples and piecewise sweep
