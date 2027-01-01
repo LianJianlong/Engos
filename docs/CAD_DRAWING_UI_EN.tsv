@@ -1255,3 +1255,19 @@ FreeCAD真实实体成形	FreeCAD solid features
 构件名称	Component name
 真实FreeCAD网格与机械结果对象；scikit-fem/SciPy三维线弹性Tet4。矩形实体X端约束、轴向拉力、位移及可选单元应力筛查，非认证。	Actual FreeCAD mesh and mechanical result; scikit-fem/SciPy 3D linear elastic Tet4. Rectangular X-end restraint, axial tension, displacement and optional elemental stress screening; not certification.
 真实FreeCAD网格与机械结果对象；scikit-fem/SciPy三维线弹性Tet4。矩形实体整面固定、对面法向拉压、位移及可选单元应力筛查，非认证。	Actual FreeCAD mesh and mechanical result; scikit-fem/SciPy 3D linear elastic Tet4. Full rectangular fixed face, opposite normal tension/compression, displacement and optional elemental stress screening; not certification.
+顶面投影仅支持XY草图；不将其他平面误投影	Top projection is XY-only; other planes are not flattened.
+非XY草图请使用FreeCAD真实实体成形；旧水平层特征不得错误平铺	Use FreeCAD solid creation for non-XY sketches; legacy horizontal features cannot flatten them.
+草图平面（新空草图）	Sketch plane (new empty sketch)
+偏移轴	Offset axis
+拉伸法向	Extrusion normal
+现有图元的工作平面已固定；新建空草图选择其他平面。	Existing sketch plane is fixed; create an empty sketch to change plane.
+平面原点 U mm	Plane origin U mm
+平面原点 V mm	Plane origin V mm
+平面内旋转角（°）	In-plane rotation (°)
+工作平面偏移 mm	Plane offset mm
+非XY草图当前仅支持沿法向真实矩形拉伸	Non-XY supports verified rectangular extrusion along the normal only.
+非XY拉伸必须从已应用工作平面开始	Non-XY extrusion must start from the applied sketch plane.
+竖向拉伸仅支持完整轴对齐矩形；复杂轮廓不得当作包络实体	Vertical extrusion requires a complete axis-aligned rectangle; no envelope substitute.
+FreeCAD结果工作平面与来源不一致	FreeCAD solid plane does not match the sketch source.
+非XY：仅核实完整轴对齐矩形沿法向拉伸；复杂轮廓阻断。	Non-XY: verified axis-aligned rectangular extrusion along normal only; other profiles blocked.
+法向拉伸长度 mm	Normal extrusion length mm

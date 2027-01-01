@@ -876,13 +876,9 @@ pub fn show_viewport(
         painter.text(rect.center(),Align2::CENTER_TOP,crate::localize::tr(ui.ctx(),"无效剖切设置 · 已停止剖切显示"),FontId::proportional(14.),SW_ERR);
     }
     if vp.mode == ViewportMode::Single3D {
-        for sketch in sketches.iter().filter(|s| !s.closed && s.plane=="XY") {
-            for pair in sketch.points.windows(2) {
-                let project = |p:&eng_core::sketch::SketchPoint2D| rect.center()+vp.pan+vp.project_offset([
-                    p.x.as_nm() as f32/1e6-8000.,p.y.as_nm() as f32/1e6-5000.,
-                    sketch.elevation.as_nm() as f32/1e6-1800.]);
-                painter.line_segment([project(&pair[0]),project(&pair[1])],Stroke::new(2.0_f32,SW_BLUE));
-            }
+        for sketch in sketches.iter().filter(|s| !s.closed || matches!(s.plane.as_str(),"XZ"|"YZ")) {
+            let project=|p:eng_core::sketch::SketchPoint2D|sketch.world_point(p).map(|q|{let [x,y,z]=q.map(|v|v.as_nm()as f32/1e6);rect.center()+vp.pan+vp.project_offset([x-8000.,y-5000.,z-1800.])});
+            for i in 0..if sketch.closed{sketch.points.len()}else{sketch.points.len().saturating_sub(1)}{if let(Some(a),Some(b))=(project(sketch.points[i]),project(sketch.points[(i+1)%sketch.points.len()])){painter.line_segment([a,b],Stroke::new(2.0_f32,SW_BLUE));}}
         }
     }
     // Actual construction action waypoints projected with the same camera as

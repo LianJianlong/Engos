@@ -988,9 +988,19 @@ impl Op {
         }
     }
 }
-/// Rigid transform in the horizontal workplane. The layered geometry kernel
-/// represents world-Z slices only; this deliberately does not pretend to
-/// support a vertical or tilted extrusion plane.
+/// Orthogonal sketch plane; coordinates U/V are local to the plane. Offset is
+/// the missing world axis coordinate (Z/Y/X), not a guessed entity elevation.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq,Serialize,Deserialize)]
+enum SketchPlane{#[default]XY,XZ,YZ}
+impl SketchPlane{
+    fn is_xy(&self)->bool{*self==Self::XY}
+    fn code(self)->&'static str{match self{Self::XY=>"XY",Self::XZ=>"XZ",Self::YZ=>"YZ"}}
+    fn normal(self)->&'static str{match self{Self::XY=>"+Z",Self::XZ=>"−Y",Self::YZ=>"+X"}}
+    fn offset_axis(self)->&'static str{match self{Self::XY=>"Z",Self::XZ=>"Y",Self::YZ=>"X"}}
+    fn world(self,q:P,offset:f64)->[f64;3]{match self{Self::XY=>[q.x,q.y,offset],Self::XZ=>[q.x,offset,q.y],Self::YZ=>[offset,q.x,q.y]}}
+}
+/// In-plane rigid transform: historical XY fields carry U/V offsets for the
+/// new planes as well; legacy XY JSON remains exactly unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct XYFrame {
     origin_x_mm: f64,
@@ -1035,6 +1045,8 @@ struct Drawing {
     params: eng_core::ExactParamStore,
     curves: Vec<Curve>,
     z: f64,
+    #[serde(default,skip_serializing_if="SketchPlane::is_xy")]
+    plane:SketchPlane,
     #[serde(default, skip_serializing_if = "XYFrame::is_identity")]
     frame: XYFrame,
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -1045,7 +1057,7 @@ struct Drawing {
 fn default_sketch_name() -> String { "工作草图".into() }
 impl Default for Drawing {
     fn default() -> Self {
-        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., frame: Default::default(), nrm2_intent:None,global_constraints:None }
+        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., plane:SketchPlane::XY, frame: Default::default(), nrm2_intent:None,global_constraints:None }
     }
 }
 fn supports_dimension_expression(c: &Curve) -> bool {
@@ -1214,6 +1226,7 @@ impl Cad {
         self.redo.clear();
     }
     fn change(&mut self, mut new: Drawing) -> Res<()> {
+        if new.plane!=self.drawing.plane&&(self.drawing.version>0||!self.drawing.curves.is_empty()||!self.points.is_empty()){return Err("现有图元的工作平面已固定；新建空草图选择其他平面。");}
         enforce_fixed_points(&self.drawing, &new)?;
         validate_drawing(&mut new)?;
         // Keep shared wire endpoints attached after a driving dimension changes.
@@ -1327,6 +1340,7 @@ impl Cad {
         Ok(())
     }
     fn project_top_face(&mut self, e: &EngineeringEntity) -> Res<()> {
+        if !self.drawing.plane.is_xy(){return Err("顶面投影仅支持XY草图；不将其他平面误投影");}
         let body = inspection::verified_projection_body(e)?;
         let top = body.0.last().ok_or("实体没有可投影顶面")?;
         let z = mm(e.origin.z) + top.hi;
@@ -1366,6 +1380,7 @@ impl Cad {
     }
     fn operation(&self, target: Option<&EngineeringEntity>) -> Res<EngineeringEntity> {
         self.validate_feature_parameters()?;
+        if !self.drawing.plane.is_xy()&&matches!(self.op,Op::Boss|Op::Revolve|Op::Sweep|Op::Loft|Op::Rib|Op::Cut){return Err("非XY草图请使用FreeCAD真实实体成形；旧水平层特征不得错误平铺");}
         if !self.drawing.frame.valid() { return Err("工作平面坐标无效"); }
         let mut e = if self.adds_body() {
             EngineeringEntity {
@@ -1620,6 +1635,8 @@ impl Cad {
         paint.rect_filled(r, 0., Color32::from_rgb(241, 246, 251));
         let center = r.center();
         let frame=self.drawing.frame;
+        // Existing context is a top projection; do not show it as a side-view.
+        let entity=entity.filter(|_|self.drawing.plane.is_xy());
         let target = entity.map(|e| {
             let a = origin(e); let d=p(mm(e.dims.length),mm(e.dims.width));
             [a,a+p(d.x,0.),a+d,a+p(0.,d.y)].map(|q|frame.to_local(q))
@@ -1990,17 +2007,14 @@ impl Cad {
         paint.text(
             r.left_top() + egui::vec2(12., 10.),
             egui::Align2::LEFT_TOP,
-            if self.drawing.global_constraints.is_some(){format!("XY · {}",crate::localize::tr(ui.ctx(),"全局约束草图 · 使用FreeCAD全局约束工具编辑驱动项，保护直接几何编辑"))}else{format!("XY   {}   ·   {}", crate::localize::tr(ui.ctx(),self.tool.title()), crate::localize::tr(ui.ctx(),self.tool.hint()))},
+            if self.drawing.global_constraints.is_some(){format!("{} · {}",self.drawing.plane.code(),crate::localize::tr(ui.ctx(),"全局约束草图 · 使用FreeCAD全局约束工具编辑驱动项，保护直接几何编辑"))}else{format!("{}  {}={:.2} mm  ·  {}  ·  {}",self.drawing.plane.code(),self.drawing.plane.offset_axis(),self.drawing.z,crate::localize::tr(ui.ctx(),self.tool.title()),crate::localize::tr(ui.ctx(),self.tool.hint()))},
             egui::FontId::proportional(13.),
             SW_TEXT,
         );
         paint.text(
             r.left_bottom() + egui::vec2(12., -10.),
             egui::Align2::LEFT_BOTTOM,
-            crate::localize::tr_message(ui.ctx(),format!(
-                "局部 X {:.2} Y {:.2}  / 工程 X {:.2} Y {:.2} mm · 网格 {}mm · F适配",
-                q.x,q.y,frame.to_world(q).x,frame.to_world(q).y,grid
-            )),
+            {let [x,y,z]=self.drawing.plane.world(frame.to_world(q),self.drawing.z);format!("U {:.2} V {:.2}  /  XYZ ({:.2}, {:.2}, {:.2}) mm · {} {}mm",q.x,q.y,x,y,z,crate::localize::tr(ui.ctx(),"网格"),grid)},
             egui::FontId::proportional(12.),
             SW_MUTED,
         );
@@ -2107,7 +2121,7 @@ impl Cad {
     fn write_sketch(&self, doc: &mut ProjectDocument) {
         doc.cad_sketch = serde_json::to_value(&self.drawing).unwrap();
         doc.cad_sketch_archive = self.archive.iter().map(|d| serde_json::to_value(d).unwrap()).collect();
-        doc.sketches.retain(|s| !s.id.starts_with("profile-xy-"));
+        doc.sketches.retain(|s| !["profile-xy-","profile-xz-","profile-yz-"].iter().any(|prefix|s.id.starts_with(prefix)));
         let mut all: Vec<_> = self.archive.iter().chain(std::iter::once(&self.drawing)).collect();
         all.sort_by_key(|s| s.id);
         for drawing in all {
@@ -2117,9 +2131,9 @@ impl Cad {
                     let closed = near(pts[0], *pts.last().unwrap());
                     if closed { pts.pop(); }
                     doc.sketches.push(Sketch2D {
-                        id: format!("profile-xy-{}-{}", drawing.id, c.id),
+                        id: format!("profile-{}-{}-{}", drawing.plane.code().to_ascii_lowercase(),drawing.id, c.id),
                         name: format!("{} / {} {}", drawing.name, c.kind.title(), i + 1),
-                        plane: "XY".into(),
+                        plane: drawing.plane.code().into(),
                         elevation: FixedLength::from_nm((drawing.z * 1e6).round() as i128),
                         points: pts.iter().map(|q| {
                             let world=drawing.frame.to_world(*q);
@@ -2356,7 +2370,7 @@ impl Cad {
     #[cfg(test)]
     fn properties(&mut self,ui:&mut Ui){self.properties_section(ui,None);}
     fn properties_section(&mut self, ui: &mut Ui,page:Option<usize>) {
-        if page.is_none(){ui.heading(crate::localize::tr(ui.ctx(),"XY 草图"));}
+        if page.is_none(){ui.heading(format!("{} · {}",self.drawing.plane.code(),crate::localize::tr(ui.ctx(),"草图")));}
         if page.is_none_or(|p|p==1){if let Some(name) = self.pending_edit {
             ui.strong(crate::localize::tr(ui.ctx(),name));
             ui.label(
@@ -2506,12 +2520,19 @@ impl Cad {
         });
         }
         if page.is_none_or(|p|p==2){
-        ui.small(crate::localize::tr_message(ui.ctx(),format!("草图 v{} · XY",self.drawing.version))).on_hover_text(crate::localize::tr_message(ui.ctx(),format!("草图 UUID {}",self.drawing.id)));
+        ui.small(format!("{} v{} · {}",crate::localize::tr(ui.ctx(),"草图"),self.drawing.version,self.drawing.plane.code())).on_hover_text(crate::localize::tr_message(ui.ctx(),format!("草图 UUID {}",self.drawing.id)));
+        ui.label(crate::localize::tr(ui.ctx(),"草图平面（新空草图）"));
+        let mut plane=self.drawing.plane;
+        let can_choose=self.drawing.version==0&&self.drawing.curves.is_empty()&&self.points.is_empty()&&self.drawing.global_constraints.is_none();
+        ui.add_enabled_ui(can_choose,|ui|ui.horizontal(|ui|for v in [SketchPlane::XY,SketchPlane::XZ,SketchPlane::YZ]{ui.selectable_value(&mut plane,v,v.code());}));
+        if plane!=self.drawing.plane{let mut d=self.drawing.clone();d.plane=plane;if let Err(e)=self.change(d){self.message=e.into();}else{self.fit=true;}}
+        ui.small(format!("{} {} · {} {}",crate::localize::tr(ui.ctx(),"偏移轴"),self.drawing.plane.offset_axis(),crate::localize::tr(ui.ctx(),"拉伸法向"),self.drawing.plane.normal()));
+        if !can_choose{ui.small(crate::localize::tr(ui.ctx(),"现有图元的工作平面已固定；新建空草图选择其他平面。"));}
         egui::CollapsingHeader::new(crate::localize::tr(ui.ctx(),"工作平面坐标与旋转")).default_open(page==Some(2)).show(ui,|ui| {
             let mut f=self.drawing.frame;
-            let mut changed=number(ui,"原点 X（工程mm）",&mut f.origin_x_mm,-1e7);
-            changed|=number(ui,"原点 Y（工程mm）",&mut f.origin_y_mm,-1e7);
-            changed|=ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"绕Z旋转角（°，逆时针为正）"));ui.add(egui::DragValue::new(&mut f.rotation_deg).range(-360.0..=360.0).max_decimals(3)).changed()}).inner;
+            let mut changed=number(ui,if self.drawing.plane.is_xy(){"原点 X（工程mm）"}else{"平面原点 U mm"},&mut f.origin_x_mm,-1e7);
+            changed|=number(ui,if self.drawing.plane.is_xy(){"原点 Y（工程mm）"}else{"平面原点 V mm"},&mut f.origin_y_mm,-1e7);
+            changed|=ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),if self.drawing.plane.is_xy(){"绕Z旋转角（°，逆时针为正）"}else{"平面内旋转角（°）"}));ui.add(egui::DragValue::new(&mut f.rotation_deg).range(-360.0..=360.0).max_decimals(3)).changed()}).inner;
             if crate::icons::action_button(ui,crate::icons::SwIcon::Reopen,"重置工作平面XY坐标",true,false).clicked() { f=XYFrame::default(); changed=true; }
             if changed { let mut d=self.drawing.clone();d.frame=f;if let Err(e)=self.change(d){self.message=e.into();}else{self.fit=true;} }
         });
@@ -2524,7 +2545,7 @@ impl Cad {
             }
         });
         let mut z = self.drawing.z;
-        if number(ui, "XY 标高", &mut z, -1e7) {
+        if number(ui, if self.drawing.plane.is_xy(){"XY 标高"}else{"工作平面偏移 mm"}, &mut z, -1e7) {
             let mut d = self.drawing.clone(); d.z = z;
             if let Err(e) = self.change(d) { self.message = e.into(); }
         }
@@ -2814,10 +2835,11 @@ impl EngCraftDesktopApp {
         if self.active_module != ModuleId::Sketch { self.switch_module(ModuleId::Sketch); }
         self.cad.start(Pick);
         self.cad.push(self.cad.drawing.clone());
-        self.cad.drawing = Drawing { z: self.cad.saved.z, frame: self.cad.saved.frame,
+        self.cad.drawing = Drawing { z: self.cad.saved.z, plane:self.cad.saved.plane, frame: self.cad.saved.frame,
             name: format!("草图 {}", self.cad.archive.len() + if self.doc.cad_sketch.is_null() { 1 } else { 2 }),
             ..Default::default() };
         self.cad.sketch_name_draft = self.cad.drawing.name.clone();
+        self.sidebar.pages[0]=2;
         self.cad.binding_target = None;
         self.cad.selected = None;
         self.cad.fit = true;
@@ -2872,7 +2894,7 @@ impl EngCraftDesktopApp {
         let in_draft = self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature();
         if self.cad.storage_error.is_some() { ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"草图库数据无法安全读取")); return; }
         let active = if self.doc.cad_sketch.is_null() { None } else { Some(if in_draft { &self.cad.saved } else { &self.cad.drawing }) };
-        let mut entries: Vec<_> = self.cad.archive.iter().chain(active).map(|d| (d.id,format!("{} · v{} · {}",d.name,d.version,&d.id.to_string()[..8]))).collect();
+        let mut entries: Vec<_> = self.cad.archive.iter().chain(active).map(|d| (d.id,format!("{} · {} v{} · {}",d.name,d.plane.code(),d.version,&d.id.to_string()[..8]))).collect();
         entries.sort_by(|a,b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
         ui.label(crate::localize::tr_message(ui.ctx(),format!("已应用草图库：{} 项", entries.len())));
         if crate::icons::action_button(ui,crate::icons::SwIcon::NewDoc,"新草图",!in_draft,false).clicked() { self.new_working_sketch(); }
@@ -2997,6 +3019,12 @@ impl EngCraftDesktopApp {
             self.left_pane_visible = true;
             self.left_tab = LeftTab::PropertyMgr;
             return;
+        }
+        if !self.cad.drawing.plane.is_xy(){
+            // The familiar Extrude action routes to the real normal-extrusion
+            // adapter; the legacy XY engine remains guarded underneath.
+            if op==Op::Boss{if self.active_module!=ModuleId::Features{if !self.can_leave_cad(){return;}self.switch_module(ModuleId::Features);}self.begin_part_kernel();return;}
+            if matches!(op,Op::Revolve|Op::Sweep|Op::Loft|Op::Rib|Op::Cut){self.notify("非XY草图请使用FreeCAD真实实体成形；旧水平层特征不得错误平铺",true);return;}
         }
         if self.active_module != ModuleId::Features {
             if !self.can_leave_cad() { return; }
@@ -3349,6 +3377,7 @@ impl EngCraftDesktopApp {
             if self.cad.pending_edit.is_some(){page=1;}
             let nodes=[crate::compact_ui::TreeEntry::new(0,"草图库",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"图元与尺寸",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(2,"工作平面",SwIcon::TreePlane),crate::compact_ui::TreeEntry::new(3,"参数",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"轮廓检查",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(5,"NRM2 设计意向",SwIcon::DualTags)];
             crate::compact_ui::tree(ui,"草图",&nodes,&mut page);self.sidebar.pages[0]=page;
+            ui.small(format!("{} · {} = {:.3} mm",self.cad.drawing.plane.code(),self.cad.drawing.plane.offset_axis(),self.cad.drawing.z));
             ui.small(crate::localize::tr(ui.ctx(),if self.sketch_has_draft() { "未提交" } else { "已应用 / 空草图" }));
             if let Some(g)=&self.cad.drawing.global_constraints{ui.small(g.summary());}
             ui.horizontal_wrapped(|ui| {

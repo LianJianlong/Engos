@@ -349,8 +349,8 @@ impl EngCraftDesktopApp {
         })();
         match run{
             Ok((path,result))=>{
-                let rows=result.evidence.iter().take(80).map(|e|format!("{} · Z={}…{} mm @ {} mm · {} · {} LINE",e.source_name,e.z_low_mm.normalize(),e.z_high_mm.normalize(),e.sample_z_mm.normalize(),e.area_mm2.map(|a|format!("{} m²",(a/dec!(1000000)).normalize())).unwrap_or("N/A (sketch)".into()),e.segments)).collect::<Vec<_>>().join("\n");
-                self.show_report("模型水平截面DXF导出",format!("已导出 {} 个独立截面/草图层，{} 条线段。\n毫米单位；世界XYZ；在各实际层区间中点取截面，保留源UUID/摘要。\n非合成平面图、非三维实体、非工程图。DXF不得自动重建为计量实体。\n主视口显示不等于DXF截面；请在CAD中查看各独立层。\n{}\n{}",result.evidence.len(),result.evidence.iter().map(|e|e.segments).sum::<usize>(),path.display(),rows));
+                let rows=result.evidence.iter().take(80).map(|e|if let Some(plane)=&e.sketch_plane{format!("{} · {} @ {} mm · Z={}…{} mm · {} LINE · WCS sketch, no section area",e.source_name,plane,e.sketch_offset_mm.unwrap().normalize(),e.z_low_mm.normalize(),e.z_high_mm.normalize(),e.segments)}else{format!("{} · Z={}…{} mm @ {} mm · {} · {} LINE",e.source_name,e.z_low_mm.normalize(),e.z_high_mm.normalize(),e.sample_z_mm.normalize(),e.area_mm2.map(|a|format!("{} m²",(a/dec!(1000000)).normalize())).unwrap_or("N/A (sketch)".into()),e.segments)}).collect::<Vec<_>>().join("\n");
+                self.show_report("模型水平截面DXF导出",format!("已导出 {} 个独立截面/草图层，{} 条线段。\n毫米单位；世界XYZ；模型在实际层区间中点取截面；草图按已应用正交平面输出世界线段；保留源UUID/摘要。\n非合成平面图、非三维实体、非工程图。DXF不得自动重建为计量实体。\n主视口显示不等于DXF截面；请在CAD中查看各独立层。\n{}\n{}",result.evidence.len(),result.evidence.iter().map(|e|e.segments).sum::<usize>(),path.display(),rows));
                 self.notify("模型水平截面DXF已导出；请查看范围",false);
             }
             Err(e)=>{

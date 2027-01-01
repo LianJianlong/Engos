@@ -67,6 +67,12 @@ impl Sketch2D {
         }
     }
 
+    /// Map in-plane coordinates and the missing world-axis offset to WCS.
+    /// Unknown planes are never silently flattened or guessed.
+    pub fn world_point(&self,p:SketchPoint2D)->Option<[FixedLength;3]>{
+        match self.plane.as_str(){"XY"=>Some([p.x,p.y,self.elevation]),"XZ"=>Some([p.x,self.elevation,p.y]),"YZ"=>Some([self.elevation,p.x,p.y]),_=>None}
+    }
+
     /// Exact polygon area in square meters using the integer/Decimal shoelace formula (zero floats!).
     pub fn area_m2(&self) -> Decimal {
         if !self.closed || self.points.len() < 3 {

@@ -12,7 +12,13 @@ fn sha(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
 /// names, tags, prices, locks and external artifact bytes.
 pub fn kernel_native_geometry_sha(e:&EngineeringEntity)->String{
  let keys=["engcraft.profile.v1","cad.volume_m3","cad.area_m2","cad.surface_m2"];
- let profile=keys.map(|k|(k,e.property_overrides.get(k)));hash(&serde_json::to_vec(&(&e.origin,&e.dims,&e.cylinder,&e.openings,profile)).expect("native geometry serializable"))
+ let profile=keys.map(|k|(k,e.property_overrides.get(k)));
+ // New orthogonal-profile provenance participates in the fingerprint. Preserve
+ // the byte-identical historical XY digest for all prior published entities.
+ if e.property_overrides.contains_key("cad.source_sketch_plane")||e.property_overrides.contains_key("cad.source_sketch_plane_offset_mm"){
+ let source=["cad.source_sketch_plane","cad.source_sketch_plane_offset_mm","cad.source_sketch_xy_frame"].map(|k|(k,e.property_overrides.get(k)));
+ hash(&serde_json::to_vec(&(&e.origin,&e.dims,&e.cylinder,&e.openings,profile,source)).expect("native geometry and plane serializable"))
+ }else{hash(&serde_json::to_vec(&(&e.origin,&e.dims,&e.cylinder,&e.openings,profile)).expect("native geometry serializable"))}
 }
 /// Actual tessellation of the persisted, reopened BRep; display only. All
 /// coordinates use decimal strings to preserve exact JSON roundtrip identity.
@@ -39,6 +45,7 @@ impl KernelBrepEvidence{
  pub fn validate(&self,e:&EngineeringEntity)->Result<(),String>{
   if self.schema!=1||!matches!(self.operation.as_str(),"part_extrude"|"part_revolve_x")||self.backend_version.is_empty()||self.backend_version.len()>64||self.occt_version.is_empty()||self.occt_version.len()>64||self.source_sketch_uuid.is_nil()||self.source_sketch_version==0||self.request_id.is_nil()||!sha(&self.source_sha256)||self.native_geometry_sha256!=kernel_native_geometry_sha(e)||!sha(&self.brep_sha256)||self.brep.is_empty()||self.brep.len()>1024*1024||hash(self.brep.as_bytes())!=self.brep_sha256||self.solid_count!=1||!self.valid{return Err("FreeCAD BRep evidence identity, digest or geometry changed".into());}
   if e.property_overrides.get("cad.source_sketch_id").and_then(|v|Uuid::parse_str(v).ok())!=Some(self.source_sketch_uuid)||e.property_overrides.get("cad.source_sketch_version").and_then(|v|v.parse::<u64>().ok())!=Some(self.source_sketch_version){return Err("FreeCAD BRep source sketch identity/version mismatch".into());}
+  if let Some(plane)=e.property_overrides.get("cad.source_sketch_plane"){if !matches!(plane.as_str(),"XZ"|"YZ")||self.operation!="part_extrude"||e.property_overrides.get("cad.source_sketch_plane_offset_mm").and_then(|v|v.parse::<f64>().ok()).is_none_or(|v|!v.is_finite()||v.abs()>1e7){return Err("FreeCAD BRep orthogonal sketch plane evidence invalid".into());}}
   if self.operation=="part_extrude"&&(e.cylinder.is_some()||!e.openings.is_empty()||!e.property_overrides.contains_key("engcraft.profile.v1"))||self.operation=="part_revolve_x"&&(e.cylinder.is_none()||!e.openings.is_empty()||e.property_overrides.contains_key("engcraft.profile.v1")){return Err("FreeCAD BRep does not match supported native representation".into());}
   if [self.profile_area_mm2,self.volume_mm3,self.surface_mm2,self.brep_readback_mm3].iter().any(|v|!v.is_finite()||*v<=0.)||self.bounds_mm.iter().any(|v|!v.is_finite())||(self.brep_readback_mm3-self.volume_mm3).abs()>1e-6_f64.max(self.volume_mm3*1e-8){return Err("FreeCAD BRep physical evidence invalid".into());}
   let mm=|x:eng_core::FixedLength|x.as_nm()as f64/1e6;let [x,y,z]=[e.origin.x,e.origin.y,e.origin.z].map(mm);let [l,w,h]=[e.dims.length,e.dims.width,e.dims.height].map(mm);let expected=[x,y,z,x+l,y+w,z+h];if self.bounds_mm.iter().zip(expected).any(|(a,b)|(*a-b).abs()>0.00001_f64.max(b.abs()*1e-10)){return Err("FreeCAD BRep bounds differ from native source".into());}

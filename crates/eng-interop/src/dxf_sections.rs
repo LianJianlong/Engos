@@ -16,6 +16,8 @@ pub struct DxfSectionEvidence{
     pub layer:String,pub source_id:String,pub source_name:String,pub source_sha256:String,
     pub basis:String,pub z_low_mm:Decimal,pub z_high_mm:Decimal,pub sample_z_mm:Decimal,
     pub area_mm2:Option<Decimal>,pub segments:usize,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub sketch_plane:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]pub sketch_offset_mm:Option<Decimal>,
 }
 #[derive(Debug,Clone)]
 pub struct DxfSectionExport{pub text:String,pub evidence:Vec<DxfSectionEvidence>}
@@ -61,7 +63,7 @@ fn add_model_section(sections:&mut Vec<Section>,e:&EngineeringEntity,source_sha:
     let [x,y,z]=[e.origin.x,e.origin.y,e.origin.z].map(|v|v.to_decimal_mm());
     if hi<=lo||area<Z{return Err("DXF层区间或净面积异常".into());}
     for (a,b) in &mut es{for p in [a,b]{p[0]+=x;p[1]+=y;}}
-    let evidence=DxfSectionEvidence{layer:format!("{LAYER_PREFIX}{}_S{idx:04}",e.id.simple()),source_id:e.id.to_string(),source_name:e.name.clone(),source_sha256:source_sha.into(),basis:basis.into(),z_low_mm:z+lo,z_high_mm:z+hi,sample_z_mm:z+(lo+hi)/Decimal::from(2),area_mm2:Some(area),segments:es.len()};
+    let evidence=DxfSectionEvidence{layer:format!("{LAYER_PREFIX}{}_S{idx:04}",e.id.simple()),source_id:e.id.to_string(),source_name:e.name.clone(),source_sha256:source_sha.into(),basis:basis.into(),z_low_mm:z+lo,z_high_mm:z+hi,sample_z_mm:z+(lo+hi)/Decimal::from(2),area_mm2:Some(area),segments:es.len(),sketch_plane:None,sketch_offset_mm:None};
     sections.push(Section{evidence,edges:es});Ok(())
 }
 
@@ -93,21 +95,21 @@ pub fn export_dxf_sections(entities:&[EngineeringEntity],sketches:&[Sketch2D])->
     }
     let mut ids=BTreeSet::new();
     for sk in sketches{
-        if sk.id.trim().is_empty()||!ids.insert(&sk.id)||sk.plane!="XY"{return Err(format!("{}: 仅支持唯一ID的已提交XY草图",sk.name));}
+        if sk.id.trim().is_empty()||!ids.insert(&sk.id)||!matches!(sk.plane.as_str(),"XY"|"XZ"|"YZ"){return Err(format!("{}: 仅支持唯一ID的已提交XY/XZ/YZ草图",sk.name));}
         let n=sk.points.len();if n<2||n>50000||(sk.closed&&n<3){return Err("草图点数量无效".into());}
         let sha=dxf_source_sha256(&serde_json::to_vec(sk).map_err(|e|e.to_string())?);
         let mut es=vec![];
         for i in 0..if sk.closed{n}else{n-1}{let p=sk.points[i];let q=sk.points[(i+1)%n];let a=[p.x.to_decimal_mm(),p.y.to_decimal_mm()];let b=[q.x.to_decimal_mm(),q.y.to_decimal_mm()];if a==b{continue;}es.push((a,b));}
         if es.is_empty(){return Err("草图无有效线段".into());}
-        let z=sk.elevation.to_decimal_mm();
-        let evidence=DxfSectionEvidence{layer:format!("{LAYER_PREFIX}SKETCH_{}",&sha[..24]),source_id:sk.id.clone(),source_name:sk.name.clone(),source_sha256:sha,basis:"committed XY sketch linework only; not solid geometry".into(),z_low_mm:z,z_high_mm:z,sample_z_mm:z,area_mm2:None,segments:es.len()};
+        let z=sk.elevation.to_decimal_mm();let vertical=sk.plane!="XY";let (lo,hi)=if vertical{(sk.points.iter().map(|p|p.y.to_decimal_mm()).min().unwrap(),sk.points.iter().map(|p|p.y.to_decimal_mm()).max().unwrap())}else{(z,z)};
+        let evidence=DxfSectionEvidence{layer:format!("{LAYER_PREFIX}SKETCH_{}",&sha[..24]),source_id:sk.id.clone(),source_name:sk.name.clone(),source_sha256:sha,basis:if vertical{format!("committed {} sketch at fixed world axis offset; not a horizontal section or solid; sample_z_mm is minimum Z only",sk.plane)}else{"committed XY sketch linework only; not solid geometry".into()},z_low_mm:lo,z_high_mm:hi,sample_z_mm:lo,area_mm2:None,segments:es.len(),sketch_plane:vertical.then(||sk.plane.clone()),sketch_offset_mm:vertical.then_some(z)};
         sections.push(Section{evidence,edges:es});
     }
     if sections.len()>16000||sections.iter().map(|s|s.edges.len()).sum::<usize>()>LIMIT{return Err("DXF线段/图层超过容量；请选择子范围".into());}
     // Plain LINE records with WCS Z and explicit drawing units. Nothing on
     // these layers may be imported as a solid. Embedded comments document
     // interval and source hash, not a hidden extra file or engineering claim.
-    let mut out=format!("999\n{SECTION_DXF_MARKER}: model-space horizontal mid-sections / XY sketch linework; mm; NOT solid or floor plan; independent sections, not a combined plan\n0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1021\n9\n$INSUNITS\n70\n4\n9\n$MEASUREMENT\n70\n1\n0\nENDSEC\n");
+    let mut out=format!("999\n{SECTION_DXF_MARKER}: model-space horizontal mid-sections / orthogonal sketch WCS linework; mm; NOT solid or floor plan; independent sections, not a combined plan\n0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1021\n9\n$INSUNITS\n70\n4\n9\n$MEASUREMENT\n70\n1\n0\nENDSEC\n");
     out.push_str("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLTYPE\n5\n10\n330\n0\n100\nAcDbSymbolTable\n70\n1\n0\nLTYPE\n5\n11\n330\n10\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0\n0\nENDTAB\n0\nTABLE\n2\nLAYER\n5\n12\n330\n0\n100\nAcDbSymbolTable\n");
     out.push_str(&format!("70\n{}\n",sections.len()+1));
     out.push_str("0\nLAYER\n5\n13\n330\n12\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\n0\n70\n0\n62\n7\n6\nCONTINUOUS\n");
@@ -118,8 +120,9 @@ pub fn export_dxf_sections(entities:&[EngineeringEntity],sketches:&[Sketch2D])->
         let v=sec.evidence;
         out.push_str(&format!("999\nENGOS_SECTION {}\n",serde_json::to_string(&v).map_err(|e|e.to_string())?));
         for (a,b) in sec.edges{
-            let z=v.sample_z_mm.normalize();
-            out.push_str(&format!("0\nLINE\n5\n{handle:X}\n100\nAcDbEntity\n8\n{}\n100\nAcDbLine\n10\n{}\n20\n{}\n30\n{z}\n11\n{}\n21\n{}\n31\n{z}\n",v.layer,a[0].normalize(),a[1].normalize(),b[0].normalize(),b[1].normalize()));handle+=1;
+            let world=|p:Pt|match v.sketch_plane.as_deref(){Some("XZ")=>[p[0],v.sketch_offset_mm.unwrap(),p[1]],Some("YZ")=>[v.sketch_offset_mm.unwrap(),p[0],p[1]],_=>[p[0],p[1],v.sample_z_mm]}.map(|q|q.normalize());
+            let a=world(a);let b=world(b);
+            out.push_str(&format!("0\nLINE\n5\n{handle:X}\n100\nAcDbEntity\n8\n{}\n100\nAcDbLine\n10\n{}\n20\n{}\n30\n{}\n11\n{}\n21\n{}\n31\n{}\n",v.layer,a[0],a[1],a[2],b[0],b[1],b[2]));handle+=1;
         }
         evidence.push(v);
     }
