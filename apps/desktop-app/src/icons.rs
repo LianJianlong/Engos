@@ -37,6 +37,7 @@ pub enum SwIcon {
     SketchConvert,
     SketchOffset,
     SketchMirror,
+    SketchRotate,
     SketchPattern,
     SketchRelations,
     SketchSlot,
@@ -387,6 +388,11 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
             ] {
                 painter.rect(Rect::from_min_max(p(fx, fy), p(fx + 0.28, fy + 0.28)), Rounding::ZERO, col, s1);
             }
+        }
+        SwIcon::SketchRotate => {
+            painter.circle_filled(p(0.50,0.50),w*0.055,ICON_AMBER);
+            painter.add(Shape::line((0..=14).map(|i|{let a=-0.85+i as f32*0.28;p(0.50+0.32*a.cos(),0.50-0.32*a.sin())}).collect(),sblue));
+            painter.add(Shape::line(vec![p(0.18,0.27),p(0.18,0.51),p(0.39,0.42)],sblue));
         }
         SwIcon::SketchRelations => {
             painter.rect_filled(Rect::from_min_max(p(0.18, 0.22), p(0.54, 0.58)), Rounding::same(2.0), ICON_GREEN);

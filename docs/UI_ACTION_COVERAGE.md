@@ -36,3 +36,9 @@ R17K 10 scope review preview, freeze, cancel and scoped package export use seman
 - R17P 03: fixed-X and fixed-Y vertical section actions use distinguishable section/plane icon controls and independent bilingual detailed help.
 - R17Q 09: RFQ export and returned-CSV preview icon controls; same existing semantic quote confirm/cancel; local path and codes remain explicit field text.
 - R17R 11: independent alternative new-copy, preview, confirm/cancel and export are icon-only with bilingual detailed help; alternative names and history selection remain readable text.
+
+R18A adds 8 explicit bilingual keys: group, 4 independent sketch transforms and their preview/confirm/cancel. Actual original vector action controls; standard hover / Shift or Alt (Option mapping) help. Selection and numeric labels remain text. Old registry 653 -> 661 keys; not a business completion count.
+
+R18B adds 5 explicit bilingual keys: line boundary edit group, two-line fillet/chamfer and finite-boundary extend/trim. Uses original vector controls and R18A protected preview/confirm/cancel. Registry 661 -> 666, not completion percentage.
+
+R18C adds 5 explicit bilingual keys: selection-set group and 4 actions (move/copy/arbitrary-line mirror/rectangular array). 666 -> 671. Selection checkboxes are explicit geometry selection, not hidden actions; local numeric labels remain readable.

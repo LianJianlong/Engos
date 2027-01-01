@@ -1,4 +1,6 @@
 mod model;
+mod line_pair;
+mod group_transform;
 use super::*;
 use geo::{
     Area, BooleanOps, BoundingRect, Buffer, Coord, Intersects, LineString, MapCoords, MultiPolygon, Polygon,
@@ -1064,6 +1066,39 @@ fn validate_drawing(d: &mut Drawing) -> Res<()> {
     solve(&mut d.curves)?;
     Ok(())
 }
+#[derive(Clone,Debug,PartialEq)]
+struct SketchTransform {
+    delta: P,
+    pivot: P,
+    angle_deg: f64,
+    count: usize,
+    other: Option<Uuid>,
+    corner_size: f64,
+    start_endpoint: bool,
+    members: Vec<Uuid>,
+    mirror_a: P,
+    mirror_b: P,
+    rows: usize,
+    columns: usize,
+}
+impl Default for SketchTransform {
+    fn default()->Self { Self{delta:p(1000.,0.),pivot:p(0.,0.),angle_deg:90.,count:4,other:None,corner_size:100.,start_endpoint:false,members:Vec::new(),mirror_a:p(0.,0.),mirror_b:p(0.,1000.),rows:2,columns:2} }
+}
+#[derive(Clone)]
+struct SketchTransformPreview {
+    name: &'static str,
+    selection: usize,
+    input: SketchTransform,
+    before: Drawing,
+    after: Drawing,
+}
+const SKETCH_TRANSFORMS: [&str;4]=["移动草图对象","复制草图对象","旋转草图对象","草图圆周阵列"];
+const SKETCH_PAIR_EDITS: [&str;4]=["两线圆角","两线倒角","延伸至直线边界","修剪至直线边界"];
+fn is_sketch_pair_edit(name:&str)->bool { SKETCH_PAIR_EDITS.contains(&name) }
+const SKETCH_GROUP_EDITS: [&str;4]=["集合移动","集合复制","任意直线镜像","矩形草图阵列"];
+fn is_sketch_group_edit(name:&str)->bool { SKETCH_GROUP_EDITS.contains(&name) }
+fn is_sketch_transform(name:&str)->bool { SKETCH_TRANSFORMS.contains(&name)||is_sketch_pair_edit(name)||is_sketch_group_edit(name) }
+
 type FeaturePreviewKey=(Op,Option<Uuid>,u32,[u64;15],bool,bool,Uuid,u64,Option<Uuid>);
 pub(super) struct Cad {
     drawing: Drawing,
@@ -1083,6 +1118,8 @@ pub(super) struct Cad {
     points: Vec<P>,
     selected: Option<usize>,
     pending_edit: Option<&'static str>,
+    sketch_transform: SketchTransform,
+    sketch_transform_preview: Option<SketchTransformPreview>,
     axis_y: bool,
     drag: Option<(usize, usize)>,
     zoom: f32,
@@ -1127,6 +1164,8 @@ impl Default for Cad {
             points: vec![],
             selected: None,
             pending_edit: None,
+            sketch_transform: SketchTransform::default(),
+            sketch_transform_preview: None,
             axis_y: false,
             drag: None,
             zoom: 0.06,
@@ -1243,6 +1282,7 @@ impl Cad {
         self.preview = None;
         self.preview_error = None;
         self.pending_edit = None;
+        self.sketch_transform_preview = None;
         self.tool = t;
         self.points.clear();
         self.message.clear();
@@ -1582,6 +1622,9 @@ impl Cad {
                     bounds.extend_with(egui::pos2(q.x as f32, -q.y as f32));
                 }
             }
+            if self.transform_sketch_preview_current(){
+                if let Some(v)=&self.sketch_transform_preview{for c in &v.after.curves{for q in c.sample().unwrap_or_default(){bounds.extend_with(egui::pos2(q.x as f32,-q.y as f32));}}}
+            }
             if !bounds.is_finite() {
                 if let Some(corners) = target {
                     for q in corners { bounds.extend_with(egui::pos2(q.x as f32,-q.y as f32)); }
@@ -1652,6 +1695,16 @@ impl Cad {
                         Color32::from_rgb(198, 226, 248),
                         Stroke::NONE,
                     ));
+                }
+            }
+        }
+        if self.transform_sketch_preview_current(){
+            if let Some(v)=&self.sketch_transform_preview {
+                for c in &v.after.curves {
+                    if v.before.curves.iter().any(|old|old==c){continue;}
+                    if let Ok(path)=c.sample(){if path.len()>1{
+                        paint.add(egui::Shape::line(path.into_iter().map(sc).collect(),Stroke::new(2.5_f32,Color32::from_rgb(12,155,97))));
+                    }}
                 }
             }
         }
@@ -1890,6 +1943,7 @@ impl Cad {
         if !ui.ctx().wants_keyboard_input() {
             if resp.secondary_clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.pending_edit = None;
+                self.sketch_transform_preview=None;
                 self.points.clear();
                 self.tool = Pick;
                 self.drag = None;
@@ -1916,7 +1970,7 @@ impl Cad {
                 (egui::Key::D, Dim),
             ] {
                 if ui.input(|i| !i.modifiers.command && i.key_pressed(key)) {
-                    self.start(t);
+                    if self.sketch_transform_preview.is_none(){self.start(t);}else{self.message="请先确认或取消草图变换候选".into();}
                 }
             }
         }
@@ -2068,6 +2122,89 @@ impl Cad {
             }
         }
     }
+    fn transform_sketch_candidate(&self,name:&'static str)->Res<SketchTransformPreview>{
+        if is_sketch_pair_edit(name){return self.line_pair_candidate(name);}
+        if is_sketch_group_edit(name){return self.group_transform_candidate(name);}
+        let i=self.selected.ok_or("请选择独立草图图元")?;
+        let source=self.drawing.curves.get(i).ok_or("请选择独立草图图元")?;
+        if !matches!(source.kind,Line|Rect|Center|Circle|Circle3|Ellipse|Arc|Slot|ArcSlot|Poly|Spline|Path)
+            || source.rule!=Rule::Free || source.reference_id.is_some() || source.reference.is_some() ||
+            source.dimension_expr.is_some() || source.dim {
+            return Err("仅支持自由且无尺寸绑定的独立草图图元");
+        }
+        let source_path=source.sample()?;
+        if source_path.len()>4096 || self.drawing.curves.len()>2048{return Err("变换图元或草图数量超出本批范围");}
+        if self.drawing.curves.iter().enumerate().any(|(j,other)|j!=i &&
+            (other.reference_id==Some(source.id) || other.reference==Some(i) ||
+             other.pts.iter().any(|q|source.pts.iter().any(|v|near(*q,*v))))) {
+            return Err("图元仍连接或被引用；解除关联后再变换");
+        }
+        let input=self.sketch_transform.clone();
+        let translate=matches!(name,"移动草图对象"|"复制草图对象");
+        let copy=matches!(name,"复制草图对象"|"草图圆周阵列");
+        let valid_point=|q:P|q.x.is_finite()&&q.y.is_finite()&&q.x.abs()<=1e7&&q.y.abs()<=1e7;
+        if translate {
+            if !valid_point(input.delta)||len(input.delta)<=0.001{return Err("请输入非零且有限的平移量");}
+        }else if !valid_point(input.pivot)||!input.angle_deg.is_finite()||
+            input.angle_deg.abs()<=0.001||input.angle_deg.abs()>=360.{
+            return Err("旋转中心及非零旋转角必须有效，角度绝对值小于360°");
+        }
+        let count=if name=="草图圆周阵列"{
+            if !(2..=32).contains(&input.count){return Err("圆周阵列总数须在2至32之间");}
+            if input.angle_deg.abs()*(input.count-1) as f64>=360.-1e-8{return Err("圆周阵列总扫角必须小于360°，避免重复");}
+            input.count
+        }else{2};
+        let mut d=self.drawing.clone();
+        let same_path=|a:&[P],b:&[P]|a.len()==b.len()&&a.iter().all(|q|b.iter().any(|v|near(*q,*v)));
+        // A circle rotated about its own centre has unchanged geometry, regardless of polygon sample phase.
+        let circle_center=match source.kind{Circle=>Some(source.pts[0]),Circle3=>Some(arc(source.pts[0],source.pts[1],source.pts[2])?.0),_=>None};
+        if !translate&&circle_center.is_some_and(|q|near(q,input.pivot)){return Err("圆心自身旋转不会改变圆形几何");}
+        for k in 1..count{
+            let transform=|q:P|if translate{q+input.delta}else{
+                let rad=input.angle_deg.to_radians()*k as f64;
+                let (sn,cs)=rad.sin_cos(); let v=q-input.pivot;
+                input.pivot+p(v.x*cs-v.y*sn,v.x*sn+v.y*cs)
+            };
+            let mut c=source.clone();
+            if !translate&&matches!(c.kind,Rect|Center){
+                // Axis-aligned rectangle constructors cannot store rotated rectangles.
+                // Keep its actual four transformed corners as an explicit closed path.
+                c.kind=Path;c.pts=source_path.iter().copied().map(transform).collect();
+            }else{c.pts.iter_mut().for_each(|q|*q=transform(*q));}
+            if c.pts.iter().any(|q|!valid_point(*q)){return Err("变换后的图元超出工作范围");}
+            let path=c.sample()?;
+            if !translate&&same_path(&path,&source_path){return Err("变换不会改变图元轮廓");}
+            for (j,other) in d.curves.iter().enumerate(){
+                if j==i&&!copy{continue;}
+                let other_path=other.sample()?;
+                if same_path(&path,&other_path) ||
+                    (!c.construction&&!other.construction && c.pts.iter().any(|q|other.pts.iter().any(|v|near(*q,*v)))) {
+                    return Err("变换与现有图元重复或形成未审定的控制点连接");
+                }
+            }
+            if copy{c.id=Uuid::new_v4();d.curves.push(c);}
+            else{d.curves[i]=c;}
+        }
+        // Open sketches remain usable; if formed into a body the existing closed-region
+        // validator still independently rejects crossing or invalid outlines.
+        enforce_fixed_points(&self.drawing,&d)?;validate_drawing(&mut d)?;
+        Ok(SketchTransformPreview{name,selection:i,input,before:self.drawing.clone(),after:d})
+    }
+    fn transform_sketch_preview_current(&self)->bool{
+        self.sketch_transform_preview.as_ref().is_some_and(|v|self.pending_edit==Some(v.name)&&
+            self.selected==Some(v.selection)&&self.sketch_transform==v.input&&self.drawing==v.before)
+    }
+    fn confirm_sketch_transform(&mut self)->Res<()>{
+        if !self.transform_sketch_preview_current(){return Err("草图或变换参数已改变，请重新预览");}
+        let v=self.sketch_transform_preview.as_ref().unwrap().clone();
+        // Candidate was validated above; the ordinary change() may propagate shared
+        // wire endpoints and would be wrong for rigid independent transforms.
+        enforce_fixed_points(&self.drawing,&v.after)?;
+        let mut next=v.after;validate_drawing(&mut next)?;
+        let old=std::mem::replace(&mut self.drawing,next);self.push(old);
+        self.sketch_transform_preview=None;self.pending_edit=None;self.fit=true;
+        self.message="草图变换已确认，尚未应用草图版本".into();Ok(())
+    }
     fn modify(&mut self, what: &str) -> Res<()> {
         let i = self.selected.ok_or("请先在画布或列表中选择对象")?;
         let mut d = self.drawing.clone();
@@ -2215,6 +2352,83 @@ impl Cad {
                         format!("目标 · 对象 {}", i + 1)
                     })),
             );
+            if is_sketch_transform(name) {
+                if is_sketch_group_edit(name){
+                    ui.label(crate::localize::tr(ui.ctx(),"勾选完整图元集合"));
+                    egui::ScrollArea::vertical().id_salt("r18c_members").max_height(155.).show(ui,|ui|{
+                        for (i,c) in self.drawing.curves.iter().enumerate(){
+                            let mut checked=self.sketch_transform.members.contains(&c.id);
+                            let label=format!("{} {} · {}",crate::localize::tr(ui.ctx(),c.kind.title()),i+1,&c.id.to_string()[..8]);
+                            if ui.checkbox(&mut checked,label).changed(){
+                                if checked{self.sketch_transform.members.push(c.id);self.sketch_transform.members.sort();}
+                                else{self.sketch_transform.members.retain(|id|*id!=c.id);}
+                                self.selected=self.drawing.curves.iter().position(|q|self.sketch_transform.members.contains(&q.id));
+                            }
+                        }
+                    });
+                    ui.label(format!("{}",self.sketch_transform.members.len()));
+                    if name=="任意直线镜像"{
+                        number(ui,"镜像轴 A X mm",&mut self.sketch_transform.mirror_a.x,-1e7);
+                        number(ui,"镜像轴 A Y mm",&mut self.sketch_transform.mirror_a.y,-1e7);
+                        number(ui,"镜像轴 B X mm",&mut self.sketch_transform.mirror_b.x,-1e7);
+                        number(ui,"镜像轴 B Y mm",&mut self.sketch_transform.mirror_b.y,-1e7);
+                    }else{
+                        number(ui,if name=="矩形草图阵列"{"列间距 X mm"}else{"局部 ΔX mm"},&mut self.sketch_transform.delta.x,-1e7);
+                        number(ui,if name=="矩形草图阵列"{"行间距 Y mm"}else{"局部 ΔY mm"},&mut self.sketch_transform.delta.y,-1e7);
+                        if name=="矩形草图阵列"{
+                            ui.add(egui::Slider::new(&mut self.sketch_transform.rows,1..=16).text(crate::localize::tr(ui.ctx(),"行数")));
+                            ui.add(egui::Slider::new(&mut self.sketch_transform.columns,1..=16).text(crate::localize::tr(ui.ctx(),"列数")));
+                        }
+                    }
+                    ui.small(crate::localize::tr(ui.ctx(),"集合内部连接保留；外部连接须先处理"));
+                }else if is_sketch_pair_edit(name){
+                    let label=self.drawing.curves.iter().position(|c|Some(c.id)==self.sketch_transform.other)
+                        .map_or(crate::localize::tr(ui.ctx(),"选择第二直线").to_owned(),|i|format!("{} {} · {}",crate::localize::tr(ui.ctx(),"直线"),i+1,&self.drawing.curves[i].id.to_string()[..8]));
+                    egui::ComboBox::from_id_salt("r18b_pair_line").selected_text(label).show_ui(ui,|ui|{
+                        for (i,c) in self.drawing.curves.iter().enumerate(){
+                            if c.kind==Line&&Some(i)!=self.selected{
+                                ui.selectable_value(&mut self.sketch_transform.other,Some(c.id),format!("{} {} · {}",crate::localize::tr(ui.ctx(),"直线"),i+1,&c.id.to_string()[..8]));
+                            }
+                        }
+                    });
+                    if matches!(name,"两线圆角"|"两线倒角"){
+                        number(ui,if name=="两线圆角"{"圆角半径 mm"}else{"双边等退距 mm"},&mut self.sketch_transform.corner_size,0.001);
+                    }else{
+                        ui.checkbox(&mut self.sketch_transform.start_endpoint,crate::localize::tr(ui.ctx(),"修改起点（默认终点）"));
+                    }
+                    ui.small(crate::localize::tr(ui.ctx(),"第一直线为主选，第二直线以UUID绑定"));
+                }else if matches!(name,"移动草图对象"|"复制草图对象"){
+                    number(ui,"局部 ΔX mm",&mut self.sketch_transform.delta.x,-1e7);
+                    number(ui,"局部 ΔY mm",&mut self.sketch_transform.delta.y,-1e7);
+                }else{
+                    number(ui,"旋转中心 X mm",&mut self.sketch_transform.pivot.x,-1e7);
+                    number(ui,"旋转中心 Y mm",&mut self.sketch_transform.pivot.y,-1e7);
+                    ui.horizontal(|ui|{ui.label(crate::localize::tr(ui.ctx(),"旋转步进角°（逆时针为正）"));
+                        ui.add(egui::DragValue::new(&mut self.sketch_transform.angle_deg).range(-359.999..=359.999).max_decimals(3));});
+                    if name=="草图圆周阵列"{ui.add(egui::Slider::new(&mut self.sketch_transform.count,2..=32).text(crate::localize::tr(ui.ctx(),"总数")));}
+                }
+                if !is_sketch_pair_edit(name)&&!is_sketch_group_edit(name){ui.small(crate::localize::tr(ui.ctx(),"局部XY坐标 · 独立图元 · 新副本独立身份"));}
+                let ready=self.selected.is_some()&&(!is_sketch_pair_edit(name)||self.sketch_transform.other.is_some())&&(!is_sketch_group_edit(name)||!self.sketch_transform.members.is_empty());
+                if crate::icons::action_button(ui,SwIcon::ProbeSensor,"预览草图变换",ready,false).clicked(){
+                    match self.transform_sketch_candidate(name){
+                        Ok(v)=>{self.sketch_transform_preview=Some(v);self.message.clear();self.fit=true;}
+                        Err(e)=>{self.message=e.into();}
+                    }
+                }
+                let current=self.transform_sketch_preview_current();
+                if let Some(v)=&self.sketch_transform_preview {
+                    ui.label(crate::localize::tr(ui.ctx(),if current{"绿色轮廓为待确认候选，原草图未改变"}else{"候选已失效，请重新预览"}));
+                    ui.label(format!("{} → {}",v.before.curves.len(),v.after.curves.len()));
+                }
+                ui.horizontal(|ui|{
+                    if crate::icons::action_button(ui,SwIcon::CheckOk,"确认草图变换",current,false).clicked(){
+                        if let Err(e)=self.confirm_sketch_transform(){self.message=e.into();}
+                    }
+                    if crate::icons::action_button(ui,SwIcon::ClearX,"取消草图变换",true,false).clicked(){
+                        self.sketch_transform_preview=None;self.pending_edit=None;self.message.clear();self.fit=true;
+                    }
+                });
+            } else {
             match name {
                 "镜像实体" => {
                     ui.checkbox(&mut self.axis_y, crate::localize::tr(ui.ctx(),"关于 X 轴镜像（默认 Y 轴）"));
@@ -2255,6 +2469,7 @@ impl Cad {
                     self.message.clear();
                 }
             });
+            }
             ui.separator();
         }}
         if page.is_none_or(|p|p==4){
@@ -2737,6 +2952,8 @@ impl EngCraftDesktopApp {
         self.cad.selected = None;
         self.cad.drag = None;
         self.cad.editing = false;
+        self.cad.pending_edit=None;
+        self.cad.sketch_transform_preview=None;
         self.cad.undo.clear();
         self.cad.redo.clear();
         self.discard_feature();
@@ -2744,6 +2961,7 @@ impl EngCraftDesktopApp {
         self.notify("已放弃本次草图，保留上次应用版本", false);
     }
     fn cad_open(&mut self, tool: Tool) {
+        if self.cad.sketch_transform_preview.is_some(){self.cad.message="请先确认或取消草图变换候选".into();return;}
         if !self.sketch_storage_ok() { return; }
         if self.active_module != ModuleId::Sketch {
             if !self.can_leave_cad() { return; }
@@ -2853,6 +3071,42 @@ impl EngCraftDesktopApp {
                 self.cad_open(tool);
             }
         }
+        sw_ribbon_flyout_btn(ui,"r18a_sketch_transform",SwIcon::SketchRotate,"草图变换",
+            self.cad.pending_edit.is_some_and(|n|SKETCH_TRANSFORMS.contains(&n)),false,|ui|{
+            ui.horizontal(|ui|{
+                for (icon,name) in [(SwIcon::Move,"移动草图对象"),(SwIcon::Copy,"复制草图对象"),
+                    (SwIcon::SketchRotate,"旋转草图对象"),(SwIcon::RoundPattern,"草图圆周阵列")]{
+                    if crate::icons::action_button(ui,icon,name,true,self.cad.pending_edit==Some(name)).clicked(){
+                        if self.cad.sketch_transform_preview.is_some(){self.cad.message="请先确认或取消草图变换候选".into();}
+                        else{self.cad_open(Pick);self.cad.pending_edit=Some(name);}
+                    }
+                }
+            });
+        });
+        sw_ribbon_flyout_btn(ui,"r18c_group_edit",SwIcon::SketchPattern,"草图集合编辑",
+            self.cad.pending_edit.is_some_and(is_sketch_group_edit),false,|ui|{
+            ui.horizontal(|ui|{
+                for (icon,name) in [(SwIcon::Move,"集合移动"),(SwIcon::Copy,"集合复制"),
+                    (SwIcon::SketchMirror,"任意直线镜像"),(SwIcon::SketchPattern,"矩形草图阵列")]{
+                    if crate::icons::action_button(ui,icon,name,true,self.cad.pending_edit==Some(name)).clicked(){
+                        if self.cad.sketch_transform_preview.is_some(){self.cad.message="请先确认或取消草图变换候选".into();}
+                        else{self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.sketch_transform.members.clear();}
+                    }
+                }
+            });
+        });
+        sw_ribbon_flyout_btn(ui,"r18b_line_edit",SwIcon::SketchFillet,"直线边界编辑",
+            self.cad.pending_edit.is_some_and(is_sketch_pair_edit),false,|ui|{
+            ui.horizontal(|ui|{
+                for (icon,name) in [(SwIcon::SketchFillet,"两线圆角"),(SwIcon::FeatureChamfer,"两线倒角"),
+                    (SwIcon::ExtendLine,"延伸至直线边界"),(SwIcon::SketchTrim,"修剪至直线边界")]{
+                    if crate::icons::action_button(ui,icon,name,true,self.cad.pending_edit==Some(name)).clicked(){
+                        if self.cad.sketch_transform_preview.is_some(){self.cad.message="请先确认或取消草图变换候选".into();}
+                        else{self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.sketch_transform.other=None;self.cad.sketch_transform.start_endpoint=false;}
+                    }
+                }
+            });
+        });
         sw_ribbon_flyout_btn(ui, "sketch_curves_01b", SwIcon::SketchCircle, "高级曲线", false, false, |ui| {
             for tool in [Circle3, Ellipse, ArcSlot] {
                 if ui.button(crate::localize::tr(ui.ctx(),tool.title())).on_hover_text(crate::localize::tr(ui.ctx(),tool.hint())).clicked() {
@@ -2880,6 +3134,9 @@ impl EngCraftDesktopApp {
             if sw_ribbon_btn(ui, icon, name, self.cad.pending_edit == Some(name))
                 .clicked()
             {
+                if self.cad.sketch_transform_preview.is_some(){
+                    self.cad.message="请先确认或取消草图变换候选".into();continue;
+                }
                 self.cad_open(Pick);
                 self.cad.pending_edit = Some(name);
                 self.cad.axis_y = false;
@@ -2889,6 +3146,7 @@ impl EngCraftDesktopApp {
         if sw_ribbon_btn(ui, SwIcon::SketchConvert, "转换实体", false)
             .clicked()
         {
+            if self.cad.sketch_transform_preview.is_some(){self.cad.message="请先确认或取消草图变换候选".into();return;}
             self.cad_open(Pick);
             if let Some(e) = self
                 .doc
@@ -4851,8 +5109,8 @@ impl EngCraftDesktopApp{
         for (label,t) in [("智能尺寸",Dim),("几何关系",Pick),("剪裁实体",Trim)]{
             if ui.button(crate::localize::tr(ui.ctx(),label)).clicked(){self.cad_open(t);ui.close_menu();}
         }
-        for name in ["等距实体","镜像实体","草图阵列","草图圆角","草图倒角","延伸实体","分割实体"]{
-            if ui.button(crate::localize::tr(ui.ctx(),name)).clicked(){self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.axis_y=false;self.cad.reverse=false;ui.close_menu();}
+        for name in ["等距实体","镜像实体","草图阵列","草图圆角","草图倒角","延伸实体","分割实体","移动草图对象","复制草图对象","旋转草图对象","草图圆周阵列","两线圆角","两线倒角","延伸至直线边界","修剪至直线边界","集合移动","集合复制","任意直线镜像","矩形草图阵列"]{
+            if ui.button(crate::localize::tr(ui.ctx(),name)).clicked(){if self.cad.sketch_transform_preview.is_some(){self.cad.message="请先确认或取消草图变换候选".into();}else{self.cad_open(Pick);self.cad.pending_edit=Some(name);self.cad.axis_y=false;self.cad.reverse=false;if is_sketch_pair_edit(name){self.cad.sketch_transform.other=None;self.cad.sketch_transform.start_endpoint=false;}if is_sketch_group_edit(name){self.cad.sketch_transform.members.clear();}}ui.close_menu();}
         }
     }
 }
@@ -5244,4 +5502,89 @@ impl EngCraftDesktopApp{
   self.switch_module(ModuleId::Sketch);self.cad.start(Rect);self.cad.place(p(5000.,0.)).unwrap();self.cad.place(p(7000.,3000.)).unwrap();click(self,"NRM2 设计意向");click(self,"11/2 · 平板");let i=self.cad.drawing.nrm2_intent.as_mut().unwrap();i.grade="C35/45".into();i.location="L01 Zone A".into();click(self,"应用草图");click(self,"拉伸");self.cad.depth=300.;capture(self,"R17R_zh_alt_model_preview");assert!(self.cad_preview().is_some());let n=self.doc.entities.len();click(self,"✓ 确认特征  Enter");assert_eq!(self.doc.entities.len(),n+1);let id=self.doc.entities.last().unwrap().id;assert_eq!(eng_qto::measure_entity_exact(self.doc.entities.last().unwrap()).net_volume_m3,dec!(1.8));
   self.switch_module(ModuleId::Props);self.selected_id=Some(id);self.assign_material(id,mat_id.into());let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(self,&ctx,"确认批配");self.selected_tpl_idx=default_paired_templates().iter().position(|t|t.id=="tpl-nrm2-ws11-slab");self.preview_current_classification();full_click(self,&ctx,"确认批配");self.switch_module(ModuleId::Qto);click(self,"NRM2 工作项目复核");click(self,"读取选中NRM2构件");self.nrm2_test_complete_alt_plain();click(self,"预览NRM2映射");click(self,"确认NRM2映射");assert!(self.nrm2_schedule().measurement.pending.is_empty());click(self,"NRM2 钢筋模板");self.selected_id=Some(id);click(self,"读取钢筋模板构件");self.nrm2_test_complete_alt_plain_formwork();click(self,"预览钢筋模板工项");click(self,"确认钢筋模板工项");assert!(self.nrm2_schedule().extra.pending.is_empty());id
  }
+}
+
+#[test]
+fn r18a_actual_sketch_transform_buttons_preview_cancel_and_reopen(){
+    use crate::compact_ui_tests::{full_click,capture,click};
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Sketch);a.cad.start(Rect);
+    a.cad.place(p(1000.,0.)).unwrap();a.cad.place(p(1400.,200.)).unwrap();a.sidebar.pages[0]=1;
+    let id=a.cad.drawing.curves[0].id;let doc=serde_json::to_value(&a.doc).unwrap();
+    let before=a.cad.drawing.clone();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    full_click(&mut a,&ctx,"草图变换");full_click(&mut a,&ctx,"移动草图对象");a.cad.selected=Some(0);a.cad.sketch_transform.delta=p(0.,0.);
+    full_click(&mut a,&ctx,"预览草图变换");assert!(a.cad.sketch_transform_preview.is_none());assert!(a.cad.drawing==before);
+    a.cad.sketch_transform.delta=p(1000.,-250.);
+    full_click(&mut a,&ctx,"预览草图变换");assert!(a.cad.transform_sketch_preview_current());assert!(a.cad.drawing==before);
+    capture(&mut a,"R18A_zh_move_preview");
+    full_click(&mut a,&ctx,"草图变换");full_click(&mut a,&ctx,"复制草图对象");assert_eq!(a.cad.pending_edit,Some("移动草图对象"));
+    assert!(a.cad.transform_sketch_preview_current());
+    a.cad.sketch_transform.delta=p(1200.,-250.);assert!(!a.cad.transform_sketch_preview_current());
+    assert!(a.cad.confirm_sketch_transform().is_err());assert!(a.cad.drawing==before);
+    capture(&mut a,"R18A_zh_stale");
+    full_click(&mut a,&ctx,"取消草图变换");assert!(a.cad.drawing==before);
+    full_click(&mut a,&ctx,"草图变换");full_click(&mut a,&ctx,"移动草图对象");a.cad.selected=Some(0);a.cad.sketch_transform.delta=p(1000.,-250.);
+    full_click(&mut a,&ctx,"预览草图变换");full_click(&mut a,&ctx,"确认草图变换");
+    assert_eq!(a.cad.drawing.curves[0].id,id);assert_eq!(a.cad.drawing.curves[0].pts,vec![p(2000.,-250.),p(2400.,-50.)]);
+    a.cad.history(false);assert!(a.cad.drawing==before);a.cad.history(true);
+    a.cad.selected=Some(0);full_click(&mut a,&ctx,"草图变换");full_click(&mut a,&ctx,"旋转草图对象");a.cad.selected=Some(0);
+    a.cad.sketch_transform.pivot=p(0.,0.);a.cad.sketch_transform.angle_deg=30.;
+    full_click(&mut a,&ctx,"预览草图变换");capture(&mut a,"R18A_zh_rotate_preview");full_click(&mut a,&ctx,"确认草图变换");
+    let r=&a.cad.drawing.curves[0];assert_eq!(r.id,id);assert_eq!(r.kind,Path);assert_eq!(r.pts.len(),5);
+    assert!(near(r.pts[0],p(1857.0508075688772,783.4936490538902)));
+    let own=Polygon::new(LineString(r.pts.clone()),vec![]).unsigned_area();assert!((own-80000.).abs()<1e-6);
+    let region_area=a.cad.profile().unwrap().unsigned_area();println!("R18A rotated rect analytic path area {own:.12}, region clipping area {region_area:.12}");assert!((region_area-80000.).abs()<0.01);
+    a.cad.selected=Some(0);full_click(&mut a,&ctx,"草图变换");full_click(&mut a,&ctx,"复制草图对象");a.cad.selected=Some(0);a.cad.sketch_transform.delta=p(2000.,0.);
+    full_click(&mut a,&ctx,"预览草图变换");full_click(&mut a,&ctx,"确认草图变换");
+    assert_eq!(a.cad.drawing.curves.len(),2);assert_ne!(a.cad.drawing.curves[1].id,id);
+    assert!((a.cad.profile().unwrap().unsigned_area()-160000.).abs()<0.05);
+    a.cad.start(Circle);a.cad.place(p(1000.,0.)).unwrap();a.cad.place(p(1100.,0.)).unwrap();a.cad.selected=Some(2);
+    full_click(&mut a,&ctx,"草图变换");full_click(&mut a,&ctx,"草图圆周阵列");a.cad.selected=Some(2);
+    a.cad.sketch_transform.pivot=p(0.,0.);a.cad.sketch_transform.angle_deg=90.;a.cad.sketch_transform.count=4;
+    full_click(&mut a,&ctx,"预览草图变换");assert!(a.cad.transform_sketch_preview_current());assert_eq!(a.cad.drawing.curves.len(),3);
+    capture(&mut a,"R18A_zh_array_preview");a.ui_lang=UiLang::EnUs;capture(&mut a,"R18A_en_array_preview");
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"Confirm sketch transform");
+    assert_eq!(a.cad.drawing.curves.len(),6);
+    let mut ids=std::collections::HashSet::new();for c in &a.cad.drawing.curves{assert!(ids.insert(c.id));}
+    for (i,q) in [p(1000.,0.),p(0.,1000.),p(-1000.,0.),p(0.,-1000.)].into_iter().enumerate(){assert!(near(a.cad.drawing.curves[2+i].pts[0],q));assert!((a.cad.drawing.curves[2+i].measure()-200.).abs()<1e-8);}
+    let area=160000.+4.*128.*0.5*100_f64.powi(2)*(TAU/128.).sin();let final_area=a.cad.profile().unwrap().unsigned_area();println!("R18A final clipping area {final_area:.12}");assert!((final_area-area).abs()<0.05);
+    println!("R18A 2×80000 + 4×128-sided r100 circles = {area:.9} mm2");
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);a.ui_lang=UiLang::ZhCn;click(&mut a,"应用草图");
+    assert!(!a.sketch_has_draft());assert_eq!(a.cad.drawing.version,1);capture(&mut a,"R18A_zh_applied");
+    let data=pack_ecp_bundle(&a.export_snapshot()).unwrap();
+    let (_,doc)=unpack_ecp_bundle(&data).unwrap();let mut reopened=Cad::default();reopened.restore(&doc);
+    assert!(reopened.storage_error.is_none());
+    assert_eq!(reopened.drawing.id,a.cad.drawing.id);assert_eq!(reopened.drawing.version,1);
+    assert_eq!(reopened.drawing.curves.len(),a.cad.drawing.curves.len());
+    for (x,y) in reopened.drawing.curves.iter().zip(&a.cad.drawing.curves){
+        assert_eq!(x.id,y.id);assert_eq!(x.kind,y.kind);assert_eq!(x.rule,y.rule);assert_eq!(x.pts.len(),y.pts.len());
+        for (u,v) in x.pts.iter().zip(&y.pts){assert!(len(*u-*v)<1e-8,"JSON floating roundtrip differs beyond 0.01nm");}
+    }
+    assert!((reopened.profile().unwrap().unsigned_area()-final_area).abs()<0.01);
+    let output=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE").map(std::path::PathBuf::from);
+    if let Some(dir)=&output{std::fs::write(dir.join("R18A_sketch.ecp"),data).unwrap();}
+    // Export through File>Export, not a manually constructed DXF.
+    a.switch_module(ModuleId::Features);a.export_dir=std::env::temp_dir().join(format!("engos-r18a-{}",Uuid::new_v4()));
+    let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+    full_click(&mut a,&ctx,"文件");full_click(&mut a,&ctx,"导出");full_click(&mut a,&ctx,"模型水平截面 DXF（源坐标）");
+    assert_eq!(a.manager.report.as_ref().unwrap().0,"模型水平截面DXF导出");
+    let file=a.export_dir.join("model_horizontal_sections.dxf");let raw=std::fs::read_to_string(&file).unwrap();
+    let meta=raw.lines().filter_map(|s|s.strip_prefix("ENGOS_SECTION ")).map(|s|serde_json::from_str::<eng_interop::DxfSectionEvidence>(s).unwrap()).collect::<Vec<_>>();
+    assert_eq!(meta.len(),6);assert_eq!(meta.iter().map(|m|m.segments).sum::<usize>(),520);assert!(meta.iter().all(|m|m.area_mm2.is_none()));
+    capture(&mut a,"R18A_zh_dxf_export");
+    if let Some(dir)=&output{std::fs::copy(file,dir.join("R18A_sketch.dxf")).unwrap();}
+    std::fs::remove_dir_all(&a.export_dir).unwrap();
+}
+#[test]
+fn r18a_transform_rejects_fixed_reference_duplicate_and_bad_inputs(){
+    let mut c=Cad::default();c.append(Curve::new(Circle,vec![p(1000.,0.),p(1100.,0.)])).unwrap();
+    c.selected=Some(0);c.sketch_transform=SketchTransform::default();c.sketch_transform.count=5;
+    assert!(c.transform_sketch_candidate("草图圆周阵列").is_err());
+    c.sketch_transform.count=4;c.sketch_transform.pivot=p(1000.,0.);assert!(c.transform_sketch_candidate("草图圆周阵列").is_err());
+    c.sketch_transform.delta=p(f64::NAN,0.);assert!(c.transform_sketch_candidate("移动草图对象").is_err());
+    c.sketch_transform.delta=p(1000.,0.);c.append(Curve::new(Circle,vec![p(2000.,0.),p(2100.,0.)])).unwrap();
+    c.selected=Some(0);assert!(c.transform_sketch_candidate("复制草图对象").is_err());
+    let mut d=c.drawing.clone();d.curves[0].rule=Rule::Fixed;c.change(d).unwrap();
+    assert!(c.transform_sketch_candidate("移动草图对象").is_err());
+    let mut c=Cad::default();c.append(Curve::new(Line,vec![p(0.,0.),p(1000.,0.)])).unwrap();
+    c.append(Curve::new(Line,vec![p(1000.,0.),p(1000.,500.)])).unwrap();c.selected=Some(0);assert!(c.transform_sketch_candidate("移动草图对象").is_err());
 }

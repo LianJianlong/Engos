@@ -18,3 +18,9 @@ Scope: approved main through R17N, plus R17O translation sweep, R17P verified ve
 | 12 Collaboration | Same-OS account/role/lease/history/tasks, verified exact pull, selected-version offline ZIP with independent SHA receipt | Network identity/API/server, shared cross-machine ACL, bidirectional merge, digital signatures and governance |
 
 No row claims full module completion. Next priorities should be selected from missing practical workflow value, with actual source failures, not button/test counts. Strict NRM2 remains scoped to verified supported work items; unsupported work is not guessed or priced as zero.
+
+R18A candidate: selected independent free sketch geometry can be translated, copied, rotated about a local XY pivot or circularly arrayed through actual preview/cancel/confirm. Identity and version preserved as appropriate; no associative arrays, arbitrary workplane or full global constraint solver. See R18A_SKETCH_TRANSFORM_SCOPE.md.
+
+R18B candidate: true selected straight-line corner fillet/equal-setback chamfer and exact finite straight boundary extension/trim, explicit UUID and protected candidate. Does not provide arbitrary curves or indefinite boundary, general constraint solving or topology automation.
+
+R18C candidate: explicit multi-selection of complete free geometry sets, retaining internal endpoints; move/copy/mirror about arbitrary local line and rectangular row/column array. No general constraints/associative arrays or arbitrary planes. See R18C_SELECTION_SET_SCOPE.md.

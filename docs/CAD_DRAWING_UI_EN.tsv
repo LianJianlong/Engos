@@ -943,3 +943,89 @@ CAD交换后台任务运行中	CAD exchange job is already running.
 竖向剖面世界坐标超出纸面数值精度	Vertical section world coordinate exceeds paper numeric precision
 竖向剖面轮廓低于当前纸面数值分辨能力	Vertical section outline below current paper numeric resolution
 竖向剖面面积无效	Invalid vertical section area
+移动草图对象	Move sketch object
+复制草图对象	Copy sketch object
+旋转草图对象	Rotate sketch object
+草图圆周阵列	Sketch circular array
+预览草图变换	Preview sketch transform
+确认草图变换	Confirm sketch transform
+取消草图变换	Cancel sketch transform
+请选择独立草图图元	Select an independent sketch curve.
+仅支持自由且无尺寸绑定的独立草图图元	Only independent free curves without a bound dimension are supported.
+图元仍连接或被引用；解除关联后再变换	Curve is connected or referenced; remove the relation before transforming.
+请输入非零且有限的平移量	Enter a finite nonzero translation.
+旋转中心及非零旋转角必须有效，角度绝对值小于360°	Enter a valid pivot and nonzero angle below 360° in magnitude.
+圆周阵列总数须在2至32之间	Circular array total count must be between 2 and 32.
+圆周阵列总扫角必须小于360°，避免重复	Total circular array span must be below 360° to prevent duplicates.
+圆心自身旋转不会改变圆形几何	Rotating a circle about its own centre does not alter its geometry.
+变换后的图元超出工作范围	Transformed curve is outside the working range.
+变换不会改变图元轮廓	Transform would not alter the curve outline.
+变换与现有图元重复或形成未审定的控制点连接	Transform duplicates an existing curve or creates an unreviewed control-point connection.
+草图或变换参数已改变，请重新预览	Sketch or transform inputs changed; preview again.
+草图变换已确认，尚未应用草图版本	Sketch transform confirmed; sketch version not yet applied.
+局部 ΔX mm	Local ΔX mm
+局部 ΔY mm	Local ΔY mm
+旋转中心 X mm	Pivot X mm
+旋转中心 Y mm	Pivot Y mm
+旋转步进角°（逆时针为正）	Angle step ° (counterclockwise positive)
+局部XY坐标 · 独立图元 · 新副本独立身份	Local XY · independent curve · new copy identity
+绿色轮廓为待确认候选，原草图未改变	Green outline: pending candidate; original sketch unchanged.
+候选已失效，请重新预览	Candidate is stale; preview again.
+请先确认或取消草图变换候选	Confirm or cancel the pending sketch transform first.
+草图变换	Sketch transforms
+变换图元或草图数量超出本批范围	Curve or sketch size is beyond this transform scope.
+直线边界编辑	Line boundary editing
+两线圆角	Two-line fillet
+两线倒角	Two-line chamfer
+延伸至直线边界	Extend to line boundary
+修剪至直线边界	Trim to line boundary
+请选择第一条自由直线	Select the first free line.
+被修改的直线须自由且无尺寸绑定	Modified lines must be free and have no bound dimension.
+请选择第二条不同的直线	Select a different second line.
+圆倒角须两条同类型自由直线	Fillet/chamfer requires two free lines of the same construction type.
+被修改直线仍被约束引用	A modified line is still referenced by a constraint.
+圆倒角须两直线恰好共享一个端点	Fillet/chamfer requires exactly one shared endpoint.
+圆倒角公共端点必须精确重合	The common corner endpoints must coincide exactly.
+公共端点存在第三图元，不能隐式改线	A third curve is connected at the common endpoint; cannot change lines implicitly.
+两线夹角退化或接近平行	Lines form a degenerate or nearly parallel angle.
+输入有效正圆角半径或倒角退距	Enter a valid positive fillet radius or chamfer setback.
+圆倒角超过实际可用线段	Fillet/chamfer exceeds the actual available line segment.
+几何编辑结果超出工作范围	Edited geometry exceeds the working range.
+移动端点仍与其他图元连接	The endpoint is still connected to another curve.
+直线边界平行或重合	Boundary line is parallel or coincident.
+交点不在所选实际边界线段上	Intersection is not on the selected actual boundary segment.
+交点不在所选端点的向外延伸方向	Intersection is not in the outward direction of the selected endpoint.
+修剪交点须在待修剪线段内部	Trim intersection must lie inside the target segment.
+新端点处存在第三图元，需明确处理连接	A third curve exists at the new endpoint; resolve the connection explicitly.
+几何编辑将破坏已闭合轮廓	This edit would invalidate an existing closed profile.
+选择第二直线	Select second line
+圆角半径 mm	Fillet radius mm
+双边等退距 mm	Equal setbacks mm
+修改起点（默认终点）	Edit start (default end)
+第一直线为主选，第二直线以UUID绑定	First line is the main selection; second is bound by UUID
+草图集合编辑	Sketch selection-set editing
+集合移动	Move sketch set
+集合复制	Copy sketch set
+任意直线镜像	Mirror sketch set about line
+矩形草图阵列	Rectangular sketch array
+集合变换与外部图元或其他副本重复或连接	Set transform duplicates or joins external geometry or other copies.
+请选择集合中的主图元	Select a principal curve in the set.
+集合请选择1至64个图元，草图最多2048图元	Choose 1–64 curves in the set; sketch maximum 2048 curves.
+集合成员已不存在，请重新选择	A set member no longer exists; select again.
+集合成员身份重复	A set member identity is duplicated.
+集合仅支持无约束、无尺寸绑定的已核自由图元	Set editing supports verified free curves without constraints or bound dimensions.
+集合仍连接外部图元或被引用；请选完整关联轮廓	Set has external connections or references; select the entire related outline.
+镜像轴须为两个不同且有限的局部坐标点	Mirror axis requires two distinct finite local coordinate points.
+矩形阵列行列总数2至32，实际方向间距非零且有限	Rectangular array requires 2–32 cells and finite nonzero pitches in repeated directions.
+集合生成图元超过1024个上限	Set operation would create above the 1024-curve limit.
+集合变换将破坏已闭合轮廓	Set transform would invalidate an existing closed profile.
+勾选完整图元集合	Select complete curve set
+镜像轴 A X mm	Mirror axis A X mm
+镜像轴 A Y mm	Mirror axis A Y mm
+镜像轴 B X mm	Mirror axis B X mm
+镜像轴 B Y mm	Mirror axis B Y mm
+列间距 X mm	Column pitch X mm
+行间距 Y mm	Row pitch Y mm
+行数	Rows
+列数	Columns
+集合内部连接保留；外部连接须先处理	Internal connections retained; resolve external connections first.
