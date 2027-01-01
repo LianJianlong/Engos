@@ -660,3 +660,11 @@ BBS TSV 本地路径	BBS TSV local path
 导入BBS表	Import BBS table
 导出BBS空表	Export blank BBS template
 解除BBS文件绑定	Detach BBS import evidence
+WS15 加工计价	WS15 fabrication pricing
+生成WS15报价表	Generate WS15 quote rows
+预览WS15报价	Preview WS15 price
+确认WS15报价	Confirm WS15 price
+取消WS15报价	Cancel WS15 quote
+导出WS15计价	Export WS15 pricing
+导出WS15询价表	Export WS15 RFQ
+预览WS15回价	Preview WS15 returned quote

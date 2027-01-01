@@ -4,6 +4,7 @@ use std::str::FromStr;
 mod opening_review;
 mod nrm2_review;
 mod nrm2_steel_review;
+mod nrm2_steel_price;
 mod nrm2_extra_review;
 mod nrm2_price_review;
 mod manual_review;
@@ -31,6 +32,7 @@ pub(super) struct QtoCostState {
     opening:opening_review::OpeningUi,
     nrm2:nrm2_review::Nrm2Ui,
     steel:nrm2_steel_review::SteelUi,
+    steel_price:nrm2_steel_price::SteelPriceUi,
     nrm2_extra:nrm2_extra_review::ExtraUi,
     nrm2_price:nrm2_price_review::PriceUi,
     manual:manual_review::ManualUi,
@@ -48,7 +50,7 @@ impl Default for QtoCostState {
     fn default() -> Self {
         Self {
             qto_filter: String::new(),
-            opening:Default::default(),nrm2:Default::default(),steel:Default::default(),nrm2_extra:Default::default(),nrm2_price:Default::default(),
+            opening:Default::default(),nrm2:Default::default(),steel:Default::default(),steel_price:Default::default(),nrm2_extra:Default::default(),nrm2_price:Default::default(),
             manual:Default::default(),composite:Default::default(),precision:Default::default(),list_page:0,fee_editor:Default::default(),price_editor:Default::default(),
             new_fee_code: "FEE-CUSTOM".into(),
             new_fee_name: "专项措施费".into(),
@@ -344,9 +346,9 @@ impl EngCraftDesktopApp {
 
     pub(super) fn cost_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[8];
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"费用规则",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"计价依据",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(6,"NRM2 工作项计价",SwIcon::CostingBoq)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"造价汇总",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(1,"标准与币种",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(2,"费率与导出",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(3,"计费天数与附注",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"费用规则",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"计价依据",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(6,"NRM2 工作项计价",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(7,"WS15 加工计价",SwIcon::CostingBoq)];
         crate::compact_ui::tree(ui,"算价",&nodes,&mut page);self.sidebar.pages[8]=page;ui.separator();
-        if self.nrm2_active()&&page!=6{ui.small(crate::localize::tr(ui.ctx(),"旧逐构件估算，NRM2独立报价另列"));}
+        if self.nrm2_active()&&page!=6&&page!=7{ui.small(crate::localize::tr(ui.ctx(),"旧逐构件估算，NRM2独立报价另列"));}
 
         if !self.cost.carbon_authority_complete(){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"碳来源待核：仅试算，不得作为权威审计通过。"));}
         if !self.cost.carbon_issues.is_empty(){ui.small(crate::localize::tr_message(ui.ctx(),format!("碳估算待核 {} 项",self.cost.carbon_issues.len())));}
@@ -357,6 +359,7 @@ impl EngCraftDesktopApp {
         if page==4{self.fee_rule_panel(ui);return;}
         if page==5{self.price_basis_panel(ui);return;}
         if page==6{self.nrm2_price_panel(ui);return;}
+        if page==7{self.steel_price_panel(ui);return;}
         if page==3{
           let cfg=&self.doc.costing_config;
           ui.small(crate::localize::tr(ui.ctx(),if cfg.follow_schedule{"按旧构件时段计费"}else{"采用固定计费天数"}));

@@ -91,3 +91,5 @@ R22C: All-active independent instance clearance (2–64) explicit positive thres
 
 - R24A: module 08 WS15 scoped fabrication mapping (selected member, preview, confirm, cancel, member UUID locate, editable export); action help in Chinese and English. Work group collapse labels, quantity and text inputs remain text. Broader WS15 geometry/erection/pricing are not supported.
 - R24B: module 08 WS11 BBS file import, blank editable TSV export, explicit file evidence detach; existing confirm/cancel controls remain. Original UTF-8 bytes + SHA and UUID verified on reopened ECP. Arbitrary spreadsheets/macros/other file schemas are not supported.
+- R25A: module 09 independent WS15 quote rows, preview/confirm/cancel/export. Actual explicit all-in or four-component direct rate and source/date/currency/quantity binding; no implied amount, incomplete scope and formal WS11 boundaries stay separate.
+- R25B: local original WS15 RFQ TSV export/returned candidate preview; strict file/project/registered scope/member quantity/hash validation, confirm/cancel via existing WS15 actions. Historical price-only comparison on identical current quantity basis, not contractual VO.
