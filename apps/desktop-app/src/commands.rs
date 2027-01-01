@@ -141,7 +141,7 @@ impl EngCraftDesktopApp {
             });
             ui.menu_button(crate::localize::tr(ui.ctx(),"导出"), |ui| {
                 action!(ui, "工程图出图检查", self.inspect_sheet());
-                action!(ui, "工程图 A3 SVG", self.export_sheet(true));
+                if self.drawing.is_a3_paper(){action!(ui, "工程图 A3 SVG", self.export_sheet(true));}else{action!(ui, "工程图 SVG", self.export_sheet(true));}
                 action!(ui, "工程图 DXF", self.export_sheet(false));
                 ui.menu_button(crate::localize::tr(ui.ctx(),"高级 CAD 交换"), |ui| self.exchange_menu(ui));
                 for (label, fmt) in [

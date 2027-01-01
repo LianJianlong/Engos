@@ -66,6 +66,8 @@ pub enum SwIcon {
     ProjectedView,
     DetailCircleView,
     NoteAnnotation,
+    LinkedLeader,
+    TechDrawKernel,
     BalloonCallout,
     CenterlineMark,
     GdtTolerance,
@@ -502,6 +504,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: SwIcon) {
             painter.circle_stroke(p(0.42, 0.56), w * 0.26, sblue);
             painter.circle(p(0.72, 0.28), w * 0.16, ICON_AMBER_LIGHT, sb);
             painter.line_segment([p(0.56, 0.42), p(0.62, 0.36)], sblue);
+        }
+        SwIcon::TechDrawKernel => {
+            painter.rect(Rect::from_min_max(p(0.13,0.12),p(0.85,0.88)),Rounding::same(1.0),Color32::WHITE,s1);
+            painter.circle_stroke(p(0.42,0.50),w*0.21,sblue);for y in [0.36,0.64]{painter.line_segment([p(0.62,y),p(0.79,y)],sb);}
+            painter.line_segment([p(0.22,0.82),p(0.72,0.18)],Stroke::new(1.4_f32,ICON_GREEN));
+        }
+        SwIcon::LinkedLeader => {
+            painter.rect(Rect::from_min_max(p(0.39,0.12),p(0.90,0.48)), Rounding::same(1.0), ICON_AMBER_LIGHT,sb);
+            painter.line_segment([p(0.22,0.82),p(0.39,0.30)],sblue);
+            painter.line_segment([p(0.22,0.82),p(0.15,0.62)],sblue);painter.line_segment([p(0.22,0.82),p(0.40,0.70)],sblue);
+            painter.line_segment([p(0.48,0.30),p(0.82,0.30)],sb);
         }
         SwIcon::NoteAnnotation => {
             painter.rect(Rect::from_min_max(p(0.16, 0.16), p(0.84, 0.84)), Rounding::same(2.0), Color32::from_rgb(254, 249, 195), s1);

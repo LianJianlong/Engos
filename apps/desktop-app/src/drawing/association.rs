@@ -10,6 +10,8 @@ pub(super) type ExactPoint=[FixedLength;2];
 pub(super) struct BoundVertex {
     source_sha:String,
     source_revision:u32,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    projection_sha:Option<String>,
     section_level:Option<u32>,
     captured:ExactPoint,
     local:ExactPoint,
@@ -18,6 +20,7 @@ pub(super) struct BoundVertex {
 impl BoundVertex{pub(super) fn revision(&self)->u32{self.source_revision}}
 pub(super) struct ExactHit {
     source_sha:String,
+    projection_sha:Option<String>,
     section_level:Option<u32>,
     origin:ExactPoint,
     min:ExactPoint,
@@ -92,16 +95,23 @@ impl ExactHit {
             let p=frame.paper(point(*q));
             frame.window.expand(0.001).contains(p)&&lines.iter().flatten().any(|v|v.distance(p)<=0.025)
         }).collect::<Vec<_>>();
-        Some(Self{source_sha:eng_bundle::model_geometry_sha256(e),section_level:if frame.kind==View::Section{Some(s.level.to_bits())}else if frame.kind.vertical_section(){s.vertical_level.map(f32::to_bits)}else{None},origin,min,max,vertices})
+        Some(Self{source_sha:eng_bundle::model_geometry_sha256(e),projection_sha:None,section_level:if frame.kind==View::Section{Some(s.level.to_bits())}else if frame.kind.vertical_section(){s.vertical_level.map(f32::to_bits)}else{None},origin,min,max,vertices})
+    }
+    pub(super) fn from_techdraw(e:&EngineeringEntity,frame:FrameView,s:&Sheet,points:&[[f64;2]],projection_sha:String)->Option<Self>{
+        let (x,y,z)=(e.origin.x.as_nm(),e.origin.y.as_nm(),e.origin.z.as_nm());let origin=project(frame.kind,x,y,z)?;
+        let end=project(frame.kind,x.checked_add(e.dims.length.as_nm())?,y.checked_add(e.dims.width.as_nm())?,z.checked_add(e.dims.height.as_nm())?)?;let (min,max)=range(origin,end);
+        let vertices=points.iter().filter_map(|p|{let q=[fp(local_nm(p[0])?),fp(local_nm(p[1])?)];frame.window.expand(0.001).contains(frame.paper(point(q))).then_some(q)}).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        Some(Self{source_sha:eng_bundle::model_geometry_sha256(e),projection_sha:Some(projection_sha),section_level:if frame.kind==View::Section{Some(s.level.to_bits())}else if frame.kind.vertical_section(){s.vertical_level.map(f32::to_bits)}else{None},origin,min,max,vertices})
     }
     fn capture(&self,q:ExactPoint,revision:u32)->Option<BoundVertex>{
         let local=sub(q,self.origin)?;
-        let corner=if (q[0]==self.min[0]||q[0]==self.max[0])&&(q[1]==self.min[1]||q[1]==self.max[1]){
+        let corner=if self.projection_sha.is_none()&&(q[0]==self.min[0]||q[0]==self.max[0])&&(q[1]==self.min[1]||q[1]==self.max[1]){
             Some([q[0]==self.max[0],q[1]==self.max[1]])
         }else{None};
-        Some(BoundVertex{source_sha:self.source_sha.clone(),source_revision:revision,section_level:self.section_level,captured:q,local,corner})
+        Some(BoundVertex{source_sha:self.source_sha.clone(),source_revision:revision,projection_sha:self.projection_sha.clone(),section_level:self.section_level,captured:q,local,corner})
     }
     fn current(&self,b:&BoundVertex)->Option<ExactPoint>{
+        if b.projection_sha!=self.projection_sha{return None;}
         let q=if let Some(c)=b.corner{[if c[0]{self.max[0]}else{self.min[0]},if c[1]{self.max[1]}else{self.min[1]}]}else{add(self.origin,b.local)?};
         self.vertices.contains(&q).then_some(q)
     }
@@ -133,7 +143,7 @@ impl Scene {
         let Some(binding)=&a.binding else{return false;};
         self.exact_hit(a).is_none_or(|h|h.source_sha!=binding.source_sha||h.section_level!=binding.section_level||h.current(binding).is_none())
     }
-    pub(super) fn stale_mark(&self,m:&Mark)->bool{m.kind==Tool::Dim&&m.anchors.iter().any(|a|self.stale(a))}
+    pub(super) fn stale_mark(&self,m:&Mark)->bool{(m.kind==Tool::Dim&&m.anchors.iter().any(|a|self.stale(a)))||(m.kind==Tool::LeaderNote&&(m.anchors.len()!=1||m.anchors.iter().any(|a|a.binding.is_none()||a.entity.is_none()||self.stale(a))))}
     pub(super) fn manual_anchor(&self,p:Pos2)->Option<Anchor>{
         let f=self.views.iter().find(|v|v.window.contains(p))?;
         Some(Anchor{view:f.kind,entity:None,xy:f.model(p).into(),binding:None})
@@ -433,6 +443,24 @@ mod tests{
         let pos=page.min+paper.to_vec2()*(page.width()/420.);
         let _=run(a,vec![egui::Event::PointerMoved(pos)]);
         for pressed in [true,false]{let _=run(a,vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
+    }
+    #[test]
+    fn r18k_actual_linked_leader_real_canvas_source_reselect_and_frozen_history(){
+        use crate::compact_ui_tests::{full_click,capture_context};
+        let mut a=app();let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        a.drawing.sheet.author="Reviewer".into();a.drawing.note="Wall corner".into();let original=a.drawing.sheet.clone();
+        let sc=scene(&a);let f=sc.frame(View::Top).unwrap();let b=bounds(&a.doc.entities[0],View::Top);let tip=f.paper(b.left_top());let label=tip+vec2(25.,-10.);
+        click_ribbon_labels(&mut a,&["关联引线"]);assert_eq!(a.drawing.tool,Tool::LeaderNote);r08_canvas_pick(&mut a,f.paper(b.center()));assert!(a.drawing.anchors.is_empty());r08_canvas_pick(&mut a,tip);assert_eq!(a.drawing.anchors.len(),1);assert!(a.drawing.anchors[0].binding.is_some());
+        r08_canvas_pick(&mut a,tip);assert_eq!(a.drawing.sheet,original);assert!(a.drawing.has_pending_edit());capture_context(&mut a,&ctx,"R18K_zh_invalid_label");a.drawing.cancel_tool();assert_eq!(a.drawing.sheet,original);
+        click_ribbon_labels(&mut a,&["关联引线"]);r08_canvas_pick(&mut a,tip);r08_canvas_pick(&mut a,label);assert_eq!(a.drawing.sheet.marks.len(),1,"{}",a.drawing.message);let m=a.drawing.sheet.marks[0].clone();assert_eq!(m.kind,Tool::LeaderNote);assert_eq!(m.anchors[0].entity,Some(a.doc.entities[0].id));assert!(scene(&a).leader_geometry(&m).is_some());assert!(a.sheet_issues().is_empty(),"{:?}",a.sheet_issues());capture_context(&mut a,&ctx,"R18K_zh_linked_leader");
+        let old_model=a.doc.entities.clone();a.drawing.group=4;a.drawing.issue_purpose="Leader original".into();full_click(&mut a,&ctx,"预览发图快照");assert!(a.drawing.issue_preview.is_some(),"{}",a.drawing.message);full_click(&mut a,&ctx,"确认冻结快照");let frozen=a.drawing.issue_book.records[0].clone();assert!(frozen.svg.contains("engos-linked-leaders"));assert!(frozen.dxf.contains("ENGOS_LINKED_LEADER"));
+        if let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE"){let d=std::path::PathBuf::from(dir);std::fs::write(d.join("R18K_original.svg"),&frozen.svg).unwrap();std::fs::write(d.join("R18K_original.dxf"),&frozen.dxf).unwrap();}
+        let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();let mut reopened=EngCraftDesktopApp::blank();reopened.replace_document(doc);assert_eq!(reopened.drawing.sheet.marks[0],m);assert_eq!(reopened.drawing.issue_book.records[0],frozen);
+        a.doc.entities[0].dims=ExactDimension3D::from_mm(4500,2000,300);a.recompute_all();assert!(scene(&a).stale_mark(&m));assert!(scene(&a).leader_evidence.is_empty());assert!(!a.sheet_issues().is_empty());a.drawing.group=4;full_click(&mut a,&ctx,"预览发图快照");assert!(a.drawing.issue_preview.is_none());capture_context(&mut a,&ctx,"R18K_zh_stale_rejected");assert_eq!(a.drawing.issue_book.records[0],frozen);
+        a.drawing.group=2;a.drawing.selected=Some(0);click_palette(&mut a,"重新取点关联引线");assert!(a.drawing.replace_dimension.is_some());a.drawing.cancel_tool();assert_eq!(a.drawing.sheet.marks[0],m);
+        a.drawing.selected=Some(0);click_palette(&mut a,"重新取点关联引线");let sc=scene(&a);let f=sc.frame(View::Top).unwrap();let b=bounds(&a.doc.entities[0],View::Top);let p=f.paper(b.left_top());r08_canvas_pick(&mut a,p);r08_canvas_pick(&mut a,p+vec2(25.,-10.));assert_eq!(a.drawing.sheet.marks.len(),1);assert!(!scene(&a).stale_mark(&a.drawing.sheet.marks[0]));assert_eq!(a.drawing.issue_book.records[0],frozen);assert_ne!(a.doc.entities,old_model);a.ui_lang=UiLang::EnUs;let ec=egui::Context::default();install_solidworks_theme(&ec);capture_context(&mut a,&ec,"R18K_en_reselected");
+        if let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE"){let d=std::path::PathBuf::from(dir);let s=scene(&a);std::fs::write(d.join("R18K_reviewed.svg"),s.svg()).unwrap();std::fs::write(d.join("R18K_reviewed.dxf"),s.dxf()).unwrap();std::fs::write(d.join("R18K_reviewed.ecp"),pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();}
+        println!("Actual leader UI: unique real projected vertex, invalid label and cancellation preserve mark, frozen SVG/DXF & ECP, geometry edit invalidates, reselect uses new source without overwriting archive.");
     }
     #[test]
     fn r08_actual_canvas_anchor_continue_or_cancel(){

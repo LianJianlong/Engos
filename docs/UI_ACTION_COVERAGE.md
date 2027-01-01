@@ -44,3 +44,7 @@ R18B adds 5 explicit bilingual keys: line boundary edit group, two-line fillet/c
 R18C adds 5 explicit bilingual keys: selection-set group and 4 actions (move/copy/arbitrary-line mirror/rectangular array). 666 -> 671. Selection checkboxes are explicit geometry selection, not hidden actions; local numeric labels remain readable.
 
 R18D adds 2 explicit bilingual keys: actual solid intersection and confirm/consume. 671 -> 673. Actual original vector action controls and standard hover / Shift or Alt help; source-coordinate physical evidence separate from formal BOQ.
+
+R18H–K add fourteen explicit bilingual actions for independent layout, PDF export/archive, physical paper size and exact linked leader notes (including apply/cancel/reselect). Each uses icon-only controls with ordinary hover and Shift/Alt detailed help. Selection labels and physically meaningful numbers stay readable; not a claim of full CAD drawing capability.
+
+R18L adds five original icon-only bilingual action-help entries for the genuine optional local FreeCAD TechDraw compute/review/cancel pipeline and explicit native projection restoration. The current supported end-to-end business scope is one verified native solid; no blanket claim of complete FreeCAD functionality.

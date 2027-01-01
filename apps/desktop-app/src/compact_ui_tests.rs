@@ -611,3 +611,138 @@ fn r18g_actual_grid_icon_hover_shift_option_release(){
     }
     assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
 }
+
+#[test]
+fn r18h_actual_independent_layout_icon_hover_shift_option_release(){
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Drawing2D);
+    let doc=serde_json::to_value(&a.doc).unwrap();
+    for en in [false,true]{
+        a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};
+        for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+        let h=crate::action_help::lookup("独立视图布置",en).unwrap();
+        assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.title.into()));
+        let p=crate::action_help::test_position(&ctx,"独立视图布置").unwrap();
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());
+        for _ in 0..20{let _=step(&mut a,vec![],Default::default());}
+        let normal=step(&mut a,vec![],Default::default());let l=labels(&normal);
+        assert!(l.contains(&h.title.into()),"hover en={en}, {p:?}, labels={l:?}; current {:?}; pointer {:?}; layer {:?}",crate::action_help::test_position(&ctx,"独立视图布置"),ctx.input(|i|i.pointer.hover_pos()),ctx.layer_id_at(p));
+        assert!(!l.contains(&h.steps.into()));
+        let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}
+        let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);
+        for key in [h.function,h.steps,h.example]{assert!(l.contains(&key.into()),"missing tooltip {key}: {l:?}");}
+        dump(&ctx,detailed,if en{"R18H_en_option_help"}else{"R18H_zh_shift_help"});
+        let l=labels(&step(&mut a,vec![],Default::default()));assert!(!l.contains(&h.steps.into()));
+    }
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+}
+
+#[test]
+fn r18i_actual_pdf_group_icon_hover_shift_option_release(){
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Drawing2D);
+    let doc=serde_json::to_value(&a.doc).unwrap();
+    for en in [false,true]{
+        a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};
+        for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+        let h=crate::action_help::lookup("PDF图纸",en).unwrap();
+        assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.title.into()));
+        let p=crate::action_help::test_position(&ctx,"PDF图纸").unwrap();
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());
+        for _ in 0..20{let _=step(&mut a,vec![],Default::default());}
+        let normal=step(&mut a,vec![],Default::default());let l=labels(&normal);
+        assert!(l.contains(&h.title.into()),"hover en={en}, {p:?}, labels={l:?}; current {:?}; pointer {:?}; layer {:?}",crate::action_help::test_position(&ctx,"PDF图纸"),ctx.input(|i|i.pointer.hover_pos()),ctx.layer_id_at(p));
+        assert!(!l.contains(&h.steps.into()));
+        let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}
+        let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);
+        for key in [h.function,h.steps,h.example]{assert!(l.contains(&key.into()),"missing tooltip {key}: {l:?}");}
+        dump(&ctx,detailed,if en{"R18I_en_option_help"}else{"R18I_zh_shift_help"});
+        let l=labels(&step(&mut a,vec![],Default::default()));assert!(!l.contains(&h.steps.into()));
+    }
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+}
+
+#[test]
+fn r18j_actual_paper_size_icon_hover_shift_option_release(){
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Drawing2D);
+    let doc=serde_json::to_value(&a.doc).unwrap();
+    for en in [false,true]{
+        a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};
+        for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+        let h=crate::action_help::lookup("图纸幅面",en).unwrap();
+        assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.title.into()));
+        let p=crate::action_help::test_position(&ctx,"图纸幅面").unwrap();
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());
+        for _ in 0..20{let _=step(&mut a,vec![],Default::default());}
+        let normal=step(&mut a,vec![],Default::default());let l=labels(&normal);
+        assert!(l.contains(&h.title.into()),"hover en={en}, {p:?}, labels={l:?}; current {:?}; pointer {:?}; layer {:?}",crate::action_help::test_position(&ctx,"图纸幅面"),ctx.input(|i|i.pointer.hover_pos()),ctx.layer_id_at(p));
+        assert!(!l.contains(&h.steps.into()));
+        let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}
+        let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);
+        for key in [h.function,h.steps,h.example]{assert!(l.contains(&key.into()),"missing tooltip {key}: {l:?}");}
+        dump(&ctx,detailed,if en{"R18J_en_option_help"}else{"R18J_zh_shift_help"});
+        let l=labels(&step(&mut a,vec![],Default::default()));assert!(!l.contains(&h.steps.into()));
+    }
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+}
+
+#[test]
+fn r18k_actual_linked_leader_icon_hover_shift_option_release(){
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Drawing2D);
+    let doc=serde_json::to_value(&a.doc).unwrap();
+    for en in [false,true]{
+        a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};
+        for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+        let h=crate::action_help::lookup("关联引线",en).unwrap();
+        assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.title.into()));
+        let p=crate::action_help::test_position(&ctx,"关联引线").unwrap();
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());
+        for _ in 0..20{let _=step(&mut a,vec![],Default::default());}
+        let normal=step(&mut a,vec![],Default::default());let l=labels(&normal);
+        assert!(l.contains(&h.title.into()),"hover en={en}, {p:?}, labels={l:?}; current {:?}; pointer {:?}; layer {:?}",crate::action_help::test_position(&ctx,"关联引线"),ctx.input(|i|i.pointer.hover_pos()),ctx.layer_id_at(p));
+        assert!(!l.contains(&h.steps.into()));
+        let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}
+        let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);
+        for key in [h.function,h.steps,h.example]{assert!(l.contains(&key.into()),"missing tooltip {key}: {l:?}");}
+        dump(&ctx,detailed,if en{"R18K_en_option_help"}else{"R18K_zh_shift_help"});
+        let l=labels(&step(&mut a,vec![],Default::default()));assert!(!l.contains(&h.steps.into()));
+    }
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+}
+
+#[test]
+fn r18l_actual_techdraw_icon_hover_shift_option_release(){
+    let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Drawing2D);
+    let doc=serde_json::to_value(&a.doc).unwrap();
+    for en in [false,true]{
+        a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);
+        let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();
+        let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};
+        for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+        let h=crate::action_help::lookup("FreeCAD TechDraw真实投影",en).unwrap();
+        assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.title.into()));
+        let p=crate::action_help::test_position(&ctx,"FreeCAD TechDraw真实投影").unwrap();
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());
+        let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());
+        for _ in 0..20{let _=step(&mut a,vec![],Default::default());}
+        let normal=step(&mut a,vec![],Default::default());let l=labels(&normal);
+        assert!(l.contains(&h.title.into()),"hover en={en}, {p:?}, labels={l:?}; current {:?}; pointer {:?}; layer {:?}",crate::action_help::test_position(&ctx,"FreeCAD TechDraw真实投影"),ctx.input(|i|i.pointer.hover_pos()),ctx.layer_id_at(p));
+        assert!(!l.contains(&h.steps.into()));
+        let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}
+        let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);
+        for key in [h.function,h.steps,h.example]{assert!(l.contains(&key.into()),"missing tooltip {key}: {l:?}");}
+        dump(&ctx,detailed,if en{"R18L_en_option_help"}else{"R18L_zh_shift_help"});
+        let l=labels(&step(&mut a,vec![],Default::default()));assert!(!l.contains(&h.steps.into()));
+    }
+    assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
+}

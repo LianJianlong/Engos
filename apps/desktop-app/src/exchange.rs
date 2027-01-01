@@ -27,7 +27,7 @@ fn fixed(n: f64) -> FixedLength {
     FixedLength::from_nm((n * 1e6).round() as i128)
 }
 
-fn serialize(e: &EngineeringEntity) -> Result<Value, String> {
+pub(super) fn serialize(e: &EngineeringEntity) -> Result<Value, String> {
     let origin = [e.origin.x, e.origin.y, e.origin.z].map(mm);
     let mut mesh = None;
     if let Some(data) = e.property_overrides.get(MESH) {

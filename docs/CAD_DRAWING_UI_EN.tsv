@@ -1091,3 +1091,95 @@ Y反向	Reverse Y
 实际材料层体平移，检查阵列成员相交；原件不变，新构件独立待赋码、无施工绑定或商业审核。	Translate actual material layers and check member overlap; preserve original, new independent entities await classification with no inherited schedule or commercial review.
 矩形实体阵列原件几何已变化或缺失；副本须重新复核	Rectangular pattern source changed or is missing; review the copies again.
 矩形阵列来源NRM2设计意向无效	Rectangular pattern source NRM2 design intent invalid.
+独立视图布置候选：确认前不修改工作图	Independent view layout candidate: working drawing unchanged before confirmation.
+比例和XY偏移均为纸面设置；不改变实际模型尺寸。独立视图不承诺投影对齐。	Scale and XY offsets are paper-space settings only; actual model dimensions stay unchanged. Independently placed views do not imply projection alignment.
+恢复图纸比例与居中	Inherit sheet scale and center
+纸面 X / mm	Paper X / mm
+纸面 Y / mm	Paper Y / mm
+当前为纸面候选，原图尚未修改	Paper-space candidate; original drawing unchanged.
+先明确插入支持的模型投影视图	Insert a supported model projection first.
+独立视图布置来源已变化；原图不变，请取消后重新开始	Layout source changed; original drawing unchanged. Cancel before restarting.
+选定视图不支持独立布置	Selected view does not support independent layout.
+独立比例或纸面偏移超出支持范围	Independent scale or paper offset outside supported range.
+此视图存在非精确关联标注；先独立复核并重建标注，再调整布置	View contains annotations without exact association; review and recreate them before adjusting layout.
+视图布置未变化	View layout unchanged.
+关联尺寸真值或来源改变，禁止布置确认	Exact dimension or source changed; layout confirmation blocked.
+没有待确认视图布置	No pending view layout.
+独立视图布置参数已变化；请重新预览	View layout parameters changed; preview again.
+已确认独立视图布置，模型与尺寸源不变	Independent view layout confirmed; model and measurement sources unchanged.
+投影视图独立布置参数无效	Invalid independent projection layout parameters.
+冻结时同时保存原始PDF	Store original PDF when freezing
+含冻结原始PDF	Contains frozen original PDF
+此历史快照没有原始PDF，不补造历史	This historical snapshot has no original PDF; history is not fabricated.
+PDF 冻结选择已变化，须重新预览	PDF freeze selection changed; preview again.
+PDF 快照摘要或字体依据不一致	PDF snapshot hash or font basis mismatch.
+PDF 冻结档案超界	Frozen PDF archive exceeds limits.
+PDF 冻结档案编码无效	Invalid frozen PDF encoding.
+PDF 字节无效或超出大小限制	Invalid PDF bytes or size limit exceeded.
+PDF 指定字体不可读取	The specified PDF font cannot be read.
+PDF 需要覆盖全部标签的本机 Noto Sans CJK SC / Noto Sans SC 字体；未生成不完整图纸	PDF requires a local Noto Sans CJK SC / Noto Sans SC font covering every label; no incomplete drawing created.
+PDF 页数超出图纸册范围	PDF page count exceeds the drawing book limit.
+SVG 纸面源无效	Invalid SVG paper-space source.
+当前 PDF 支持真实 A3 纸面；图幅异常	PDF currently supports actual A3 paper; invalid page size.
+SVG 转 PDF 失败；未生成文件	SVG to PDF failed; no file created.
+PDF 图幅无效	Invalid PDF paper size.
+PDF 矢量绘制失败	PDF vector rendering failed.
+PDF 输出已存在且字节不同；未覆盖	PDF output exists with different bytes; not overwritten.
+PDF 文件复核不一致	PDF file readback differs.
+图纸册PDF需要每张唯一非空图号	Drawing-book PDF needs a unique nonempty number for every sheet.
+PDF 已写入并核对字节；按实际大小100%打印，勿适合纸张	PDF written and bytes verified; print Actual Size 100%, not fit to page.
+工程图PDF工作导出	Working drawing PDF export
+工作输出，非冻结发图或专业签章	Working output; not a frozen issue or professional certification.
+工程图PDF导出阻断	Drawing PDF export blocked
+图纸幅面候选：确认前不修改工作图	Paper-size candidate: working drawing unchanged before confirmation.
+空白标准图框 · 明确插入模型视图或编辑标题栏	Blank standard frame: insert model views explicitly or edit title block.
+横向图幅	Landscape paper
+A系列横向真实尺寸，固定纸面边距；明确比例保持，自动比例按新窗口计算。	Actual A-series landscape dimensions and fixed paper margins; explicit scale retained, automatic scale recalculated for new window.
+历史图框仅允许原A3幅面	Legacy frame supports its original A3 size only.
+历史图框仅允许原A3幅面；可新建独立标准图纸	Legacy frame retains original A3 size; create a new standard sheet instead.
+图纸幅面来源已变化；原图不变，请取消后重新开始	Paper-size source changed; original sheet unchanged. Cancel before restarting.
+图纸幅面未变化	Paper size unchanged.
+图纸含非精确关联标注；先独立复核并重建标注，再调整幅面	Sheet contains non-exact associated annotations; review and recreate them before paper-size changes.
+关联尺寸真值或来源改变，禁止幅面确认	Exact dimension or source changed; paper-size confirmation blocked.
+没有待确认图纸幅面	No pending paper-size candidate.
+图纸幅面参数已变化；请重新预览	Paper-size parameters changed; preview again.
+已确认标准图纸幅面，旧冻结档案不变	Standard paper size confirmed; old frozen records unchanged.
+图纸状态或图幅字段异常，禁止覆盖原档案	Invalid drawing state or paper field; original archive protected.
+当前 PDF 支持已核 A 系列横向纸面；图幅异常	PDF supports verified A-series landscape paper; invalid page format.
+先选实际轮廓顶点，再选同一视图内的引线文字位置	Select a real contour vertex, then place leader text within the same view.
+1/2 · 选取真实轮廓顶点	1/2 · Select real contour vertex
+2/2 · 点击放置关联引线	2/2 · Place linked leader
+引线文字须位于同一视图且不覆盖锚点；原候选保留	Leader label must remain in the same view without covering its anchor. Candidate retained.
+{} 条关联引线来源变化，禁止正式出图；须重新取点	{0} linked leader sources changed; formal issue blocked. Reselect anchors.
+引线来源待复核；原冻结图不变	Leader source needs review; frozen drawing unchanged.
+第 {} 条关联引线来源变化，须重新取点	Linked leader {0}: source changed; reselect its anchor.
+关联引线	Linked leader
+FreeCAD TechDraw真实投影	FreeCAD TechDraw projection
+本机可选FreeCAD运行时，单一真实构件；不使用网络或自动安装。	Optional local FreeCAD runtime for one actual component; no network or automatic installation.
+FreeCAD模块目录	FreeCAD module directory
+不插入剖面	No section
+世界Z水平剖面	World Z horizontal section
+世界X竖向剖面	World X vertical section
+世界Y竖向剖面	World Y vertical section
+显示TechDraw隐藏线	Show TechDraw hidden lines
+正在运行本机TechDraw	Running local TechDraw
+实际图线候选；确认前工作图不变	Actual linework candidate; working drawing unchanged before confirmation.
+TechDraw候选：确认前不修改工作图	TechDraw candidate: working drawing unchanged before confirmation.
+当前为单构件TechDraw真实图线；跨构件遮挡仍未核验。	Actual single-component TechDraw projection; cross-component occlusion is not verified.
+明确恢复原生核验轮廓；外部关联标注须复核	Native verified outline explicitly restored; review external annotations.
+TechDraw来源范围已变化：仅支持原单一实际构件	TechDraw source scope changed: only the original single verified component is supported.
+TechDraw来源或快照校验失效；请重新计算，不自动使用旧图线	TechDraw source or snapshot check failed; recompute, no automatic reuse of old curves.
+TechDraw实体或投影数据未通过独立范围校验	TechDraw solid/projection failed independent scope validation.
+TechDraw本批仅支持单构件正投影及轴向真实剖切	TechDraw supports one solid's orthographic projection and actual axis-aligned sections in this scope.
+TechDraw剖切位置已变化；须重新计算实际剖面	TechDraw section location changed; recompute the actual section.
+TechDraw候选来源变化；原图不变，请取消重试	TechDraw candidate source changed; original drawing unchanged. Cancel and restart.
+TechDraw真实图线不能完整放入图框；调整范围/比例后重试	Actual TechDraw curves do not fit; adjust scope/scale and retry.
+已确认真实TechDraw图线；旧关联须复核，原冻结版不变	Real TechDraw curves confirmed; review old bindings. Frozen originals unchanged.
+TechDraw本批请选择且仅选择一个已核真实构件；不声称跨构件遮挡求解	Select exactly one verified actual component for TechDraw; cross-component occlusion is not claimed.
+TechDraw需要可用本机FreeCAD Python及模块绝对路径；未生成替代图线	TechDraw requires usable local FreeCAD Python and absolute module paths; no substitute linework was generated.
+TechDraw已取消、超时或输出超过限制；原工作图不变	TechDraw cancelled, timed out or exceeded output limit; working drawing unchanged.
+TechDraw参数变化；请重新计算	TechDraw parameters changed; recompute.
+TechDraw投影点超出已核实体范围	TechDraw projection point exceeds verified component bounds.
+TechDraw投影外界与已核源尺寸不一致	TechDraw silhouette bounds differ from verified source dimensions.
+原生源未验证此剖切位置材料截面	The native source does not verify material at this section location.
+TechDraw真实截面积与独立源材料截面积不一致	Actual TechDraw section area differs from independent source material section area.

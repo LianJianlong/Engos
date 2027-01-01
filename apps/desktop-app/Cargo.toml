@@ -38,3 +38,10 @@ geo = {version="0.31", default-features=false, features=["earcutr","use-serde"]}
 xml-rs = "0.8.29"
 
 zip.workspace = true
+
+# Local, vector paper-space PDF export; no external service or bundled fonts.
+krilla = "=0.8.2"
+krilla-svg = "=0.8.1"
+usvg = "=0.47.0"
+ttf-parser = "=0.25.1"
+base64 = "=0.22.1"
