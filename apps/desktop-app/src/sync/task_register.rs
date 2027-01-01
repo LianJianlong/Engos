@@ -1,6 +1,8 @@
 //! Local collaboration task event store. Actor is the authenticated in-process
 //! Argon2 session, never a free-text "user" field. Same-OS-user trust boundary.
 use super::*;
+mod offline_review;
+pub(super) use offline_review::TaskReviewUi;
 use chrono::NaiveDate;
 use serde::{Deserialize,Serialize};
 use std::collections::{BTreeMap,BTreeSet};
@@ -180,6 +182,7 @@ impl Sync{
     if !scope_ok(doc,&h.scope){ui.small(label(ui,"当前本地不存在关联对象；原版本定位保留"));}
    }
    if let Some(e)=list.iter().rev().find(|e|e.body.action==Action::Submit){ui.small(format!("{} V{}",label(ui,"提交完成版本"),e.body.evidence_version.unwrap_or(0)));}
+   offline_review::show_attached(self.db.as_ref().unwrap(),key,&self.user,h.id,&list.last().unwrap().sha256,ui);
    if !self.tasks.pending(){
     for action in [Action::Comment,Action::Reply,Action::Submit,Action::Return,Action::Close]{if permitted(&self.user,h,p.state,action)&&crate::icons::action_button(ui,match action{Action::Comment=>SwIcon::NoteAnnotation,Action::Reply=>SwIcon::Undo,Action::Submit=>SwIcon::Complete,Action::Return=>SwIcon::Previous,Action::Close=>SwIcon::CheckOk,Action::Create=>SwIcon::NewDoc},action.label(),true,false).clicked(){self.tasks.err=self.task_begin(key,action).err().map(|e|e.to_string());}}
    }

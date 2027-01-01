@@ -101,3 +101,7 @@ R26B: offline WS15 scope verifier, independently provided manifest SHA, strict f
 R27A: 11 WS15 independent estimate baseline and grouped change difference, original confirmed quote events; preview/cancel/acknowledge/freeze/export; no contractual approval.
 
 R27B: 11 local WS15 change-review register, add/submit/return/revise/review, current-source safeguards, immutable history, local export and bilingual actions; non-additive, non-contractual.
+
+R28A: 12 offline task review request with current submitted task, creator/access checks, complete hash-linked task history and up to 8 actual source ECPs; receiver validates independent SHA and saves receipt without replacing active project. Engos-specific, no BCF/API/identity claim.
+
+R28B: detached local recipient review recommendation and SHA-anchored response; originating task creator previews/confirms attachment to separate review evidence table, validates issued request/current task and source version; no automatic task mutation/closure or identity claim.
