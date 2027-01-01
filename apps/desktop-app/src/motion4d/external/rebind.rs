@@ -27,6 +27,9 @@ pub(super) fn book_integrity(b:&ImportedMotionDocument)->bool{
     for r in b.history.iter().chain(std::iter::once(r)){
         let s=&r.scenario;let v=&s.scene_members;
         if r.sha256!=sha(s)||(!v.is_empty()&&(v.windows(2).any(|p|p[0].id>=p[1].id)||member_digest(v)!=s.scene_sha256)){return false}
+        if let Some(review)=&s.plan_revision_review{
+            if s.rebind_review.is_some()||prior.is_none_or(|p|review.prior_scenario_sha256!=p.sha256||!plan_revision::integrity(&p.scenario,s,review)){return false}
+        }
         if let Some(review)=&s.rebind_review{
             if prior.is_none_or(|p|review.prior_scenario_sha256!=p.sha256||!review_integrity(&p.scenario,s,review)){return false}
         }
@@ -105,7 +108,7 @@ impl EngCraftDesktopApp{
             };
             review.push(MotionRebindDecision{action_id:a.id,target_id:a.target_id,disposition:disposition.into(),before_geometry_sha256:a.target_geometry_sha256.clone(),after_geometry_sha256:after.map(|e|e.geometry_sha256.clone()),before_quarter_turns:before.and_then(|e|e.quarter_turns.clone()),after_quarter_turns:after.and_then(|e|e.quarter_turns.clone())});
         }
-        next.actions=actions;next.rebind_review=Some(MotionRebindReview{prior_scenario_sha256:old.sha256.clone(),prior_membership_known:!old.scenario.scene_members.is_empty(),decisions:review});
+        next.actions=actions;next.plan_revision_review=None;next.rebind_review=Some(MotionRebindReview{prior_scenario_sha256:old.sha256.clone(),prior_membership_known:!old.scenario.scene_members.is_empty(),decisions:review});
         verify(&next,&es)?;Ok(next)
     }
     fn preview_scene_rebind(&mut self)->Result<(),String>{

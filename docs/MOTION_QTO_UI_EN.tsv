@@ -602,3 +602,48 @@ NRM2局部商业审阅交付	Scoped NRM2 commercial review delivery
 确认冻结方案对比	Confirm frozen alternative comparison
 取消方案对比	Cancel alternative comparison
 导出冻结方案对比	Export frozen alternative comparison
+外部计划修订审阅	External plan revision review
+不调整工期；逐项确认旧动作处置，新活动不自动绑定。	No rescheduling; review each old binding; new activities stay unbound.
+计划修订来源已过期；取消后重新导入	Plan revision source is stale; cancel and import again.
+已核实同一源项目（不仅名称）	Same source project verified (not merely its name)
+项目、来源格式或模型空间不同；只能明确移除原动作。	Different project, format or model space; explicitly remove old bindings only.
+未变化活动	Unchanged activities
+已变化活动	Changed activities
+已删除活动	Removed activities
+新增活动（未绑定）	Added activities (unbound)
+查看UID及日期差分	Review UID & date changes
+保留全部未变化绑定	Retain all unchanged bindings
+复核保留原动作	Review and retain original action
+明确移除原动作	Explicitly remove original action
+已选择保留	Selected to retain
+预览计划修订候选	Preview revision candidate
+修订候选未提交；旧碰撞证据不可复用	Uncommitted revision; previous collision evidence cannot be reused.
+确认计划修订	Confirm plan revision
+取消计划修订	Cancel plan revision
+先复核原施工场景，再导入计划修订	Review the original construction scene before importing a plan revision.
+同一计划文件和空间已导入；无需建立修订	The same plan file and space are already imported; no revision is needed.
+原施工场景无效	Original construction scene is invalid.
+须明确审阅所有原有动作	Explicitly review every existing action.
+项目、UID或模型来源不同；不能保留原动作	Project, UID or model source differs; cannot retain original actions.
+原活动	Previous activity
+新活动	Revised activity
+不同来源：原活动 / 新活动	Different sources: old / new activities
+新建批量活动绑定	New batch activity binding
+多个目标绑定同一外部活动	Bind multiple targets to one external activity
+选择目标UUID，不按名称自动匹配；一次确认全部新动作。	Select target UUIDs, never auto-match by name; confirm all new actions at once.
+先确认有效外部计划和场景	Confirm a valid external plan and scene first.
+批量绑定至少需要两个有效目标	Batch binding requires at least two valid targets.
+批量绑定来源已过期；取消后重新开始	Batch binding source is stale; cancel and start again.
+明确选择2–32个独立目标	Explicitly select 2–32 distinct targets.
+批量绑定将超过512条场景动作	Batch binding would exceed 512 scene actions.
+该活动已绑定所选目标；不能重复批量绑定	The activity already binds a selected target; duplicate batch binding is invalid.
+批量相对路径首点必须为0,0,0 mm	Batch relative path must start at 0,0,0 mm.
+移动至少需要一个非零相对位移点	Movement needs at least one nonzero relative displacement.
+批量世界坐标溢出	Batch world coordinates overflow.
+相对路径移动	Relative path movement
+已明确选择目标	Explicitly selected targets
+每个目标的原世界原点 + 同一相对位移路径；首点必须0,0,0 mm。	Each target world origin plus the same relative path; first point must be 0,0,0 mm.
+预览批量活动绑定	Preview batch activity binding
+候选新动作	Proposed new actions
+确认批量活动绑定	Confirm batch activity binding
+取消批量活动绑定	Cancel batch activity binding

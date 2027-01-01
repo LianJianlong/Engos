@@ -132,7 +132,7 @@ mod tests{
         let task=ImportedMotionTask{key:"1".into(),code:"M".into(),name:"Move".into(),wbs:"".into(),start_second:100,finish_second:110};
         let plan=eng_bim::ImportedMotionPlan{id:Uuid::new_v4(),format:"test".into(),project_key:"test".into(),source_name:"test".into(),source_sha256:"a".repeat(64),date_basis:"test".into(),tasks:vec![task.clone()],ignored_summary_count:0};
         let action=ImportedMotionAction{id:Uuid::new_v4(),plan_id:plan.id,task_key:"1".into(),target_id:es[0].id,target_geometry_sha256:eng_bundle::model_geometry_sha256(&es[0]),kind:ImportedMotionKind::TranslatePath{waypoints:vec![MotionWaypoint{progress_ppm:0,origin:p(0,0)},MotionWaypoint{progress_ppm:333333,origin:p(1_333_332_000,0)},MotionWaypoint{progress_ppm:1_000_000,origin:p(4_000_000_000,0)}]}};
-        let s=MotionScenario{import:plan,space:MotionSpace::Design,actions:vec![action.clone()],scene_sha256:scene_sha(&es),scene_members:vec![],rebind_review:None};
+        let s=MotionScenario{import:plan,space:MotionSpace::Design,actions:vec![action.clone()],scene_sha256:scene_sha(&es),scene_members:vec![],rebind_review:None,plan_revision_review:None};
         let scan=run(&s,&es).unwrap();assert_eq!(scan.intervals,2);assert_eq!(scan.confirmed,0);assert_eq!(scan.candidates,2);assert_eq!(scan.findings[0].status,"CONSERVATIVE_CANDIDATE");
         let install=ImportedMotionAction{kind:ImportedMotionKind::InstallAtFinish,..action.clone()};let remove=ImportedMotionAction{kind:ImportedMotionKind::RemoveAtFinish,..action};
         assert!(segment_pose(&es[0],&[(&install,&task)],us(100),us(110)).is_none());assert!(segment_pose(&es[0],&[(&install,&task)],us(110),us(111)).is_some());

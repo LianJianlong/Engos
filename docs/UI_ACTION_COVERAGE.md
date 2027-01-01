@@ -84,3 +84,7 @@ R22A: New Sketch now opens the real workplane page with XY/XZ/YZ choice for new 
 R22B: Existing fixed-frame compute/confirm/cancel and targeted release actions now perform shared-ground simultaneous fixed-frame solve, exact prior-relation checks, duplicate mover/loop refusal and separately retained history for the selected ground component. Not general mechanisms/DOF. See R22B_SHARED_GROUND_FIXED_FRAME_SCOPE.md.
 
 R22C: All-active independent instance clearance (2–64) explicit positive threshold; compute, cancel, freeze, export immutable JSON, explicit reasoned retirement. Distinguishes exact box, numerical layer and bounds-only REVIEW; current review stale/failure blocks 06 and fresh 10, without changing QTO or imposing default requirement. See R22C_BATCH_CLEARANCE_SCOPE.md.
+
+- R23A: 07 external plan revision, batch retain unchanged or reviewed per-action retain/remove, preview/confirm/cancel; bilingual icon help, no automatic name/UID remap.
+
+- R23B: one external UID → 2–32 explicitly selected target UUIDs, install/remove or relative displacement path resolved per world origin; atomic preview/confirm/cancel, duplicate and conflict gates, bilingual icon help, no scheduling/name mapping.

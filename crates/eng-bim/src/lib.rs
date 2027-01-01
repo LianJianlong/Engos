@@ -621,6 +621,8 @@ pub struct MotionScenario{
     pub scene_members:Vec<MotionSceneMember>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub rebind_review:Option<MotionRebindReview>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub plan_revision_review:Option<MotionPlanRevisionReview>,
 }
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct MotionSceneMember{
@@ -636,6 +638,12 @@ pub struct MotionRebindDecision{
 pub struct MotionRebindReview{
     pub prior_scenario_sha256:String,pub prior_membership_known:bool,
     pub decisions:Vec<MotionRebindDecision>,
+}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MotionPlanRevisionDecision{pub action_id:Uuid,pub task_key:String,pub disposition:String}
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct MotionPlanRevisionReview{
+    pub prior_scenario_sha256:String,pub same_source_confirmed:bool,pub decisions:Vec<MotionPlanRevisionDecision>,
 }
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct MotionScenarioRecord{pub scenario:MotionScenario,pub sha256:String}
