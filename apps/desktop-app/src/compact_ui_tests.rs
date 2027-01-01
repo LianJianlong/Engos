@@ -21,7 +21,7 @@ pub(crate) fn capture(a:&mut EngCraftDesktopApp,name:&str){
 pub(crate) fn capture_context(a:&mut EngCraftDesktopApp,ctx:&egui::Context,name:&str){
     for _ in 0..8{let _=full_frame(a,ctx,vec![]);}let o=full_frame(a,ctx,vec![]);dump(ctx,o,name);
 }
-fn dump(ctx:&egui::Context,out:egui::FullOutput,name:&str){
+pub(crate) fn dump(ctx:&egui::Context,out:egui::FullOutput,name:&str){
     let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE")else{return};
     let mesh=ctx.tessellate(out.shapes,out.pixels_per_point);let font=ctx.fonts(|f|f.image());let pixels:Vec<u8>=font.srgba_pixels(None).flat_map(|c|c.to_array()).collect();
     let meshes:Vec<_>=mesh.into_iter().map(|m|{let egui::epaint::Primitive::Mesh(v)=m.primitive else{panic!("capture requires vector mesh");};assert_eq!(v.texture_id,egui::TextureId::Managed(0));let vertices:Vec<_>=v.vertices.iter().map(|v|serde_json::json!([v.pos.x,v.pos.y,v.uv.x,v.uv.y,v.color.to_array()])).collect();serde_json::json!({"clip":[m.clip_rect.min.x,m.clip_rect.min.y,m.clip_rect.max.x,m.clip_rect.max.y],"vertices":vertices,"indices":v.indices})}).collect();let dir=std::path::PathBuf::from(dir);

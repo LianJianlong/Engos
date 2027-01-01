@@ -4,6 +4,7 @@
 //! plus Rule-Based Tree-Linked Batch Assignment Engine. Zero-float Decimal storage throughout.
 
 pub mod carbon_source;
+pub mod attribute_template;
 use eng_core::Currency;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -114,6 +115,8 @@ fn initial_rule_version()->u64{1}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PropertyLibrary {
     pub profiles: BTreeMap<String, PropertyProfile>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    pub attribute_templates:BTreeMap<String,attribute_template::Template>,
     pub rules: Vec<BatchAssignmentRule>,
     #[serde(default)]
     pub rule_set_revision:u64,
@@ -621,7 +624,7 @@ impl Default for PropertyLibrary {
             },
         ];
 
-        Self { profiles, rules,rule_set_revision:0 }
+        Self { profiles, attribute_templates:BTreeMap::new(), rules,rule_set_revision:0 }
     }
 }
 

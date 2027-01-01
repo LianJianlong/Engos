@@ -1,5 +1,7 @@
 use super::*;
 mod batch;
+mod catalog_import;
+mod attribute_templates;
 pub(super) use batch::Plan;
 use batch::{Scope,BatchKind};
 use eng_props::{
@@ -58,6 +60,8 @@ pub(super) struct PropsState {
     pub(super) mat_category: String,
     pub(super) source_reference:String,
     preview:Option<MaterialPreview>,
+    catalog_import:catalog_import::State,
+    attribute_templates:attribute_templates::State,
     // Physical
     pub(super) density: String,
     pub(super) youngs: String,
@@ -120,6 +124,8 @@ impl Default for PropsState {
             mat_category: String::new(),
             source_reference:String::new(),
             preview:None,
+            catalog_import:Default::default(),
+            attribute_templates:Default::default(),
             density: "7850".into(),
             youngs: "210000".into(),
             poisson: "0.30".into(),
@@ -289,7 +295,8 @@ struct MaterialPreview{
     fingerprint:String, old_totals:[Decimal;3],new_totals:[Decimal;3],issues:Vec<String>
 }
 impl EngCraftDesktopApp {
-    pub(crate) fn material_has_pending(&self)->bool{
+    pub(crate) fn material_has_pending(&self)->bool{self.props_state.catalog_import.candidate.is_some()||self.props_state.attribute_templates.pending()||self.material_draft_pending()}
+    fn material_draft_pending(&self)->bool{
         if self.props_state.preview.is_some(){return true;}
         let Some(id)=&self.props_state.loaded_profile_id else{return false;};
         let Some(base)=self.doc.property_library.get(id) else{return true;};
@@ -299,6 +306,7 @@ impl EngCraftDesktopApp {
         !equal&&draft.build_profile(base).map_or(true,|p|p!=*base)
     }
     pub(super) fn material_mutation_guard(&self,own_draft:bool)->Result<(),String>{
+        if self.props_state.catalog_import.candidate.is_some()||self.props_state.attribute_templates.pending(){return Err("Resolve material import candidate first / 请先处理材料导入候选".into());}
         if self.doc.revision==u32::MAX||self.doc.material_audit.len()>=4096{return Err("材料审计或工程修订已达上限，旧记录保留".into());}
         if self.collaboration_pending().iter().any(|r|!own_draft||*r!="材料草稿"){return Err("请先确认或取消其他工作候选".into());}
         Ok(())
@@ -684,6 +692,8 @@ impl EngCraftDesktopApp {
     }
 
     pub(super) fn props_library_panel(&mut self,ui:&mut Ui){
+            self.attribute_template_panel(ui);
+            self.catalog_import_panel(ui);
             self.catalog_panel(ui);
             let search=self.catalog.query.trim().to_lowercase();
             let mut assign_pid = None;

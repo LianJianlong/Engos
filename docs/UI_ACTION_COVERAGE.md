@@ -59,3 +59,17 @@ Independent occurrence workspace, actual native Assembly solver, one grounded ve
 
 ### R19D — actual FEM screening
 Optional FreeCAD FemMesh and Fem mechanical result object, real scikit-fem/SciPy 3D tetrahedral linear elasticity, verified full rectangular native or equivalent straight-line Part solid; fixed X-min face and uniformly distributed positive axial traction on X-max face, explicit user-supplied E, Poisson ratio, material basis and displacement limit, small strain. Real node/connectivity, displacement vectors, integrated material volume, reactions/residuals, source geometry/material/version and solver identities independently validated. Actual 2D top mesh from 3D solved nodes, no fabricated stress/contour, no general load/contact/plasticity/certification claim. Freeze valid under-limit or over-limit result, stale/failed candidate blocks completion/current audit, prior results immutable; explicit archival event with reason; original JSON export. Direct local optional FreeCAD and scikit-fem dependencies, no automatic install or solver fallback; CalculiX not claimed. Current source change, missing environment, or unsupported shape refuse. Linux tests only.
+
+### R20A module 04
+- Material library: blank JSON template, preview/confirm/cancel additive catalog, exact source digest, duplicate and reserved-authority refusal.
+- Working component register: locate by UUID and non-overwriting JSON export; current project source attributes, not formal BQ.
+- Both language tool labels and Shift/Alt help use shared icon semantics; original material assignment transaction remains separate.
+
+### R20B module 04
+- Add/remove typed field drafts, preview and confirm immutable project attribute template, preview and confirm scoped descriptive assignments, cancel.
+- Text/exact decimal/unit and Boolean required values, locked/reference/stale candidate refusal, ECP and report metadata; no physical material, model parameter or NRM2 rule changes.
+- Scope current source/storey/group/category; shared icon and bilingual modifier help. Formal IFC property set mapping, layered constituent materials and additional authoritative data remain separate.
+
+### R20C module 04
+- Catalog add/review revision mode: explicit source and prior audit SHA, distinct per-material version, affected source scope, complete field differences, actual mass/direct estimate/carbon review, lock/reference/stale and repeated-version refusal.
+- Shared preview/confirm/cancel icon semantics; no new authority inheritance, no automatic assignment or category/measurement-unit changes.
