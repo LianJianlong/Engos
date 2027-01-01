@@ -362,6 +362,8 @@ struct EngCraftDesktopApp {
     vo_report: Option<VariationOrderReport>,
     vo_state:ai_vo::VoUi,
     nrm_vo_state:ai_vo::NrmVoUi,
+    steel_vo_state:ai_vo::SteelVoUi,
+    steel_change_state:ai_vo::SteelChangeUi,
     box_girder:box_girder::BoxGirderUi,
     vertical_tank:vertical_tank::VerticalTankUi,
     pareto_report: Option<ParetoOptimizationReport>,
@@ -493,6 +495,8 @@ impl EngCraftDesktopApp {
             vo_report: None,
             vo_state:Default::default(),
             nrm_vo_state:Default::default(),
+            steel_vo_state:Default::default(),
+            steel_change_state:Default::default(),
             box_girder:Default::default(),
             vertical_tank:Default::default(),
             pareto_report: None,
@@ -842,7 +846,7 @@ impl EngCraftDesktopApp {
         self.transparent_ids.clear();
         self.sim_result = None;
         self.vo_report = None;
-        self.vo_state=Default::default();self.nrm_vo_state=Default::default();
+        self.vo_state=Default::default();self.nrm_vo_state=Default::default();self.steel_vo_state=Default::default();self.steel_change_state=Default::default();
         self.box_girder=Default::default();
         self.vertical_tank=Default::default();
         self.pareto_report = None;

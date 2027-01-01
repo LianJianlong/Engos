@@ -105,6 +105,8 @@ impl EngCraftDesktopApp{
   if unverified_carbon_cap{rule_evidence["carbon_authority_pending"]=serde_json::json!(true);}
   fs.push(finding("project_rules",9,if rules.is_empty(){"NOT_CHECKED"}else if rules.iter().any(|r|!r.passed)||unverified_carbon_cap{"REVIEW"}else{"PASS"},"项目自定义阈值",rule_evidence));
   if self.nrm2_active()||self.nrm_vo_started(){fs.push(finding("nrm2_vo",10,if self.nrm_vo_record_current().is_ok(){"PASS"}else if self.nrm_vo_started(){"REVIEW"}else{"NOT_CHECKED"},"NRM2局部清单变更估价",self.nrm_vo_audit()));}
+  if self.steel_change_started(){let r=self.steel_change_audit();fs.push(finding("nrm2_ws15_change_review",10,if r["ready"]==true{"PASS"}else{"REVIEW"},"WS15变更内部审核台账，非合同审批",r));}
+  if self.steel_vo_started(){fs.push(finding("nrm2_ws15_vo_scope",10,if self.steel_vo_current(){"PASS"}else{"REVIEW"},"WS15局部加工变更估价，非合同审批",self.steel_vo_audit()));}
   if self.steel_delivery_started(){fs.push(finding("nrm2_ws15_delivery_scope",9,if self.steel_delivery_current(){"PASS"}else{"REVIEW"},"WS15局部加工商业审阅，非正式项目交付",self.steel_delivery_audit()));}
   if self.nrm_delivery_started(){fs.push(finding("nrm2_delivery_scope",9,if self.nrm_delivery_record_current(){"PASS"}else{"REVIEW"},"NRM2局部商业审阅交付",self.nrm_delivery_audit()));}
   fs.push(finding("vo",10,if self.baseline.formal_for(&self.doc.project_id)&&self.vo_report_current()&&self.vo_report.as_ref().is_some_and(|r|r.reconciliation.pricing_complete&&r.reconciliation.carbon_complete&&r.revised_revision==self.doc.revision&&r.baseline_revision==self.baseline.revision&&r.pricing_issues.is_empty()&&r.carbon_issues.is_empty()){"PASS"}else{"NOT_CHECKED"},"当前修订变更核算",serde_json::json!({"baseline_revision":self.baseline.revision,"current_result":self.vo_report.as_ref().map(|r|r.revised_revision)})));

@@ -24,6 +24,7 @@ impl EngCraftDesktopApp {
             .unwrap()
     }
     pub(super) fn step_context(&self) -> String {
+        if self.active_module==ModuleId::Phase4Vo&&matches!(self.sidebar.pages[10],5|6){return self.steel_vo_header();}
         if self.active_module==ModuleId::Phase4Vo&&(self.nrm2_active()||self.nrm_vo_started()){return self.nrm_vo_header();}
         if self.active_module==ModuleId::Costing&&self.sidebar.pages[8]==7{let r=self.steel_price_report();let c=self.doc.costing_config.display_currency.code();return if self.ui_lang==UiLang::EnUs{format!("WS15 scoped known subtotal {} {} | {} unpriced | {} measure pending",r.known_subtotal,c,r.unpriced,r.pending_measurement)}else{format!("WS15局部加工已报价小计 {} {}，{}项未报价，{}件计量待核",r.known_subtotal,c,r.unpriced,r.pending_measurement)};}
         if self.active_module==ModuleId::Costing&&self.nrm2_active(){let r=self.nrm2_schedule();return if self.ui_lang==UiLang::EnUs{format!("WS11 scoped known subtotal {} {} | {} unpriced | legacy estimate separate",r.priced_subtotal,self.doc.costing_config.display_currency.code(),r.unpriced)}else{format!("WS11局部已报价小计 {} {}，{}项未报价；旧估算另列",r.priced_subtotal,self.doc.costing_config.display_currency.code(),r.unpriced)};}

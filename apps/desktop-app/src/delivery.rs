@@ -132,7 +132,7 @@ impl EngCraftDesktopApp{
 }
 /// Stage within a unique sibling directory; verify every byte before publishing.
 /// On error remove only the temporary directory created by this invocation.
-fn publish_directory(path:&Path,files:&BTreeMap<String,Vec<u8>>)->Result<(),String>{
+pub(crate) fn publish_directory(path:&Path,files:&BTreeMap<String,Vec<u8>>)->Result<(),String>{
     let parent=path.parent().ok_or("invalid delivery path")?;
     std::fs::create_dir_all(parent).map_err(|e|e.to_string())?;
     if path.exists(){return Err("交付目标已存在；未覆盖".into())}

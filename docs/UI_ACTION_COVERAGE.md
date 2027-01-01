@@ -97,3 +97,7 @@ R22C: All-active independent instance clearance (2–64) explicit positive thres
 R26A: 10 WS15 independent scoped review tree; preview, freeze, cancel, export with bilingual name/function/guide/example. Scope evidence only, not whole-project release.
 
 R26B: offline WS15 scope verifier, independently provided manifest SHA, strict file list, actual ECP and frozen-date quantity/rate replay; no project replacement.
+
+R27A: 11 WS15 independent estimate baseline and grouped change difference, original confirmed quote events; preview/cancel/acknowledge/freeze/export; no contractual approval.
+
+R27B: 11 local WS15 change-review register, add/submit/return/revise/review, current-source safeguards, immutable history, local export and bilingual actions; non-additive, non-contractual.

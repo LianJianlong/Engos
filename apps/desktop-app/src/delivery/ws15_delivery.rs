@@ -17,6 +17,7 @@ impl EngCraftDesktopApp{
  pub(crate) fn steel_delivery_pending(&self)->bool{self.steel_delivery_state.candidate.is_some()}
  fn steel_delivery_other_pending(&self)->bool{self.delivery_preview.is_some()||self.collaboration_pending().iter().any(|r|*r!="WS15加工审阅候选")}
  pub(crate) fn steel_delivery_started(&self)->bool{self.doc.cost_audit.iter().any(|r|r["operation"]==OP)}
+ pub(crate) fn steel_delivery_ready_for_estimate(&self)->bool{self.steel_delivery_assess().ready()}
  fn steel_delivery_assess(&self)->Assessment{self.steel_delivery_assess_on(Utc::now().date_naive())}
  fn steel_delivery_assess_on(&self,day:chrono::NaiveDate)->Assessment{
   let measured=self.steel_report();let priced=self.steel_price_report_on(day);let trace=serde_json::to_value(&priced).unwrap();let mut checks=vec![];let mut add=|code,pass,detail:String|checks.push(Check{code,pass,detail});

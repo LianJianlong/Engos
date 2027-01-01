@@ -1,6 +1,10 @@
 use super::*;
 mod vo_review;
 mod nrm2_vo_review;
+mod ws15_vo;
+mod ws15_change;
+pub(super) use ws15_change::SteelChangeUi;
+pub(super) use ws15_vo::SteelVoUi;
 pub(super) use nrm2_vo_review::NrmVoUi;
 mod ve_review;
 pub(super) use vo_review::VoUi;
@@ -183,10 +187,12 @@ impl EngCraftDesktopApp {
 
     pub(super) fn vo_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[10];
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"基准与变更",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"材料比选",SwIcon::TreeMaterial),crate::compact_ui::TreeEntry::new(2,"模型统计",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(3,"NRM2 变更估价",SwIcon::VoDiff),crate::compact_ui::TreeEntry::new(4,"独立方案比较",SwIcon::Copy)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"基准与变更",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(1,"材料比选",SwIcon::TreeMaterial),crate::compact_ui::TreeEntry::new(2,"模型统计",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(3,"NRM2 变更估价",SwIcon::VoDiff),crate::compact_ui::TreeEntry::new(4,"独立方案比较",SwIcon::Copy),crate::compact_ui::TreeEntry::new(5,"WS15 加工变更估价",SwIcon::VoDiff),crate::compact_ui::TreeEntry::new(6,"WS15 变更内部审核",SwIcon::TreeFolder)];
         crate::compact_ui::tree(ui,"变更",&nodes,&mut page);self.sidebar.pages[10]=page;ui.separator();
         if page==3{self.nrm_vo_panel(ui);return;}
         if page==4{self.nrm_alternative_panel(ui);return;}
+        if page==5{self.steel_vo_panel(ui);return;}
+        if page==6{self.steel_change_panel(ui);return;}
 
         Frame::none()
             .fill(Color32::from_rgb(233, 240, 250))
