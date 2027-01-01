@@ -3,6 +3,10 @@
 //! immediately before export. Neither output is a professional certification.
 use super::*;
 mod nrm2_delivery;
+mod ws15_delivery;
+pub(super) use ws15_delivery::SteelDeliveryUi;
+#[cfg(test)]
+pub(crate) use ws15_delivery::verify_package_on;
 pub(super) use nrm2_delivery::NrmDeliveryUi;
 use std::path::Path;
 #[derive(Clone,Debug,serde::Serialize)]

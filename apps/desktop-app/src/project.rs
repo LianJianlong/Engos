@@ -61,12 +61,14 @@ impl EngCraftDesktopApp {
 
     pub(super) fn audit_panel(&mut self, ui: &mut Ui) {
         let mut page=self.sidebar.pages[9];
-        let nodes=[crate::compact_ui::TreeEntry::new(0,"规则检查",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(1,"问题定位",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(2,"量价核对",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"项目阈值",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"审计快照",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(5,"整改跟踪",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(6,"NRM2 局部审阅交付",SwIcon::ExportArrow)];
+        let nodes=[crate::compact_ui::TreeEntry::new(0,"规则检查",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(1,"问题定位",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(2,"量价核对",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"项目阈值",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(4,"审计快照",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(5,"整改跟踪",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(6,"NRM2 局部审阅交付",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(7,"WS15 局部加工审阅",SwIcon::ExportArrow),crate::compact_ui::TreeEntry::new(8,"WS15 离线核验",SwIcon::ProbeSensor)];
         crate::compact_ui::tree(ui,"工程审计",&nodes,&mut page);self.sidebar.pages[9]=page;ui.separator();
         if page==3{self.audit_rule_panel(ui);return;}
         if page==4{self.audit_snapshot_panel(ui);return;}
         if page==5{self.issue_register_panel(ui);return;}
         if page==6{self.nrm_delivery_panel(ui);return;}
+        if page==7{self.steel_delivery_panel(ui);return;}
+        if page==8{self.steel_verify_panel(ui);return;}
 
         if crate::icons::action_button(ui,SwIcon::Print,"导出可打印报告（HTML）",true,false).clicked() {
             self.export_audit();
