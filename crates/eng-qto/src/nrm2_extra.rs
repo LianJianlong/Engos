@@ -15,7 +15,27 @@ pub enum Face{NotRequired,WallFront,WallBack,WallBoth,SlabSoffit,IsolatedBeam,Is
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct Bar{pub mark:String,pub steel:Steel,pub grade:String,pub diameter_mm:u32,pub form:Form,pub count:u32,pub cut_length_mm:Decimal,pub kg_per_m:Decimal,pub deformed:bool,pub restriction:String}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
-pub struct Input{pub bbs_ref:String,pub mass_ref:String,pub bars:Vec<Bar>,pub face:Face,pub form_ref:String,pub propping_mm:Option<Decimal>,pub formed_opening_ids:Vec<String>,pub confirmed:bool}
+pub struct Input{pub bbs_ref:String,pub mass_ref:String,pub bars:Vec<Bar>,#[serde(default,skip_serializing_if="Option::is_none")]pub import:Option<BbsImport>,pub face:Face,pub form_ref:String,pub propping_mm:Option<Decimal>,pub formed_opening_ids:Vec<String>,pub confirmed:bool}
+pub const BBS_TSV_HEADER:&str="entity_uuid\tbbs_ref\tmass_ref\tmark\tsteel_M_H\tgrade\tdiameter_mm\tform_S_B_C_L\tcount\tcut_length_mm\tkg_per_m\tdeformed_Y_N\trestriction";
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct BbsImport{pub filename:String,pub sha256:String,pub source_utf8:String}
+pub fn parse_bbs_import(filename:String,raw:String,id:Uuid)->Result<(BbsImport,String,String,Vec<Bar>),String>{
+ if raw.len()>24576||!filename.to_ascii_lowercase().ends_with(".tsv")||filename.len()>180||filename.contains(['/', '\\','\0','\n','\r']){return Err("BBS TSV ≤24 KiB and plain filename required / BBS文件格式或大小无效".into());}
+ let mut lines=raw.trim_start_matches('\u{feff}').lines();
+ if lines.next()!=Some(BBS_TSV_HEADER){return Err("Exact BBS TSV header required / BBS表头不匹配".into());}
+ let mut bbs=String::new();let mut mass=String::new();let mut bars=vec![];let mut marks=BTreeSet::new();
+ for (index,line) in lines.enumerate(){
+  let col=line.split('\t').collect::<Vec<_>>();let err=||format!("BBS TSV row {} invalid / BBS行无效",index+2);
+  if col.len()!=13||bars.len()>=128||col.iter().any(|v|v.contains(['|','\0'])||v.trim_start().starts_with(['=','+','-','@']))||Uuid::parse_str(col[0]).ok()!=Some(id){return Err(err());}
+  if !ok(col[1],500)||!ok(col[2],500)||!ok(col[3],64)||!ok(col[5],40)||!marks.insert(col[3].trim().to_ascii_uppercase()){return Err(err());}
+  if bars.is_empty(){bbs=col[1].trim().into();mass=col[2].trim().into();}else if bbs!=col[1].trim()||mass!=col[2].trim(){return Err(err());}
+  let bar=Bar{mark:col[3].trim().into(),steel:match col[4]{"M"=>Steel::Mild,"H"=>Steel::High,_=>return Err(err())},grade:col[5].trim().into(),diameter_mm:col[6].parse().map_err(|_|err())?,form:match col[7]{"S"=>Form::Straight,"B"=>Form::Bent,"C"=>Form::Curved,"L"=>Form::Link,_=>return Err(err())},count:col[8].parse().map_err(|_|err())?,cut_length_mm:col[9].parse().map_err(|_|err())?,kg_per_m:col[10].parse().map_err(|_|err())?,deformed:match col[11]{"Y"=>true,"N"=>false,_=>return Err(err())},restriction:col[12].trim().into()};
+  if !(4..=80).contains(&bar.diameter_mm)||bar.count==0||bar.count>1_000_000||bar.cut_length_mm<=Decimal::ZERO||bar.cut_length_mm>dec!(30000)||bar.kg_per_m<=Decimal::ZERO||bar.kg_per_m>dec!(100)||bar.restriction.chars().count()>120{return Err(err());}
+  bars.push(bar);
+ }
+ if bars.is_empty(){return Err("BBS TSV has no bar rows / 无钢筋行".into());}
+ let sha256=format!("{:x}",Sha256::digest(raw.as_bytes()));Ok((BbsImport{filename,sha256,source_utf8:raw},bbs,mass,bars))
+}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct Binding{pub revision:u32,pub concrete_sha:String,pub input:Input,pub sha:String}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
@@ -39,6 +59,7 @@ pub fn bind(e:&EngineeringEntity,p:&PropertyProfile,input:Input)->Result<Binding
 pub fn measure_bound(e:&EngineeringEntity,p:&PropertyProfile,b:&Binding)->Result<Vec<Row>,String>{
  let m=current(e,p)?;let i=&b.input;
  if b.revision==0||b.concrete_sha!=m.binding.confirmation_sha256||b.sha!=sha(&(b.revision,&b.concrete_sha,i)){return Err("源混凝土映射或工项证据已变，须重审 / Stale concrete or work-item evidence".into());}
+ if let Some(import)=&i.import{let (actual,bbs,mass,bars)=parse_bbs_import(import.filename.clone(),import.source_utf8.clone(),e.id)?;if &actual!=import||bbs!=i.bbs_ref||mass!=i.mass_ref||bars!=i.bars{return Err("Imported BBS evidence differs from input; re-import or detach explicitly / 导入BBS已改变，须重导或明确改为人工".into());}}
  if !i.confirmed||!ok(&i.bbs_ref,500)||!ok(&i.form_ref,500)||i.bars.len()>128{return Err("须确认BBS/不适用依据、模板工作面施工依据；限128钢筋号 / Confirm referenced work evidence".into());}
  if matches!(m.binding.inputs.concrete,Concrete::Plain)!=i.bars.is_empty(){return Err("钢筋清单与已确认素/钢筋混凝土类型冲突 / BBS conflicts with reviewed concrete type".into());}
  if !i.bars.is_empty()&&!ok(&i.mass_ref,500){return Err("缺名义线质量来源 / Nominal bar mass source required".into());}

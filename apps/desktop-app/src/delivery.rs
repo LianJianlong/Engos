@@ -65,6 +65,7 @@ impl EngCraftDesktopApp{
         files.insert("project.ecp".into(),ecp);
         files.insert("qto.csv".into(),qto_cost::QtoCostState::export_qto_csv(&q).into_bytes());
         if self.nrm2_active(){files.insert("boq-legacy-internal-estimate.csv".into(),boq.into_bytes());for(name,bytes) in self.nrm2_output_files(){files.insert(name,bytes);}}else{files.insert("boq.csv".into(),boq.into_bytes());}
+        if self.doc.entities.iter().any(eng_qto::nrm2_steel::active){for(name,bytes)in self.steel_output_files(){files.insert(name,bytes);}}
         let audit=self.audit_payload();files.insert("current-audit-evaluation.json".into(),serde_json::to_vec_pretty(&audit).map_err(|e|e.to_string())?);
         if !d.audit_snapshots.is_empty(){files.insert("frozen-audit-evidence.json".into(),serde_json::to_vec_pretty(&d.audit_snapshots).map_err(|e|e.to_string())?);}
         if a.source_status=="CURRENT"{for (name,bytes) in self.imported_source_files()?{files.insert(name,bytes);}}

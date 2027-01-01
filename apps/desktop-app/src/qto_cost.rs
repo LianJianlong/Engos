@@ -3,6 +3,7 @@ use rust_decimal::Decimal;
 use std::str::FromStr;
 mod opening_review;
 mod nrm2_review;
+mod nrm2_steel_review;
 mod nrm2_extra_review;
 mod nrm2_price_review;
 mod manual_review;
@@ -29,6 +30,7 @@ pub(super) struct QtoCostState {
     pub(super) qto_filter: String,
     opening:opening_review::OpeningUi,
     nrm2:nrm2_review::Nrm2Ui,
+    steel:nrm2_steel_review::SteelUi,
     nrm2_extra:nrm2_extra_review::ExtraUi,
     nrm2_price:nrm2_price_review::PriceUi,
     manual:manual_review::ManualUi,
@@ -46,7 +48,7 @@ impl Default for QtoCostState {
     fn default() -> Self {
         Self {
             qto_filter: String::new(),
-            opening:Default::default(),nrm2:Default::default(),nrm2_extra:Default::default(),nrm2_price:Default::default(),
+            opening:Default::default(),nrm2:Default::default(),steel:Default::default(),nrm2_extra:Default::default(),nrm2_price:Default::default(),
             manual:Default::default(),composite:Default::default(),precision:Default::default(),list_page:0,fee_editor:Default::default(),price_editor:Default::default(),
             new_fee_code: "FEE-CUSTOM".into(),
             new_fee_name: "专项措施费".into(),
@@ -154,12 +156,13 @@ impl EngCraftDesktopApp {
                     ui.label(RichText::new(crate::localize::tr(ui.ctx(),"QTO 工程计量")).strong().size(11.5));
                 });
             });
-        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(4,"人工复核",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"复合清单子项",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(6,"数量精度",SwIcon::SmartDimension),crate::compact_ui::TreeEntry::new(7,"NRM2 工作项目复核",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(8,"NRM2 钢筋模板",SwIcon::DualTags)];
+        let entries=[crate::compact_ui::TreeEntry::new(0,"汇总",SwIcon::QtoMeasure),crate::compact_ui::TreeEntry::new(1,"洞口规则",SwIcon::ExtrudeCut),crate::compact_ui::TreeEntry::new(2,"工程量清单",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(3,"构件追溯",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(4,"人工复核",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(5,"复合清单子项",SwIcon::TreeFolder),crate::compact_ui::TreeEntry::new(6,"数量精度",SwIcon::SmartDimension),crate::compact_ui::TreeEntry::new(7,"NRM2 工作项目复核",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(8,"NRM2 钢筋模板",SwIcon::DualTags),crate::compact_ui::TreeEntry::new(9,"NRM2 钢结构加工",SwIcon::TreePart)];
         let mut page=self.sidebar.pages[7];crate::compact_ui::tree(ui,"算量",&entries,&mut page);self.sidebar.pages[7]=page;
         ui.separator();
         if page==6{self.precision_panel(ui);return;}
         if page==7{self.nrm2_panel(ui);return;}
         if page==8{self.nrm2_extra_panel(ui);return;}
+        if page==9{self.nrm2_steel_panel(ui);return;}
         let stale = self.doc.entities.iter().filter(|e| ["cad.source_sketch_stale","cad.feature_dependency_stale"].iter().any(|k|e.property_overrides.get(*k).is_some_and(|v|v=="true"))).count();
         if stale > 0 { ui.colored_label(SW_ERR, crate::localize::tr_message(ui.ctx(),format!("来源待核 {stale} 件"))); }
 

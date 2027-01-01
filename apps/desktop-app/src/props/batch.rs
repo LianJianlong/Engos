@@ -103,7 +103,7 @@ impl EngCraftDesktopApp{
                     if e.locked_by.is_some(){p.locked+=1;p.rows.push((format!("{} · 锁定跳过",e.name),format!("{} · Locked; skipped",e.name)));continue;}
                     classified_categories.insert(e.category);
                     let Some(t)=templates.get(*index)else{p.errors.push("无效赋码模板".into());break;};
-                    if (t.id=="tpl-nrm2-ws11-slab"&&e.category!=EntityCategory::BimSlab)||(t.id=="tpl-nrm2-ws11-wall"&&e.category!=EntityCategory::BimWall)||(t.id=="tpl-nrm2-ws11-beam"&&e.category!=EntityCategory::BimBeam)||(t.id=="tpl-nrm2-ws11-column"&&e.category!=EntityCategory::BimColumn){p.errors.push("NRM2首批设计模板与构件类别不符".into());continue;}
+                    if (t.id=="tpl-nrm2-ws11-slab"&&e.category!=EntityCategory::BimSlab)||(t.id=="tpl-nrm2-ws11-wall"&&e.category!=EntityCategory::BimWall)||(t.id=="tpl-nrm2-ws11-beam"&&e.category!=EntityCategory::BimBeam)||(t.id=="tpl-nrm2-ws11-column"&&e.category!=EntityCategory::BimColumn)||(t.id=="tpl-nrm2-ws15-beam"&&e.category!=EntityCategory::BimBeam)||(t.id=="tpl-nrm2-ws15-column"&&e.category!=EntityCategory::BimColumn){p.errors.push("NRM2首批设计模板与构件类别不符".into());continue;}
                     let n=if let Some(tag)=e.classification.pbs(){tag.sequence}else{let Some(n)=seq.checked_add(1)else{p.errors.push("PBS编号已用尽，本批次拒绝".into());break;};seq=n;n};
                     let a=PbsTag::new(&self.doc.project_code,*stage,&e.storey,&t.uniclass_code,&t.role,n,&e.name);
                     let b=CbsTag::new(&self.doc.costing_config.standard_pack_id,&t.cbs_code,&t.nrm_work_section,&t.boq_description,&t.unit,t.composite_recipe.as_deref());

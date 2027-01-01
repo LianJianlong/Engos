@@ -1052,12 +1052,14 @@ struct Drawing {
     #[serde(default,skip_serializing_if="Option::is_none")]
     nrm2_intent: Option<eng_qto::nrm2::Intent>,
     #[serde(default,skip_serializing_if="Option::is_none")]
+    steel_intent:Option<eng_qto::nrm2_steel::Intent>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
     global_constraints:Option<global_solver::State>,
 }
 fn default_sketch_name() -> String { "工作草图".into() }
 impl Default for Drawing {
     fn default() -> Self {
-        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., plane:SketchPlane::XY, frame: Default::default(), nrm2_intent:None,global_constraints:None }
+        Self { id: Uuid::new_v4(), name: default_sketch_name(), version: 0, params: Default::default(), curves: Vec::new(), z: 0., plane:SketchPlane::XY, frame: Default::default(), nrm2_intent:None,steel_intent:None,global_constraints:None }
     }
 }
 fn supports_dimension_expression(c: &Curve) -> bool {
@@ -1065,7 +1067,7 @@ fn supports_dimension_expression(c: &Curve) -> bool {
         && matches!(c.rule, Rule::Free | Rule::Horizontal | Rule::Vertical | Rule::Parallel | Rule::Perp | Rule::Coincident | Rule::Concentric | Rule::Collinear | Rule::TangentLeft | Rule::TangentRight)
 }
 fn validate_drawing(d: &mut Drawing) -> Res<()> {
-    if d.nrm2_intent.as_ref().is_some_and(|i|!i.valid()){return Err("NRM2设计意向字段超界");}
+    if (d.nrm2_intent.is_some()&&d.steel_intent.is_some())||d.steel_intent.as_ref().is_some_and(|i|!i.valid())||d.nrm2_intent.as_ref().is_some_and(|i|!i.valid()){return Err("NRM2设计意向字段超界");}
     if d.id.is_nil() { d.id = Uuid::new_v4(); }
     if d.name.trim().is_empty() || d.name.len() > 200 || !d.z.is_finite() || d.z.abs() > 1e7 {
         return Err("草图名称或 XY 标高无效");
@@ -1525,6 +1527,7 @@ impl Cad {
             e.property_overrides.insert("cad.source_sketch_curve_ids".into(), serde_json::to_string(&ids).unwrap());
             e.property_overrides.insert("cad.source_sketch_stale".into(), "false".into());
             if let Some(intent)=&self.drawing.nrm2_intent{e.property_overrides.insert(eng_qto::nrm2::INTENT_KEY.into(),serde_json::to_string(intent).unwrap());}
+            if let Some(intent)=&self.drawing.steel_intent{if self.op!=Op::Boss{return Err("WS15 steel intent requires a straight extrusion");}e.property_overrides.insert(eng_qto::nrm2_steel::INTENT_KEY.into(),serde_json::to_string(intent).unwrap());}
         }
         Ok(e)
     }
@@ -2884,11 +2887,20 @@ impl EngCraftDesktopApp {
     fn nrm2_sketch_intent_ui(&mut self,ui:&mut Ui){
         use eng_qto::nrm2::{Intent,Kind};
         ui.strong(crate::localize::tr(ui.ctx(),"NRM2 设计意向"));ui.small(crate::localize::tr(ui.ctx(),"草图先选工作项目，保留原名称和UUID；实体仍须复核"));
-        let old=self.cad.drawing.clone();let mut choice=self.cad.drawing.nrm2_intent.clone();
-        ui.horizontal_wrapped(|ui|{if ui.selectable_label(choice.is_none(),crate::localize::tr(ui.ctx(),"未设定")).clicked(){choice=None;}for kind in [Kind::Slab,Kind::Wall,Kind::Beam,Kind::Column]{if ui.selectable_label(choice.as_ref().is_some_and(|i|i.kind==kind),format!("11/{} · {}",kind.item(),crate::localize::tr(ui.ctx(),kind.label()))).clicked(){let old=choice.take();choice=Some(Intent{kind,grade:old.as_ref().map(|x|x.grade.clone()).unwrap_or_default(),location:old.as_ref().map(|x|x.location.clone()).unwrap_or_default()});}}});
+        let old=self.cad.drawing.clone();let mut choice=self.cad.drawing.nrm2_intent.clone();let mut steel=self.cad.drawing.steel_intent.clone();
+        ui.horizontal_wrapped(|ui|{if ui.selectable_label(choice.is_none()&&steel.is_none(),crate::localize::tr(ui.ctx(),"未设定")).clicked(){choice=None;steel=None;}for kind in [Kind::Slab,Kind::Wall,Kind::Beam,Kind::Column]{if ui.selectable_label(choice.as_ref().is_some_and(|i|i.kind==kind),format!("11/{} · {}",kind.item(),crate::localize::tr(ui.ctx(),kind.label()))).clicked(){steel=None;let old=choice.take();choice=Some(Intent{kind,grade:old.as_ref().map(|x|x.grade.clone()).unwrap_or_default(),location:old.as_ref().map(|x|x.location.clone()).unwrap_or_default()});}}});
         if let Some(i)=&mut choice{ui.label(crate::localize::tr(ui.ctx(),"混凝土等级（可待核）"));ui.text_edit_singleline(&mut i.grade);ui.label(crate::localize::tr(ui.ctx(),"工程部位"));ui.text_edit_singleline(&mut i.location);ui.label(i.suggested_name());}
         if choice.as_ref().is_some_and(|i|!i.valid()){ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"NRM2设计意向字段超界"));return;}
-        if choice!=old.nrm2_intent{self.cad.push(old);self.cad.drawing.nrm2_intent=choice;}
+        use eng_qto::nrm2_steel as ws;
+        ui.horizontal_wrapped(|ui|for k in [ws::Kind::Beam,ws::Kind::Column]{
+          if ui.selectable_label(steel.as_ref().is_some_and(|i|i.kind==k),format!("15 · {}",if crate::localize::english(ui.ctx()){k.en()}else{k.zh()})).clicked(){choice=None;let prev=steel.take();steel=Some(ws::Intent{kind:k,scope:prev.as_ref().map(|p|p.scope).unwrap_or(ws::Scope::Framed),grade:prev.as_ref().map(|p|p.grade.clone()).unwrap_or_default(),location:prev.as_ref().map(|p|p.location.clone()).unwrap_or_default()});}
+        });
+        if let Some(i)=&mut steel{
+          ui.horizontal_wrapped(|ui|for scope in [ws::Scope::Framed,ws::Scope::Isolated]{ui.selectable_value(&mut i.scope,scope,if crate::localize::english(ui.ctx()){scope.en()}else{scope.zh()});});
+          ui.label(crate::localize::tr(ui.ctx(),"钢材等级"));ui.text_edit_singleline(&mut i.grade);ui.label(crate::localize::tr(ui.ctx(),"工程部位"));ui.text_edit_singleline(&mut i.location);ui.label(i.suggested_name());
+          if !i.valid(){return;}
+        }
+        if choice!=old.nrm2_intent||steel!=old.steel_intent{self.cad.push(old);self.cad.drawing.nrm2_intent=choice;self.cad.drawing.steel_intent=steel;}
     }
     fn sketch_library_ui(&mut self, ui: &mut Ui) {
         let in_draft = self.sketch_has_draft() || self.pending_sketch_edit() || self.unconfirmed_feature();
@@ -3051,7 +3063,7 @@ impl EngCraftDesktopApp {
         m.group = "Sketch-Generated".into();
         m.category = None;
         m.material = None;
-        if op==Op::Boss{if let Some(intent)=&self.cad.drawing.nrm2_intent{m.category=Some(intent.kind.category());m.name=intent.suggested_name();}}
+        if op==Op::Boss{if let Some(intent)=&self.cad.drawing.nrm2_intent{m.category=Some(intent.kind.category());m.name=intent.suggested_name();}if let Some(intent)=&self.cad.drawing.steel_intent{m.category=Some(intent.kind.category());m.name=intent.suggested_name();}}
         self.cad.region_index = None;
         self.cad.elevation = if op == Op::Mirror {
             5000.
@@ -3414,6 +3426,7 @@ impl EngCraftDesktopApp {
             }
             let adds_body = self.cad.adds_body();
             if adds_body {
+                if let Some(intent)=&self.cad.drawing.steel_intent{ui.label(intent.suggested_name());}
                 if let Some(intent)=&self.cad.drawing.nrm2_intent{ui.label(intent.suggested_name());ui.small(crate::localize::tr(ui.ctx(),"源草图NRM2意向 · 非正式清单，须复核分类材料和几何"));}
                 self.bim_controls(ui);
             }
@@ -5679,4 +5692,15 @@ fn r18a_transform_rejects_fixed_reference_duplicate_and_bad_inputs(){
     assert!(c.transform_sketch_candidate("移动草图对象").is_err());
     let mut c=Cad::default();c.append(Curve::new(Line,vec![p(0.,0.),p(1000.,0.)])).unwrap();
     c.append(Curve::new(Line,vec![p(1000.,0.),p(1000.,500.)])).unwrap();c.selected=Some(0);assert!(c.transform_sketch_candidate("移动草图对象").is_err());
+}
+
+#[test]
+fn r24a_real_steel_intent_sketch_to_bq(){
+ use crate::compact_ui_tests::{click,capture,full_click};
+ use eng_qto::nrm2_steel as ws;
+ let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Sketch);a.cad.start(Rect);a.cad.place(p(0.,0.)).unwrap();a.cad.place(p(6000.,100.)).unwrap();let id=a.cad.drawing.id;let name=a.cad.drawing.name.clone();
+ click(&mut a,"NRM2 设计意向");click(&mut a,"15 · 钢梁");let i=a.cad.drawing.steel_intent.as_mut().unwrap();i.grade="S355J2".into();i.location="L01 Zone A".into();assert_eq!(a.cad.drawing.name,name);capture(&mut a,"R24A_zh_intent");click(&mut a,"应用草图");click(&mut a,"拉伸");a.cad.depth=100.;capture(&mut a,"R24A_zh_model");assert_eq!(a.cad_preview().unwrap().category,EntityCategory::BimBeam);click(&mut a,"✓ 确认特征  Enter");let e=a.doc.entities[0].clone();assert_eq!(e.property_overrides["cad.source_sketch_id"],id.to_string());assert_eq!(serde_json::from_str::<ws::Intent>(&e.property_overrides[ws::INTENT_KEY]).unwrap().kind,ws::Kind::Beam);assert_eq!(eng_qto::measure_entity_exact(&e).net_volume_m3,dec!(0.06));
+ let mat=seed::build_seed_project().property_library.get("mat-steel-s355").unwrap().clone();a.doc.property_library.profiles.insert(mat.id.clone(),mat.clone());a.switch_module(ModuleId::Props);a.selected_id=Some(e.id);a.assign_material(e.id,mat.id.clone());let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"确认批配");assert_eq!(a.doc.entities[0].property_id,Some(mat.id.clone()));
+ a.selected_tpl_idx=default_paired_templates().iter().position(|t|t.id=="tpl-nrm2-ws15-beam");a.preview_current_classification();full_click(&mut a,&ctx,"确认批配");assert_eq!(a.doc.entities[0].classification.cbs().unwrap().cbs_code,"CBS-LOCAL.WS15-BEAM");assert_eq!(a.doc.entities[0].id,e.id);
+ a.switch_module(ModuleId::Qto);click(&mut a,"NRM2 钢结构加工");click(&mut a,"读取WS15构件");a.steel_test_complete_review();click(&mut a,"预览WS15加工");capture(&mut a,"R24A_zh_sketch_to_review");click(&mut a,"确认WS15加工");let r=a.steel_report();assert!(r.pending.is_empty(),"{:?}",r.pending);assert_eq!(r.groups[0].bill_t,dec!(0.47));assert_eq!(r.rows[0].entity_id,e.id);assert_eq!(r.rows[0].physical_mass_kg,dec!(471));let(_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();let mut restored=Cad::default();restored.restore(&doc);assert_eq!(restored.drawing.id,id);assert!(restored.drawing.steel_intent.is_some());assert_eq!(ws::report(&doc.entities,&doc.property_library),r);
 }

@@ -4,8 +4,8 @@ use eng_qto::{nrm2,nrm2_extra as x};
 #[derive(Clone,Debug)]
 struct Preview{sig:String,id:Uuid,binding:x::Binding,rows:Vec<x::Row>}
 #[derive(Clone,Debug)]
-pub(super) struct ExtraUi{target:Option<Uuid>,bbs:String,mass:String,table:String,face:Option<x::Face>,form_ref:String,propping:String,openings:String,confirmed:bool,preview:Option<Preview>,error:Option<String>}
-impl Default for ExtraUi{fn default()->Self{Self{target:None,bbs:String::new(),mass:String::new(),table:String::new(),face:None,form_ref:String::new(),propping:String::new(),openings:String::new(),confirmed:false,preview:None,error:None}}}
+pub(super) struct ExtraUi{target:Option<Uuid>,bbs:String,mass:String,table:String,import_path:String,import:Option<x::BbsImport>,face:Option<x::Face>,form_ref:String,propping:String,openings:String,confirmed:bool,preview:Option<Preview>,error:Option<String>}
+impl Default for ExtraUi{fn default()->Self{Self{target:None,bbs:String::new(),mass:String::new(),table:String::new(),import_path:String::new(),import:None,face:None,form_ref:String::new(),propping:String::new(),openings:String::new(),confirmed:false,preview:None,error:None}}}
 fn parse_bars(s:&str)->Result<Vec<x::Bar>,String>{
  let mut bars=vec![];for (i,line) in s.lines().enumerate(){if line.trim().is_empty(){continue;}let a=line.split('|').map(str::trim).collect::<Vec<_>>();if a.len()!=10{return Err(format!("BBS row {}: expected 10 pipe-separated fields",i+1));}
  let err=||format!("BBS row {}: invalid field",i+1);
@@ -14,7 +14,7 @@ fn parse_bars(s:&str)->Result<Vec<x::Bar>,String>{
 }
 fn bar_line(b:&x::Bar)->String{format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",b.mark,if b.steel==x::Steel::Mild{"M"}else{"H"},b.grade,b.diameter_mm,match b.form{x::Form::Straight=>"S",x::Form::Bent=>"B",x::Form::Curved=>"C",x::Form::Link=>"L"},b.count,b.cut_length_mm,b.kg_per_m,if b.deformed{"Y"}else{"N"},b.restriction)}
 impl ExtraUi{
- fn input(&self)->Result<x::Input,String>{Ok(x::Input{bbs_ref:self.bbs.trim().into(),mass_ref:self.mass.trim().into(),bars:parse_bars(&self.table)?,face:self.face.ok_or("请选择实际模板工作面 / Select actual formwork face")?,form_ref:self.form_ref.trim().into(),propping_mm:if self.propping.trim().is_empty(){None}else{Some(Decimal::from_str_exact(self.propping.trim()).map_err(|_|"支撑高度无效 / Invalid propping height")?)},formed_opening_ids:self.openings.split(',').map(str::trim).filter(|s|!s.is_empty()).map(str::to_owned).collect(),confirmed:self.confirmed})}
+ fn input(&self)->Result<x::Input,String>{Ok(x::Input{import:self.import.clone(),bbs_ref:self.bbs.trim().into(),mass_ref:self.mass.trim().into(),bars:parse_bars(&self.table)?,face:self.face.ok_or("请选择实际模板工作面 / Select actual formwork face")?,form_ref:self.form_ref.trim().into(),propping_mm:if self.propping.trim().is_empty(){None}else{Some(Decimal::from_str_exact(self.propping.trim()).map_err(|_|"支撑高度无效 / Invalid propping height")?)},formed_opening_ids:self.openings.split(',').map(str::trim).filter(|s|!s.is_empty()).map(str::to_owned).collect(),confirmed:self.confirmed})}
 }
 impl EngCraftDesktopApp{
  #[cfg(test)]
@@ -23,7 +23,23 @@ impl EngCraftDesktopApp{
  pub(crate) fn nrm2_extra_report(&self)->x::Report{x::report(&self.doc.entities,&self.doc.property_library)}
  fn extra_other_pending(&self)->bool{self.qto_cost_state.opening.single_pending()||self.manual_pending()||self.composite_pending()||self.precision_pending()||self.nrm2_concrete_pending()||self.collaboration_pending().iter().any(|r|*r!="计量规则候选")}
  fn extra_sig(&self)->String{let u=&self.qto_cost_state.nrm2_extra;eng_bundle::sha256_bytes(&serde_json::to_vec(&(&self.doc.project_id,self.doc.revision,&self.doc.entities,&self.doc.property_library,u.target,u.input().ok())).unwrap())}
- fn extra_select(&mut self,id:Uuid){if self.nrm2_pending(){self.notify("先取消或确认NRM2候选",true);return;}let Some(e)=self.doc.entities.iter().find(|e|e.id==id)else{return};let mut u=ExtraUi{target:Some(id),..Default::default()};if let Ok(b)=x::decode(e){let i=b.input;u.bbs=i.bbs_ref;u.mass=i.mass_ref;u.table=i.bars.iter().map(bar_line).collect::<Vec<_>>().join("\n");u.face=Some(i.face);u.form_ref=i.form_ref;u.propping=i.propping_mm.map(|v|v.to_string()).unwrap_or_default();u.openings=i.formed_opening_ids.join(",");u.confirmed=i.confirmed;}self.qto_cost_state.nrm2_extra=u;self.selected_id=Some(id);}
+ fn extra_select(&mut self,id:Uuid){if self.nrm2_pending(){self.notify("先取消或确认NRM2候选",true);return;}let Some(e)=self.doc.entities.iter().find(|e|e.id==id)else{return};let mut u=ExtraUi{target:Some(id),..Default::default()};if let Ok(b)=x::decode(e){let i=b.input;u.import=i.import;u.bbs=i.bbs_ref;u.mass=i.mass_ref;u.table=i.bars.iter().map(bar_line).collect::<Vec<_>>().join("\n");u.face=Some(i.face);u.form_ref=i.form_ref;u.propping=i.propping_mm.map(|v|v.to_string()).unwrap_or_default();u.openings=i.formed_opening_ids.join(",");u.confirmed=i.confirmed;}self.qto_cost_state.nrm2_extra=u;self.selected_id=Some(id);}
+ fn extra_import_bbs(&mut self)->Result<(),String>{
+  use std::io::Read;
+  if self.nrm2_pending()||self.extra_other_pending(){return Err("Resolve pending candidate first / 先处理当前候选".into());}
+  let u=&self.qto_cost_state.nrm2_extra;let id=u.target.ok_or("Select member")?;let e=self.doc.entities.iter().find(|e|e.id==id).ok_or("Missing member")?;if e.locked_by.is_some(){return Err("Locked member / 构件锁定".into());}
+  let path=std::path::Path::new(&u.import_path);let name=path.file_name().and_then(|v|v.to_str()).ok_or("Select TSV file")?.to_owned();
+  if !std::fs::metadata(path).is_ok_and(|m|m.is_file()&&m.len()<=24576){return Err("Regular TSV ≤24 KiB required / 须选择24KiB以内TSV".into());}
+  let f=std::fs::File::open(path).map_err(|e|e.to_string())?;if !f.metadata().is_ok_and(|m|m.is_file()){return Err("Invalid BBS file".into());}let mut b=vec![];f.take(24577).read_to_end(&mut b).map_err(|e|e.to_string())?;
+  let (import,bbs,mass,bars)=x::parse_bbs_import(name,String::from_utf8(b).map_err(|_|"BBS must be UTF-8")?,id)?;
+  let u=&mut self.qto_cost_state.nrm2_extra;u.import=Some(import);u.bbs=bbs;u.mass=mass;u.table=bars.iter().map(bar_line).collect::<Vec<_>>().join("\n");u.confirmed=false;Ok(())
+ }
+ fn extra_bbs_template(&mut self)->Result<(),String>{
+  if !self.collaboration_pending().is_empty(){return Err("Resolve pending candidate first".into());}
+  let id=self.qto_cost_state.nrm2_extra.target.ok_or("Select member")?;
+  // Empty template; UUID shown in filename, no invented bar quantities.
+  self.save_export_file(&format!("bbs-{id}-template.tsv"),format!("{}\n{id}{}\n",x::BBS_TSV_HEADER,"\t".repeat(12)).as_bytes());Ok(())
+ }
  fn extra_preview(&mut self)->Result<(),String>{if self.nrm2_pending()||self.extra_other_pending(){return Err("先确认或取消当前工作候选".into());}let u=&self.qto_cost_state.nrm2_extra;let id=u.target.ok_or("请选择构件")?;let mut it=self.doc.entities.iter().filter(|e|e.id==id);let e=it.next().ok_or("构件不存在")?;if it.next().is_some(){return Err("构件UUID重复".into());}let p=e.property_id.as_deref().and_then(|id|self.doc.property_library.get(id)).ok_or("缺材料")?;let concrete=nrm2::decode(e)?;nrm2::member_clear(e,concrete.inputs.kind,&self.doc.entities)?;let input=u.input()?;if matches!(input.face,x::Face::IsolatedBeam|x::Face::IsolatedColumn){nrm2::member_form_clear(e,concrete.inputs.kind,&self.doc.entities)?;}let binding=x::bind(e,p,input)?;let rows=x::measure_bound(e,p,&binding)?;self.qto_cost_state.nrm2_extra.preview=Some(Preview{sig:self.extra_sig(),id,binding,rows});Ok(())}
  fn extra_current(&self)->bool{self.qto_cost_state.nrm2_extra.preview.as_ref().is_some_and(|p|p.sig==self.extra_sig())}
  fn extra_commit(&mut self)->Result<(),String>{if !self.extra_current()||self.extra_other_pending(){return Err("来源/规则/输入或修订变化，须重新预览".into());}if self.doc.revision==u32::MAX||self.doc.qto_audit.len()>=4096{return Err("审计/修订达到容量上限，未覆盖旧记录".into());}let p=self.qto_cost_state.nrm2_extra.preview.clone().unwrap();let e=self.doc.entities.iter_mut().find(|e|e.id==p.id).ok_or("构件不存在")?;if e.locked_by.is_some(){return Err("构件锁定".into());}
@@ -31,12 +47,15 @@ impl EngCraftDesktopApp{
  self.doc.qto_audit.push(serde_json::json!({"id":Uuid::new_v4(),"operation":"nrm2_ws11_extra_binding","entity_id":p.id,"geometry_sha256":geometry,"revision_before":rev,"revision_after":self.doc.revision,"previous":before,"binding":p.binding,"work_items":p.rows,"source":nrm2::SOURCE}));Ok(())}
  pub(super) fn nrm2_extra_panel(&mut self,ui:&mut Ui){
  let ctx=ui.ctx().clone();let tr=|s:&'static str|crate::localize::tr(&ctx,s);ui.strong(tr("NRM2 钢筋模板"));ui.small(tr("独立工作项：钢筋吨、模板平方米、成洞个数；09独立报价"));
- let mut pick=None;let mut preview=false;let mut confirm=false;let mut cancel=false;
+ let mut pick=None;let mut preview=false;let mut confirm=false;let mut cancel=false;let mut load=false;let mut template=false;let mut detach=false;
  let u=&mut self.qto_cost_state.nrm2_extra;
  let label=u.target.and_then(|id|self.doc.entities.iter().find(|e|e.id==id)).map(|e|e.name.as_str()).unwrap_or(tr("请选择构件"));
  egui::ComboBox::from_id_salt("nrm2_extra_target").selected_text(label).show_ui(ui,|ui|for e in &self.doc.entities{if ui.selectable_label(u.target==Some(e.id),format!("{} · {:.8}",e.name,e.id.to_string())).clicked(){pick=Some(e.id);}});
  if crate::icons::action_button(ui,SwIcon::TreePart,"读取钢筋模板构件",self.selected_id.is_some(),false).clicked(){pick=self.selected_id;}
  if u.target.is_some(){
+   ui.label(tr("BBS TSV 本地路径"));ui.text_edit_singleline(&mut u.import_path);
+   ui.horizontal(|ui|{load=crate::icons::action_button(ui,SwIcon::TreeFolder,"导入BBS表",u.preview.is_none(),false).clicked();template=crate::icons::action_button(ui,SwIcon::ExportArrow,"导出BBS空表",u.preview.is_none(),false).clicked();detach=crate::icons::action_button(ui,SwIcon::ClearX,"解除BBS文件绑定",u.preview.is_none()&&u.import.is_some(),false).clicked();});
+   if let Some(import)=&u.import{ui.small(format!("{} · SHA {:.12}",import.filename,import.sha256));ui.small(tr("文件证据锁定：修改表格须重新导入或解除绑定"));}
    ui.label(tr("BBS图纸编号/修订或素混凝土无筋依据"));ui.text_edit_singleline(&mut u.bbs);
    ui.label(tr("钢筋名义线质量来源"));ui.text_edit_singleline(&mut u.mass);
    ui.small(tr("每行：号|M低碳/H高强|等级|直径mm|S直/B弯/C曲/L箍|根数|切长mm|kg/m|Y/N带肋|弯曲限制"));
@@ -51,7 +70,11 @@ impl EngCraftDesktopApp{
    preview=crate::icons::action_button(ui,SwIcon::ProbeSensor,"预览钢筋模板工项",u.preview.is_none(),false).clicked();
  }
  if let Some(err)=&u.error{ui.colored_label(SW_ERR,err);}
- if let Some(id)=pick{self.extra_select(id);}if preview{self.qto_cost_state.nrm2_extra.error=self.extra_preview().err();}
+ if let Some(id)=pick{self.extra_select(id);}
+ if load{self.qto_cost_state.nrm2_extra.error=self.extra_import_bbs().err();}
+ if template{self.qto_cost_state.nrm2_extra.error=self.extra_bbs_template().err();}
+ if detach&&!self.nrm2_pending(){let u=&mut self.qto_cost_state.nrm2_extra;u.import=None;u.confirmed=false;u.error=None;}
+ if preview{self.qto_cost_state.nrm2_extra.error=self.extra_preview().err();}
  if let Some(p)=self.qto_cost_state.nrm2_extra.preview.clone(){let valid=self.extra_current();ui.separator();ui.strong(crate::localize::tr(ui.ctx(),"候选 / 未确认"));for r in p.rows.iter().take(12){ui.small(format!("11/{} · {} {}",r.item,r.exact,r.unit));ui.small(if crate::localize::english(ui.ctx()){&r.en}else{&r.zh});}if !valid{ui.colored_label(SW_ERR,crate::localize::tr(ui.ctx(),"来源/规则/输入或修订变化，须重新预览"));}ui.horizontal(|ui|{confirm=crate::icons::action_button(ui,SwIcon::CheckOk,"确认钢筋模板工项",valid,false).clicked();cancel=crate::icons::action_button(ui,SwIcon::ClearX,"取消钢筋模板候选",true,false).clicked();});}
  if confirm{self.qto_cost_state.nrm2_extra.error=self.extra_commit().err();}if cancel{self.qto_cost_state.nrm2_extra.preview=None;self.qto_cost_state.nrm2_extra.error=None;}
  let r=self.nrm2_extra_report();ui.separator();ui.label(format!("{} {} · {} {}",crate::localize::tr(ui.ctx(),"已核工作项目"),r.groups.len(),crate::localize::tr(ui.ctx(),"待核构件"),r.pending.len()));for g in r.groups.iter().take(12){ui.small(format!("11/{} · {} → {} {}",g.item,g.exact,g.quantity,g.unit));ui.small(if crate::localize::english(ui.ctx()){&g.en}else{&g.zh});}if !r.pending.is_empty(){ui.collapsing(crate::localize::tr(ui.ctx(),"待核明细"),|ui|for p in r.pending.iter().take(20){ui.small(format!("{}: {}",p.name,p.reason));});}
@@ -163,4 +186,24 @@ fn r17n_real_isolated_frame_quantities_bbs_formwork_price_and_scope(){
  let mut invalid=col.clone();invalid.dims.width=FixedLength::from_mm(401);let inp=nrm2::decode(&a.doc.entities[1]).unwrap().inputs;assert!(nrm2::bind(&invalid,&mat,inp.clone()).is_err());invalid.dims.width=FixedLength::from_mm(400);invalid.locked_by=Some("Reviewer".into());assert!(nrm2::bind(&invalid,&mat,inp).is_err());
  if let Some(dir)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE"){let p=PathBuf::from(dir);for (name,data) in &out{std::fs::write(p.join(format!("R17N-{name}")),data).unwrap();}let dest=p.join("R17N-package");std::fs::create_dir_all(&dest).unwrap();for f in std::fs::read_dir(&package).unwrap(){let f=f.unwrap();std::fs::copy(f.path(),dest.join(f.file_name())).unwrap();}}
  std::fs::remove_dir_all(export).unwrap();std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn r24b_real_bbs_tsv_import_and_source_reopen(){
+ use crate::compact_ui_tests::{click,capture};
+ use rust_decimal_macros::dec;
+ let mut a=EngCraftDesktopApp::blank();let seed=seed::build_seed_project();let mut e=seed.entities.iter().find(|e|e.category==EntityCategory::BimWall).unwrap().clone();let mat=seed.property_library.get("mat-concrete-c35").unwrap().clone();e.id=Uuid::new_v4();e.name="W01 BBS fixture".into();e.dims=ExactDimension3D::from_mm(6000,200,3000);e.openings.clear();e.cylinder=None;e.property_overrides.clear();e.property_id=Some(mat.id.clone());e.param_bindings=Default::default();if let TagClassification::Classified{ref mut cbs,..}=e.classification{cbs.unit="m3".into();cbs.composite_recipe=None;}
+ let b=nrm2::bind(&e,&mat,nrm2::Inputs{kind:nrm2::Kind::Wall,grade:"C35/45".into(),location:"L01 A".into(),location_class:nrm2::Location::Super,concrete:nrm2::Concrete::ReinforcedLe5,spec:"Synthetic C-01".into(),scope_confirmed:true,rate_confirmed:false}).unwrap();e.property_overrides.insert(nrm2::KEY.into(),serde_json::to_string(&b).unwrap());a.doc.property_library.profiles.insert(mat.id.clone(),mat);a.doc.entities=vec![e.clone()];a.recompute_all();a.switch_module(ModuleId::Qto);click(&mut a,"NRM2 钢筋模板");a.selected_id=Some(e.id);click(&mut a,"读取钢筋模板构件");
+ let dir=std::env::temp_dir().join(format!("engos-r24b-{}",Uuid::new_v4()));std::fs::create_dir_all(&dir).unwrap();a.export_dir=dir.clone();click(&mut a,"导出BBS空表");let template=std::fs::read_to_string(dir.join(format!("bbs-{}-template.tsv",e.id))).unwrap();assert_eq!(template,format!("{}\n{}{}\n",x::BBS_TSV_HEADER,e.id,"\t".repeat(12)));
+ let path=dir.join("reviewed-bbs.tsv");let good=format!("{}\n{}\tW-BBS-01 rev2\tSynthetic nominal table M-01\tA01\tH\tB500B\t16\tS\t40\t6000\t1.58\tY\t\n{}\tW-BBS-01 rev2\tSynthetic nominal table M-01\tA02\tH\tB500B\t12\tL\t10\t2500\t0.888\tY\t\n",x::BBS_TSV_HEADER,e.id,e.id);
+ let u=&mut a.qto_cost_state.nrm2_extra;u.import_path=path.to_string_lossy().into();u.table="untouched".into();std::fs::write(&path,good.replace(&e.id.to_string(),&Uuid::new_v4().to_string())).unwrap();click(&mut a,"导入BBS表");assert_eq!(a.qto_cost_state.nrm2_extra.table,"untouched");
+ std::fs::write(&path,good.replace("A02","a01")).unwrap();click(&mut a,"导入BBS表");assert!(a.qto_cost_state.nrm2_extra.import.is_none());std::fs::write(&path,good.replace("1.58","=1.58")).unwrap();click(&mut a,"导入BBS表");assert!(a.qto_cost_state.nrm2_extra.import.is_none());
+ std::fs::write(&path,&good).unwrap();click(&mut a,"导入BBS表");let u=&mut a.qto_cost_state.nrm2_extra;assert_eq!(u.import.as_ref().unwrap().sha256,eng_bundle::sha256_bytes(good.as_bytes()));assert!(!u.confirmed);assert_eq!(u.bbs,"W-BBS-01 rev2");u.face=Some(x::Face::WallFront);u.form_ref="Synthetic F-01".into();u.confirmed=true;let oldtable=u.table.clone();u.table=u.table.replace("6000","7000");click(&mut a,"预览钢筋模板工项");assert!(!a.nrm2_extra_pending());assert!(a.qto_cost_state.nrm2_extra.error.as_ref().unwrap().contains("Imported BBS evidence"));
+ a.qto_cost_state.nrm2_extra.table=oldtable;click(&mut a,"预览钢筋模板工项");assert!(a.extra_current(),"{:?}",a.qto_cost_state.nrm2_extra.error);capture(&mut a,"R24B_zh_import_preview");click(&mut a,"取消钢筋模板候选");assert!(!a.doc.entities[0].property_overrides.contains_key(x::KEY));click(&mut a,"预览钢筋模板工项");let ctx=egui::Context::default();install_solidworks_theme(&ctx);for _ in 0..5{crate::compact_ui_tests::full_frame(&mut a,&ctx,vec![]);}let _=crate::compact_ui_tests::full_frame(&mut a,&ctx,vec![egui::Event::PointerMoved(egui::pos2(130.,900.)),egui::Event::MouseWheel{unit:egui::MouseWheelUnit::Point,delta:egui::vec2(0.,-700.),modifiers:Default::default()}]);crate::compact_ui_tests::capture_context(&mut a,&ctx,"R24B_zh_confirm_scrolled");crate::compact_ui_tests::full_click(&mut a,&ctx,"确认钢筋模板工项");let r=a.nrm2_extra_report();assert!(r.pending.is_empty(),"{:?}",r.pending);assert_eq!(r.rows.iter().filter(|v|v.unit=="t").map(|v|v.exact).sum::<Decimal>(),dec!(0.4014));
+ assert_eq!(r.bindings[0].1.input.import.as_ref().unwrap().source_utf8,good);a.ui_lang=UiLang::EnUs;capture(&mut a,"R24B_en_import_confirmed");
+ let (_,doc)=unpack_ecp_bundle(&pack_ecp_bundle(&a.export_snapshot()).unwrap()).unwrap();assert_eq!(x::report(&doc.entities,&doc.property_library),r);
+ // Reopened ECP evidence remains valid even when original path is gone.
+ std::fs::remove_file(&path).unwrap();a.ui_lang=UiLang::ZhCn;click(&mut a,"读取钢筋模板构件");click(&mut a,"解除BBS文件绑定");assert!(a.qto_cost_state.nrm2_extra.import.is_none());assert!(!a.qto_cost_state.nrm2_extra.confirmed);assert!(x::decode(&a.doc.entities[0]).unwrap().input.import.is_some());
+ if let Some(d)=std::env::var_os("ENGOS_ACCEPTANCE_CAPTURE"){let d=std::path::PathBuf::from(d);std::fs::write(d.join("R24B_example_bbs.tsv"),&good).unwrap();std::fs::write(d.join("R24B_example_bbs_trace.json"),serde_json::to_vec_pretty(&r).unwrap()).unwrap();}
+ std::fs::remove_dir_all(dir).unwrap();
 }

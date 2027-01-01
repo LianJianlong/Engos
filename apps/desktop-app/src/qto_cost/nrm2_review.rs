@@ -15,9 +15,9 @@ fn csv_cell(v:&str)->String{let prefix=if v.trim_start().starts_with(['=','+','-
 fn csv_row(out:&mut String,row:Vec<String>){out.push_str(&row.iter().map(|s|csv_cell(s)).collect::<Vec<_>>().join(","));out.push('\n');}
 fn opt(v:Option<Decimal>)->String{v.map(|v|v.to_string()).unwrap_or_default()}
 impl EngCraftDesktopApp{
- pub(crate) fn nrm2_active(&self)->bool{self.doc.entities.iter().any(|e|e.property_overrides.contains_key(nrm2::KEY)||e.property_overrides.contains_key(nrm2::INTENT_KEY)||e.property_overrides.contains_key(eng_qto::nrm2_extra::KEY))}
+ pub(crate) fn nrm2_active(&self)->bool{self.doc.entities.iter().any(|e|e.property_overrides.contains_key(nrm2::KEY)||e.property_overrides.contains_key(nrm2::INTENT_KEY)||e.property_overrides.contains_key(eng_qto::nrm2_extra::KEY)||eng_qto::nrm2_steel::active(e))}
  pub(crate) fn nrm2_concrete_pending(&self)->bool{self.qto_cost_state.nrm2.preview.is_some()}
- pub(crate) fn nrm2_pending(&self)->bool{self.nrm2_concrete_pending()||self.nrm2_extra_pending()||self.nrm2_price_pending()}
+ pub(crate) fn nrm2_pending(&self)->bool{self.nrm2_concrete_pending()||self.nrm2_extra_pending()||self.nrm2_price_pending()||self.steel_pending()}
  fn nrm2_other_pending(&self)->bool{self.qto_cost_state.opening.single_pending()||self.manual_pending()||self.composite_pending()||self.precision_pending()||self.collaboration_pending().iter().any(|r|*r!="计量规则候选")}
  fn nrm2_sig(&self)->String{sha(&(&self.doc.project_id,self.doc.revision,&self.doc.entities,&self.doc.property_library,&self.doc.costing_config,&self.fx,self.qto_cost_state.nrm2.target,&self.qto_cost_state.nrm2.inputs))}
  fn nrm2_select(&mut self,id:Uuid){if self.nrm2_pending(){self.notify("先取消或确认NRM2候选",true);return;}let Some(e)=self.doc.entities.iter().find(|e|e.id==id)else{return};let u=&mut self.qto_cost_state.nrm2;u.target=Some(id);u.error=None;let mut i=Nrm2Ui::default().inputs;i.kind=Kind::from_category(e.category).unwrap_or(Kind::Wall);if let Some(intent)=e.property_overrides.get(nrm2::INTENT_KEY).and_then(|v|serde_json::from_str::<Intent>(v).ok()){i.kind=intent.kind;i.grade=intent.grade;i.location=intent.location;}if let Ok(b)=nrm2::decode(e){i=b.inputs;}u.inputs=i;self.selected_id=Some(id);}

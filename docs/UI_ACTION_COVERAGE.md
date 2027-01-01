@@ -88,3 +88,6 @@ R22C: All-active independent instance clearance (2–64) explicit positive thres
 - R23A: 07 external plan revision, batch retain unchanged or reviewed per-action retain/remove, preview/confirm/cancel; bilingual icon help, no automatic name/UID remap.
 
 - R23B: one external UID → 2–32 explicitly selected target UUIDs, install/remove or relative displacement path resolved per world origin; atomic preview/confirm/cancel, duplicate and conflict gates, bilingual icon help, no scheduling/name mapping.
+
+- R24A: module 08 WS15 scoped fabrication mapping (selected member, preview, confirm, cancel, member UUID locate, editable export); action help in Chinese and English. Work group collapse labels, quantity and text inputs remain text. Broader WS15 geometry/erection/pricing are not supported.
+- R24B: module 08 WS11 BBS file import, blank editable TSV export, explicit file evidence detach; existing confirm/cancel controls remain. Original UTF-8 bytes + SHA and UUID verified on reopened ECP. Arbitrary spreadsheets/macros/other file schemas are not supported.

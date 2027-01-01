@@ -375,6 +375,9 @@ pub fn default_paired_templates() -> Vec<PairedTagTemplate> {
     for (id,label,code) in [("slab","平板混凝土 / Slab concrete","02"),("wall","墙体混凝土 / Wall concrete","05"),("beam","水平梁混凝土 / Beam concrete","02-BEAM"),("column","方柱混凝土 / Column concrete","05-COL")]{
         templates.push(PairedTagTemplate{id:format!("tpl-nrm2-ws11-{id}"),label:format!("NRM2 WS11/{} {label} · 08 review",code.split('-').next().unwrap()),discipline:"Local design classification; NRM2 measurement review required; no claimed Uniclass certification".into(),uniclass_code:format!("Ss_LOCAL_WS11_{code}"),role:"STR".into(),cbs_code:format!("CBS-LOCAL.WS11-{code}"),nrm_work_section:format!("LOCAL-WS11-{code}-REVIEW"),boq_description:format!("{label}; concrete only, separate reinforcement/formwork; confirm NRM2 scope in module 08"),unit:"m3".into(),composite_recipe:None});
     }
+    for (id,label) in [("beam","钢梁 / Beam"),("column","钢柱 / Column")] {
+        templates.push(PairedTagTemplate{id:format!("tpl-nrm2-ws15-{id}"),label:format!("NRM2 WS15 {label} · 08 fabrication review"),discipline:"Local design classification; independent WS15 fabrication review required".into(),uniclass_code:format!("Ss_LOCAL_WS15_{id}"),role:"STR".into(),cbs_code:format!("CBS-LOCAL.WS15-{}",id.to_ascii_uppercase()),nrm_work_section:"LOCAL-WS15-FABRICATION-REVIEW".into(),boq_description:format!("{label}; fabrication only, confirm item 1 or 3 in module 08; legacy physical kg, separate BQ tonnes"),unit:"kg".into(),composite_recipe:None});
+    }
     templates
 }
 

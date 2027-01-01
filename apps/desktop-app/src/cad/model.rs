@@ -241,6 +241,7 @@ impl Cad {
             // Retain actual geometry and its source recipe, not independently reviewed commercial/schedule evidence.
             item.property_overrides.retain(|k,_|k==KEY||matches!(k.as_str(),"cad.volume_m3"|"cad.area_m2"|"cad.surface_m2"|"cad.source_sketch_id"|"cad.source_sketch_version"|"cad.latest_feature_id"));
             if let Some(raw)=src.property_overrides.get(eng_qto::nrm2::INTENT_KEY){let mut intent:eng_qto::nrm2::Intent=serde_json::from_str(raw).map_err(|_|"矩形阵列来源NRM2设计意向无效")?;if !intent.valid()||intent.kind.category()!=src.category{return Err("矩形阵列来源NRM2设计意向无效");}intent.location.clear();item.name=format!("{} · GP {}-{}",intent.suggested_name(),row+1,col+1);item.property_overrides.insert(eng_qto::nrm2::INTENT_KEY.into(),serde_json::to_string(&intent).map_err(|_|"矩形阵列来源NRM2设计意向无效")?);}
+            if let Some(raw)=src.property_overrides.get(eng_qto::nrm2_steel::INTENT_KEY){let mut intent:eng_qto::nrm2_steel::Intent=serde_json::from_str(raw).map_err(|_|"WS15 intent invalid")?;if !intent.valid()||intent.kind.category()!=src.category{return Err("WS15 intent invalid");}intent.location.clear();item.name=format!("{} · GP {}-{}",intent.suggested_name(),row+1,col+1);item.property_overrides.insert(eng_qto::nrm2_steel::INTENT_KEY.into(),serde_json::to_string(&intent).map_err(|_|"WS15 intent invalid")?);}
             if members.iter().any(|e|circular_pattern::overlap(e,&body,&item,&body)){return Err("矩形实体阵列成员真实材料相交；增大行列间距");}
             super::inspection::editable_body(&item)?;members.push(item);
         }}

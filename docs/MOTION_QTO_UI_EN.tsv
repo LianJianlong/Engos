@@ -647,3 +647,16 @@ NRM2局部商业审阅交付	Scoped NRM2 commercial review delivery
 候选新动作	Proposed new actions
 确认批量活动绑定	Confirm batch activity binding
 取消批量活动绑定	Cancel batch activity binding
+NRM2 钢结构加工	NRM2 steel fabrication
+钢材等级	Steel grade
+读取WS15构件	Read WS15 member
+预览WS15加工	Preview WS15 fabrication
+确认WS15加工	Confirm WS15 fabrication
+取消WS15候选	Cancel WS15 candidate
+定位WS15构件	Locate WS15 member
+导出WS15清单	Export WS15 schedule
+BBS TSV 本地路径	BBS TSV local path
+文件证据锁定：修改表格须重新导入或解除绑定	File evidence bound: re-import or detach before changing rows
+导入BBS表	Import BBS table
+导出BBS空表	Export blank BBS template
+解除BBS文件绑定	Detach BBS import evidence
