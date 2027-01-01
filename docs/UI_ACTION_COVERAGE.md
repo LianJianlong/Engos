@@ -80,3 +80,7 @@ Optional FreeCAD FemMesh and Fem mechanical result object, real scikit-fem/SciPy
 - Independent named current FEM case history, explicit two-mesh sensitivity preview/confirm/cancel/export with same-source and matching-input checks, stale or failed review guard; not convergence proof. Actual bilingual icon modifier help.
 
 R22A: New Sketch now opens the real workplane page with XY/XZ/YZ choice for new empty sketches, explicit missing-axis offset, in-plane U/V origin and rotation. Existing sketch identities/plane remain locked. Standard Extrude on XZ/YZ routes to genuine FreeCAD normal solid candidate, complete axis-aligned vertical rectangles only; native legacy horizontal features refuse non-XY sources. DXF actual WCS linework and old XY unchanged. See R22A_ORTHOGONAL_SKETCH_PLANES.md.
+
+R22B: Existing fixed-frame compute/confirm/cancel and targeted release actions now perform shared-ground simultaneous fixed-frame solve, exact prior-relation checks, duplicate mover/loop refusal and separately retained history for the selected ground component. Not general mechanisms/DOF. See R22B_SHARED_GROUND_FIXED_FRAME_SCOPE.md.
+
+R22C: All-active independent instance clearance (2–64) explicit positive threshold; compute, cancel, freeze, export immutable JSON, explicit reasoned retirement. Distinguishes exact box, numerical layer and bounds-only REVIEW; current review stale/failure blocks 06 and fresh 10, without changing QTO or imposing default requirement. See R22C_BATCH_CLEARANCE_SCOPE.md.

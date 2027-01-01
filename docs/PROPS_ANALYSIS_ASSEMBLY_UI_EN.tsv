@@ -827,3 +827,32 @@ FEM工况名称（空=兼容单算例）	FEM case name (blank=legacy single case
 双网格敏感性复核	Two-mesh sensitivity review
 VM限值 MPa (0=不判定)	VM limit MPa (0=off)
 FEM冻结历史	FEM frozen history
+须固定基准与独立未固定活动件，零朝向；不可重复活动端、闭环或混用其他配合	Use a grounded anchor and independent free mover at zero turn; duplicate mover, loops and mixed mates are blocked.
+同一固定基准最多16个独立活动件	At most 16 independent movers per fixed anchor.
+缺少共享基准同时求解证据	Missing evidence of simultaneous shared-anchor solve.
+固定框架同时求解关系数量不一致	Simultaneous fixed-frame relation count differs.
+既有固定配合未通过同时求解的独立坐标/体积校验	Existing fixed joint failed independent coordinate/volume check after simultaneous solve.
+实际Assembly固定框架；一固定基准最多16活动件、完整矩形、零朝向，无环。	Actual Assembly fixed frames; one anchor, up to 16 independent full rectangular movers, zero turn, no loop.
+同次实算固定关系	Simultaneous fixed relations
+历史同次实算固定关系	Historical simultaneously solved relations
+全固定框架；不是任意机构自由度求解	Fully fixed frames; not a general mechanism DOF solver.
+全场净空检查	Scene clearance review
+当前所有有效实例两两检查（2–64）；实心精确、层体数值、包络待核区分。	Check every pair of active occurrences (2–64); exact boxes, numerical layers and unresolved envelopes are distinct.
+最小设计净空 mm（明确输入）	Minimum clearance mm (explicit)
+当前净空要求待复核	Current clearance requirement needs review.
+未启用额外净空要求	No additional clearance requirement enabled.
+既有净空要求	Existing clearance requirement
+停用要求的说明（保留记录）	Reason to retire requirement (retain records)
+先取消或冻结实例净空检查	Cancel or freeze the clearance review first.
+请输入有效明确的净空毫米数值	Enter an explicit valid clearance in millimeters.
+净空限值须为正且不超过10000000mm，最多6位小数	Positive clearance up to 10000000 mm, at most six decimals.
+实例来源或配合待复核；无法完整检查净空	Occurrence sources or mates need review; complete clearance check unavailable.
+全场净空检查本批支持2–64个有效实例；不得遗漏其他活动实例	Scene clearance supports 2–64 active occurrences; no omitted participants.
+已冻结净空检查来源过期；须重新计算或明确停用要求	Frozen clearance evidence is stale; recompute or explicitly retire the requirement.
+净空来源或输入过期；原冻结记录不变	Clearance source or input is stale; frozen record remains unchanged.
+冻结净空证据已导出；旧报告不覆盖	Frozen clearance evidence exported; prior reports not overwritten.
+独立实例最小净空复核	Independent occurrence minimum-clearance review
+最后一条历史位置保留给明确停用；不能覆盖旧检查	Final history slot reserved for explicit retirement; old checks cannot be overwritten.
+净空要求未通过：{} 对超限，{} 对待复核	Clearance requirement not met: {0} failed pairs, {1} unresolved.
+净空停用候选已变化	Retirement candidate changed; recompute before freezing.
+净空冻结历史摘要断链	Frozen clearance history digest chain invalid.

@@ -433,11 +433,19 @@ pub struct AssemblyOccurrence {
 fn zero_turns(n:&u8)->bool{*n==0}
 /// Fixed frame relation solved by actual FreeCAD Assembly; Engos occurrence
 /// identities and bounded world-Z-zero native box geometry remain authoritative.
+/// Frozen evidence that a pre-existing fixed relation was simultaneously
+/// re-solved in the native shared-ground assembly, checked independently.
+#[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
+pub struct KernelFixedPrior {
+    pub id:Uuid,pub request_id:Uuid,pub moving:Uuid,pub moving_source_sha256:String,
+    pub offset:FixedPoint3D,pub moving_world:FixedPoint3D,
+}
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
 pub struct KernelFixedJoint {
     pub id:Uuid,pub grounded:Uuid,pub moving:Uuid,pub grounded_source_sha256:String,pub moving_source_sha256:String,
     pub offset:FixedPoint3D,pub request_id:Uuid,pub source_sha256:String,pub backend_version:String,pub solver_status:i32,
     pub grounded_world:FixedPoint3D,pub moving_world:FixedPoint3D,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]pub verified_prior:Vec<KernelFixedPrior>,
 }
 #[derive(Debug,Clone,Default,PartialEq,Eq,Serialize,Deserialize)]
 pub struct AssemblyLayout{
@@ -484,9 +492,17 @@ impl AssemblyLayout{
             let r=m.axis.as_ref().ok_or("实例关系缺少稳定轴向面引用")?;
             if r.id.is_nil()||ids.contains(&r.id)||source_ids.contains(&r.id)||!relations.insert(r.id)||m.entity_a_id==m.entity_b_id||!self.instances.iter().any(|i|i.id==m.entity_a_id)||!self.instances.iter().any(|i|i.id==m.entity_b_id){return Err("实例配合ID或实例引用无效".into());}
         }
-        let mut endpoints=std::collections::BTreeSet::new();
+        // One grounded anchor may own several independent moving endpoints.
+        // No moving end can be grounded elsewhere, repeated or form a loop.
+        let grounds=self.kernel_joints.iter().map(|j|j.grounded).collect::<std::collections::BTreeSet<_>>();
+        let mut moving=std::collections::BTreeSet::new();let mut fanout=std::collections::BTreeMap::<Uuid,usize>::new();
         for j in &self.kernel_joints {
-            if j.id.is_nil()||ids.contains(&j.id)||source_ids.contains(&j.id)||!relations.insert(j.id)||j.grounded==j.moving||!endpoints.insert(j.grounded)||!endpoints.insert(j.moving)||j.request_id.is_nil()||j.solver_status!=0||j.backend_version.is_empty()||[&j.source_sha256,&j.grounded_source_sha256,&j.moving_source_sha256].iter().any(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit()))||!valid_instance_origin(j.offset)||!self.instances.iter().any(|i|i.id==j.grounded)||!self.instances.iter().any(|i|i.id==j.moving){return Err("FreeCAD固定配合证据或身份无效".into());}
+            *fanout.entry(j.grounded).or_default()+=1;
+            if j.id.is_nil()||ids.contains(&j.id)||source_ids.contains(&j.id)||!relations.insert(j.id)||grounds.contains(&j.moving)||!moving.insert(j.moving)||fanout[&j.grounded]>16||j.request_id.is_nil()||j.solver_status!=0||j.backend_version.is_empty()||[&j.source_sha256,&j.grounded_source_sha256,&j.moving_source_sha256].iter().any(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit()))||!valid_instance_origin(j.offset)||!self.instances.iter().any(|i|i.id==j.grounded)||!self.instances.iter().any(|i|i.id==j.moving){return Err("FreeCAD固定配合证据或身份无效".into());}
+            let mut pi=std::collections::BTreeSet::new();let mut pm=std::collections::BTreeSet::new();
+            // Historical verification remains valid as evidence after a later
+            // explicit release; it is not itself an active constraint.
+            if j.verified_prior.len()>15||j.verified_prior.iter().any(|p|p.id.is_nil()||p.id==j.id||!pi.insert(p.id)||p.request_id.is_nil()||p.moving.is_nil()||p.moving==j.grounded||p.moving==j.moving||!pm.insert(p.moving)||p.moving_source_sha256.len()!=64||!p.moving_source_sha256.bytes().all(|b|b.is_ascii_hexdigit())||!valid_instance_origin(p.offset)||!valid_instance_origin(p.moving_world)||j.grounded_world.translate(p.offset.x,p.offset.y,p.offset.z).ok()!=Some(p.moving_world)){return Err("FreeCAD共享基准历史同步校验证据无效".into());}
             if self.mates.iter().any(|m|!m.suppressed&&(m.entity_a_id==j.grounded||m.entity_b_id==j.grounded||m.entity_a_id==j.moving||m.entity_b_id==j.moving)){return Err("固定配合与其他活动配合冲突".into());}
         }
         Ok(())
@@ -499,9 +515,10 @@ pub struct AssemblyAuditRecord{
 #[derive(Debug,Clone,Default,PartialEq,Eq,Serialize,Deserialize)]
 pub struct AssemblyInstanceDocument{
     pub revision:u32,pub layout:AssemblyLayout,pub audit:Vec<AssemblyAuditRecord>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]pub clearance_records:Vec<serde_json::Value>,
 }
 impl AssemblyInstanceDocument{
-    pub fn is_empty(&self)->bool{self.revision==0&&self.layout.is_empty()&&self.audit.is_empty()}
+    pub fn is_empty(&self)->bool{self.revision==0&&self.layout.is_empty()&&self.audit.is_empty()&&self.clearance_records.is_empty()}
 }
 
 /// 07A daily activity network. D1 is the first calendar day; duration is

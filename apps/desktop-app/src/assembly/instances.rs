@@ -6,16 +6,17 @@ use eng_constraints::{detect_clashes,valid_spatial_source,ClashPair};
 use std::collections::{BTreeMap,BTreeSet};
 mod pattern;
 mod kernel;
+mod clearance;
 use pattern::PatternDraft;
 
 #[derive(Clone,Debug)]
 pub(crate) struct InstanceState{
     pub mode:bool,selected:Option<Uuid>,group:Option<Uuid>,source:Option<Uuid>,partner:Option<Uuid>,
-    name:String,coords:[String;3],turns:u8,face:usize,gap:String,plan:Option<Plan>,pattern:Option<PatternDraft>,kernel:Option<kernel::Draft>,
+    name:String,coords:[String;3],turns:u8,face:usize,gap:String,plan:Option<Plan>,pattern:Option<PatternDraft>,kernel:Option<kernel::Draft>,clearance:Option<clearance::Draft>,
     undo:Vec<LayoutChange>,redo:Vec<LayoutChange>,error:Option<String>,cache:std::cell::RefCell<Option<(String,Report)>>,
 }
 impl Default for InstanceState{
-    fn default()->Self{Self{mode:false,selected:None,group:None,source:None,partner:None,name:String::new(),coords:["0".into(),"0".into(),"0".into()],turns:0,face:0,gap:"0".into(),plan:None,pattern:None,kernel:None,undo:vec![],redo:vec![],error:None,cache:Default::default()}}
+    fn default()->Self{Self{mode:false,selected:None,group:None,source:None,partner:None,name:String::new(),coords:["0".into(),"0".into(),"0".into()],turns:0,face:0,gap:"0".into(),plan:None,pattern:None,kernel:None,clearance:None,undo:vec![],redo:vec![],error:None,cache:Default::default()}}
 }
 #[derive(Clone,Debug)]
 struct LayoutChange{before:AssemblyLayout,after:AssemblyLayout,sources:String}
@@ -148,6 +149,7 @@ impl EngCraftDesktopApp{
     pub(crate) fn instance_mode(&self)->bool{self.active_module==ModuleId::Assembly&&self.assembly_state.instances.mode}
     pub(crate) fn instance_selected(&self)->Option<Uuid>{let s=&self.assembly_state.instances;if self.instance_pattern_pending()&&self.instance_plan_current(){s.plan.as_ref().and_then(|p|p.selected)}else{s.selected}}
     pub(crate) fn instance_pick(&mut self,id:Uuid){
+        if self.clearance_pending(){self.notify("先取消或冻结实例净空检查",true);return;}
         if self.assembly_state.instances.kernel.is_some(){self.notify("先取消或确认FreeCAD固定配合",true);return;}
         if self.assembly_state.instances.plan.as_ref().is_some_and(|p|matches!(p.op,Op::MoveLinked)){self.notify("先取消或确认联动平移预览",true);return;}
         if self.instance_pattern_pending(){self.notify("先取消或确认阵列/镜像",true);return;}
@@ -156,6 +158,7 @@ impl EngCraftDesktopApp{
         }
     }
     fn instance_select_group(&mut self,id:Option<Uuid>){
+        if self.clearance_pending(){self.notify("先取消或冻结实例净空检查",true);return;}
         if self.assembly_state.instances.kernel.is_some(){self.notify("先取消或确认FreeCAD固定配合",true);return;}
         if self.assembly_state.instances.plan.as_ref().is_some_and(|p|matches!(p.op,Op::MoveLinked)){self.notify("先取消或确认联动平移预览",true);return;}
         if self.instance_pattern_pending(){self.notify("先取消或确认阵列/镜像",true);return;}
@@ -198,18 +201,19 @@ impl EngCraftDesktopApp{
         Some(scene)
     }
     pub(crate) fn kernel_joint_pending(&self)->bool{self.assembly_state.instances.kernel.is_some()}
-    pub(crate) fn instance_has_pending_preview(&self)->bool{self.assembly_state.instances.plan.is_some()||self.instance_pattern_pending()||self.assembly_state.instances.kernel.is_some()}
+    pub(crate) fn instance_has_pending_preview(&self)->bool{self.assembly_state.instances.plan.is_some()||self.instance_pattern_pending()||self.assembly_state.instances.kernel.is_some()||self.clearance_pending()}
     pub(crate) fn instance_has_current_preview(&self)->bool{self.instance_mode()&&self.instance_plan_current()}
     pub(crate) fn instance_dispatch(&mut self,action:ViewportAction){
         match action{
             ViewportAction::None=>{},
             ViewportAction::SelectEntity(id)|ViewportAction::EditEntityProperties(id)=>self.instance_pick(id),
-            ViewportAction::CancelActiveCommand=>{if self.assembly_state.instances.kernel.is_some(){self.cancel_kernel_joint();}else if self.instance_pattern_pending(){self.cancel_instance_pattern();}else{self.assembly_state.instances.plan=None;}}
+            ViewportAction::CancelActiveCommand=>{if self.clearance_pending(){self.cancel_clearance();}else if self.assembly_state.instances.kernel.is_some(){self.cancel_kernel_joint();}else if self.instance_pattern_pending(){self.cancel_instance_pattern();}else{self.assembly_state.instances.plan=None;}}
             _=>self.notify("独立装配实例空间只允许选择、预览与实例操作；编辑源请切回设计构件空间",true),
         }
         self.vp.context_menu_entity=None;
     }
     fn prepare_instance(&mut self,op:Op){
+        if self.clearance_pending(){self.notify("先取消或冻结实例净空检查",true);return;}
         if self.assembly_state.instances.kernel.is_some(){self.notify("先取消或确认FreeCAD固定配合",true);return;}
         if self.assembly_state.instances.plan.as_ref().is_some_and(|p|matches!(p.op,Op::MoveLinked))||matches!(op,Op::MoveLinked)&&self.assembly_state.instances.plan.is_some(){self.notify("先取消或确认当前实例预览",true);return;}
         if self.instance_pattern_pending()&&!matches!(op,Op::LinearPattern|Op::MirrorY){self.notify("先取消或确认阵列/镜像",true);return;}
@@ -405,7 +409,7 @@ impl EngCraftDesktopApp{
     pub(crate) fn instance_history(&mut self,redo:bool){
         let r=(||->Result<(),String>{
             let s=&self.assembly_state.instances;
-            if s.plan.is_some()||s.pattern.is_some()||s.kernel.is_some(){return Err("先取消或确认当前实例预览".into());}
+            if s.plan.is_some()||s.pattern.is_some()||s.kernel.is_some()||s.clearance.is_some(){return Err("先取消或确认当前实例预览".into());}
             let h=(if redo{&s.redo}else{&s.undo}).last().ok_or("暂无本会话装配记录")?.clone();
             let(expected,next)=if redo{(&h.before,&h.after)}else{(&h.after,&h.before)};
             if &self.doc.assembly_instances.layout!=expected||sha(&self.doc.entities)!=h.sources{return Err("当前源或布局已经变化，拒绝覆盖后续修改".into());}
@@ -426,7 +430,7 @@ impl EngCraftDesktopApp{
         let r=report(&d.layout,&self.doc.entities);
         if r.resolved<2{return Err("不足两个有效实例，可明确跳过".into());}
         if !r.issues.is_empty()||!r.clashes.is_empty(){return Err("实例空间存在未解析来源、配合或相交候选，不能标记完成".into());}
-        Ok(())
+        self.clearance_gate()?;Ok(())
     }
     pub(crate) fn instance_review_issues(&self)->Vec<String>{
         let d=&self.doc.assembly_instances;if d.is_empty(){return vec![];}
@@ -434,6 +438,7 @@ impl EngCraftDesktopApp{
         if let Err(e)=validate_audit(d){result.push(e);}
         result.extend(r.issues.iter().map(|(id,e)|format!("独立实例/配合 {id:.12} · {e}")));
         result.extend(r.clashes.iter().map(|c|format!("独立实例 {} ↔ {} · {} · {} m³",c.entity_a_name,c.entity_b_name,c.basis.label(),c.overlap_volume_m3)));
+        if let Err(e)=self.clearance_gate(){result.push(e);}
         result
     }
     pub(crate) fn instance_clearance_report(&mut self){
@@ -447,6 +452,7 @@ impl EngCraftDesktopApp{
         self.show_report("独立实例装配检查",format!("布局R{} · 有效实例 {} · 相交/未证实候选 {} · 未解决项 {}\n{}\n实例同时存在；不等于项目源构件碰撞。",self.doc.assembly_instances.revision,r.resolved,r.clashes.len(),r.issues.len(),issues.join("\n")));
     }
     pub(super) fn export_instances(&mut self){
+        if self.clearance_pending(){self.notify("先取消或冻结实例净空检查",true);return;}
         if self.assembly_state.instances.kernel.is_some(){self.notify("先取消或确认FreeCAD固定配合",true);return;}
         if self.instance_pattern_pending(){self.notify("先取消或确认阵列/镜像",true);return;}
         let d=&self.doc.assembly_instances;let r=self.current_instance_report();let digest=whole_signature(&self.doc);
@@ -454,6 +460,7 @@ impl EngCraftDesktopApp{
         match serde_json::to_vec_pretty(&data){Ok(bytes)=>self.save_export_file(&format!("assembly-instances-r{}-{}.json",d.revision,&digest[..12]),&bytes),Err(e)=>self.notify(e.to_string(),true)}
     }
     pub(crate) fn instance_panel(&mut self,ui:&mut Ui){
+        if self.clearance_pending(){self.clearance_panel(ui);return;}
         if self.assembly_state.instances.kernel.is_some(){self.kernel_joint_panel(ui);return;}
         let mut page=if self.sidebar.pages[5]<10{11}else{self.sidebar.pages[5]};
         let nodes=[crate::compact_ui::TreeEntry::new(10,"节点树",SwIcon::TreeAssembly),crate::compact_ui::TreeEntry::new(11,"实例与位姿",SwIcon::TreePart),crate::compact_ui::TreeEntry::new(12,"配合",SwIcon::RuleBolt),crate::compact_ui::TreeEntry::new(13,"事务预览",SwIcon::ProbeSensor),crate::compact_ui::TreeEntry::new(14,"碰撞与计量",SwIcon::CostingBoq),crate::compact_ui::TreeEntry::new(15,"阵列与镜像",SwIcon::LinearPattern)];
@@ -509,7 +516,7 @@ impl EngCraftDesktopApp{
         }
         if page==12{
         if crate::icons::action_button(ui,SwIcon::PartKernelSolid,"FreeCAD固定框架配合",true,false).clicked(){self.begin_kernel_joint();if self.assembly_state.instances.kernel.is_some(){return;}}
-        for j in &d.layout.kernel_joints{ui.label(format!("FreeCAD {} · {} · {}",j.backend_version,&j.grounded.to_string()[..8],&j.moving.to_string()[..8]));ui.small(crate::localize::tr_message(ui.ctx(),r.mates.get(&j.id).map(String::as_str).unwrap_or("待复核")));if crate::icons::action_button_target(ui,SwIcon::Trash,"释放FreeCAD固定配合",&j.id.to_string(),"",true,false).clicked(){todo=Some(Op::KernelRelease(j.id));}}
+        for j in &d.layout.kernel_joints{ui.label(format!("FreeCAD {} · {} · {}",j.backend_version,&j.grounded.to_string()[..8],&j.moving.to_string()[..8]));ui.small(crate::localize::tr_message(ui.ctx(),r.mates.get(&j.id).map(String::as_str).unwrap_or("待复核")));if !j.verified_prior.is_empty(){ui.small(format!("{} {}",crate::localize::tr(ui.ctx(),"历史同次实算固定关系"),j.verified_prior.len()+1));}if crate::icons::action_button_target(ui,SwIcon::Trash,"释放FreeCAD固定配合",&j.id.to_string(),"",true,false).clicked(){todo=Some(Op::KernelRelease(j.id));}}
         Self::group_box(ui,crate::localize::tr(ui.ctx(),"3. 实例相对面配合"),|ui|{
             let s=&mut self.assembly_state.instances;
             ui.label(format!("A：{}",d.layout.instances.iter().find(|i|Some(i.id)==s.selected).map(|i|i.name.as_str()).unwrap_or(crate::localize::tr(ui.ctx(),"请选择实例"))));
@@ -559,6 +566,7 @@ impl EngCraftDesktopApp{
         if cancel{if self.instance_pattern_pending(){self.cancel_instance_pattern();}else{self.assembly_state.instances.plan=None;self.assembly_state.instances.error=None;self.vp.fit_next=true;self.sidebar.pages[5]=11;}}
         if confirm{if let Err(e)=self.commit_instance(){self.assembly_state.instances.error=Some(e.clone());self.notify(e,true);}else{self.sidebar.pages[5]=11;}}
         if page==14{
+        self.clearance_action_ui(ui);
         Self::group_box(ui,crate::localize::tr(ui.ctx(),"5. 当前实例场景与工程计量边界"),|ui|{
             ui.label(crate::localize::tr_message(ui.ctx(),format!("有效 {} / 抑制 {} · 独立源 {} · 未知实体量 {}",r.resolved,r.suppressed,r.unique_sources,r.unknown_volume_instances)));
             ui.label(crate::localize::tr_message(ui.ctx(),format!("按源去重的已知几何量 {} m³",r.source_known_volume_m3.round_dp(6))));

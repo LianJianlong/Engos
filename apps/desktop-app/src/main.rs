@@ -545,6 +545,7 @@ impl EngCraftDesktopApp {
 
     fn switch_module(&mut self, m: ModuleId) {
         if self.fem_pending()&&m!=ModuleId::Simulation{self.notify("请先确认或取消FEM候选",true);return;}
+        if self.clearance_pending()&&m!=ModuleId::Assembly{self.notify("先取消或冻结实例净空检查",true);return;}
         if self.kernel_joint_pending()&&m!=ModuleId::Assembly{self.notify("先取消或确认FreeCAD固定配合",true);return;}
         if !self.can_leave_cad() { return; }
         self.vp.end_rectangle();

@@ -80,6 +80,7 @@ impl EngCraftDesktopApp{
   let spatial=check.checks.iter().find(|c|c.id=="chk-spatial-clash");
   let instance_issues=self.instance_review_issues();
   fs.push(finding("spatial",5,if !instance_issues.is_empty(){"REVIEW"}else if self.doc.entities.len()<2{"NOT_CHECKED"}else if spatial.is_none_or(|c|!c.passed){"REVIEW"}else{"PASS"},"旧构件时段干涉与实例候选",serde_json::json!({"legacy_component_check":spatial,"instance_issues":instance_issues,"scope":"Legacy time overlap and supported geometry/candidates; separate from imported motion scan"})));
+  if let Some(clearance)=self.clearance_audit_evidence(){let status=clearance["status"].as_str().unwrap_or("REVIEW").to_owned();fs.push(finding("instance_clearance",5,&status,"独立实例最小净空复核",clearance));}
   let external=self.external_audit_evidence();
   let dynamic=&external["dynamic_sample_scan"];
   let motion_status=if external["state"]=="stale_or_invalid_import"{"REVIEW"}else if external["state"]!="imported_scenario"{"NOT_CHECKED"}else if dynamic.is_null()||self.external_completion_check().is_err(){"REVIEW"}else{"PASS"};

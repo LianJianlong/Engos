@@ -810,3 +810,12 @@ fn r21c_actual_mesh_review_bilingual_icon_hover_shift_option_release(){
  }
  assert_eq!(serde_json::to_value(&a.doc).unwrap(),doc);
 }
+
+#[test]
+fn r22c_actual_clearance_icon_bilingual_shift_option_release(){
+ let mut a=EngCraftDesktopApp::blank();a.switch_module(ModuleId::Assembly);a.assembly_state.instances.mode=true;a.sidebar.pages[5]=14;let doc=serde_json::to_value(&a.doc).unwrap();
+ for en in [false,true]{a.ui_lang=if en{UiLang::EnUs}else{UiLang::ZhCn};let ctx=egui::Context::default();install_solidworks_theme(&ctx);full_click(&mut a,&ctx,"新建全场净空检查");assert!(a.clearance_pending());
+ let labels=|o:&egui::FullOutput|o.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text().to_owned()),_=>None}).collect::<Vec<_>>();let mut time=ctx.input(|i|i.time);let mut step=|a:&mut EngCraftDesktopApp,events:Vec<egui::Event>,modifiers:egui::Modifiers|{time+=0.05;full_frame_input(a,&ctx,events,modifiers,Some(time))};for _ in 0..8{let _=step(&mut a,vec![],Default::default());}
+ let key="计算净空候选";let h=crate::action_help::lookup(key,en).unwrap();let p=crate::action_help::test_position(&ctx,key).unwrap();let _=step(&mut a,vec![egui::Event::PointerMoved(p-egui::vec2(4.,0.))],Default::default());let _=step(&mut a,vec![egui::Event::PointerMoved(p)],Default::default());for _ in 0..20{let _=step(&mut a,vec![],Default::default());}assert!(labels(&step(&mut a,vec![],Default::default())).contains(&h.title.to_owned()));let mods=egui::Modifiers{alt:en,shift:!en,..Default::default()};for _ in 0..8{let _=step(&mut a,vec![],mods);}let detailed=step(&mut a,vec![],mods);let l=labels(&detailed);for f in [h.function,h.steps,h.example]{assert!(l.contains(&f.to_owned()),"{f}");}dump(&ctx,detailed,if en{"R22C_en_option_help"}else{"R22C_zh_shift_help"});assert!(!labels(&step(&mut a,vec![],Default::default())).contains(&h.steps.to_owned()));full_click(&mut a,&ctx,"取消净空检查");assert!(!a.clearance_pending());}
+ assert_eq!(doc,serde_json::to_value(&a.doc).unwrap());
+}

@@ -260,7 +260,7 @@ impl EngCraftDesktopApp {
             ui.selectable_value(&mut self.assembly_state.instances.mode,false,crate::localize::tr(ui.ctx(),"设计构件定位"));
             ui.selectable_value(&mut self.assembly_state.instances.mode,true,crate::localize::tr(ui.ctx(),"独立实例装配"));
         });
-        if was!=self.assembly_state.instances.mode&&self.instance_pattern_pending(){self.assembly_state.instances.mode=was;self.notify("先取消或确认阵列/镜像",true);}
+        if was!=self.assembly_state.instances.mode&&self.instance_has_pending_preview(){self.assembly_state.instances.mode=was;self.notify("先取消或确认当前实例预览",true);}
         if was!=self.assembly_state.instances.mode{self.vp.fit_next=true;self.vp.context_menu_entity=None;if self.assembly_state.instances.mode{self.selected_id=None;}}
         if self.assembly_state.instances.mode{self.instance_panel(ui);return;}
         let mut page=self.sidebar.pages[5].min(2);
@@ -603,6 +603,7 @@ impl EngCraftDesktopApp {
         }
     }
     pub(super) fn assembly_ready(&self)->Result<(),String>{
+        self.clearance_gate()?;
         if self.instance_mode(){return self.independent_assembly_ready();}
         if !self.doc.assembly_instances.layout.is_empty(){return Err("工程存在独立实例布局，切换独立实例空间完成复核".into());}
         if self.assembly_state.preview.is_some(){return Err("尚有未确认/取消的装配定位预览".into());}
